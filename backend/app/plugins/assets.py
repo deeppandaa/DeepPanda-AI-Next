@@ -205,9 +205,9 @@ class AssetsPlugin:
             raise AssetApprovalRequired("Deleting an asset requires approved=true.")
         row = self._row(payload.get("asset_id"))
         path = self._stored_path(row["relative_path"])
+        path.unlink(missing_ok=True)
         with self._connection() as connection:
             connection.execute("DELETE FROM assets WHERE asset_id=?", (row["asset_id"],))
-        path.unlink(missing_ok=True)
         return {"asset_id": row["asset_id"], "deleted": True}
 
     def _row(self, asset_id: Any) -> sqlite3.Row:
