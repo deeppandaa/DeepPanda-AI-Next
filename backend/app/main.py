@@ -62,6 +62,7 @@ from app.plugins.documents import (
     DocumentsPlugin,
     DocumentUploadApprovalRequired,
 )
+from app.plugins.action_contracts import PluginPayloadError
 from app.plugins.evaluation import EvaluationApprovalRequired, EvaluationPlugin
 from app.plugins.freellmapi import FreeLLMAPIPlugin, FreeLLMAPIProviderError
 from app.plugins.gateway import (
@@ -76,6 +77,11 @@ from app.plugins.instagram import (
     InstagramApprovalRequired,
     InstagramConfigurationError,
     InstagramPlugin,
+)
+from app.plugins.autonomous_runner import (
+    AutonomousRunnerApprovalRequired,
+    AutonomousRunnerPlugin,
+    AutonomousRunnerProviderError,
 )
 from app.plugins.integration_errors import (
     IntegrationApprovalRequired,
@@ -274,6 +280,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(BinaryAnalysisPlugin())
         plugin_gateway.register(BrowserInspectionPlugin())
         plugin_gateway.register(TasksPlugin())
+        plugin_gateway.register(AutonomousRunnerPlugin(plugin_gateway))
         plugin_gateway.register(WorkspacePlugin())
         plugin_gateway.register(WindowsHostPlugin())
         plugin_gateway.register(TaskAssistantPlugin(plugin_gateway))
@@ -566,6 +573,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Eklenti bulunamadı.") from exc
         except PluginActionNotFoundError as exc:
             raise HTTPException(status_code=404, detail="Eylem bulunamadı.") from exc
+        except PluginPayloadError as exc:
+            raise HTTPException(status_code=422, detail=exc.feedback()) from exc
         except MemoryWriteApprovalRequired as exc:
             raise HTTPException(status_code=403, detail="Hafızaya yazmak için açık onay gerekir.") from exc
         except LegacyHistoryApprovalRequired as exc:
@@ -647,6 +656,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except MultiAgentApprovalRequired as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except MultiAgentProviderError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except AutonomousRunnerApprovalRequired as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except AutonomousRunnerProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except KnowledgeApprovalRequired as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc

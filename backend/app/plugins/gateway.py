@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Awaitable, Iterable
 from typing import Any, ClassVar
 
+from app.plugins.action_contracts import validate_action_payload
 from app.plugins.contracts import Plugin, WorkerPlugin
 
 
@@ -106,6 +107,7 @@ class PluginGateway:
             raise PluginNotFoundError(plugin_id)
         if action not in plugin.manifest.actions:
             raise PluginActionNotFoundError(f"{plugin_id}:{action}")
+        validate_action_payload(plugin_id, action, payload or {})
         if action not in self._work_actions.get(plugin_id, frozenset()):
             return await plugin.invoke(action, payload or {})
         task = asyncio.current_task()
