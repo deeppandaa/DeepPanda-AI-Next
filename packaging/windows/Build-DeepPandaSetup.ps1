@@ -1,8 +1,12 @@
+param([string]$OutputName = 'DeepPanda-Setup.exe')
+
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $outputDir = Join-Path $root 'dist'
-$launcher = Join-Path $outputDir 'DeepPanda.exe'
+if ([IO.Path]::GetFileName($OutputName) -ne $OutputName -or [IO.Path]::GetExtension($OutputName) -ne '.exe') {
+    throw 'OutputName must be a filename ending in .exe.'
+}
 $compilerCandidates = @(
     (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'),
     (Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe')
@@ -14,6 +18,10 @@ $requiredFiles = @(
     'desktop\app.py', 'desktop\requirements.txt', 'backend\app\main.py',
     'backend\Dockerfile', 'frontend\Dockerfile', 'docker-compose.yml',
     'docker-compose.local-services.yml', 'tools\python-runtime.json',
+    'tools\deeppanda_doctor.py', 'tools\build_local_graph.py',
+    'tools\run-isolated-python.ps1',
+    'switch-compose-profile.ps1',
+    'ARCHITECTURE.md',
     'runtimes\python-3.12.10\tools\python.exe', 'run-desktop.ps1',
     'setup-python.ps1', 'install-desktop.ps1', 'build-desktop-launcher.ps1',
     'tools\DeepPandaLauncher.cs'
@@ -24,12 +32,9 @@ foreach ($relative in $requiredFiles) {
     }
 }
 
-& (Join-Path $root 'build-desktop-launcher.ps1')
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
-    throw 'The Qt launcher could not be built; setup was not packaged.'
-}
-
 New-Item -ItemType Directory -Force -Path $outputDir | Out-Null
+$launcherStage = Join-Path $root ('_tmp\windows-launcher-' + [Guid]::NewGuid().ToString('N'))
+$launcher = Join-Path $launcherStage 'DeepPanda.exe'
 $stage = Join-Path $root ('_tmp\windows-setup-' + [Guid]::NewGuid().ToString('N'))
 $payloadRoot = Join-Path $stage 'payload'
 New-Item -ItemType Directory -Path $payloadRoot -Force | Out-Null
@@ -53,16 +58,24 @@ function Copy-RootFile([string]$Relative) {
 }
 
 try {
+    & (Join-Path $root 'build-desktop-launcher.ps1') -OutputPath $launcher
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
+        throw 'The Qt launcher could not be built; setup was not packaged.'
+    }
+
     Copy-Tree (Join-Path $root 'backend') (Join-Path $payloadRoot 'backend') @('tests', '__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree (Join-Path $root 'desktop') (Join-Path $payloadRoot 'desktop') @('tests', '__pycache__', '.pytest_cache') @('*.pyc', 'settings.ini')
     Copy-Tree (Join-Path $root 'frontend') (Join-Path $payloadRoot 'frontend') @('node_modules', 'dist', '__pycache__') @('*.pyc')
-    Copy-Tree (Join-Path $root 'tools') (Join-Path $payloadRoot 'tools') @('__pycache__', '.pytest_cache') @('*.pyc', '.npmrc')
-    Copy-Tree (Join-Path $root 'runtimes\python-3.12.10') (Join-Path $payloadRoot 'runtimes\python-3.12.10')
+    Copy-Tree (Join-Path $root 'tools') (Join-Path $payloadRoot 'tools') @('node_modules', '__pycache__', '.pytest_cache') @('*.pyc', '.npmrc')
+    Copy-Tree (Join-Path $root 'runtimes\python-3.12.10') `
+        (Join-Path $payloadRoot 'runtimes\python-3.12.10') @('__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree $PSScriptRoot (Join-Path $payloadRoot 'packaging\windows') @('__pycache__') @('*.pyc', 'Build-DeepPandaSetup.ps1', 'DeepPandaSetup.cs')
 
     foreach ($relative in @(
         'run-desktop.ps1', 'setup-python.ps1', 'install-desktop.ps1',
         'build-desktop-launcher.ps1', 'setup_freellmapi.ps1', 'README.md',
+        'switch-compose-profile.ps1',
+        'ARCHITECTURE.md',
         'requirements-local-ai.txt'
     )) { Copy-RootFile $relative }
     foreach ($file in Get-ChildItem -LiteralPath $root -File -Filter 'docker-compose*.yml') {
@@ -87,6 +100,10 @@ try {
             $forbidden.Add($file.FullName)
         }
     }
+    foreach ($directory in Get-ChildItem -LiteralPath $payloadRoot -Directory -Recurse -Force |
+        Where-Object { $_.Name -in @('node_modules', '__pycache__', '.pytest_cache') }) {
+        $forbidden.Add($directory.FullName)
+    }
     if ($forbidden.Count -gt 0) { throw "Private configuration or user data would enter the setup payload: $($forbidden -join ', ')" }
 
     $archive = Join-Path $stage 'DeepPandaPayload.zip'
@@ -98,7 +115,7 @@ try {
     $bootstrap = Join-Path $stage 'Install-DeepPanda.ps1'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Install-DeepPanda.ps1') -Destination $bootstrap
 
-    $output = Join-Path $outputDir 'DeepPanda-Setup.exe'
+    $output = Join-Path $outputDir $OutputName
     $source = Join-Path $PSScriptRoot 'DeepPandaSetup.cs'
     $compilerArgs = @(
         '/nologo', '/target:winexe', '/optimize+',
@@ -113,9 +130,10 @@ try {
     )
     & $compiler @compilerArgs
     if ($LASTEXITCODE -ne 0) { throw "Setup compiler failed with exit code $LASTEXITCODE." }
+    $hashName = [IO.Path]::GetFileNameWithoutExtension($OutputName) + '.sha256'
     Get-FileHash -LiteralPath $output -Algorithm SHA256 |
         ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($output))" } |
-        Set-Content -LiteralPath (Join-Path $outputDir 'DeepPanda-Setup.sha256') -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $outputDir $hashName) -Encoding ASCII
 
     [pscustomobject]@{
         Setup = $output
@@ -128,5 +146,8 @@ try {
 finally {
     if (Test-Path -LiteralPath $stage) {
         Remove-Item -LiteralPath $stage -Recurse -Force
+    }
+    if (Test-Path -LiteralPath $launcherStage) {
+        Remove-Item -LiteralPath $launcherStage -Recurse -Force
     }
 }
