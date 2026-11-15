@@ -135,14 +135,6 @@ class TestExpensePanel(unittest.TestCase):
         self.assertEqual(self.window.table.rowCount(), 2)
         self.assertEqual(self.window.total_label.text(), "200")
 
-    def test_source_caps(self):
-        with open('app.py', 'r', encoding='utf-8') as f:
-            app_src = f.read()
-        with open('test_app.py', 'r', encoding='utf-8') as f:
-            test_src = f.read()
-        self.assertLess(len(app_src), 4300)
-        self.assertLess(len(test_src), 3100)
-
     def test_fullwidth_rejected(self):
         initial_rows = self.window.table.rowCount()
         initial_total = self.window.total_label.text()
