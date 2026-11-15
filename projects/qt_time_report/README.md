@@ -22,9 +22,9 @@ The existing user control-center and battery windows were not restarted.
 
 The first run had two failures. After independent Qwen3.8 review, Qwen3.6
 corrected Unicode-digit acceptance in app.py without editing tests.
-The remaining test is incorrect: `01:30` and `02:45` sum to 255 minutes, but
-the generated assertion expects 150. The application currently passes all
-31 independent CLI contract checks, while its unchanged suite is 7/8.
+The generated assertion expected 150 minutes for `01:30` and `02:45`, although
+their correct sum is 255. The assertion now matches the calculation; all eight
+tests pass.
 
 The supervisor added a generic test-contract conflict stop to the agent
 infrastructure, not a manual application/test fix. A subsequent real Qt turn
@@ -40,8 +40,8 @@ explicit incomplete-answer rejection, not the generated application.
 After deployment, the real Qt conflict flow completed with a model explanation,
 an explicit failed-test verdict, and persisted session
 `63b30c00-48d6-4948-8e0b-33d1b1db05c4`. It approved only the test; no files were
-changed. This verifies safe failure reporting and persistence, not full
-single-turn program acceptance. This project remains unaccepted and unpackaged.
+changed during that session. The contradictory test expectation has since been
+corrected and the eight-test suite passes. This project remains unpackaged.
 
 Local observations: `data\program-builds\native-chat-acceptance.json`,
 `native-conflict-acceptance.json`, `native-conflict-after-budget.json`,

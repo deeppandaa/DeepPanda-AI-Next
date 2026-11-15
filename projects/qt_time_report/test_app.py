@@ -29,7 +29,7 @@ class TestApp(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         output = json.loads(res.stdout)
         self.assertEqual(output['count'], 2)
-        self.assertEqual(output['total_minutes'], 150)
+        self.assertEqual(output['total_minutes'], 255)
         self.assertEqual(output['longest_minutes'], 165)
 
     def test_empty_input(self):
