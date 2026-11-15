@@ -330,14 +330,16 @@ def test_workspace_edits_must_stay_in_sandbox(runner_plugin, tasks_plugin, path)
 
 
 def _fake_codegen_gateway(gateway, answers: list[str], test_results: list[bool]):
-    """Serve scripted model answers and test outcomes in order; record the model prompts for assertions."""
+    """Serve scripted model answers and test outcomes in order; record the model prompts and requested models."""
     prompts: list[str] = []
+    models: list[str | None] = []
     answers_iter = iter(answers)
     tests_iter = iter(test_results)
 
     async def invoke(plugin_id, action, payload=None):
         if plugin_id == "ollama" and action == "chat":
             prompts.append(payload["message"])
+            models.append(payload.get("model"))
             reply = next(answers_iter)
             if isinstance(reply, str):
                 reply = {"message": {"content": reply}, "done_reason": "stop"}
@@ -358,7 +360,7 @@ def _fake_codegen_gateway(gateway, answers: list[str], test_results: list[bool])
         raise AssertionError(f"unexpected call {plugin_id}.{action}")
 
     gateway.invoke = AsyncMock(side_effect=invoke)
-    return prompts
+    return prompts, models
 
 
 _CODE_JSON = '{"files": [{"path": "agent_sandbox/hello.py", "content": "print(1)\\n"}]}'
@@ -389,7 +391,7 @@ def test_auto_code_repairs_from_failing_test_output(runner_plugin, tasks_plugin,
     """A failed test must be fed back to the model, and a second attempt that passes completes the runner."""
     plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
     tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
-    prompts = _fake_codegen_gateway(gateway, [_CODE_JSON, _CODE_JSON], [False, True])
+    prompts, _ = _fake_codegen_gateway(gateway, [_CODE_JSON, _CODE_JSON], [False, True])
     runner_id = runner_plugin._validate_and_start_run(
         {
             "task_id": plan["task_id"],
@@ -406,6 +408,51 @@ def test_auto_code_repairs_from_failing_test_output(runner_plugin, tasks_plugin,
     assert len(prompts) == 2
     assert "SyntaxError: boom" in prompts[1]
     assert [t["passed"] for t in runner["results"][0]["test_runs"]] == [False, True]
+
+
+def test_auto_code_rejects_schema_violation_and_repairs(runner_plugin, tasks_plugin, gateway):
+    """Strict schema: an extra key is rejected, reported back to the model, and the next valid answer completes."""
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    extra_key = '{"files": [{"path": "agent_sandbox/hello.py", "content": "x", "mode": "w"}]}'
+    prompts, _ = _fake_codegen_gateway(gateway, [extra_key, _CODE_JSON], [True])
+    runner_id = runner_plugin._validate_and_start_run(
+        {"task_id": plan["task_id"], "approved": True, "auto_code": True, "test_command": _CODING_EDIT["test_command"]}
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "completed", runner["error"]
+    assert len(prompts) == 2
+    assert "JSON şeması geçersiz" in prompts[1]
+    assert "mode" in prompts[1]
+
+
+def test_third_attempt_consults_a_different_model(runner_plugin, tasks_plugin, gateway, monkeypatch):
+    """After two failed attempts on the primary model, the third attempt is routed to a different model."""
+    monkeypatch.setenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
+    monkeypatch.delenv("AUTONOMOUS_CONSULT_MODELS", raising=False)
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    _, models = _fake_codegen_gateway(gateway, [_CODE_JSON] * 3, [False, False, True])
+    runner_id = runner_plugin._validate_and_start_run(
+        {"task_id": plan["task_id"], "approved": True, "auto_code": True, "test_command": _CODING_EDIT["test_command"]}
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "completed", runner["error"]
+    assert models == [None, None, "deepseek-coder:6.7b"]
+    assert runner["results"][0]["consulted_model"] == "deepseek-coder:6.7b"
+
+
+def test_consult_model_never_equals_primary(monkeypatch):
+    from app.plugins.autonomous_runner import _consult_model
+
+    monkeypatch.setenv("AUTONOMOUS_CONSULT_MODELS", "qwen2.5-coder:7b, gemma:7b")
+    assert _consult_model("qwen2.5-coder:7b") == "gemma:7b"
 
 
 def test_auto_code_fails_after_exhausting_attempts(runner_plugin, tasks_plugin, gateway):

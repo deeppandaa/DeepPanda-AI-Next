@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway, PluginNotFoundError, PluginActionNotFoundError
@@ -30,8 +31,29 @@ SANDBOX_PREFIX = "agent_sandbox/"
 MAX_WORKSPACE_EDITS = 10
 MAX_EDIT_CHARS = 20_000
 MAX_CODE_REPAIR_ATTEMPTS = 3
+DEFAULT_CONSULT_MODELS = ("deepseek-coder:6.7b", "gemma:7b")
 CODE_MAX_OUTPUT_TOKENS = 4_096
 CODE_MAX_CONTEXT_TOKENS = 16_384
+class CodeFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    path: str
+    content: str
+
+
+class CodeFilesResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    files: list[CodeFile] = Field(min_length=1, max_length=MAX_WORKSPACE_EDITS)
+
+
+def _consult_model(primary: str) -> str | None:
+    """Return the first configured model that differs from the primary model, for the consult attempt."""
+    raw = os.getenv("AUTONOMOUS_CONSULT_MODELS")
+    candidates = [name.strip() for name in raw.split(",")] if raw else list(DEFAULT_CONSULT_MODELS)
+    return next((name for name in candidates if name and name != primary), None)
+
+
 CODE_SYSTEM_PROMPT = (
     "Sen bir yazılım geliştirme ajanısın. Yalnızca geçerli bir JSON nesnesi döndür; "
     "başka metin, açıklama veya markdown ekleme. Dosya yolları agent_sandbox/ ile başlayan göreli yollar olmalı."
@@ -429,17 +451,21 @@ class AutonomousRunnerPlugin:
         """Generate sandbox files with the model, write them, and repair from test output until the test passes."""
         task_id = task["task_id"]
         step = task["steps"][step_index]
+        primary_model = requested_model or os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
+        consult_model = _consult_model(primary_model)
         feedback = ""
         for attempt in range(1, MAX_CODE_REPAIR_ATTEMPTS + 1):
             if runner["status"] == "cancelled":
                 return {"title": step["title"], "summary": "İptal edildi."}
+            is_consult = attempt == MAX_CODE_REPAIR_ATTEMPTS and consult_model is not None
+            attempt_model = consult_model if is_consult else requested_model
             try:
-                edits, model = await self._request_code_files(task, step_index, requested_model, feedback)
+                edits, model = await self._request_code_files(task, step_index, attempt_model, feedback)
+                evidence["workspace_writes"].extend(await self._apply_workspace_edits(task_id, step_index, edits))
             except ValueError as exc:
-                feedback = f"Yanıt geçersiz: {exc}"
+                feedback = f"Yanıt veya yazma geçersiz: {exc}"
                 continue
 
-            evidence["workspace_writes"].extend(await self._apply_workspace_edits(task_id, step_index, edits))
             test = await self._run_verification_tests(task_id, step_index, runner["test_command"])
             evidence["test_runs"].append(test)
             if test["passed"]:
@@ -447,6 +473,7 @@ class AutonomousRunnerPlugin:
                     "title": step["title"],
                     "summary": f"{len(edits)} dosya yazıldı; test geçti (deneme {attempt}).",
                     "model": model,
+                    "consulted_model": consult_model if is_consult else None,
                     "files": [edit["path"] for edit in edits],
                 }
             feedback = f"Test komutu başarısız (çıkış {test['returncode']}):\n{test['output']}"
@@ -499,12 +526,14 @@ class AutonomousRunnerPlugin:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("Model boş yanıt döndürdü.")
         try:
-            data = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"JSON geçersiz: {exc}") from exc
-        if not isinstance(data, dict) or not isinstance(data.get("files"), list) or not data["files"]:
-            raise ValueError('JSON, boş olmayan bir "files" listesi içermeli.')
-        return self._validate_workspace_edits(data["files"]), response.get("model") or requested_model
+            parsed = CodeFilesResponse.model_validate_json(text)
+        except ValidationError as exc:
+            problems = "; ".join(
+                f"{'.'.join(str(part) for part in err['loc']) or 'root'}: {err['msg']}"
+                for err in exc.errors(include_url=False, include_input=False)[:5]
+            )
+            raise ValueError(f'JSON şeması geçersiz ({problems}). Yalnızca {{"files": [{{"path", "content"}}]}} kullan.') from exc
+        return self._validate_workspace_edits([file.model_dump() for file in parsed.files]), response.get("model") or requested_model
 
     async def _execute_step(
         self, task: dict[str, Any], step_index: int, requested_model: str | None
