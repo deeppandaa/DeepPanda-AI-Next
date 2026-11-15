@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, ValidationError
 
 
 class PluginPayloadError(ValueError):
@@ -53,12 +53,42 @@ class TaskApprovePayload(_StrictPayload):
     task_id: StrictStr = Field(min_length=1, max_length=200)
 
 
+class MultiAgentRunPayload(_StrictPayload):
+    approved: StrictBool = False
+    request: StrictStr = Field(min_length=1)
+    model: StrictStr | None = Field(default=None, max_length=200)
+
+
+class TaskProposeChangePayload(_StrictPayload):
+    approved: StrictBool = False
+    task_id: StrictStr = Field(min_length=1, max_length=200)
+    step_index: StrictInt = Field(ge=0)
+    path: StrictStr = Field(min_length=1, max_length=500)
+    context_paths: list[StrictStr] = Field(default_factory=list, max_length=10)
+    instruction: StrictStr = Field(default="", max_length=2_000)
+    model: StrictStr | None = Field(default=None, max_length=200)
+
+
+class OllamaPullPayload(_StrictPayload):
+    approved: StrictBool = False
+    model: StrictStr = Field(min_length=1, max_length=232)
+
+
+class OllamaEmbedPayload(_StrictPayload):
+    model: StrictStr = Field(min_length=1, max_length=200)
+    input: StrictStr | list[StrictStr] = Field(min_length=1)
+
+
 ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("autonomous_runner", "run"): RunnerRunPayload,
     ("autonomous_runner", "status"): RunnerIdPayload,
     ("autonomous_runner", "cancel"): RunnerIdPayload,
     ("tasks", "create"): TaskCreatePayload,
     ("tasks", "approve"): TaskApprovePayload,
+    ("multi_agent", "run"): MultiAgentRunPayload,
+    ("task_assistant", "propose_change"): TaskProposeChangePayload,
+    ("ollama", "pull"): OllamaPullPayload,
+    ("ollama", "embed"): OllamaEmbedPayload,
 }
 
 
