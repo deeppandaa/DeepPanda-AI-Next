@@ -73,7 +73,7 @@ READ_ONLY_ACTIONS = {
     ("system", "hardware"), ("system", "model_assets"), ("system", "readiness"),
     ("prompt_library", "local_search"), ("media", "status"), ("reports", "status"),
     ("evaluation", "suites"), ("database", "overview"), ("database", "check"),
-    ("multi_agent", "roles"), ("tasks", "draft"),
+    ("multi_agent", "roles"), ("tasks", "draft"), ("autonomous_runner", "status"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8

@@ -248,6 +248,12 @@ class AgentTests(unittest.TestCase):
         self.agent._api_action("ollama", "pull", {"model": "qwen2.5-coder:7b"}, [])
         self.api.action.assert_called_once_with("ollama", "pull", {"model": "qwen2.5-coder:7b", "approved": True})
 
+    def test_runner_status_polling_does_not_require_approval(self) -> None:
+        self.api.action.return_value = {"status": "running"}
+        self.agent._api_action("autonomous_runner", "status", {"runner_id": "r1"}, [])
+        self.approve.assert_not_called()
+        self.api.action.assert_called_once_with("autonomous_runner", "status", {"runner_id": "r1"})
+
     def test_web_memory_import_uses_only_the_chosen_file_and_requires_approval(self) -> None:
         backup = {"format": "deep-panda-memory-v1", "memories": [{"title": "Note", "content": "text"}], "approved": False}
         files = [{
