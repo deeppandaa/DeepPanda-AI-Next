@@ -213,3 +213,23 @@ class TestDeepPandaDoctor(TestCase):
         self.assertEqual(diagnostics.status, "fail")
         self.assertEqual(len(posts), 3)
         self.assertIn("SELECT", str(posts[2][1]["payload"]["sql"]))
+
+    def test_auditor_fails_when_session_delete_skips_approval(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.make_root(Path(directory))
+            plugins = [{"id": "sessions", "actions": ["delete"]}]
+
+            def post(url: str, payload: dict[str, object], _timeout: int) -> tuple[int, bytes]:
+                self.assertTrue(url.endswith("/sessions/actions/delete"))
+                self.assertNotIn("approved", payload["payload"])
+                return 200, b"{}"
+
+            doctor = DeepPandaDoctor(
+                root,
+                http_get=lambda _url, _timeout: (200, json.dumps(plugins).encode()),
+                http_post=post,
+            )
+            doctor._check_api_capabilities()
+
+        guard = next(item for item in doctor.results if item.name == "Yazma onay kapısı")
+        self.assertEqual(guard.status, "fail")

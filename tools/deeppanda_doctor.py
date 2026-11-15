@@ -370,6 +370,21 @@ class DeepPandaDoctor:
             optional=True,
         )
 
+        if "sessions" in available:
+            guard_status, _guard_body = self.http_post(
+                self.api_url + "/api/plugins/sessions/actions/delete",
+                {"payload": {"session_id": "doctor-approval-probe"}},
+                6,
+            )
+            self._record(
+                "Yazma onay kapısı",
+                guard_status == 403,
+                "Onaysız session silme 403 ile reddedildi; veri değişmedi."
+                if guard_status == 403
+                else f"Onaysız session silme 403 yerine {guard_status} döndü.",
+                optional=False,
+            )
+
         if "diagnostics" in available:
             diagnostics_status, diagnostics_body = self.http_post(
                 self.api_url + "/api/plugins/diagnostics/scan", {}, 30
