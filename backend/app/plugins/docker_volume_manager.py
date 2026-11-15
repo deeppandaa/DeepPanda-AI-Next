@@ -4,6 +4,7 @@ Handles communication between container and host via shared volumes
 """
 
 import os
+import re
 import json
 import asyncio
 from datetime import datetime
@@ -12,6 +13,15 @@ from pathlib import Path
 import logging
 
 logger = logging.getLogger(__name__)
+
+_SAFE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+
+
+def _safe_id(value: str, label: str) -> str:
+    """Return an identifier that is safe to use as a single path segment."""
+    if not isinstance(value, str) or not _SAFE_ID_PATTERN.fullmatch(value):
+        raise ValueError(f"Invalid {label}: {value!r}")
+    return value
 
 
 class DockerVolumeManager:
@@ -42,7 +52,7 @@ class DockerVolumeManager:
 
     async def save_task_state(self, task_id: str, task_data: Dict[str, Any]):
         """Save task state to volume"""
-        task_dir = self.tasks_dir / task_id
+        task_dir = self.tasks_dir / _safe_id(task_id, "task_id")
         task_dir.mkdir(parents=True, exist_ok=True)
 
         state_file = task_dir / "task.json"
@@ -62,7 +72,7 @@ class DockerVolumeManager:
 
     async def load_task_state(self, task_id: str) -> Optional[Dict[str, Any]]:
         """Load task state from volume"""
-        state_file = self.tasks_dir / task_id / "task.json"
+        state_file = self.tasks_dir / _safe_id(task_id, "task_id") / "task.json"
 
         if not state_file.exists():
             logger.warning(f"Task state file not found: {state_file}")
@@ -82,6 +92,8 @@ class DockerVolumeManager:
         result_dir = self.results_dir
         result_dir.mkdir(parents=True, exist_ok=True)
 
+        _safe_id(task_id, "task_id")
+        step_id = _safe_id(step_id, "step_id")
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         result_file = result_dir / f"{step_id}_{timestamp}.json"
 
@@ -102,6 +114,7 @@ class DockerVolumeManager:
 
     async def write_log(self, task_id: str, message: str):
         """Write to task log file"""
+        task_id = _safe_id(task_id, "task_id")
         log_file = self.logs_dir / f"{task_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 
         try:
@@ -117,6 +130,8 @@ class DockerVolumeManager:
         """Write approval request to volume for UI to pick up"""
         self.approvals_dir.mkdir(parents=True, exist_ok=True)
 
+        _safe_id(task_id, "task_id")
+        step_id = _safe_id(step_id, "step_id")
         request_file = self.approvals_dir / f"{step_id}_request.json"
         request_data = {
             "task_id": task_id,
@@ -136,7 +151,7 @@ class DockerVolumeManager:
 
     async def check_approval_decision(self, step_id: str) -> Optional[bool]:
         """Check if approval decision has been made"""
-        decision_file = self.approvals_dir / f"{step_id}_decision.json"
+        decision_file = self.approvals_dir / f"{_safe_id(step_id, 'step_id')}_decision.json"
 
         if not decision_file.exists():
             return None
