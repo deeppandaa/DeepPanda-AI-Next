@@ -16,3 +16,4 @@ graphify-out/
 .tools/
 dist/
 tools/node_modules/
+agent_sandbox/

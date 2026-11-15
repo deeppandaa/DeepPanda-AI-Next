@@ -348,6 +348,8 @@ except AutonomousRunnerProviderError:
 
 **Otomatik kod yazımı (`auto_code`)**: `"auto_code": true` ve `test_command` ile çalıştırıldığında yerel model (varsayılan `qwen2.5-coder:7b`, `ollama.chat` ile doğrudan, JSON modunda, en fazla 4096 çıktı tokenı) her adım için `{"files": [{"path": "agent_sandbox/...", "content": "..."}]}` JSON'u üretir. Çıktı token sınırında kesilirse yanıt geçersiz sayılır ve tekrar denenir. Dosyalar aynı sandbox kurallarıyla yazılır, ardından `test_command` çalışır. Test geçmezse test çıktısı modele geri verilir ve en fazla 3 deneme yapılır. Üç denemede de geçmezse runner `failed` olur. `auto_code` ile `workspace_edits` birlikte kullanılamaz. Model çıktısı JSON değilse o deneme tekrarlanır. Yerel 7B modeller JSON biçimini her zaman tutturamayabilir; bu yüzden doğrulama kapısı zorunludur.
 
+**Güvenlik sınırı ve kalan risk**: Dosya yazımı yalnızca `agent_sandbox/` altında yapılır (mutlak yol, `..`, sembolik bağlantı ve `.env` reddedilir). `test_command` ise onaylı bir komuttur ve model yazımı kodu API konteynerinde çalıştırır. Bu komutların ortamı API anahtarlarını içermez (yalnızca PATH/TEMP gibi temel değişkenler aktarılır), ancak ağ ve dosya sistemi yalnızca çalışma alanıyla sınırlandırılmaz. Bu nedenle `test_command` için yalnızca güvendiğiniz komutları onaylayın.
+
 **Manuel mod sınırı**: `workspace_edits` ile içerik istekte açıkça verilir; model yalnızca adım özetlerini üretir. Qt formunda şu an yalnızca çalıştırma ve izleme var; dosya düzenleme ve otomatik kod yazımı web arayüzünden yapılır.
 
 **Response:**

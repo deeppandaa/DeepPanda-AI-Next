@@ -123,9 +123,13 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
         {"title": "Görevi doğrula", "plugin": "tasks", "action": "verify", "fields": [
             {"name": "task_id", "label": "Görev ID", "required": True}]},
         {"title": "Görevi otonom çalıştır", "plugin": "autonomous_runner", "action": "run",
-         "approval": "Görev onaylı adımları otomatik olarak MultiAgent ile çalıştırılsın mı?", "fields": [
+         "approval": "Görev otonom çalıştırılsın mı? Dosyalar yalnızca agent_sandbox içine yazılır.", "fields": [
             {"name": "task_id", "label": "Görev ID", "required": True},
-            {"name": "model", "label": "Model (boş = otomatik)"}]},
+            {"name": "model", "label": "Model (boş = otomatik)"},
+            {"name": "auto_code", "label": "Otomatik kod yazımı (model dosyaları yazar, testler geçene kadar en fazla 3 deneme)",
+             "type": "checkbox"},
+            {"name": "test_command", "label": "Test komutu (JSON dizi, örn. [\"python\", \"-m\", \"pytest\"])",
+             "type": "json", "placeholder": "[\"python\", \"-m\", \"py_compile\", \"agent_sandbox/hello.py\"]"}]},
         {"title": "Otonom çalıştırma durumu", "plugin": "autonomous_runner", "action": "status", "fields": [
             {"name": "runner_id", "label": "Çalıştırma ID", "required": True}]},
         {"title": "Çalıştırmayı iptal et", "plugin": "autonomous_runner", "action": "cancel", "approval": "Otonom çalıştırma iptal edilsin mi?",

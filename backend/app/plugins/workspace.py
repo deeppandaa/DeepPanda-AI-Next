@@ -31,6 +31,19 @@ def _is_private_environment_file(name: str) -> bool:
     return lowered.endswith(".env") or (lowered.startswith(".env.") and lowered != ".env.example")
 
 
+# Commands run model-written code, so they must not inherit provider API keys from the service environment.
+_COMMAND_ENV_KEYS = (
+    "PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+    "TEMP", "TMP", "TMPDIR", "HOME", "USERPROFILE", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONPATH",
+)
+
+
+def _command_environment() -> dict[str, str]:
+    environment = {key: os.environ[key] for key in _COMMAND_ENV_KEYS if key in os.environ}
+    environment["PYTHONUTF8"] = "1"
+    return environment
+
+
 class WorkspacePlugin:
     manifest = PluginManifest(
         plugin_id="workspace",
@@ -281,6 +294,7 @@ class WorkspacePlugin:
             timeout=timeout,
             shell=False,
             check=False,
+            env=_command_environment(),
         )
         return {
             "passed": result.returncode == 0,

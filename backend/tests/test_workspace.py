@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 from app.main import create_app
@@ -202,6 +203,22 @@ class WorkspacePluginTests(unittest.TestCase):
 
         self.assertTrue(result["passed"])
         self.assertIn("workspace-ok", result["stdout"])
+
+    def test_commands_do_not_inherit_service_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "workspace"
+            root.mkdir()
+            plugin = WorkspacePlugin(root, Path(directory) / "backups")
+            probe = "import os; print(os.environ.get('DEEPPANDA_TEST_API_KEY', 'missing'), 'PATH' in os.environ)"
+
+            with patch.dict(os.environ, {"DEEPPANDA_TEST_API_KEY": "secret-value"}):
+                result = asyncio.run(plugin.invoke("run", {
+                    "approved": True,
+                    "command": ["python", "-c", probe],
+                }))
+
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["stdout"].split(), ["missing", "True"])
 
 
 if __name__ == "__main__":
