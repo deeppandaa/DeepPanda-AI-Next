@@ -23,7 +23,7 @@ class PluginGatewayTests(unittest.TestCase):
         plugin_actions = {plugin["id"]: plugin["actions"] for plugin in gateway.list_plugins()}
 
         self.assertEqual(set(plugin_actions), {
-            "analysis", "assets", "binary_analysis", "browser", "byox", "chat_attachments", "cloud_providers", "codegraph",
+            "analysis", "assets", "autonomous_runner", "binary_analysis", "browser", "byox", "chat_attachments", "cloud_providers", "codegraph",
             "database", "diagnostics", "documents", "evaluation", "freellmapi", "graphify", "instagram",
             "intent_router", "jobs", "knowledge", "legacy_history", "licensing", "mcp", "media", "memory",
             "multi_agent", "ocr", "ollama", "openjarvis", "prompt_library", "reports", "repo_watch", "research", "sessions",
