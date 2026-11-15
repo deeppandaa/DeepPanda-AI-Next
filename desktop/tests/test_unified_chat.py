@@ -528,6 +528,43 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertIn("not found", result["result"]["error"])
 
+    def test_schema_validation_error_is_fed_back_to_the_planner_for_self_correction(self) -> None:
+        self.api.plan_tool.side_effect = [
+            {"tool": "api:workspace", "arguments": {}, "reason": "files"},
+            {"tool": "workspace.read", "arguments": {"path": "missing.py"}, "reason": "requested"},
+            {"tool": "api:workspace", "arguments": {}, "reason": "files"},
+            {"tool": "workspace.read", "arguments": {"path": "README.md"}, "reason": "corrected"},
+            {"tool": None, "arguments": {}, "reason": "done"},
+        ]
+        self.api.action.side_effect = [ApiError(422, "path: field required"), {"content": "fixed evidence"}]
+        self.run_agent()
+        self.assertEqual(self.api.action.call_count, 2)
+        correction_prompt = self.api.plan_tool.call_args_list[3].args[0]
+        self.assertIn("şema doğrulamasından geçmedi: path: field required", correction_prompt)
+        result = self.api.stream_chat.call_args.args[0]["tool_results"][0]
+        self.assertEqual(result["status"], "completed")
+
+    def test_third_schema_correction_attempt_uses_a_consult_model(self) -> None:
+        self.api.plan_tool.side_effect = [
+            {"tool": "api:workspace", "arguments": {}, "reason": "files"},
+            {"tool": "workspace.read", "arguments": {"path": "missing.py"}, "reason": "try 1"},
+            {"tool": "api:workspace", "arguments": {}, "reason": "files"},
+            {"tool": "workspace.read", "arguments": {"path": "other.py"}, "reason": "try 2"},
+            {"tool": "api:workspace", "arguments": {}, "reason": "files"},
+            {"tool": "workspace.read", "arguments": {"path": "README.md"}, "reason": "try 3"},
+            {"tool": None, "arguments": {}, "reason": "done"},
+        ]
+        self.api.action.side_effect = [ApiError(422, "bad"), ApiError(422, "bad"), {"content": "ok"}]
+        with patch.dict("os.environ", {"AUTONOMOUS_CONSULT_MODELS": "qwen2.5-coder:7b, gemma:7b"}):
+            self.agent.run(
+                message="read a file", model="qwen2.5-coder:7b", workflow="standard", session_id="existing",
+                paths=[], mode="agent", tool_results=[], context_cloud_approved=False,
+            )
+        self.assertEqual(self.api.action.call_count, 3)
+        planner_models = [call.args[3] for call in self.api.plan_tool.call_args_list]
+        self.assertEqual(planner_models[3], "qwen2.5-coder:7b")
+        self.assertEqual(planner_models[5], "gemma:7b")
+
     def test_mcp_steps_share_one_session_and_close_it_in_the_owning_task(self) -> None:
         self.mock_servers.return_value = {"thinking": {"command": sys.executable}}
         self.approve.return_value = True
