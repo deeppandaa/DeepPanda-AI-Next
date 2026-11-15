@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import json
 import re
+import time
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -78,6 +79,9 @@ READ_ONLY_ACTIONS = {
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8
 MAX_VALIDATION_RETRIES = 2
+RUNNER_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
+RUNNER_POLL_SECONDS = 2.0
+RUNNER_TIMEOUT_SECONDS = 1800.0
 READ_ONLY_ACTIONS.update(("windows_host", action) for action in HOST_READ_ONLY - HOST_PRIVATE_READS)
 
 @dataclass(frozen=True)
@@ -1135,7 +1139,7 @@ class ChatAgent:
             payload["approved"] = True
         check_cancelled(self.cancelled)
         try:
-            return self.api.action(plugin, action, payload)
+            result = self.api.action(plugin, action, payload)
         except ApiError as exc:
             if not exc.needs_approval or payload.get("approved"):
                 raise
@@ -1143,7 +1147,24 @@ class ChatAgent:
                 raise ApiError(403, "Araç çağrısı onaylanmadı.") from exc
             payload["approved"] = True
             check_cancelled(self.cancelled)
-            return self.api.action(plugin, action, payload)
+            result = self.api.action(plugin, action, payload)
+        if (plugin, action) == ("autonomous_runner", "run") and isinstance(result, dict) and result.get("runner_id"):
+            return self._follow_runner(str(result["runner_id"]))
+        return result
+
+    def _follow_runner(self, runner_id: str) -> dict[str, Any]:
+        deadline = time.monotonic() + RUNNER_TIMEOUT_SECONDS
+        while True:
+            check_cancelled(self.cancelled)
+            snapshot = self.api.action("autonomous_runner", "status", {"runner_id": runner_id})
+            if not isinstance(snapshot, dict):
+                raise ValueError("Otonom çalıştırma durumu geçerli döndürmedi.")
+            if snapshot.get("status") in RUNNER_TERMINAL_STATUSES:
+                return snapshot
+            if time.monotonic() >= deadline:
+                return {**snapshot, "note": "Zaman aşımı: çalıştırma hâlâ sürüyor; durumu sonra sorgulayabilirsiniz."}
+            self.progress(f"Otonom çalıştırma sürüyor: {snapshot.get('status')}", status="running")
+            self.cancelled.wait(RUNNER_POLL_SECONDS)
 
     def _prepare_server(self, entry: dict[str, Any]) -> dict[str, Any]:
         prepared = prepare_server(entry, self.settings.project_dir)

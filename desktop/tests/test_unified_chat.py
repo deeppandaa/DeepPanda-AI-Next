@@ -248,6 +248,19 @@ class AgentTests(unittest.TestCase):
         self.agent._api_action("ollama", "pull", {"model": "qwen2.5-coder:7b"}, [])
         self.api.action.assert_called_once_with("ollama", "pull", {"model": "qwen2.5-coder:7b", "approved": True})
 
+    def test_chat_run_follows_autonomous_runner_until_terminal_status(self) -> None:
+        self.approve.return_value = True
+        self.api.action.side_effect = [
+            {"runner_id": "r1", "status": "queued"},
+            {"runner_id": "r1", "status": "running"},
+            {"runner_id": "r1", "status": "completed"},
+        ]
+        with patch("desktop.chat_agent.RUNNER_POLL_SECONDS", 0):
+            result = self.agent._api_action("autonomous_runner", "run", {"task_id": "t1"}, [])
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(self.api.action.call_args_list[-1].args, ("autonomous_runner", "status", {"runner_id": "r1"}))
+        self.assertEqual(self.api.action.call_count, 3)
+
     def test_runner_status_polling_does_not_require_approval(self) -> None:
         self.api.action.return_value = {"status": "running"}
         self.agent._api_action("autonomous_runner", "status", {"runner_id": "r1"}, [])
