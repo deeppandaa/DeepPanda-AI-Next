@@ -126,6 +126,8 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
          "approval": "Görev otonom çalıştırılsın mı? Dosyalar yalnızca agent_sandbox içine yazılır.", "fields": [
             {"name": "task_id", "label": "Görev ID", "required": True},
             {"name": "model", "label": "Model (boş = otomatik)"},
+            {"name": "workspace_edits", "label": "Elle düzenlemeler (JSON dizi; otomatik kod yazımı kapalıyken kullanılır)",
+             "type": "json", "placeholder": "[{\"path\": \"agent_sandbox/example.py\", \"content\": \"...\"}]"},
             {"name": "auto_code", "label": "Otomatik kod yazımı (model dosyaları yazar, testler geçene kadar en fazla 3 deneme)",
              "type": "checkbox"},
             {"name": "test_command", "label": "Davranış testi komutu (JSON dizi; yalnızca sözdizimi kontrolü yetmez, örn. [\"python\", \"-m\", \"pytest\"])",
