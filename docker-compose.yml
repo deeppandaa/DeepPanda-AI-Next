@@ -21,7 +21,7 @@ services:
       - "127.0.0.1:${OLLAMA_HOST_PORT:-11435}:11434"
 
   freellmapi:
-    image: ghcr.io/tashfeenahmed/freellmapi:v0.16.16
+    image: ghcr.io/tashfeenahmed/freellmapi:v0.16.30
     restart: unless-stopped
     env_file:
       - path: .freellmapi.env
@@ -50,7 +50,14 @@ services:
     image: deeppanda-ai-next-api:latest
     build:
       context: ./backend
+    user: "10001:10001"
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,uid=10001,gid=10001,mode=1777
     env_file:
       - path: .ai-next-cloud.env
         required: false
@@ -67,7 +74,7 @@ services:
       YANDEX_FOLDER_ID: ${YANDEX_FOLDER_ID:-}
       YANDEX_SEARCH_TYPE: ${YANDEX_SEARCH_TYPE:-SEARCH_TYPE_TR}
       DIAGNOSTICS_ROOT: /workspace
-      AI_DATA_DIR: /data
+      AI_DATA_DIR: ${AI_DATA_DIR:-/data}
       REDIS_URL: redis://redis:6379/0
       DB_MANAGER_URL: http://127.0.0.1:${DB_MANAGER_HOST_PORT:-8789}
       MCP_SERVERS_CONFIG: /workspace/mcp-servers.json
@@ -91,6 +98,7 @@ services:
     volumes:
       - ./:/workspace
       - ai_data:/data
+      - docker_data:/docker_data
       - ./models:/models:ro
       - ./runtimes:/runtimes:ro
     ports:
@@ -112,6 +120,14 @@ services:
       context: ./frontend
     profiles: ["web"]
     restart: unless-stopped
+    user: "101:101"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m,uid=101,gid=101,mode=1777
     depends_on:
       api:
         condition: service_healthy
@@ -124,11 +140,23 @@ services:
     image: ghcr.io/coleifer/sqlite-web:latest
     profiles: ["manager"]
     restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m,uid=10001,gid=10001,mode=1777
+    networks: [db-manager-isolated]
     environment:
       DB_MANAGER_MODE: ${DB_MANAGER_MODE:-readonly}
       SQLITE_WEB_PASSWORD: ${SQLITE_WEB_PASSWORD:-}
+      HOME: /tmp
     volumes:
-      - ai_data:/data
+      - type: volume
+        source: ai_data
+        target: /data
+        read_only: ${DB_MANAGER_DATA_READ_ONLY:-true}
     ports:
       - "127.0.0.1:${DB_MANAGER_HOST_PORT:-8789}:8080"
     entrypoint: ["/bin/sh", "-c"]
@@ -145,3 +173,13 @@ volumes:
   ollama_data:
   freellmapi_data:
   ai_data:
+  docker_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${DOCKER_DATA_HOST_PATH:-F:/DeepPanda-Docker-Data/main}
+
+networks:
+  db-manager-isolated:
+    internal: true
