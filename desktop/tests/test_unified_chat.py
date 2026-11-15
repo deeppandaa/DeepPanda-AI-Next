@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QListWidgetItem
 from desktop.api import ApiClient, ApiError
 from desktop.app import MainWindow
 from desktop.chat_agent import (
+    READ_ONLY_ACTIONS,
     ChatAgent,
     api_tool_definitions,
     compact_result,
@@ -239,6 +240,33 @@ class AgentTests(unittest.TestCase):
     def test_internal_actions_without_schemas_are_not_offered(self) -> None:
         definitions = api_tool_definitions({"id": "jobs", "actions": ["complete", "claim", "get"]})
         self.assertEqual([tool["name"] for tool in definitions], ["jobs.get"])
+
+    def test_user_facing_session_and_memory_actions_are_offered_with_safe_classification(self) -> None:
+        definitions = {tool["name"]: tool for tool in api_tool_definitions({
+            "id": "sessions", "actions": ["list", "messages", "context", "create", "delete"],
+        }) + api_tool_definitions({"id": "memory", "actions": ["propose", "legacy_list", "legacy_get", "import"]})}
+        self.assertEqual(set(definitions), {
+            "sessions.list", "sessions.messages", "sessions.context", "sessions.create",
+            "memory.propose", "memory.legacy_list", "memory.legacy_get", "memory.import",
+        })
+        self.assertIn(("sessions", "list"), READ_ONLY_ACTIONS)
+        self.assertIn(("memory", "legacy_get"), READ_ONLY_ACTIONS)
+        self.assertNotIn(("sessions", "create"), READ_ONLY_ACTIONS)
+        self.assertNotIn(("memory", "propose"), READ_ONLY_ACTIONS)
+        digest_schema = definitions["memory.legacy_get"]["parameters"]
+        self.assertTrue(Draft202012Validator(digest_schema).is_valid({"source_digest": "a" * 64, "legacy_id": 3}))
+        self.assertFalse(Draft202012Validator(digest_schema).is_valid({"source_digest": "A" * 64, "legacy_id": 3}))
+        self.assertFalse(Draft202012Validator(definitions["memory.propose"]["parameters"]).is_valid({"title": "x"}))
+
+    def test_resume_jobs_require_a_job_id_and_approval(self) -> None:
+        for plugin in ("research", "media", "evaluation"):
+            with self.subTest(plugin=plugin):
+                definitions = api_tool_definitions({"id": plugin, "actions": ["resume_job"]})
+                self.assertEqual([tool["name"] for tool in definitions], [f"{plugin}.resume_job"])
+                schema = definitions[0]["parameters"]
+                self.assertTrue(Draft202012Validator(schema).is_valid({"job_id": "a" * 32}))
+                self.assertFalse(Draft202012Validator(schema).is_valid({}))
+                self.assertNotIn((plugin, "resume_job"), READ_ONLY_ACTIONS)
 
     def test_explicit_model_download_requires_approval(self) -> None:
         with self.assertRaisesRegex(ApiError, "onaylanmadı"):

@@ -331,6 +331,38 @@ PAGE_TOOL_SPECS: list[dict[str, Any]] = [
     {"plugin": "reports", "action": "status", "title": "Rapor araçlarının durumu", "fields": []},
     {"plugin": "evaluation", "action": "suites", "title": "Ölçüm ve test paketleri", "fields": []},
     {"plugin": "multi_agent", "action": "roles", "title": "Çoklu ajan rolleri", "fields": []},
+    {"plugin": "sessions", "action": "list", "title": "Sohbet oturumlarını listele", "fields": [
+        {"name": "limit", "label": "Sınır", "type": "number", "min": 1, "max": 100}]},
+    {"plugin": "sessions", "action": "messages", "title": "Sohbet oturumunun mesajları", "fields": [
+        {"name": "session_id", "label": "Oturum kimliği", "required": True, "maxLength": 80},
+        {"name": "limit", "label": "Sınır", "type": "number", "min": 1, "max": 200}]},
+    {"plugin": "sessions", "action": "context", "title": "Sohbet oturumunun son bağlamı", "fields": [
+        {"name": "session_id", "label": "Oturum kimliği", "required": True, "maxLength": 80},
+        {"name": "limit", "label": "Sınır", "type": "number", "min": 1, "max": 40}]},
+    {"plugin": "sessions", "action": "create", "title": "Yeni sohbet oturumu oluştur", "fields": [
+        {"name": "title", "label": "Başlık", "maxLength": 200}]},
+    {"plugin": "memory", "action": "propose", "title": "Hafıza önerisi oluştur (onay gerekir)", "fields": [
+        {"name": "content", "label": "Hafıza içeriği", "type": "textarea", "required": True, "maxLength": 10_000},
+        {"name": "title", "label": "Başlık", "maxLength": 200},
+        {"name": "project", "label": "Proje", "maxLength": 200},
+        {"name": "category", "label": "Kategori", "maxLength": 80},
+        {"name": "source", "label": "Kaynak", "maxLength": 200},
+        {"name": "reason", "label": "Gerekçe", "maxLength": 500}]},
+    {"plugin": "memory", "action": "legacy_list", "title": "Eski hafıza kayıtlarında ara ve listele", "fields": [
+        {"name": "query", "label": "Arama metni", "maxLength": 200},
+        {"name": "offset", "label": "Başlangıç", "type": "number", "min": 0}]},
+    {"plugin": "memory", "action": "legacy_get", "title": "Eski hafıza kaydının ayrıntısı", "fields": [
+        {"name": "source_digest", "label": "Kaynak özeti", "required": True, "pattern": "[a-f0-9]{64}"},
+        {"name": "legacy_id", "label": "Kayıt numarası", "type": "number", "required": True}]},
+    *[
+        {"plugin": plugin, "action": "resume_job", "title": title, "fields": [
+            {"name": "job_id", "label": "İş kimliği", "required": True, "maxLength": 32}]}
+        for plugin, title in (
+            ("research", "Yarım kalan araştırma işini sürdür (onay gerekir)"),
+            ("media", "Yarım kalan medya işini sürdür (onay gerekir)"),
+            ("evaluation", "Yarım kalan değerlendirme işini sürdür (onay gerekir)"),
+        )
+    ],
 ]
 
 
