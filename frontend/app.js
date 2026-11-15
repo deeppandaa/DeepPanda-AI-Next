@@ -1284,6 +1284,91 @@ async function loadTaskDetails(taskId) {
   }
 }
 
+let runnerPollTimer = null;
+
+async function callAutonomousRunner(action, payload = {}) {
+  const response = await fetch(`/api/plugins/autonomous_runner/actions/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ payload }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.detail || 'Otonom çalıştırma isteği tamamlanamadı.');
+  return result;
+}
+
+function createRunnerPanel(task) {
+  const section = document.createElement('section');
+  section.className = 'task-runner';
+  const title = document.createElement('strong');
+  title.textContent = 'Otonom çalıştırma (sandbox)';
+  const editsInput = document.createElement('textarea');
+  editsInput.rows = 3;
+  editsInput.placeholder = '[{"path": "agent_sandbox/hello.py", "content": "print(\'merhaba\')\\n"}]';
+  const testInput = document.createElement('input');
+  testInput.type = 'text';
+  testInput.value = '["python", "-m", "py_compile", "agent_sandbox/hello.py"]';
+  testInput.setAttribute('aria-label', 'Test komutu (JSON dizi)');
+  const runButton = document.createElement('button');
+  runButton.className = 'task-step-action';
+  runButton.type = 'button';
+  runButton.textContent = 'Onayla ve otonom çalıştır';
+  const runnerStatus = document.createElement('div');
+  runnerStatus.className = 'task-runner-status';
+  runnerStatus.setAttribute('role', 'status');
+  section.append(title, editsInput, testInput, runButton, runnerStatus);
+
+  const stopPolling = () => {
+    clearInterval(runnerPollTimer);
+    runnerPollTimer = null;
+    runButton.disabled = false;
+  };
+
+  const pollRunner = (runnerId) => {
+    stopPolling();
+    runButton.disabled = true;
+    runnerPollTimer = setInterval(async () => {
+      try {
+        const snapshot = await callAutonomousRunner('status', { runner_id: runnerId });
+        const error = snapshot.error ? ` · ${snapshot.error}` : '';
+        runnerStatus.textContent = `${snapshot.status} · adım ${snapshot.current_step}/${snapshot.total_steps} · %${snapshot.progress}${error}`;
+        if (['completed', 'failed', 'cancelled'].includes(snapshot.status)) stopPolling();
+      } catch (error) {
+        runnerStatus.textContent = error.message;
+        stopPolling();
+      }
+    }, 1000);
+  };
+
+  runButton.addEventListener('click', async () => {
+    let edits;
+    let testCommand = null;
+    try {
+      edits = editsInput.value.trim() ? JSON.parse(editsInput.value) : [];
+      if (edits.length) testCommand = JSON.parse(testInput.value);
+    } catch {
+      runnerStatus.textContent = 'Düzenleme veya test komutu JSON biçiminde değil.';
+      return;
+    }
+    if (!window.confirm('Otonom çalıştırma sandbox içine dosya yazıp testleri çalıştıracak. Onaylıyor musun?')) return;
+    runButton.disabled = true;
+    runnerStatus.textContent = 'Başlatılıyor...';
+    try {
+      const run = await callAutonomousRunner('run', {
+        task_id: task.task_id,
+        approved: true,
+        workspace_edits: edits,
+        test_command: testCommand,
+      });
+      pollRunner(run.runner_id);
+    } catch (error) {
+      runnerStatus.textContent = error.message;
+      runButton.disabled = false;
+    }
+  });
+  return section;
+}
+
 function renderTaskDetails(task) {
   taskDetail.replaceChildren();
   const heading = document.createElement('div');
@@ -1333,6 +1418,7 @@ function renderTaskDetails(task) {
   });
   verification.append(verifyButton, verificationResult);
   taskDetail.append(verification);
+  taskDetail.append(createRunnerPanel(task));
 
   if (task.status === 'plan_only') {
     const approveButton = document.createElement('button');

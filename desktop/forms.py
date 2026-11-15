@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from desktop.autonomous_runner_widget import AutonomousRunnerWidget
 from desktop.context import AppContext, error_text
 from desktop.tasks import run_background
 from desktop.widgets import ResultView, StatusLabel
@@ -121,6 +122,14 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "evidence", "label": "Kanıt / not", "type": "textarea"}]},
         {"title": "Görevi doğrula", "plugin": "tasks", "action": "verify", "fields": [
             {"name": "task_id", "label": "Görev ID", "required": True}]},
+        {"title": "Görevi otonom çalıştır", "plugin": "autonomous_runner", "action": "run",
+         "approval": "Görev onaylı adımları otomatik olarak MultiAgent ile çalıştırılsın mı?", "fields": [
+            {"name": "task_id", "label": "Görev ID", "required": True},
+            {"name": "model", "label": "Model (boş = otomatik)"}]},
+        {"title": "Otonom çalıştırma durumu", "plugin": "autonomous_runner", "action": "status", "fields": [
+            {"name": "runner_id", "label": "Çalıştırma ID", "required": True}]},
+        {"title": "Çalıştırmayı iptal et", "plugin": "autonomous_runner", "action": "cancel", "approval": "Otonom çalıştırma iptal edilsin mi?",
+         "fields": [{"name": "runner_id", "label": "Çalıştırma ID", "required": True}]},
         {"title": "Adım için değişiklik öner (Qwen)", "plugin": "task_assistant", "action": "propose_change",
          "approval": "Yerel model bu adım için dosya değişikliği önersin mi? (dosyaya yazılmaz)", "fields": [
             {"name": "task_id", "label": "Görev ID", "required": True},
@@ -368,6 +377,7 @@ class FormWidget(QWidget):
         layout.addWidget(self.status)
         self.result = ResultView(ctx)
         layout.addWidget(self.result, 1)
+        self.runner_monitor: AutonomousRunnerWidget | None = None
 
     @staticmethod
     def _caption(field: dict[str, Any]) -> str:
@@ -528,6 +538,8 @@ class FormWidget(QWidget):
 
     def _done(self, result: Any) -> None:
         self.run_button.setEnabled(True)
+        if self.spec["plugin"] == "autonomous_runner" and self.spec["action"] == "run" and isinstance(result, dict) and result.get("runner_id"):
+            self._mount_runner_monitor(str(result["runner_id"]))
         message = "Tamamlandı."
         kind = "ok"
         if isinstance(result, dict):
@@ -541,6 +553,13 @@ class FormWidget(QWidget):
         self.status.set(message, kind)
         self.result.show_result(result)
         self.result_ready.emit(self.spec["plugin"], self.spec["action"], result)
+
+    def _mount_runner_monitor(self, runner_id: str) -> None:
+        if self.runner_monitor is not None:
+            self.runner_monitor.stop_polling()
+        self.runner_monitor = AutonomousRunnerWidget(self.ctx.api, runner_id)
+        layout = self.layout()
+        layout.insertWidget(layout.indexOf(self.status), self.runner_monitor)
 
     def _failed(self, error: Exception) -> None:
         self.run_button.setEnabled(True)

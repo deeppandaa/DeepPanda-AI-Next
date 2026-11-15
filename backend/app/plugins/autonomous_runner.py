@@ -23,6 +23,9 @@ class AutonomousRunnerProviderError(Exception):
 
 
 TERMINAL_STATUSES = frozenset({"completed", "cancelled", "failed"})
+SANDBOX_PREFIX = "agent_sandbox/"
+MAX_WORKSPACE_EDITS = 10
+MAX_EDIT_CHARS = 20_000
 
 
 class AutonomousRunnerPlugin:
@@ -128,6 +131,11 @@ class AutonomousRunnerPlugin:
         ):
             raise ValueError("model must name an installed local Ollama model or be null.")
 
+        workspace_edits = self._validate_workspace_edits(payload.get("workspace_edits"))
+        test_command = self._validate_test_command(payload.get("test_command"))
+        if workspace_edits and test_command is None:
+            raise ValueError("workspace_edits requires a test_command so the change is verified before completion.")
+
         try:
             task_data = self.tasks_plugin._get({"task_id": task_id})
             task = task_data["task"]
@@ -152,6 +160,8 @@ class AutonomousRunnerPlugin:
             "error": None,
             "runner_id": runner_id,
             "created_at": str(Path(self._state_dir).stat().st_mtime),
+            "workspace_edits": workspace_edits,
+            "test_command": test_command,
         }
         
         # Persist runner state to disk
@@ -166,6 +176,42 @@ class AutonomousRunnerPlugin:
             "progress": 0,
             "message": "Otonom çalıştırma kuyruğa alındı. Status sorgusuyla ilerlemeyi izle.",
         }
+
+    @staticmethod
+    def _validate_workspace_edits(value: Any) -> list[dict[str, str]]:
+        if value is None:
+            return []
+        if not isinstance(value, list) or len(value) > MAX_WORKSPACE_EDITS:
+            raise ValueError(f"workspace_edits must be a list of at most {MAX_WORKSPACE_EDITS} edits.")
+        edits = []
+        for edit in value:
+            if not isinstance(edit, dict):
+                raise ValueError("Each workspace edit must be an object with path and content.")
+            path = edit.get("path")
+            content = edit.get("content")
+            if (
+                not isinstance(path, str)
+                or not path.startswith(SANDBOX_PREFIX)
+                or "\\" in path
+                or ".." in path.split("/")
+            ):
+                raise ValueError(f"Workspace edit paths must be relative and inside {SANDBOX_PREFIX}.")
+            if not isinstance(content, str) or len(content) > MAX_EDIT_CHARS:
+                raise ValueError(f"Workspace edit content must be a string up to {MAX_EDIT_CHARS} characters.")
+            edits.append({"path": path, "content": content})
+        return edits
+
+    @staticmethod
+    def _validate_test_command(value: Any) -> list[str] | None:
+        if value is None:
+            return None
+        if (
+            not isinstance(value, list)
+            or not 1 <= len(value) <= 20
+            or any(not isinstance(part, str) or not part.strip() or len(part) > 500 for part in value)
+        ):
+            raise ValueError("test_command must be a list of 1 to 20 non-empty strings.")
+        return list(value)
 
     async def _run_background(self, runner_id: str, task_id: str, requested_model: str | None) -> None:
         """Run a queued runner and record any failure on it, since nobody awaits this task."""
@@ -202,6 +248,7 @@ class AutonomousRunnerPlugin:
 
             runner["current_step"] = step_index
             runner["progress"] = int((step_index / len(steps)) * 100)
+            evidence: dict[str, list[Any]] = {"workspace_writes": [], "test_runs": []}
 
             try:
                 self.tasks_plugin._update_step(
@@ -219,11 +266,22 @@ class AutonomousRunnerPlugin:
                 self._persist_runner(runner_id)
                 raise AutonomousRunnerProviderError(runner["error"]) from exc
 
+            if step_index == 0 and runner.get("workspace_edits"):
+                evidence["workspace_writes"] = await self._apply_workspace_edits(
+                    task_id, step_index, runner["workspace_edits"]
+                )
+
             step_result = await self._execute_step(task, step_index, requested_model)
 
             if runner["status"] == "cancelled":
                 self._persist_runner(runner_id)
                 return {"runner_id": runner_id, "task_id": task_id, "status": "cancelled"}
+
+            if step_index == len(steps) - 1 and runner.get("test_command"):
+                evidence["test_runs"].append(
+                    await self._run_verification_tests(task_id, step_index, runner["test_command"])
+                )
+            step_result.update(evidence)
 
             try:
                 self.tasks_plugin._update_step(
@@ -252,6 +310,18 @@ class AutonomousRunnerPlugin:
             self._persist_runner(runner_id)
             raise AutonomousRunnerProviderError(runner["error"]) from exc
 
+        if not verification["verified"]:
+            runner["error"] = "Doğrulama kapısı geçilemedi: " + "; ".join(verification["reasons"])
+            runner["status"] = "failed"
+            self._persist_runner(runner_id)
+            return {
+                "runner_id": runner_id,
+                "task_id": task_id,
+                "status": "failed",
+                "error": runner["error"],
+                "results": runner["results"],
+            }
+
         runner["progress"] = 100
         runner["status"] = "completed"
         self._persist_runner(runner_id)
@@ -260,9 +330,67 @@ class AutonomousRunnerPlugin:
             "task_id": task_id,
             "status": "completed",
             "steps_executed": len(steps),
-            "verified": verification["verified"],
+            "verified": True,
             "results": runner["results"],
         }
+
+    async def _apply_workspace_edits(
+        self, task_id: str, step_index: int, edits: list[dict[str, str]]
+    ) -> list[dict[str, Any]]:
+        """Preview, approve and record each sandboxed edit so verification can see it."""
+        writes = []
+        for edit in edits:
+            try:
+                preview = await self.gateway.invoke(
+                    "workspace", "preview_write", {"path": edit["path"], "content": edit["content"]}
+                )
+                written = await self.gateway.invoke(
+                    "workspace",
+                    "write",
+                    {
+                        "path": edit["path"],
+                        "content": edit["content"],
+                        "expected_sha256": preview["expected_sha256"],
+                        "approved": True,
+                    },
+                )
+                self.tasks_plugin._record_workspace_write(
+                    {
+                        "task_id": task_id,
+                        "step_index": step_index,
+                        "backup_id": written["backup_id"],
+                        "path": written["path"],
+                        "approved": True,
+                    }
+                )
+            except Exception as exc:
+                raise AutonomousRunnerProviderError(
+                    f"Çalışma alanı yazımı başarısız ({edit['path']}): {exc}"
+                ) from exc
+            writes.append({"path": written["path"], "backup_id": written["backup_id"], "diff": preview["diff"][:4000]})
+        return writes
+
+    async def _run_verification_tests(self, task_id: str, step_index: int, command: list[str]) -> dict[str, Any]:
+        """Run the approved test command and record the outcome; a failing run blocks verification."""
+        try:
+            result = await self.gateway.invoke(
+                "workspace", "run", {"command": command, "approved": True, "timeout_seconds": 120}
+            )
+        except Exception as exc:
+            raise AutonomousRunnerProviderError(f"Testler çalıştırılamadı: {exc}") from exc
+        output = f"{result.get('stdout', '')}{result.get('stderr', '')}"[-4000:]
+        self.tasks_plugin._record_test_run(
+            {
+                "task_id": task_id,
+                "step_index": step_index,
+                "command": command,
+                "passed": bool(result["passed"]),
+                "returncode": int(result["returncode"]),
+                "output": output,
+                "approved": True,
+            }
+        )
+        return {"command": command, "passed": bool(result["passed"]), "returncode": int(result["returncode"])}
 
     async def _execute_step(
         self, task: dict[str, Any], step_index: int, requested_model: str | None
@@ -339,6 +467,7 @@ class AutonomousRunnerPlugin:
             "progress": runner["progress"],
             "current_step": runner["current_step"],
             "total_steps": runner.get("total_steps", 0),
+            "results": runner["results"],
             "results_count": len(runner["results"]),
             "error": runner["error"],
         }

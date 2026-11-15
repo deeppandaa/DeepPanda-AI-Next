@@ -161,9 +161,10 @@ curl -s -X POST http://localhost:8787/api/plugins/autonomous_runner/actions/stat
 # Desktop uygulamasını başlat
 python desktop/app.py
 
-# Not: desktop/autonomous_runner_widget.py henüz hiçbir Qt sayfasına bağlı değil.
-# Bağlamak için Tasks sayfasına eklenmesi gerekir; bu adım yapılana kadar
-# çalıştırmayı yukarıdaki curl komutlarıyla yap.
+# Not: Görev formunda "run" başarılı olunca AutonomousRunnerWidget otomatik açılır
+# ve status'u izler. Qt formunda dosya yazma (workspace_edits) ve test_command
+# alanı YOKTUR; bu alanlar yalnızca web panelinden (Görev detayı > Otonom çalıştırma)
+# veya doğrudan API çağrısıyla gönderilebilir.
 ```
 
 ---
@@ -331,9 +332,21 @@ except AutonomousRunnerProviderError:
 {
   "task_id": "abc123",
   "approved": true,
-  "model": "qwen2.5-coder:7b"  // optional
+  "model": "qwen2.5-coder:7b",
+  "workspace_edits": [
+    {"path": "agent_sandbox/hello.py", "content": "print('merhaba')\n"}
+  ],
+  "test_command": ["python", "-m", "py_compile", "agent_sandbox/hello.py"]
 }
 ```
+
+- `model`: isteğe bağlı.
+- `workspace_edits`: isteğe bağlı, en fazla 10 dosya, dosya başına en fazla 20.000 karakter. Yol göreli olmalı ve `agent_sandbox/` ile başlamalıdır; `..` veya mutlak yol 422 hatası döner.
+- `test_command`: argv listesi. `workspace_edits` verildiyse zorunludur. Yalnızca izinli komutlar çalışır (python, pytest, ruff, git, node, npm vb.), zaman sınırı 120 sn.
+
+**Doğrulama kapısı**: `workspace_edits` içeren bir çalıştırmada son adım `test_command`'ı çalıştırır. Test geçmezse (veya hiç çalıştırılmazsa) runner `failed` olur ve `error` alanında "Doğrulama kapısı geçilemedi" yazar.
+
+**Bilinçli sınır**: Model dosya içeriği üretmez. Yazılacak içerik istekte açıkça verilir; model yalnızca adım özetlerini üretir.
 
 **Response:**
 ```json
@@ -365,6 +378,9 @@ except AutonomousRunnerProviderError:
   "current_step": 3,
   "total_steps": 4,
   "results_count": 3,
+  "results": [
+    {"title": "...", "summary": "...", "model": "..."}
+  ],
   "error": null
 }
 ```
@@ -396,18 +412,10 @@ except AutonomousRunnerProviderError:
 ### Unit Tests
 
 ```bash
-cd backend
-python -m pytest tests/test_autonomous_runner.py -v
-
-# Expected output
-tests/test_autonomous_runner.py::test_run_requires_approval PASSED
-tests/test_autonomous_runner.py::test_status_returns_runner_state PASSED
-tests/test_autonomous_runner.py::test_cancel_running_runner PASSED
-tests/test_autonomous_runner.py::test_cancel_terminal_runner_fails PASSED
-tests/test_autonomous_runner.py::test_run_with_missing_task PASSED
-tests/test_autonomous_runner.py::test_run_with_unapproved_task PASSED
-
-6 passed in 0.5s
+cd "F:\DeepPanda Agentic Al"
+$env:PYTHONPATH="F:\DeepPanda Agentic Al\backend;F:\DeepPanda Agentic Al"
+python -m pytest backend/tests/test_autonomous_runner.py backend/tests/test_gateway.py -q
+# Beklenen: 23 passed
 ```
 
 ### Integration Test (Manual)

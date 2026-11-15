@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -239,3 +240,90 @@ def test_invoke_cancel_stops_runner(runner_plugin, tasks_plugin):
     )
 
     assert result["status"] == "cancelled"
+
+
+def _fake_workspace_gateway(gateway, test_passed: bool):
+    """Route multi_agent and workspace calls to fakes; the test outcome is controlled by test_passed."""
+
+    async def invoke(plugin_id, action, payload=None):
+        if plugin_id == "multi_agent":
+            return {"answer": "tamam", "stages": [], "model": "m", "models_by_role": {}}
+        if plugin_id == "workspace" and action == "preview_write":
+            return {"path": payload["path"], "diff": "+print(1)", "status": "new", "expected_sha256": None}
+        if plugin_id == "workspace" and action == "write":
+            return {"path": payload["path"], "backup_id": uuid.uuid4().hex, "written": True}
+        if plugin_id == "workspace" and action == "run":
+            return {
+                "passed": test_passed,
+                "returncode": 0 if test_passed else 1,
+                "command": payload["command"],
+                "stdout": "",
+                "stderr": "",
+            }
+        raise AssertionError(f"unexpected call {plugin_id}.{action}")
+
+    gateway.invoke = AsyncMock(side_effect=invoke)
+
+
+_CODING_EDIT = {
+    "workspace_edits": [{"path": "agent_sandbox/hello.py", "content": "print(1)\n"}],
+    "test_command": ["python", "-m", "py_compile", "agent_sandbox/hello.py"],
+}
+
+
+def test_verified_workspace_edit_completes_runner(runner_plugin, tasks_plugin, gateway):
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    _fake_workspace_gateway(gateway, test_passed=True)
+    runner_id = runner_plugin._validate_and_start_run(
+        {"task_id": plan["task_id"], "approved": True, **_CODING_EDIT}
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "completed", runner["error"]
+    assert runner["results"][0]["workspace_writes"][0]["path"] == "agent_sandbox/hello.py"
+    assert runner["results"][0]["test_runs"][0]["passed"] is True
+
+
+def test_failing_test_blocks_completion(runner_plugin, tasks_plugin, gateway):
+    """A failed test run must leave the runner failed, never completed."""
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    _fake_workspace_gateway(gateway, test_passed=False)
+    runner_id = runner_plugin._validate_and_start_run(
+        {"task_id": plan["task_id"], "approved": True, **_CODING_EDIT}
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "failed"
+    assert "Doğrulama kapısı" in runner["error"]
+
+
+def test_workspace_edits_require_test_command(runner_plugin, tasks_plugin):
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+
+    with pytest.raises(ValueError, match="test_command"):
+        runner_plugin._validate_and_start_run(
+            {"task_id": plan["task_id"], "approved": True, "workspace_edits": _CODING_EDIT["workspace_edits"]}
+        )
+
+
+@pytest.mark.parametrize("path", ["hello.py", "agent_sandbox/../app/main.py", "agent_sandbox\\x.py", "/etc/x"])
+def test_workspace_edits_must_stay_in_sandbox(runner_plugin, tasks_plugin, path):
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+
+    with pytest.raises(ValueError, match="agent_sandbox"):
+        runner_plugin._validate_and_start_run(
+            {
+                "task_id": plan["task_id"],
+                "approved": True,
+                "workspace_edits": [{"path": path, "content": "x"}],
+                "test_command": ["python", "--version"],
+            }
+        )
