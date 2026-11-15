@@ -449,10 +449,10 @@ def test_third_attempt_consults_a_different_model(runner_plugin, tasks_plugin, g
 
 
 def test_consult_model_never_equals_primary(monkeypatch):
-    from app.plugins.autonomous_runner import _consult_model
+    from app.plugins.autonomous_runner import consult_model
 
     monkeypatch.setenv("AUTONOMOUS_CONSULT_MODELS", "qwen2.5-coder:7b, gemma:7b")
-    assert _consult_model("qwen2.5-coder:7b") == "gemma:7b"
+    assert consult_model("qwen2.5-coder:7b") == "gemma:7b"
 
 
 def test_auto_code_fails_after_exhausting_attempts(runner_plugin, tasks_plugin, gateway):

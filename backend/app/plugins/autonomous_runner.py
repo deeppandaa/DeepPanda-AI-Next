@@ -47,7 +47,7 @@ class CodeFilesResponse(BaseModel):
     files: list[CodeFile] = Field(min_length=1, max_length=MAX_WORKSPACE_EDITS)
 
 
-def _consult_model(primary: str) -> str | None:
+def consult_model(primary: str) -> str | None:
     """Return the first configured model that differs from the primary model, for the consult attempt."""
     raw = os.getenv("AUTONOMOUS_CONSULT_MODELS")
     candidates = [name.strip() for name in raw.split(",")] if raw else list(DEFAULT_CONSULT_MODELS)
@@ -455,13 +455,13 @@ class AutonomousRunnerPlugin:
         task_id = task["task_id"]
         step = task["steps"][step_index]
         primary_model = requested_model or os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
-        consult_model = _consult_model(primary_model)
+        consult_model_name = consult_model(primary_model)
         feedback = ""
         for attempt in range(1, MAX_CODE_REPAIR_ATTEMPTS + 1):
             if runner["status"] == "cancelled":
                 return {"title": step["title"], "summary": "İptal edildi."}
-            is_consult = attempt == MAX_CODE_REPAIR_ATTEMPTS and consult_model is not None
-            attempt_model = consult_model if is_consult else requested_model
+            is_consult = attempt == MAX_CODE_REPAIR_ATTEMPTS and consult_model_name is not None
+            attempt_model = consult_model_name if is_consult else requested_model
             try:
                 edits, model = await self._request_code_files(task, step_index, attempt_model, feedback)
                 evidence["workspace_writes"].extend(await self._apply_workspace_edits(task_id, step_index, edits))
@@ -476,7 +476,7 @@ class AutonomousRunnerPlugin:
                     "title": step["title"],
                     "summary": f"{len(edits)} dosya yazıldı; test geçti (deneme {attempt}).",
                     "model": model,
-                    "consulted_model": consult_model if is_consult else None,
+                    "consulted_model": consult_model_name if is_consult else None,
                     "files": [edit["path"] for edit in edits],
                 }
             feedback = f"Test komutu başarısız (çıkış {test['returncode']}):\n{test['output']}"
