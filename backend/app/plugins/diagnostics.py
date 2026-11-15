@@ -21,6 +21,24 @@ from app.plugins.worker_lifecycle import run_thread
 logger = logging.getLogger(__name__)
 
 
+class _ComposeSafeLoader(yaml.SafeLoader):
+    pass
+
+
+def _construct_compose_tag(loader: _ComposeSafeLoader, node: yaml.nodes.Node) -> Any:
+    if isinstance(node, yaml.nodes.ScalarNode):
+        return loader.construct_scalar(node)
+    if isinstance(node, yaml.nodes.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    if isinstance(node, yaml.nodes.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    raise yaml.constructor.ConstructorError(None, None, "Unsupported YAML node.", node.start_mark)
+
+
+for _tag in ("!reset", "!override"):
+    _ComposeSafeLoader.add_constructor(_tag, _construct_compose_tag)
+
+
 class DiagnosticsPlugin:
     manifest = PluginManifest(
         plugin_id="diagnostics",
@@ -174,7 +192,7 @@ class DiagnosticsPlugin:
             elif suffix == ".toml":
                 tomllib.loads(text)
             elif suffix in {".yaml", ".yml"}:
-                list(yaml.safe_load_all(text))
+                list(yaml.load_all(text, Loader=_ComposeSafeLoader))
         except SyntaxError as exc:
             return [
                 {

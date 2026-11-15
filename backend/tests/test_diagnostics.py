@@ -56,6 +56,19 @@ class DiagnosticsPluginTests(unittest.TestCase):
         self.assertEqual(result["summary"]["errors"], 2)
         self.assertEqual(result["scanned_files"], 3)
 
+    def test_scan_accepts_docker_compose_reset_tag(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "docker-compose.cpu.yml").write_text(
+                "services:\n  api:\n    gpus: !reset []\n",
+                encoding="utf-8",
+            )
+
+            result = asyncio.run(DiagnosticsPlugin(root).invoke("scan", {}))
+
+        self.assertEqual(result["summary"]["errors"], 0)
+        self.assertEqual(result["diagnostics"], [])
+
     def test_scan_does_not_read_env_files_or_return_source_text(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
