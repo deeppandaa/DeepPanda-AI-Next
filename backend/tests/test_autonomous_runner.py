@@ -327,3 +327,128 @@ def test_workspace_edits_must_stay_in_sandbox(runner_plugin, tasks_plugin, path)
                 "test_command": ["python", "--version"],
             }
         )
+
+
+def _fake_codegen_gateway(gateway, answers: list[str], test_results: list[bool]):
+    """Serve scripted model answers and test outcomes in order; record the model prompts for assertions."""
+    prompts: list[str] = []
+    answers_iter = iter(answers)
+    tests_iter = iter(test_results)
+
+    async def invoke(plugin_id, action, payload=None):
+        if plugin_id == "ollama" and action == "chat":
+            prompts.append(payload["message"])
+            reply = next(answers_iter)
+            if isinstance(reply, str):
+                reply = {"message": {"content": reply}, "done_reason": "stop"}
+            return {**reply, "model": "m"}
+        if plugin_id == "workspace" and action == "preview_write":
+            return {"path": payload["path"], "diff": "+x", "status": "new", "expected_sha256": None}
+        if plugin_id == "workspace" and action == "write":
+            return {"path": payload["path"], "backup_id": uuid.uuid4().hex, "written": True}
+        if plugin_id == "workspace" and action == "run":
+            passed = next(tests_iter)
+            return {
+                "passed": passed,
+                "returncode": 0 if passed else 1,
+                "command": payload["command"],
+                "stdout": "" if passed else "SyntaxError: boom",
+                "stderr": "",
+            }
+        raise AssertionError(f"unexpected call {plugin_id}.{action}")
+
+    gateway.invoke = AsyncMock(side_effect=invoke)
+    return prompts
+
+
+_CODE_JSON = '{"files": [{"path": "agent_sandbox/hello.py", "content": "print(1)\\n"}]}'
+
+
+def test_auto_code_writes_model_files_and_completes(runner_plugin, tasks_plugin, gateway):
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    _fake_codegen_gateway(gateway, [_CODE_JSON], [True])
+    runner_id = runner_plugin._validate_and_start_run(
+        {
+            "task_id": plan["task_id"],
+            "approved": True,
+            "auto_code": True,
+            "test_command": _CODING_EDIT["test_command"],
+        }
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "completed", runner["error"]
+    assert runner["results"][0]["files"] == ["agent_sandbox/hello.py"]
+    assert runner["results"][0]["workspace_writes"][0]["path"] == "agent_sandbox/hello.py"
+
+
+def test_auto_code_repairs_from_failing_test_output(runner_plugin, tasks_plugin, gateway):
+    """A failed test must be fed back to the model, and a second attempt that passes completes the runner."""
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    prompts = _fake_codegen_gateway(gateway, [_CODE_JSON, _CODE_JSON], [False, True])
+    runner_id = runner_plugin._validate_and_start_run(
+        {
+            "task_id": plan["task_id"],
+            "approved": True,
+            "auto_code": True,
+            "test_command": _CODING_EDIT["test_command"],
+        }
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "completed", runner["error"]
+    assert len(prompts) == 2
+    assert "SyntaxError: boom" in prompts[1]
+    assert [t["passed"] for t in runner["results"][0]["test_runs"]] == [False, True]
+
+
+def test_auto_code_fails_after_exhausting_attempts(runner_plugin, tasks_plugin, gateway):
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    _fake_codegen_gateway(gateway, ["JSON yok", "still no json", "nope"], [])
+    runner_id = runner_plugin._validate_and_start_run(
+        {
+            "task_id": plan["task_id"],
+            "approved": True,
+            "auto_code": True,
+            "test_command": _CODING_EDIT["test_command"],
+        }
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "failed"
+    assert "3 denemede" in runner["error"]
+
+
+def test_auto_code_requires_test_command(runner_plugin, tasks_plugin):
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+
+    with pytest.raises(ValueError, match="test_command"):
+        runner_plugin._validate_and_start_run({"task_id": plan["task_id"], "approved": True, "auto_code": True})
+
+
+def test_auto_code_repairs_truncated_model_output(runner_plugin, tasks_plugin, gateway):
+    """A response cut off at the token limit is invalid JSON; it must trigger a repair, not a silent pass."""
+    plan = tasks_plugin._create({"request": "Hello", "steps": ["Yaz"], "intent": "coding"})
+    tasks_plugin._approve({"task_id": plan["task_id"], "approved": True})
+    truncated = {"message": {"content": _CODE_JSON[:20]}, "done_reason": "length"}
+    _fake_codegen_gateway(gateway, [truncated, _CODE_JSON], [True])
+    runner_id = runner_plugin._validate_and_start_run(
+        {"task_id": plan["task_id"], "approved": True, "auto_code": True, "test_command": _CODING_EDIT["test_command"]}
+    )["runner_id"]
+
+    asyncio.run(runner_plugin._run_background(runner_id, plan["task_id"], None))
+
+    runner = runner_plugin._active_runners[runner_id]
+    assert runner["status"] == "completed", runner["error"]
+    assert runner["results"][0]["files"] == ["agent_sandbox/hello.py"]
+

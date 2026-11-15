@@ -7,9 +7,12 @@ import uuid
 from pathlib import Path
 from typing import Any, ClassVar
 
+import httpx
+
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway, PluginNotFoundError, PluginActionNotFoundError
 from app.plugins.multi_agent import MultiAgentApprovalRequired, MultiAgentProviderError
+from app.plugins.ollama import OllamaProviderError
 from app.plugins.tasks import TasksPlugin, TaskApprovalRequired, TaskNotFoundError
 from app.plugins.docker_volume_manager import DockerVolumeManager
 
@@ -26,6 +29,13 @@ TERMINAL_STATUSES = frozenset({"completed", "cancelled", "failed"})
 SANDBOX_PREFIX = "agent_sandbox/"
 MAX_WORKSPACE_EDITS = 10
 MAX_EDIT_CHARS = 20_000
+MAX_CODE_REPAIR_ATTEMPTS = 3
+CODE_MAX_OUTPUT_TOKENS = 4_096
+CODE_MAX_CONTEXT_TOKENS = 16_384
+CODE_SYSTEM_PROMPT = (
+    "Sen bir yazılım geliştirme ajanısın. Yalnızca geçerli bir JSON nesnesi döndür; "
+    "başka metin, açıklama veya markdown ekleme. Dosya yolları agent_sandbox/ ile başlayan göreli yollar olmalı."
+)
 
 
 class AutonomousRunnerPlugin:
@@ -133,8 +143,15 @@ class AutonomousRunnerPlugin:
 
         workspace_edits = self._validate_workspace_edits(payload.get("workspace_edits"))
         test_command = self._validate_test_command(payload.get("test_command"))
+        auto_code = payload.get("auto_code", False)
+        if not isinstance(auto_code, bool):
+            raise ValueError("auto_code must be true or false.")
         if workspace_edits and test_command is None:
             raise ValueError("workspace_edits requires a test_command so the change is verified before completion.")
+        if auto_code and workspace_edits:
+            raise ValueError("auto_code ile workspace_edits birlikte kullanılamaz.")
+        if auto_code and test_command is None:
+            raise ValueError("auto_code requires a test_command so generated code is verified.")
 
         try:
             task_data = self.tasks_plugin._get({"task_id": task_id})
@@ -162,6 +179,7 @@ class AutonomousRunnerPlugin:
             "created_at": str(Path(self._state_dir).stat().st_mtime),
             "workspace_edits": workspace_edits,
             "test_command": test_command,
+            "auto_code": auto_code,
         }
         
         # Persist runner state to disk
@@ -266,21 +284,24 @@ class AutonomousRunnerPlugin:
                 self._persist_runner(runner_id)
                 raise AutonomousRunnerProviderError(runner["error"]) from exc
 
-            if step_index == 0 and runner.get("workspace_edits"):
-                evidence["workspace_writes"] = await self._apply_workspace_edits(
-                    task_id, step_index, runner["workspace_edits"]
-                )
+            if runner.get("auto_code"):
+                step_result = await self._generate_code_step(task, step_index, requested_model, runner, evidence)
+            else:
+                if step_index == 0 and runner.get("workspace_edits"):
+                    evidence["workspace_writes"] = await self._apply_workspace_edits(
+                        task_id, step_index, runner["workspace_edits"]
+                    )
 
-            step_result = await self._execute_step(task, step_index, requested_model)
+                step_result = await self._execute_step(task, step_index, requested_model)
+
+                if step_index == len(steps) - 1 and runner.get("test_command"):
+                    evidence["test_runs"].append(
+                        await self._run_verification_tests(task_id, step_index, runner["test_command"])
+                    )
 
             if runner["status"] == "cancelled":
                 self._persist_runner(runner_id)
                 return {"runner_id": runner_id, "task_id": task_id, "status": "cancelled"}
-
-            if step_index == len(steps) - 1 and runner.get("test_command"):
-                evidence["test_runs"].append(
-                    await self._run_verification_tests(task_id, step_index, runner["test_command"])
-                )
             step_result.update(evidence)
 
             try:
@@ -390,7 +411,100 @@ class AutonomousRunnerPlugin:
                 "approved": True,
             }
         )
-        return {"command": command, "passed": bool(result["passed"]), "returncode": int(result["returncode"])}
+        return {
+            "command": command,
+            "passed": bool(result["passed"]),
+            "returncode": int(result["returncode"]),
+            "output": output[-2000:],
+        }
+
+    async def _generate_code_step(
+        self,
+        task: dict[str, Any],
+        step_index: int,
+        requested_model: str | None,
+        runner: dict[str, Any],
+        evidence: dict[str, list[Any]],
+    ) -> dict[str, Any]:
+        """Generate sandbox files with the model, write them, and repair from test output until the test passes."""
+        task_id = task["task_id"]
+        step = task["steps"][step_index]
+        feedback = ""
+        for attempt in range(1, MAX_CODE_REPAIR_ATTEMPTS + 1):
+            if runner["status"] == "cancelled":
+                return {"title": step["title"], "summary": "İptal edildi."}
+            try:
+                edits, model = await self._request_code_files(task, step_index, requested_model, feedback)
+            except ValueError as exc:
+                feedback = f"Yanıt geçersiz: {exc}"
+                continue
+
+            evidence["workspace_writes"].extend(await self._apply_workspace_edits(task_id, step_index, edits))
+            test = await self._run_verification_tests(task_id, step_index, runner["test_command"])
+            evidence["test_runs"].append(test)
+            if test["passed"]:
+                return {
+                    "title": step["title"],
+                    "summary": f"{len(edits)} dosya yazıldı; test geçti (deneme {attempt}).",
+                    "model": model,
+                    "files": [edit["path"] for edit in edits],
+                }
+            feedback = f"Test komutu başarısız (çıkış {test['returncode']}):\n{test['output']}"
+
+        raise AutonomousRunnerProviderError(
+            f"Kod üretimi {MAX_CODE_REPAIR_ATTEMPTS} denemede testleri geçemedi. Son durum: {feedback[:500]}"
+        )
+
+    async def _request_code_files(
+        self,
+        task: dict[str, Any],
+        step_index: int,
+        requested_model: str | None,
+        feedback: str,
+    ) -> tuple[list[dict[str, str]], str | None]:
+        """Ask the model for files as JSON. Raises ValueError for unusable output so the caller can repair it."""
+        step = task["steps"][step_index]
+        prompt = (
+            "Sen bir yazılım geliştirme ajanısın. Görev adımını gerçekleştirmek için gereken dosyaları üret.\n"
+            f"Görev: {task['request']}\n"
+            f"Adım {step_index + 1}/{len(task['steps'])}: {step['title']}\n"
+            f"Dosya yolları yalnızca '{SANDBOX_PREFIX}' ile başlayan göreli yollar olabilir.\n"
+            'Yanıtın YALNIZCA şu JSON biçiminde olsun, başka metin ekleme: '
+            '{"files": [{"path": "agent_sandbox/ornek.py", "content": "..."}]}\n'
+        )
+        if feedback:
+            prompt += f"\nÖnceki deneme başarısız oldu:\n{feedback[:2000]}\nHatayı düzelt ve dosyaların tam içeriğini yeniden ver.\n"
+
+        chat_payload: dict[str, Any] = {
+            "message": prompt[:6000],
+            "system_prompt": CODE_SYSTEM_PROMPT,
+            "format": "json",
+            "max_output_tokens": CODE_MAX_OUTPUT_TOKENS,
+            "max_context_tokens": CODE_MAX_CONTEXT_TOKENS,
+            "think": False,
+        }
+        if requested_model:
+            chat_payload["model"] = requested_model
+        try:
+            response = await self.gateway.invoke("ollama", "chat", chat_payload)
+        except (PluginNotFoundError, PluginActionNotFoundError, OllamaProviderError, httpx.HTTPError) as exc:
+            raise AutonomousRunnerProviderError(f"Yerel model çağrısı başarısız: {exc}") from exc
+
+        if not isinstance(response, dict):
+            raise ValueError("Model yanıtı beklenen biçimde değil.")
+        if response.get("done_reason") == "length":
+            raise ValueError("Model yanıtı çıktı sınırında kesildi; daha küçük dosya üretilmeli.")
+        message = response.get("message")
+        text = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Model boş yanıt döndürdü.")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"JSON geçersiz: {exc}") from exc
+        if not isinstance(data, dict) or not isinstance(data.get("files"), list) or not data["files"]:
+            raise ValueError('JSON, boş olmayan bir "files" listesi içermeli.')
+        return self._validate_workspace_edits(data["files"]), response.get("model") or requested_model
 
     async def _execute_step(
         self, task: dict[str, Any], step_index: int, requested_model: str | None

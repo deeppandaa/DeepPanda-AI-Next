@@ -1309,6 +1309,10 @@ function createRunnerPanel(task) {
   testInput.type = 'text';
   testInput.value = '["python", "-m", "py_compile", "agent_sandbox/hello.py"]';
   testInput.setAttribute('aria-label', 'Test komutu (JSON dizi)');
+  const autoCodeLabel = document.createElement('label');
+  const autoCodeInput = document.createElement('input');
+  autoCodeInput.type = 'checkbox';
+  autoCodeLabel.append(autoCodeInput, ' Otomatik kod yazımı (model dosyaları yazar, testler geçene kadar en fazla 3 deneme yapar)');
   const runButton = document.createElement('button');
   runButton.className = 'task-step-action';
   runButton.type = 'button';
@@ -1316,7 +1320,7 @@ function createRunnerPanel(task) {
   const runnerStatus = document.createElement('div');
   runnerStatus.className = 'task-runner-status';
   runnerStatus.setAttribute('role', 'status');
-  section.append(title, editsInput, testInput, runButton, runnerStatus);
+  section.append(title, editsInput, testInput, autoCodeLabel, runButton, runnerStatus);
 
   const stopPolling = () => {
     clearInterval(runnerPollTimer);
@@ -1341,11 +1345,15 @@ function createRunnerPanel(task) {
   };
 
   runButton.addEventListener('click', async () => {
-    let edits;
-    let testCommand = null;
+    let payload;
     try {
-      edits = editsInput.value.trim() ? JSON.parse(editsInput.value) : [];
-      if (edits.length) testCommand = JSON.parse(testInput.value);
+      if (autoCodeInput.checked) {
+        payload = { auto_code: true, test_command: JSON.parse(testInput.value) };
+      } else {
+        const edits = editsInput.value.trim() ? JSON.parse(editsInput.value) : [];
+        const testCommand = edits.length ? JSON.parse(testInput.value) : null;
+        payload = { workspace_edits: edits, test_command: testCommand };
+      }
     } catch {
       runnerStatus.textContent = 'Düzenleme veya test komutu JSON biçiminde değil.';
       return;
@@ -1357,8 +1365,7 @@ function createRunnerPanel(task) {
       const run = await callAutonomousRunner('run', {
         task_id: task.task_id,
         approved: true,
-        workspace_edits: edits,
-        test_command: testCommand,
+        ...payload,
       });
       pollRunner(run.runner_id);
     } catch (error) {
