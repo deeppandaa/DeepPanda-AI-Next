@@ -6,7 +6,7 @@ import unittest
 import uuid
 from pathlib import Path
 
-from app.plugins.docker_volume_manager import DockerVolumeManager
+from app.plugins.docker_volume_manager import DockerizedTaskExecutor, DockerVolumeManager
 
 
 class DockerVolumeManagerIdTests(unittest.TestCase):
@@ -28,3 +28,22 @@ class DockerVolumeManagerIdTests(unittest.TestCase):
             asyncio.run(manager.save_task_state(task_id, {"status": "running"}))
             loaded = asyncio.run(manager.load_task_state(task_id))
             self.assertEqual(loaded["status"], "running")
+
+    def test_create_file_step_is_confined_to_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            manager = DockerVolumeManager(str(Path(directory) / "shared"))
+            executor = DockerizedTaskExecutor(manager)
+            escapes = ["../outside.py", str(Path(directory) / "abs.py")]
+            for bad_path in escapes:
+                with self.subTest(path=bad_path):
+                    result = asyncio.run(
+                        executor._create_file_step({"input_data": {"path": bad_path, "content": "x"}})
+                    )
+                    self.assertEqual(result["status"], "failed")
+            self.assertFalse((Path(directory) / "outside.py").exists())
+            self.assertFalse((Path(directory) / "abs.py").exists())
+            ok = asyncio.run(
+                executor._create_file_step({"input_data": {"path": "sub/ok.py", "content": "print(1)"}})
+            )
+            self.assertEqual(ok["status"], "created")
+            self.assertTrue((Path(directory) / "shared" / "workspace" / "sub" / "ok.py").exists())

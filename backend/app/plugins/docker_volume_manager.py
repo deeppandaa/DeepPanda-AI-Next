@@ -283,15 +283,21 @@ class DockerizedTaskExecutor:
         }
 
     async def _create_file_step(self, step: Dict) -> Dict[str, Any]:
-        """Create file step execution"""
+        """Create file step execution, confined to the task workspace directory."""
         path = step.get("input_data", {}).get("path")
         content = step.get("input_data", {}).get("content", "")
 
         try:
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
-            with open(path, "w") as f:
+            if not isinstance(path, str) or not path:
+                raise ValueError("create_file step requires a non-empty path.")
+            root = (self.volume_manager.volume_base / "workspace").resolve()
+            target = (root / path).resolve()
+            if not target.is_relative_to(root):
+                raise ValueError(f"create_file path escapes the workspace: {path}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with open(target, "w") as f:
                 f.write(content)
-            return {"path": path, "size": len(content), "status": "created"}
+            return {"path": str(target), "size": len(content), "status": "created"}
         except Exception as e:
             return {"error": str(e), "status": "failed"}
 
