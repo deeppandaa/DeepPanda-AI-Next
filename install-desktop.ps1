@@ -7,6 +7,8 @@ $requiredPaths = @(
     'desktop\requirements.txt',
     'backend\app',
     'tools\python-runtime.json',
+    'tools\deeppanda_doctor.py',
+    'switch-compose-profile.ps1',
     'tools\project-env.ps1',
     'setup-python.ps1',
     'run-desktop.ps1',

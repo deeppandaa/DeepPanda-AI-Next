@@ -55,6 +55,44 @@ class LocalToolsTests(unittest.TestCase):
             self.page.verify_local_tools()
         self.assertEqual(self.ctx.run_command.call_args.args[0][-1], "-VerifyOnly")
 
+    def test_doctor_uses_project_local_interpreter_and_service_settings(self) -> None:
+        self.page.doctor()
+        command = self.ctx.run_command.call_args.args[0]
+        root = Path(self.settings.project_dir)
+        self.assertEqual(command[:2], [
+            str(root / ".venv" / "Scripts" / "python.exe"),
+            str(root / "tools" / "deeppanda_doctor.py"),
+        ])
+        self.assertIn(self.settings.api_url, command)
+        self.assertIn(self.settings.web_url, command)
+        self.assertIn(self.settings.db_manager_url, command)
+
+    def test_error_bot_uses_project_local_interpreter_and_service_settings(self) -> None:
+        self.page.error_bot()
+        command = self.ctx.run_command.call_args.args[0]
+        root = Path(self.settings.project_dir)
+        self.assertEqual(command[:2], [
+            str(root / ".venv" / "Scripts" / "python.exe"),
+            str(root / "tools" / "deeppanda_error_bot.py"),
+        ])
+        self.assertIn(self.settings.api_url, command)
+        self.assertIn(self.settings.web_url, command)
+        self.assertIn(self.settings.db_manager_url, command)
+
+    def test_clean_profile_switch_requires_confirmation_and_targets_isolated_project(self) -> None:
+        with patch("desktop.page_system.confirm", return_value=True) as confirm:
+            self.page.start_clean_profile()
+        confirm.assert_called_once()
+        command = self.ctx.run_command.call_args.args[0]
+        self.assertEqual(command[-2:], ["-Target", "clean"])
+        self.assertEqual(command[0:3], ["powershell.exe", "-NoProfile", "-NonInteractive"])
+        self.assertEqual(command[4], str(Path(self.settings.project_dir) / "switch-compose-profile.ps1"))
+
+    def test_cancelled_clean_profile_switch_does_not_run_command(self) -> None:
+        with patch("desktop.page_system.confirm", return_value=False):
+            self.page.start_clean_profile()
+        self.ctx.run_command.assert_not_called()
+
     def test_failed_setup_is_explicit_in_log_and_status(self) -> None:
         with patch("desktop.page_system.confirm", return_value=True):
             self.page.install_local_tools()

@@ -72,6 +72,9 @@ class SystemPage(QWidget):
              ("Web arayüzünü aç", self.open_web), ("Tanılama taraması", self.diagnostics)],
             [("Yerel MCP araçlarını kur", self.install_local_tools), ("Yerel MCP araçlarını doğrula", self.verify_local_tools),
              ("Cline kur / doğrula", self.install_cline)],
+            [("Hata koçu", self.error_bot), ("Kurulum ve araç denetimi", self.doctor),
+             ("Yeni temiz profili başlat", self.start_clean_profile),
+             ("Normal profili başlat", self.start_default_profile)],
         ]
         for buttons in rows:
             row = QHBoxLayout()
@@ -167,6 +170,57 @@ class SystemPage(QWidget):
             self._run("Cline kurulumu", [
                 "powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(PROJECT_ROOT / "setup-cline.ps1"),
             ])
+
+    def doctor(self) -> None:
+        python = Path(self.ctx.settings.project_dir) / ".venv" / "Scripts" / "python.exe"
+        script = Path(self.ctx.settings.project_dir) / "tools" / "deeppanda_doctor.py"
+        self._run("Kurulum ve araç denetimi", [
+            str(python), str(script),
+            "--api-url", self.ctx.settings.api_url,
+            "--web-url", self.ctx.settings.web_url,
+            "--db-manager-url", self.ctx.settings.db_manager_url,
+        ])
+
+    def error_bot(self) -> None:
+        python = Path(self.ctx.settings.project_dir) / ".venv" / "Scripts" / "python.exe"
+        script = Path(self.ctx.settings.project_dir) / "tools" / "deeppanda_error_bot.py"
+        self._run("Hata koçu", [
+            str(python), str(script),
+            "--api-url", self.ctx.settings.api_url,
+            "--web-url", self.ctx.settings.web_url,
+            "--db-manager-url", self.ctx.settings.db_manager_url,
+        ])
+
+    def start_clean_profile(self) -> None:
+        if confirm(
+            self,
+            "Yeni ve izole Docker profili başlatılsın mı?",
+            details=(
+                "Mevcut standart profil durdurulur; etkin AI istekleri kesilebilir. "
+                "Yeni deeppanda-ai-clean profili ayrı Docker volume'ları kullanır. "
+                "Hiçbir volume silinmez; standart profile dönülebilir. "
+                "Eksik image'lar indirilebilir."
+            ),
+        ):
+            self._switch_compose_profile("clean")
+
+    def start_default_profile(self) -> None:
+        if confirm(
+            self,
+            "Standart Docker profili başlatılsın mı?",
+            details=(
+                "Temiz profil durdurulur ve deeppanda-ai-next profili başlatılır. "
+                "Her iki profilin Docker volume'ları korunur. "
+                "Eksik image'lar indirilebilir."
+            ),
+        ):
+            self._switch_compose_profile("default")
+
+    def _switch_compose_profile(self, target: str) -> None:
+        script = Path(self.ctx.settings.project_dir) / "switch-compose-profile.ps1"
+        self._run("Docker profili değiştiriliyor", [
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(script), "-Target", target,
+        ], self.refresh)
 
     def _local_tools_command(self) -> list[str]:
         return [
