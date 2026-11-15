@@ -79,6 +79,7 @@ class AutonomousRunnerPlugin:
         # Persist runner state to disk for Docker/multi-process environments
         self._state_dir = Path(os.getenv("AI_DATA_DIR", "/data")) / "autonomous_runners"
         self._state_dir.mkdir(parents=True, exist_ok=True)
+        self._background_tasks: set[asyncio.Task[None]] = set()
         
         # Docker volume integration for shared state across containers
         docker_data_path = os.getenv("AI_DATA_DIR", "/data")
@@ -129,9 +130,11 @@ class AutonomousRunnerPlugin:
             
             # Spawn background execution; failures are recorded on the runner, not lost in an unawaited task.
             if runner_id:
-                asyncio.create_task(
+                background = asyncio.create_task(
                     self._run_background(runner_id, result["task_id"], payload.get("model"))
                 )
+                self._background_tasks.add(background)
+                background.add_done_callback(self._background_tasks.discard)
             
             return result
         

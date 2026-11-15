@@ -73,6 +73,14 @@ class TasksPlugin:
     def _connect(self) -> sqlite3.Connection:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.database_path, timeout=5)
+        try:
+            self._prepare_schema(connection)
+        except Exception:
+            connection.close()
+            raise
+        return connection
+
+    def _prepare_schema(self, connection: sqlite3.Connection) -> None:
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
         connection.execute(
@@ -116,7 +124,6 @@ class TasksPlugin:
         )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_task_records_updated ON task_records(updated_at)")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_task_events_task ON task_events(task_id, event_id)")
-        return connection
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:

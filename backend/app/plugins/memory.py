@@ -321,7 +321,9 @@ class MemoryPlugin:
             backup_dir.mkdir(parents=True, exist_ok=True)
             backup_path = backup_dir / f"source-{uuid.uuid4().hex}.json"
             temporary_path = backup_path.with_suffix(".tmp")
-            temporary_path.write_bytes(encoded_backup)
+            file_descriptor = os.open(temporary_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(file_descriptor, "wb") as handle:
+                handle.write(encoded_backup)
             os.replace(temporary_path, backup_path)
             connection.execute("DELETE FROM memories WHERE source=?", (source,))
         return {"source": source, "deleted": len(memories), "backup_path": str(backup_path)}
