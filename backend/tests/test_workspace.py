@@ -87,6 +87,19 @@ class WorkspacePluginTests(unittest.TestCase):
             if os.name == "nt":
                 self.assertEqual(plugin._safe_path(r"folder\file.txt"), root / "folder" / "file.txt")
 
+    def test_preview_refuses_oversized_existing_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "workspace"
+            root.mkdir()
+            target = root / "big.txt"
+            target.write_text("x" * 64, encoding="utf-8")
+            plugin = WorkspacePlugin(root, Path(directory) / "backups")
+            plugin.max_read_bytes = 16
+
+            with self.assertRaises(ValueError):
+                asyncio.run(plugin.invoke("preview_write", {"path": "big.txt", "content": "small"}))
+            self.assertEqual(target.read_text(encoding="utf-8"), "x" * 64)
+
     def test_preview_does_not_write_and_write_requires_approval(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "workspace"

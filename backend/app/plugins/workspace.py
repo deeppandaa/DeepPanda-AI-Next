@@ -166,7 +166,11 @@ class WorkspacePlugin:
         content = self._content(payload)
         if target.exists() and not target.is_file():
             raise ValueError("Write target must be a file.")
-        before_bytes = target.read_bytes() if target.exists() else None
+        before_bytes = None
+        if target.exists():
+            if target.stat().st_size > self.max_read_bytes:
+                raise ValueError("Existing file exceeds the workspace read limit.")
+            before_bytes = target.read_bytes()
         before = before_bytes.decode("utf-8", errors="replace") if before_bytes is not None else ""
         diff = "".join(
             difflib.unified_diff(
