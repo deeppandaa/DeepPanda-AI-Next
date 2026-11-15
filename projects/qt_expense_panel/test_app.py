@@ -1,7 +1,6 @@
 import os, sys, unittest
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 from PySide6.QtWidgets import QApplication
-from PySide6.QtGui import QPalette
 from app import Window, ChartWidget
 
 class TestExpensePanel(unittest.TestCase):
@@ -124,9 +123,7 @@ class TestExpensePanel(unittest.TestCase):
         self.assertEqual(self.window.total_label.text(), initial_total)
 
     def test_dark_theme(self):
-        pal = self.window.palette()
-        bg = pal.color(QPalette.Window)
-        self.assertEqual((bg.red(), bg.green(), bg.blue()), (0, 31, 63))
+        self.assertIn("background-color: #001f3f", self.window.styleSheet())
 
     def test_duplicates(self):
         self.window.desc_edit.setText("A")
