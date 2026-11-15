@@ -13,8 +13,23 @@ from unittest.mock import patch
 
 from desktop.chat_context import ChatCancelled
 from desktop.config import PROJECT_ROOT
-from desktop.python_runner import ProcessJob, execution_environment, run_python
+from desktop.python_runner import ProcessJob, execution_environment, run_python, wsl_command, wsl_path
 from desktop.windows_host import HostError, WindowsHost
+
+
+class WslCommandTests(unittest.TestCase):
+    def test_windows_drive_path_maps_to_mnt_path_with_spaces_preserved(self) -> None:
+        self.assertEqual(wsl_path(Path(r"F:\DeepPanda Agentic Al\projects")), "/mnt/f/DeepPanda Agentic Al/projects")
+
+    def test_non_drive_path_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "drive-letter"):
+            wsl_path(Path(r"\\server\share\script.py"))
+
+    def test_command_runs_linux_python_isolated_in_the_mapped_directory(self) -> None:
+        with patch.dict(os.environ, {"DEEPPANDA_WSL_DISTRO": "Ubuntu-24.04"}):
+            command = wsl_command(Path(r"C:\work\program.py"))
+        self.assertEqual(command[:7], ["wsl.exe", "-d", "Ubuntu-24.04", "--cd", "/mnt/c/work", "--exec", "python3"])
+        self.assertEqual(command[7:11], ["-I", "-B", "-X", "utf8"])
 
 
 @unittest.skipUnless(os.name == "nt", "Windows Job Objects required")

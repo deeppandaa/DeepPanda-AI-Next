@@ -6,14 +6,16 @@ import os
 import subprocess
 import threading
 import time
+import uuid
 from ctypes import wintypes
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from desktop.chat_context import check_cancelled
 
 OUTPUT_BYTES = 32_000
 ISOLATION_MODE = "windows_job_object_process_tree_lifetime_only"
+WSL_ISOLATION_MODE = "wsl2_linux_process_lifetime_only"
 BOOTSTRAP = (
     "import base64,json,sys;"
     "p=json.loads(sys.stdin.readline());sys.stdin.close();"
@@ -118,6 +120,20 @@ def execution_environment(root: Path) -> dict[str, str]:
     return env
 
 
+def wsl_path(path: Path) -> str:
+    windows = PureWindowsPath(path)
+    if len(windows.drive) != 2 or windows.drive[1] != ":":
+        raise ValueError(f"WSL isolation needs a drive-letter path, got {path}")
+    return f"/mnt/{windows.drive[0].lower()}{windows.as_posix()[2:]}"
+
+
+def wsl_command(path: Path) -> list[str]:
+    # Opt-in: DEEPPANDA_PYTHON_ISOLATION=wsl2 runs the script with the distro's own Linux Python.
+    distro = os.environ.get("DEEPPANDA_WSL_DISTRO", "Ubuntu")
+    return ["wsl.exe", "-d", distro, "--cd", wsl_path(path.parent), "--exec",
+            "python3", "-I", "-B", "-X", "utf8", "-u", "-c", BOOTSTRAP]
+
+
 def run_python(
     interpreter: Path, path: Path, source: str, arguments: list[str], timeout: int, root: Path,
     *, environment: dict[str, str] | None = None,
@@ -125,6 +141,12 @@ def run_python(
 ) -> dict[str, Any]:
     if os.name != "nt":
         raise OSError("Approved host Python execution requires Windows Job Objects.")
+    wsl = os.environ.get("DEEPPANDA_PYTHON_ISOLATION", "").strip().lower() == "wsl2"
+    if wsl:
+        command, mode = wsl_command(path), WSL_ISOLATION_MODE
+    else:
+        command = [str(interpreter), "-I", "-B", "-X", "utf8", "-u", "-c", BOOTSTRAP]
+        mode = ISOLATION_MODE
     if cancelled is not None:
         check_cancelled(cancelled)
     job = ProcessJob()
@@ -150,7 +172,7 @@ def run_python(
     was_cancelled = False
     try:
         process = subprocess.Popen(
-            [str(interpreter), "-I", "-B", "-X", "utf8", "-u", "-c", BOOTSTRAP],
+            command,
             cwd=path.parent, env=environment if environment is not None else execution_environment(root), stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,
             creationflags=subprocess.CREATE_NO_WINDOW,
@@ -205,5 +227,5 @@ def run_python(
         "stdout": output["stdout"].decode("utf-8", errors="replace"),
         "stderr": output["stderr"].decode("utf-8", errors="replace"),
         "stdout_truncated": truncated["stdout"], "stderr_truncated": truncated["stderr"],
-        "isolation_mode": ISOLATION_MODE, "sandboxed": False,
+        "isolation_mode": mode, "sandboxed": False,
     }
