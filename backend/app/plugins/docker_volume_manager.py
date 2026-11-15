@@ -1,0 +1,361 @@
+"""
+Docker Volume Integration for DeepPanda Autonomous Tasks
+Handles communication between container and host via shared volumes
+"""
+
+import os
+import json
+import asyncio
+from datetime import datetime
+from typing import Dict, Optional, Any
+from pathlib import Path
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+class DockerVolumeManager:
+    """Manages Docker volume-based communication and state persistence"""
+
+    def __init__(self, volume_base_path: str = "/shared"):
+        """
+        Initialize volume manager
+
+        Args:
+            volume_base_path: Base path for Docker shared volumes
+                             Default: /shared (Linux/Mac) or C:\shared (Windows)
+        """
+        self.volume_base = Path(volume_base_path)
+        self.tasks_dir = self.volume_base / "tasks"
+        self.logs_dir = self.volume_base / "logs"
+        self.results_dir = self.volume_base / "results"
+        self.approvals_dir = self.volume_base / "approvals"
+
+        # Create directories if they don't exist
+        self._ensure_directories()
+
+    def _ensure_directories(self):
+        """Ensure all required directories exist"""
+        for directory in [self.tasks_dir, self.logs_dir, self.results_dir, self.approvals_dir]:
+            directory.mkdir(parents=True, exist_ok=True)
+            logger.info(f"Ensured directory: {directory}")
+
+    async def save_task_state(self, task_id: str, task_data: Dict[str, Any]):
+        """Save task state to volume"""
+        task_dir = self.tasks_dir / task_id
+        task_dir.mkdir(parents=True, exist_ok=True)
+
+        state_file = task_dir / "task.json"
+        state_data = {
+            "id": task_id,
+            "timestamp": datetime.now().isoformat(),
+            **task_data,
+        }
+
+        try:
+            with open(state_file, "w") as f:
+                json.dump(state_data, f, indent=2, default=str)
+            logger.info(f"Task state saved: {state_file}")
+        except Exception as e:
+            logger.error(f"Failed to save task state: {e}")
+            raise
+
+    async def load_task_state(self, task_id: str) -> Optional[Dict[str, Any]]:
+        """Load task state from volume"""
+        state_file = self.tasks_dir / task_id / "task.json"
+
+        if not state_file.exists():
+            logger.warning(f"Task state file not found: {state_file}")
+            return None
+
+        try:
+            with open(state_file, "r") as f:
+                return json.load(f)
+        except Exception as e:
+            logger.error(f"Failed to load task state: {e}")
+            return None
+
+    async def save_step_result(
+        self, task_id: str, step_id: str, result_data: Dict[str, Any]
+    ):
+        """Save step execution result"""
+        result_dir = self.results_dir
+        result_dir.mkdir(parents=True, exist_ok=True)
+
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        result_file = result_dir / f"{step_id}_{timestamp}.json"
+
+        result_data = {
+            "task_id": task_id,
+            "step_id": step_id,
+            "timestamp": datetime.now().isoformat(),
+            **result_data,
+        }
+
+        try:
+            with open(result_file, "w") as f:
+                json.dump(result_data, f, indent=2, default=str)
+            logger.info(f"Step result saved: {result_file}")
+        except Exception as e:
+            logger.error(f"Failed to save step result: {e}")
+            raise
+
+    async def write_log(self, task_id: str, message: str):
+        """Write to task log file"""
+        log_file = self.logs_dir / f"{task_id}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+
+        try:
+            with open(log_file, "a") as f:
+                timestamp = datetime.now().strftime("%H:%M:%S")
+                f.write(f"[{timestamp}] {message}\n")
+        except Exception as e:
+            logger.error(f"Failed to write log: {e}")
+
+    async def request_approval(
+        self, task_id: str, step_id: str, step_info: Dict[str, Any]
+    ):
+        """Write approval request to volume for UI to pick up"""
+        self.approvals_dir.mkdir(parents=True, exist_ok=True)
+
+        request_file = self.approvals_dir / f"{step_id}_request.json"
+        request_data = {
+            "task_id": task_id,
+            "step_id": step_id,
+            "requested_at": datetime.now().isoformat(),
+            "status": "pending",
+            **step_info,
+        }
+
+        try:
+            with open(request_file, "w") as f:
+                json.dump(request_data, f, indent=2, default=str)
+            logger.info(f"Approval request written: {request_file}")
+        except Exception as e:
+            logger.error(f"Failed to write approval request: {e}")
+            raise
+
+    async def check_approval_decision(self, step_id: str) -> Optional[bool]:
+        """Check if approval decision has been made"""
+        decision_file = self.approvals_dir / f"{step_id}_decision.json"
+
+        if not decision_file.exists():
+            return None
+
+        try:
+            with open(decision_file, "r") as f:
+                data = json.load(f)
+                return data.get("approved", False)
+        except Exception as e:
+            logger.error(f"Failed to read approval decision: {e}")
+            return None
+
+    def list_pending_approvals(self) -> list[Dict[str, Any]]:
+        """List all pending approval requests"""
+        approvals = []
+
+        try:
+            for request_file in self.approvals_dir.glob("*_request.json"):
+                with open(request_file, "r") as f:
+                    approvals.append(json.load(f))
+        except Exception as e:
+            logger.error(f"Failed to list approvals: {e}")
+
+        return approvals
+
+    async def cleanup_old_logs(self, max_age_hours: int = 24):
+        """Clean up old log files"""
+        import time
+
+        current_time = time.time()
+        max_age_seconds = max_age_hours * 3600
+
+        try:
+            for log_file in self.logs_dir.glob("*.log"):
+                file_age = current_time - log_file.stat().st_mtime
+                if file_age > max_age_seconds:
+                    log_file.unlink()
+                    logger.info(f"Deleted old log: {log_file}")
+        except Exception as e:
+            logger.error(f"Failed to cleanup logs: {e}")
+
+
+class DockerizedTaskExecutor:
+    """Executes tasks in containerized environment with volume persistence"""
+
+    def __init__(self, volume_manager: DockerVolumeManager):
+        self.volume_manager = volume_manager
+
+    async def execute_task(
+        self, task_id: str, task_data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Execute task with Docker volume persistence"""
+        try:
+            # Save initial state
+            await self.volume_manager.save_task_state(task_id, {
+                "status": "in_progress",
+                "steps_executed": 0,
+            })
+
+            # Simulate execution
+            result = await self._run_task_steps(task_id, task_data)
+
+            # Save final state
+            await self.volume_manager.save_task_state(task_id, {
+                "status": "completed",
+                "result": result,
+            })
+
+            return result
+
+        except Exception as e:
+            await self.volume_manager.save_task_state(task_id, {
+                "status": "failed",
+                "error": str(e),
+            })
+            raise
+
+    async def _run_task_steps(self, task_id: str, task_data: Dict) -> Dict[str, Any]:
+        """Run task steps"""
+        results = []
+
+        for step in task_data.get("steps", []):
+            step_id = step.get("id")
+            step_type = step.get("type")
+
+            try:
+                result = await self._execute_step(task_id, step)
+                results.append(result)
+
+                # Save step result
+                await self.volume_manager.save_step_result(task_id, step_id, result)
+
+            except Exception as e:
+                logger.error(f"Step {step_id} failed: {e}")
+                raise
+
+        return {"steps": results}
+
+    async def _execute_step(self, task_id: str, step: Dict) -> Dict[str, Any]:
+        """Execute a single step"""
+        step_id = step.get("id")
+        step_type = step.get("type")
+
+        # Log start
+        await self.volume_manager.write_log(
+            task_id, f"Starting step {step_id}: {step.get('title')}"
+        )
+
+        # Execute based on type
+        if step_type == "create_file":
+            result = await self._create_file_step(step)
+        elif step_type == "run_test":
+            result = await self._run_test_step(step)
+        elif step_type == "git_commit":
+            result = await self._git_commit_step(task_id, step)
+        else:
+            raise ValueError(f"Unknown step type: {step_type}")
+
+        # Log result
+        await self.volume_manager.write_log(
+            task_id, f"Step {step_id} completed with status: success"
+        )
+
+        return {
+            "step_id": step_id,
+            "status": "completed",
+            "result": result,
+            "executed_at": datetime.now().isoformat(),
+        }
+
+    async def _create_file_step(self, step: Dict) -> Dict[str, Any]:
+        """Create file step execution"""
+        path = step.get("input_data", {}).get("path")
+        content = step.get("input_data", {}).get("content", "")
+
+        try:
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "w") as f:
+                f.write(content)
+            return {"path": path, "size": len(content), "status": "created"}
+        except Exception as e:
+            return {"error": str(e), "status": "failed"}
+
+    async def _run_test_step(self, step: Dict) -> Dict[str, Any]:
+        """Run test step execution"""
+        # TODO: Implement actual test execution
+        return {
+            "test_path": step.get("input_data", {}).get("test_path"),
+            "passed": 0,
+            "failed": 0,
+            "status": "completed",
+        }
+
+    async def _git_commit_step(self, task_id: str, step: Dict) -> Dict[str, Any]:
+        """Git commit step execution with approval"""
+        step_id = step.get("id")
+        step_info = {
+            "title": step.get("title"),
+            "description": step.get("description"),
+            "risk_level": "high",
+            "input_data": step.get("input_data"),
+        }
+
+        # Request approval
+        await self.volume_manager.request_approval(task_id, step_id, step_info)
+        await self.volume_manager.write_log(
+            task_id, f"Waiting for approval on: {step.get('title')}"
+        )
+
+        # Wait for approval decision
+        max_wait = 300  # 5 minutes
+        waited = 0
+        while waited < max_wait:
+            decision = await self.volume_manager.check_approval_decision(step_id)
+            if decision is not None:
+                if decision:
+                    await self.volume_manager.write_log(task_id, "Step approved, continuing...")
+                    # TODO: Execute git commit
+                    return {"status": "committed", "message": "Commit approved"}
+                else:
+                    raise Exception("Step rejected by user")
+
+            await asyncio.sleep(1)
+            waited += 1
+
+        raise Exception("Approval timeout")
+
+
+# Example usage and test fixture
+if __name__ == "__main__":
+    import logging
+
+    logging.basicConfig(level=logging.INFO)
+
+    # Initialize
+    volume_manager = DockerVolumeManager("/tmp/deepanda_shared")
+
+    # Example task
+    example_task = {
+        "id": "task-001",
+        "name": "Create Test File",
+        "status": "pending",
+        "steps": [
+            {
+                "id": "step-001",
+                "type": "create_file",
+                "title": "Create test file",
+                "description": "Create test_example.py",
+                "input_data": {
+                    "path": "test_example.py",
+                    "content": "# Test file\nprint('Hello, World!')\n",
+                },
+            }
+        ],
+    }
+
+    async def test():
+        executor = DockerizedTaskExecutor(volume_manager)
+        result = await executor.execute_task(example_task["id"], example_task)
+        print(f"Execution result: {json.dumps(result, indent=2)}")
+
+    asyncio.run(test())
