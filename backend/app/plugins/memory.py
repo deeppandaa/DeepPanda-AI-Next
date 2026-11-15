@@ -7,9 +7,10 @@ import re
 import sqlite3
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -73,31 +74,24 @@ class MemoryPlugin:
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action in {"legacy_list", "legacy_get"}:
             return await run_thread(lambda: browse_legacy_memory(self.database_path, action, payload), logger)
-        if action == "remember":
-            return self._remember(payload)
-        if action == "search":
-            return self._search(payload)
-        if action == "timeline":
-            return self._timeline(payload)
-        if action == "taxonomy":
-            return self._taxonomy()
-        if action == "export":
-            return self._export(payload)
-        if action == "import":
-            return self._import(payload)
-        if action == "preview_source":
-            return self._preview_source(payload)
-        if action == "delete_source":
-            return self._delete_source(payload)
-        if action == "propose":
-            return self._propose(payload)
-        if action == "proposals":
-            return self._proposals()
-        if action == "approve_proposal":
-            return self._approve_proposal(payload)
-        if action == "reject_proposal":
-            return self._reject_proposal(payload)
-        raise ValueError(f"Unsupported memory action: {action}")
+        handlers: dict[str, Callable[[], dict[str, Any]]] = {
+            "remember": partial(self._remember, payload),
+            "search": partial(self._search, payload),
+            "timeline": partial(self._timeline, payload),
+            "taxonomy": self._taxonomy,
+            "export": partial(self._export, payload),
+            "import": partial(self._import, payload),
+            "preview_source": partial(self._preview_source, payload),
+            "delete_source": partial(self._delete_source, payload),
+            "propose": partial(self._propose, payload),
+            "proposals": self._proposals,
+            "approve_proposal": partial(self._approve_proposal, payload),
+            "reject_proposal": partial(self._reject_proposal, payload),
+        }
+        handler = handlers.get(action)
+        if handler is None:
+            raise ValueError(f"Unsupported memory action: {action}")
+        return await run_thread(handler, logger)
 
     def _connect(self) -> sqlite3.Connection:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)

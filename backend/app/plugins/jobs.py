@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -8,11 +9,15 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
+from app.plugins.worker_lifecycle import run_thread
+
+logger = logging.getLogger(__name__)
 
 
 class JobApprovalRequired(Exception):
@@ -62,7 +67,7 @@ class JobsPlugin:
         handler = actions.get(action)
         if handler is None:
             raise ValueError(f"Unsupported jobs action: {action}")
-        result = handler(payload)
+        result = await run_thread(partial(handler, payload), logger)
         if action == "retry" and self.gateway is not None:
             consumer = {
                 "media_video": "media", "evaluation": "evaluation",

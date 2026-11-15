@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import logging
 import os
 import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
 from app.chat_context import MAX_CHAT_TEXT_CHARS
 from app.plugins.contracts import PluginManifest
+from app.plugins.worker_lifecycle import run_thread
+
+logger = logging.getLogger(__name__)
 
 
 class SessionDeleteApprovalRequired(Exception):
@@ -35,19 +40,18 @@ class SessionsPlugin:
         self.database_path = Path(database_path).expanduser().resolve()
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        if action == "list":
-            return self._list(payload)
-        if action == "create":
-            return self._create(payload)
-        if action == "append_turn":
-            return self._append_turn(payload)
-        if action == "messages":
-            return self._messages(payload)
-        if action == "context":
-            return self._context(payload)
-        if action == "delete":
-            return self._delete(payload)
-        raise ValueError(f"Unsupported session action: {action}")
+        handlers = {
+            "list": self._list,
+            "create": self._create,
+            "append_turn": self._append_turn,
+            "messages": self._messages,
+            "context": self._context,
+            "delete": self._delete,
+        }
+        handler = handlers.get(action)
+        if handler is None:
+            raise ValueError(f"Unsupported session action: {action}")
+        return await run_thread(partial(handler, payload), logger)
 
     def _connect(self) -> sqlite3.Connection:
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
