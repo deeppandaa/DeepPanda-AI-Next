@@ -2,6 +2,8 @@
 
 Yeni, tek başına çalışan AI ürünü. Eski LocalQwenAgent bu alandan bağımsız kalır.
 
+[Mimari ağacı, güven sınırları ve tek kuruculu temiz başlangıç yol haritası](ARCHITECTURE.md).
+
 ## Mimari sınır
 
 - Web istemcisi yalnızca API ile konuşur.
@@ -76,7 +78,32 @@ Hazır ayarlar `.env.example` içindedir; yalnız `.env` henüz yoksa `Copy-Item
 | Web arayüzü | `127.0.0.1:8788` (`WEB_HOST_PORT`) | `docker compose --profile web up -d web` |
 | SQL yöneticisi (sqlite-web) | `127.0.0.1:8789` (`DB_MANAGER_HOST_PORT`) | `docker compose --profile manager up -d db-manager` |
 
-SQL yöneticisi API ile aynı `ai_data` volume'unu (`/data/*.db`: `memory.db`, `tasks.db`, `jobs.db`, ...) bağlar. Varsayılan `DB_MANAGER_MODE=readonly`; yazma gerekiyorsa `readwrite` yap. `SQLITE_WEB_PASSWORD` doluysa yönetici parola ister. API tarafındaki `database` eklentisi aynı dosyaları salt-okunur sorgular (en fazla 500 satır), bütünlük kontrolü yapar ve onaylı yedek alır; `DB_MANAGER_URL` ile yöneticinin adresini istemcilere bildirir. Var olan model klasörünü kullanmak için `OLLAMA_MODELS_HOST_DIR` verip `docker-compose.models.yml` dosyasını ekle.
+SQL yöneticisi API ile aynı `ai_data` volume'unu (`/data/*.db`: `memory.db`, `tasks.db`, `jobs.db`, ...) bağlar. Varsayılan `DB_MANAGER_MODE=readonly`; yazma gerekiyorsa hem `DB_MANAGER_MODE=readwrite` hem `DB_MANAGER_DATA_READ_ONLY=false` ayarlanmalıdır. `SQLITE_WEB_PASSWORD` doluysa yönetici parola ister. API tarafındaki `database` eklentisi aynı dosyaları salt-okunur sorgular (en fazla 500 satır), bütünlük kontrolü yapar ve onaylı yedek alır; `DB_MANAGER_URL` ile yöneticinin adresini istemcilere bildirir. Var olan model klasörünü kullanmak için `OLLAMA_MODELS_HOST_DIR` verip `docker-compose.models.yml` dosyasını ekle.
+
+API konteyneri `10001:10001` kullanıcısıyla, tüm Linux capabilities düşürülerek, `no-new-privileges` ve salt-okunur kök dosya sistemiyle çalışır. Yalnız `/tmp`, `ai_data` ve ürünün onaylı workspace yazma işlevleri için gereken `/workspace` yazılabilirdir; modeller ve runtime salt okunurdur. Web sunucusu da non-root çalışır; SQL yöneticisi non-root, salt-okunur kök dosya sistemi ve varsayılan salt-okunur data mount ile ayrı internal Compose ağındadır. Her iki web/manager host portu yalnızca `127.0.0.1` üzerinden yayımlanır. Manager ağı yalıtılmış olsa da parola ayarlanmamışsa yerel host arayüzü kimlik doğrulamasız kalır.
+
+DB yöneticisinde yazma erişimini gerçekten açmak için Compose'u başlatmadan önce aynı PowerShell oturumunda iki ayarı birlikte ver:
+
+```powershell
+$env:DB_MANAGER_MODE = 'readwrite'
+$env:DB_MANAGER_DATA_READ_ONLY = 'false'
+docker compose --profile manager up -d db-manager
+Remove-Item Env:\DB_MANAGER_MODE, Env:\DB_MANAGER_DATA_READ_ONLY
+```
+
+Mevcut `deeppanda-ai-next_ai_data` volume'u root sahipli olduğundan, yeni API imajına geçmeden önce **bir kez** sahipliği değiştir. Önce API ve SQL yöneticisini durdur; aşağıdaki `chown` yalnızca bu volume içindeki dosya sahipliğini günceller, içeriği silmez. Ardından servisleri güvenlik ayarlarıyla yeniden oluştur:
+
+```powershell
+docker compose --profile manager stop api db-manager
+docker run --rm --pull=never --network none --read-only `
+  --cap-drop ALL --cap-add CHOWN --security-opt no-new-privileges `
+  --user 0:0 `
+  --mount type=volume,source=deeppanda-ai-next_ai_data,target=/data `
+  --entrypoint chown deeppanda-ai-next-api:latest -R 10001:10001 /data
+docker compose --profile web --profile manager up -d --build api web db-manager
+```
+
+Docker Desktop'ın `docker/lsp` MCP container'ı Compose tarafından yönetilmez. Docker socket'i `:ro` bağlamak API çağrılarını salt okunur yapmaz; entegrasyon gerekmiyorsa Docker Desktop ayarlarından kapatın, gerekiyorsa dar izinli bir socket proxy arkasına alın. Bu proje Compose dosyaları host Docker socket'ini hiçbir servise bağlamaz.
 
 ## Qt kontrol merkezi
 
@@ -101,6 +128,14 @@ kurulan gerçek `Setup.exe` paketini üretmek için:
 .\dist\DeepPanda-Setup.exe
 ```
 
+Var olan EXE'yi koruyarak ayrı bir doğrulama paketi üretmek için:
+
+```powershell
+.\packaging\windows\Build-DeepPandaSetup.ps1 -OutputName DeepPanda-Setup-Verified.exe
+```
+
+Komşu `.sha256` dosyası aynı isimle oluşturulur.
+
 `DeepPanda-Setup.exe` kullanıcı kapsamlı kurulur; yönetici izni istemez,
 Başlat menüsüne kısayol ve Windows kaldırma kaydı ekler. Kaldırma işlemi
 kurulum klasöründeki ayar/projeleri silmeden önce onay ister; Docker named
@@ -108,6 +143,67 @@ volume'larına dokunmaz. Kurucu SHA-256 sabitli Python runtime'ını pakete
 alır, ancak Qt paketleri için ilk kurulum sırasında internet/PyPI erişimi
 gerekir. Docker Desktop, API/AI servisleri ve model verileri kurulum paketine
 dahil değildir; servisler ayrıca yapılandırılıp başlatılmalıdır.
+
+Kurulum, araç ve loopback servislerini salt-okunur denetlemek için Qt **Sistem
+→ Kurulum ve araç denetimi** düğmesini kullan veya proje kökünde çalıştır:
+
+```powershell
+.\.venv\Scripts\python.exe .\tools\deeppanda_doctor.py
+```
+
+İsteğe bağlı servisler kapalıysa uyarı gösterilir; `--strict` bu uyarıları hata
+sayarak CI/kabul denetimine uygundur. Denetleyici temel API eklentilerini,
+SQLite envanterini ve görev/test kayıt defterindeki toplamları da kontrol eder.
+Proje yorumlayıcısında Ruff bulunmuyorsa lint'in çalıştırılamadığını uyarı olarak
+gösterir; bu denetim kendiliğinden paket kurmaz veya lint sonucunu başarılı saymaz.
+Canlı API workspace taramasındaki sözdizimi hatalarını ve container içinde
+Ruff'ın atlanıp atlanmadığını da ayrı bir kontrol olarak raporlar.
+Compose dosyasındaki API/web/SQL yöneticisi non-root, salt-okunur kök dosya
+sistemi, capability düşürme ve loopback port ayarlarını denetler; bu kontrol
+canlı container'ın etkin ayarlarının yerine geçmez. Görev/test sayıları yalnızca
+kalıcı görev kayıt defterini kapsar; sohbet oturumundaki program çıktılarının
+bağımsız kabulü veya kod çalıştırma izolasyonu anlamına gelmez. Uzak URL'ler
+sorgulanmaz, Compose hata çıktıları veya gizli ayar değerleri rapora yazılmaz.
+Denetleyici servis başlatmaz, ayar değiştirmez ve verileri silmez; SQLite
+kontrolleri salt-okunur API eylemleridir.
+
+### Yerel kaynak grafiği ve izole Python çalıştırma
+
+Graphify eklentisinin sorgu API'sini kullanmak için, Claude Code'a kaynak
+göndermeyen yerel AST grafiği üretilebilir:
+
+```powershell
+.\.venv\Scripts\python.exe .\tools\build_local_graph.py
+```
+
+Çıktı `graphify-out\graph.json` ve `GRAPH_REPORT.md` olur. Bu, sınıf/fonksiyon
+tanımlarıyla yerel dosya importlarını indeksler; Graphify'nin anlamsal topluluk
+analizinin yerine geçmez. Var olan çıktıyı değiştirmek için açıkça `--force`
+kullanılmalıdır.
+
+Windows Sandbox bu makinede BIOS sanallaştırması açık olmadığından başlatılamaz.
+CLI örneklerini mevcut, yerel API Docker imajında daha kısıtlı Linux konteyneriyle
+çalıştırmak için:
+
+```powershell
+.\tools\run-isolated-python.ps1 `
+  -ProjectPath .\projects\stock_generated `
+  -PythonArguments @('app.py', '--db', '/tmp/inventory.db', 'add', 'Demo', '3')
+```
+
+Bu çalıştırıcı yalnızca `projects\` altını salt-okunur bağlar, Docker ağı
+kullanmaz, root olmayan kullanıcı ve kaynak sınırları uygular; yalnız `/tmp`
+yazılabilir ve konteyner sonunda silinir. Image'ı indirmez veya gizli ayarları
+aktarmaz. Windows GUI uygulamalarını bu Linux konteynerinde çalıştırmaz; kod
+çalıştırma riski Windows Sandbox'ın tam OS sınırıyla eşdeğer değildir.
+
+Sistem sayfasındaki **Yeni temiz profili başlat** seçeneği, standart servisi
+durdurup `deeppanda-ai-clean` adlı ayrı Compose projesini açar; **Normal profili
+başlat** ile geri dönülebilir. Profiller aynı loopback portlarını kullandığından
+aynı anda çalışmazlar. Her geçişten önce onay istenir; Compose volume'ları
+silinmez. Temiz profil ilk açılışta ayrı ve boş volume'lar oluşturur, sonraki
+açılışlarda bu profile ait verileri korur. Proje dosyaları ve gizli sağlayıcı
+ayarları ortak kalır; bu özellik tam kullanıcı verisi sıfırlaması değildir.
 
 Yalnızca geliştirme/depo kökündeki mevcut ortamı hazırlamak için
 `install-desktop.cmd` veya `.\install-desktop.ps1` kullanılabilir; bu kaynak
@@ -178,6 +274,8 @@ VS Code için `.vscode/settings.json`, proje `.venv` yorumlayıcısını ve back
 - **MCP / Copilot:** VS Code/Copilot `mcp.json` ve proje `mcp-servers.json` sunucularını listeler, araçlarını getirir ve bu bilgisayarda çalıştırır. `GITHUB_TOKEN` yoksa `gh auth token` yalnızca istemci süreci için alınır.
 - **Sistem:** API, Ollama/Qwen 2.5, OpenJarvis, graphify, SQL yöneticisi ve web durumu; yığını başlatma, konteyner durumu, API günlükleri, Qwen 2.5 indirme, API'yi yeniden derleme, web arayüzünü açma ve tanılama taraması.
   Ayrıca **Yerel MCP araçlarını kur/doğrula** düğmeleri, tek onayla proje içindeki kurulum betiğini çalıştırır ve çıktısını gösterir.
+
+**Hata koçu:** Sistem sayfasındaki salt-okunur araç, kaydedilmiş proje testi sonuçlarını tekrar eden hata imzalarına göre sıralar, proje başına son test durumunu gösterir ve canlı denetim/API günlükleriyle olası düzeltme adımları önerir. Ham günlük satırlarını veya kaynak kodunu rapora yazmaz; otomatik düzeltme ya da komut çalıştırma yapmaz. Komut satırından `python tools/deeppanda_error_bot.py` ile çalıştırılabilir.
 
 Otomatik ajan yalnızca açık salt-okunur izin listesindeki API eylemlerini sormadan çalıştırır. Diğer eylemler ve bütün MCP çağrıları işlem bazında onay ister; model kendine onay veremez. Mevcut manuel formların kendi onay politikaları korunur.
 
