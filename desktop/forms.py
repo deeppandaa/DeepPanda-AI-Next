@@ -280,6 +280,57 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "max_hops", "label": "En fazla adım", "type": "number", "value": "8", "min": 1, "max": 20}]},
         {"title": "GRAPH_REPORT.md", "plugin": "graphify", "action": "report", "fields": []},
     ]},
+    {"id": "shopify", "label": "Shopify Dropshipping", "forms": [
+        {"title": "Kurulum rehberi ve canlı sayfalar", "plugin": "shopify", "action": "onboarding", "fields": []},
+        {"title": "Bağlantı durumu", "plugin": "shopify", "action": "status", "fields": []},
+        {"title": "Mağaza bağlantısını kaydet", "plugin": "shopify", "action": "save_connection",
+         "approval": "Shopify bağlantı bilgileri bu bilgisayarda 0600 izinli dosyaya kaydedilsin mi?",
+         "fields": [
+             {"name": "shop_domain", "label": "Mağaza alanı", "required": True,
+              "placeholder": "magazaadi.myshopify.com", "maxLength": 253},
+             {"name": "access_token", "label": "Admin API access token", "type": "password",
+              "required": True, "maxLength": 512},
+             {"name": "webhook_secret", "label": "Webhook API secret", "type": "password",
+              "maxLength": 512},
+             {"name": "api_version", "label": "API sürümü", "value": "2026-10", "maxLength": 16},
+             {"name": "webhook_base_url", "label": "Public HTTPS callback ana adresi",
+              "placeholder": "https://deep-panda.example.com", "type": "url", "maxLength": 2048}]},
+        {"title": "Bağlantıyı sınırla", "plugin": "shopify", "action": "test_connection", "fields": []},
+        {"title": "Ürünleri listele", "plugin": "shopify", "action": "list_products", "fields": [
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "50", "min": 1, "max": 250},
+            {"name": "status", "label": "Durum", "type": "select",
+             "options": ["active", "draft", "archived"]}]},
+        {"title": "Ürün önizlemesi", "plugin": "shopify", "action": "preview_product", "fields": [
+            {"name": "product", "label": "Shopify ürün JSON", "type": "json", "required": True,
+             "placeholder": "{\"title\":\"Örnek ürün\",\"status\":\"draft\",\"vendor\":\"Tedarikçi\",\"variants\":[{\"sku\":\"SKU-1\",\"price\":\"249.90\"}]}"}]},
+        {"title": "Ürün oluştur", "plugin": "shopify", "action": "create_product",
+         "approval": "Önizlenen ürün Shopify mağazasında oluşturulsun mu?", "fields": [
+             {"name": "product", "label": "Shopify ürün JSON", "type": "json", "required": True},
+             {"name": "idempotency_key", "label": "Tekrarsız işlem anahtarı", "maxLength": 255}]},
+        {"title": "Ürün güncelle", "plugin": "shopify", "action": "update_product",
+         "approval": "Seçili Shopify ürünü güncellensin mi?", "fields": [
+             {"name": "product_id", "label": "Ürün ID", "type": "number", "required": True, "min": 1},
+             {"name": "product", "label": "Shopify ürün JSON", "type": "json", "required": True},
+             {"name": "idempotency_key", "label": "Tekrarsız işlem anahtarı", "maxLength": 255}]},
+        {"title": "Stok senkronizasyonu", "plugin": "shopify", "action": "sync_inventory",
+         "approval": "Shopify stok seviyesi bu miktara ayarlansın mı?", "fields": [
+             {"name": "inventory_item_id", "label": "Inventory item ID", "type": "number", "required": True, "min": 1},
+             {"name": "location_id", "label": "Location ID", "type": "number", "required": True, "min": 1},
+             {"name": "available", "label": "Mevcut stok", "type": "number", "required": True, "min": 0, "max": 1_000_000},
+             {"name": "idempotency_key", "label": "Tekrarsız işlem anahtarı", "maxLength": 255}]},
+        {"title": "Siparişleri izle", "plugin": "shopify", "action": "list_orders", "fields": [
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "50", "min": 1, "max": 250},
+            {"name": "financial_status", "label": "Ödeme durumu", "type": "select",
+             "options": ["paid", "pending", "authorized", "partially_paid", "refunded", "voided"]}]},
+        {"title": "Webhook'ları kaydet", "plugin": "shopify", "action": "register_webhooks",
+         "approval": "Desteklenen Shopify webhook'ları mağazaya kaydedilsin mi?", "fields": [
+             {"name": "topics", "label": "Konu başlıkları (satır başına bir)", "type": "lines", "maxLines": 50}]},
+        {"title": "Canlı Shopify olayları", "plugin": "shopify", "action": "events", "fields": [
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "50", "min": 1, "max": 250},
+            {"name": "topic", "label": "Konu filtresi"}]},
+        {"title": "Bağlantıyı kaldır", "plugin": "shopify", "action": "remove_connection",
+         "approval": "Bu cihazdaki Shopify bağlantısı ve gizli anahtar kaldırılacak. Devam edilsin mi?", "fields": []},
+    ]},
 ]
 
 

@@ -127,7 +127,7 @@ class CatalogTests(unittest.TestCase):
         self.addCleanup(tools.deleteLater)
         specs = tools.form_specs()
         from desktop.windows_host import HOST_FORMS
-        self.assertEqual(len(specs), 110 + len(HOST_FORMS))
+        self.assertEqual(len(specs), 123 + len(HOST_FORMS))
         for spec in specs:
             with self.subTest(plugin=spec["plugin"], action=spec["action"]):
                 widget = FormWidget(self.ctx, spec)
@@ -149,6 +149,9 @@ class CatalogTests(unittest.TestCase):
             window.navigate("catalog")
             catalog = window.pages["catalog"]
             self.assertIsInstance(catalog, CatalogPage)
+            self.assertIs(window.stack.currentWidget(), catalog)
+            window.navigate("chat")
+            window.nav.itemClicked.emit(window.nav.item(2))
             self.assertIs(window.stack.currentWidget(), catalog)
             catalog.search.setText("replica")
             catalog.open_button.click()

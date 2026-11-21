@@ -128,6 +128,7 @@ class MainWindow(QMainWindow):
             self.nav.addItem(item)
             self.stack.addWidget(self.pages[key])
         self.nav.currentRowChanged.connect(self._page_changed)
+        self.nav.itemClicked.connect(lambda item: self._page_changed(self.nav.row(item)))
 
         side = QWidget()
         side.setMinimumWidth(150)
@@ -156,8 +157,14 @@ class MainWindow(QMainWindow):
         self.judge_label.setToolTip("Judge rapor ayrıntıları için tıklayın.")
         self.judge_label.clicked.connect(self.show_judge_report)
         self.statusBar().addPermanentWidget(self.judge_label)
+        self.shopify_label = QPushButton("Shopify: …")
+        self.shopify_label.setFlat(True)
+        self.shopify_label.setToolTip("Shopify bağlantısı ve son webhook olayları için tıklayın.")
+        self.shopify_label.clicked.connect(self.show_shopify_status)
+        self.statusBar().addPermanentWidget(self.shopify_label)
         self._startup_health_reported = False
         self._judge_report: dict[str, Any] = {}
+        self._shopify_status: dict[str, Any] = {}
         ctx.notify = self.notify
         ctx.navigate = self.navigate
         ctx.insert_into_chat = self._insert_into_chat
@@ -207,10 +214,12 @@ class MainWindow(QMainWindow):
     def _page_changed(self, row: int) -> None:
         if row < 0:
             return
+        page = self.pages[PAGES[row][0]]
+        if self.stack.currentWidget() is page:
+            return
         previous = self.stack.currentWidget()
         if hasattr(previous, "deactivate"):
             previous.deactivate()
-        page = self.pages[PAGES[row][0]]
         self.stack.setCurrentWidget(page)
         if hasattr(page, "activate"):
             page.activate()
@@ -274,6 +283,7 @@ class MainWindow(QMainWindow):
 
         run_background(self.ctx.api.startup_health, done, failed)
         self.refresh_judge_report()
+        self.refresh_shopify_status()
 
     def refresh_judge_report(self) -> None:
         def done(result: Any) -> None:
@@ -325,6 +335,59 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle("Gemini Judge raporu")
         dialog.setIcon(QMessageBox.Icon.Information)
         dialog.setText("Son Judge denetim özeti")
+        dialog.setInformativeText("\n".join(details))
+        dialog.exec()
+
+    def refresh_shopify_status(self) -> None:
+        def load() -> dict[str, Any]:
+            status = self.ctx.api.action("shopify", "status", {})
+            events = self.ctx.api.action("shopify", "events", {"limit": 10}) if status.get("configured") else {"events": []}
+            return {"status": status, "events": events.get("events", [])}
+
+        def done(result: Any) -> None:
+            self._shopify_status = result if isinstance(result, dict) else {}
+            status = self._shopify_status.get("status", {})
+            events = self._shopify_status.get("events", [])
+            if status.get("configured"):
+                self.shopify_label.setText(f"Shopify: bağlı · {status.get('shop_domain')} · {len(events)} olay")
+                self.shopify_label.setStyleSheet("color: #4ade80; padding-right: 8px;")
+            else:
+                self.shopify_label.setText("Shopify: kurulum bekliyor")
+                self.shopify_label.setStyleSheet("color: #fbbf24; padding-right: 8px;")
+
+        def failed(error: Exception) -> None:
+            self._shopify_status = {}
+            self.shopify_label.setText("Shopify: durum yok")
+            detail = error.detail if isinstance(error, ApiError) else str(error)
+            self.shopify_label.setToolTip(detail)
+            self.shopify_label.setStyleSheet("color: #f87171; padding-right: 8px;")
+
+        run_background(load, done, failed)
+
+    def show_shopify_status(self) -> None:
+        status = self._shopify_status.get("status")
+        if not isinstance(status, dict):
+            self.refresh_shopify_status()
+            self.notify("Shopify durumu yenileniyor.", "info")
+            return
+        events = self._shopify_status.get("events", [])
+        recent = "\n".join(
+            f"- {item.get('topic')} · {item.get('received_at')}" for item in events[:5]
+        ) or "Henüz webhook olayı yok."
+        details = [
+            f"Mağaza: {status.get('shop_domain') or 'bağlı değil'}",
+            f"API sürümü: {status.get('api_version')}",
+            f"Bağlantı: {'hazır' if status.get('configured') else 'eksik'}",
+            f"Webhook: {'hazır' if status.get('webhooks_configured') else 'kurulum gerekli'}",
+            f"Public callback: {status.get('public_webhook_url') or '-'}",
+            "",
+            "Son olaylar:",
+            recent,
+        ]
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Shopify canlı durumu")
+        dialog.setIcon(QMessageBox.Icon.Information)
+        dialog.setText("Dropshipping bağlantı özeti")
         dialog.setInformativeText("\n".join(details))
         dialog.exec()
 

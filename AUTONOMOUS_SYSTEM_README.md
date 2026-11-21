@@ -431,6 +431,35 @@ python -m pytest backend/tests/test_autonomous_runner.py backend/tests/test_gate
 
 ---
 
+## 🛍️ Shopify Dropshipping Bridge
+
+The Web tools panel and Qt `Gelişmiş araçlar > Shopify Dropshipping` group provide:
+
+- Guided account/admin links, without attempting CAPTCHA, password, payment, or legal acceptance flows
+- Private Admin API token storage in the API data volume
+- Read-only shop, product, and order inspection
+- Approval-gated product create/update and inventory synchronization
+- Idempotent write requests through `X-Shopify-Idempotency-Key`
+- Approval-gated webhook registration
+- HMAC-validated, deduplicated webhook events for products, inventory, and orders
+- Live 30-second Shopify status in Web and Qt
+
+Required initial configuration:
+
+```env
+SHOPIFY_SHOP_DOMAIN=your-store.myshopify.com
+SHOPIFY_ACCESS_TOKEN=shpat_...
+SHOPIFY_WEBHOOK_SECRET=...
+SHOPIFY_API_VERSION=2026-10
+SHOPIFY_WEBHOOK_BASE_URL=https://public.example.com
+```
+
+The same values can be entered from the Web/Qt form instead. Tokens are never returned by status or onboarding actions. Product/inventory writes, webhook registration, and connection removal require explicit user approval. Account creation, payment setup, CAPTCHA, tax, shipping, policy, and legal acceptance stay human-controlled.
+
+For a public webhook endpoint, proxy `POST /api/shopify/webhooks` over HTTPS to port `8787`. Shopify must send `X-Shopify-Hmac-Sha256`, `X-Shopify-Topic`, `X-Shopify-Webhook-Id`, and `X-Shopify-Shop-Domain`.
+
+---
+
 ## 🐛 Troubleshooting
 
 ### "Görev bulunamadı" Hatası

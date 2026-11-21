@@ -15,6 +15,8 @@ const workflowSelect = document.querySelector('#workflow-select');
 const workflowStatus = document.querySelector('#workflow-status');
 const judgeReportSummary = document.querySelector('#judge-report-summary');
 const judgeReportContent = document.querySelector('#judge-report-content');
+const shopifyLiveSummary = document.querySelector('#shopify-live-summary');
+const shopifyLiveContent = document.querySelector('#shopify-live-content');
 const form = document.querySelector('#chat-form');
 const messageInput = document.querySelector('#message');
 const sendButton = document.querySelector('#send');
@@ -530,6 +532,7 @@ async function loadStatus() {
   await loadWorkflows();
   await loadSessions();
   await loadJudgeReport();
+  await loadShopifyStatus();
 }
 
 async function loadJudgeReport() {
@@ -575,6 +578,7 @@ async function loadSessions() {
     for (const session of sessions) {
       sessionSelect.add(new Option(session.title || 'Sohbet', session.session_id));
     }
+
     historyList.replaceChildren();
     for (const session of sessions) {
       const item = document.createElement('button');
@@ -599,6 +603,55 @@ async function loadSessions() {
     sessionStatus.textContent = error.message;
   }
 }
+
+async function loadShopifyStatus() {
+  if (!shopifyLiveSummary || !shopifyLiveContent) return;
+  try {
+    const invoke = async (action) => {
+      const response = await fetch(`/api/plugins/shopify/actions/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: {} }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || `Shopify ${response.status}`);
+      return result;
+    };
+    const status = await invoke('status');
+    shopifyLiveSummary.textContent = status.configured
+      ? `Shopify canlı · ${status.shop_domain} · ${status.api_version}`
+      : 'Shopify kurulum bekliyor';
+    shopifyLiveContent.replaceChildren();
+    const metrics = [
+      [status.configured ? 'Bağlı' : 'Eksik', 'Mağaza bağlantısı'],
+      [status.webhooks_configured ? 'Hazır' : 'Kurulum gerekli', 'Webhook'],
+    ];
+    if (status.configured) {
+      const events = await invoke('events');
+      metrics.push([String(events.count), 'Son olay']);
+      for (const event of (events.events || []).slice(0, 5)) {
+        metrics.push([event.topic, new Date(event.received_at * 1000).toLocaleTimeString('tr-TR')]);
+      }
+    }
+    for (const [value, label] of metrics) {
+      const metric = document.createElement('div');
+      metric.className = 'judge-report-metric';
+      const number = document.createElement('strong');
+      number.textContent = value;
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      metric.append(number, caption);
+      shopifyLiveContent.append(metric);
+    }
+  } catch (error) {
+    shopifyLiveSummary.textContent = 'Shopify canlı durumu alınamadı';
+    shopifyLiveContent.textContent = error.message;
+  }
+}
+
+window.setInterval(() => {
+  if (!document.hidden) void loadShopifyStatus();
+}, 30_000);
 
 async function loadSessionMessages(sessionId) {
   sessionStatus.textContent = 'Sohbet geçmişi yükleniyor...';

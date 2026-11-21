@@ -87,6 +87,66 @@ class OllamaEmbedPayload(_StrictPayload):
     input: StrictStr | list[StrictStr] = Field(min_length=1)
 
 
+class ShopifyConnectionPayload(_StrictPayload):
+    approved: StrictBool = False
+    shop_domain: StrictStr = Field(min_length=1, max_length=253)
+    access_token: StrictStr | None = Field(default=None, min_length=8, max_length=512)
+    webhook_secret: StrictStr | None = Field(default=None, max_length=512)
+    api_version: StrictStr = Field(default="2026-10", min_length=7, max_length=16)
+    webhook_base_url: StrictStr | None = Field(default=None, max_length=2048)
+
+
+class ShopifyApprovalPayload(_StrictPayload):
+    approved: StrictBool = False
+
+
+class ShopifyListPayload(_StrictPayload):
+    limit: StrictInt = Field(default=50, ge=1, le=250)
+    status: StrictStr | None = Field(default=None, max_length=30)
+
+
+class ShopifyOrderListPayload(_StrictPayload):
+    limit: StrictInt = Field(default=50, ge=1, le=250)
+    financial_status: StrictStr | None = Field(default=None, max_length=30)
+
+
+class ShopifyPreviewProductPayload(_StrictPayload):
+    product: dict[str, Any]
+
+
+class ShopifyEventsPayload(_StrictPayload):
+    limit: StrictInt = Field(default=50, ge=1, le=250)
+    topic: StrictStr | None = Field(default=None, max_length=80)
+
+
+class ShopifyProductPayload(ShopifyApprovalPayload):
+    product: dict[str, Any]
+    idempotency_key: StrictStr | None = Field(default=None, min_length=1, max_length=255)
+
+
+class ShopifyUpdateProductPayload(ShopifyProductPayload):
+    product_id: StrictInt = Field(gt=0)
+
+
+class ShopifyInventoryPayload(ShopifyApprovalPayload):
+    inventory_item_id: StrictInt = Field(gt=0)
+    location_id: StrictInt = Field(gt=0)
+    available: StrictInt = Field(ge=0, le=1_000_000)
+    idempotency_key: StrictStr | None = Field(default=None, min_length=1, max_length=255)
+
+
+class ShopifyWebhookRegistrationPayload(ShopifyApprovalPayload):
+    topics: list[StrictStr] | None = Field(default=None, max_length=50)
+
+
+class ShopifyWebhookPayload(_StrictPayload):
+    raw_base64: StrictStr = Field(min_length=1)
+    hmac_sha256: StrictStr = Field(min_length=1, max_length=255)
+    topic: StrictStr = Field(min_length=1, max_length=80)
+    webhook_id: StrictStr = Field(min_length=1, max_length=200)
+    shop_domain: StrictStr = Field(min_length=1, max_length=253)
+
+
 ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("autonomous_runner", "run"): RunnerRunPayload,
     ("autonomous_runner", "status"): RunnerIdPayload,
@@ -97,6 +157,17 @@ ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("task_assistant", "propose_change"): TaskProposeChangePayload,
     ("ollama", "pull"): OllamaPullPayload,
     ("ollama", "embed"): OllamaEmbedPayload,
+    ("shopify", "save_connection"): ShopifyConnectionPayload,
+    ("shopify", "remove_connection"): ShopifyApprovalPayload,
+    ("shopify", "list_products"): ShopifyListPayload,
+    ("shopify", "list_orders"): ShopifyOrderListPayload,
+    ("shopify", "preview_product"): ShopifyPreviewProductPayload,
+    ("shopify", "create_product"): ShopifyProductPayload,
+    ("shopify", "update_product"): ShopifyUpdateProductPayload,
+    ("shopify", "sync_inventory"): ShopifyInventoryPayload,
+    ("shopify", "register_webhooks"): ShopifyWebhookRegistrationPayload,
+    ("shopify", "events"): ShopifyEventsPayload,
+    ("shopify", "receive_webhook"): ShopifyWebhookPayload,
 }
 
 

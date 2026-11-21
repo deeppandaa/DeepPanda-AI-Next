@@ -137,6 +137,56 @@
       ],
     },
     {
+      id: 'shopify', label: 'Shopify Dropshipping', forms: [
+        { title: 'Kurulum rehberi ve canlı sayfalar', plugin: 'shopify', action: 'onboarding', fields: [] },
+        { title: 'Bağlantı durumu', plugin: 'shopify', action: 'status', fields: [] },
+        { title: 'Mağaza bağlantısını kaydet', plugin: 'shopify', action: 'save_connection',
+          approval: 'Shopify bağlantı bilgileri yalnız bu sunucuda saklanacaktır. Kaydedilsin mi?',
+          fields: [
+            { name: 'shop_domain', label: 'Mağaza alanı', required: true, maxLength: 253, placeholder: 'magazaadi.myshopify.com' },
+            { name: 'access_token', label: 'Admin API access token', type: 'password', required: true, maxLength: 512 },
+            { name: 'webhook_secret', label: 'Webhook API secret', type: 'password', maxLength: 512 },
+            { name: 'api_version', label: 'API sürümü', value: '2026-10', maxLength: 16 },
+            { name: 'webhook_base_url', label: 'Public HTTPS callback ana adresi', type: 'url', maxLength: 2048, placeholder: 'https://deep-panda.example.com' },
+          ] },
+        { title: 'Bağlantıyı sınırla', plugin: 'shopify', action: 'test_connection', fields: [] },
+        { title: 'Ürünleri listele', plugin: 'shopify', action: 'list_products', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
+          { name: 'status', label: 'Durum', type: 'select', options: ['active', 'draft', 'archived'] },
+        ] },
+        { title: 'Ürün önizlemesi', plugin: 'shopify', action: 'preview_product', fields: [
+          { name: 'product', label: 'Shopify ürün JSON', type: 'json', required: true },
+        ] },
+        { title: 'Ürün oluştur', plugin: 'shopify', action: 'create_product', approval: 'Önizlenen ürün Shopify mağazasında oluşturulsun mu?', fields: [
+          { name: 'product', label: 'Shopify ürün JSON', type: 'json', required: true },
+          { name: 'idempotency_key', label: 'Tekrarsız işlem anahtarı', maxLength: 255 },
+        ] },
+        { title: 'Ürün güncelle', plugin: 'shopify', action: 'update_product', approval: 'Seçili Shopify ürünü güncellensin mi?', fields: [
+          { name: 'product_id', label: 'Ürün ID', type: 'number', required: true, min: 1 },
+          { name: 'product', label: 'Shopify ürün JSON', type: 'json', required: true },
+          { name: 'idempotency_key', label: 'Tekrarsız işlem anahtarı', maxLength: 255 },
+        ] },
+        { title: 'Stok senkronizasyonu', plugin: 'shopify', action: 'sync_inventory', approval: 'Shopify stok seviyesi bu miktara ayarlansın mı?', fields: [
+          { name: 'inventory_item_id', label: 'Inventory item ID', type: 'number', required: true, min: 1 },
+          { name: 'location_id', label: 'Location ID', type: 'number', required: true, min: 1 },
+          { name: 'available', label: 'Mevcut stok', type: 'number', required: true, min: 0, max: 1000000 },
+          { name: 'idempotency_key', label: 'Tekrarsız işlem anahtarı', maxLength: 255 },
+        ] },
+        { title: 'Siparişleri izle', plugin: 'shopify', action: 'list_orders', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
+          { name: 'financial_status', label: 'Ödeme durumu', type: 'select', options: ['paid', 'pending', 'authorized', 'partially_paid', 'refunded', 'voided'] },
+        ] },
+        { title: 'Webhook kayıt', plugin: 'shopify', action: 'register_webhooks', approval: 'Desteklenen Shopify webhookları mağazaya kaydedilsin mi?', fields: [
+          { name: 'topics', label: 'Konu başlıkları', type: 'lines', maxLines: 50 },
+        ] },
+        { title: 'Canlı Shopify olayları', plugin: 'shopify', action: 'events', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
+          { name: 'topic', label: 'Konu filtresi' },
+        ] },
+        { title: 'Bağlantıyı kaldır', plugin: 'shopify', action: 'remove_connection', approval: 'Bu cihazdaki Shopify bağlantısı ve gizli anahtar kaldırılacak. Devam edilsin mi?', fields: [] },
+      ],
+    },
+    {
       id: 'instagram', label: 'Instagram', forms: [
         { title: 'Instagram durumu', plugin: 'instagram', action: 'status', fields: [] },
         { title: 'Görsel paylaş', plugin: 'instagram', action: 'publish_image', approval: 'Görsel Instagram hesabında herkese açık paylaşılsın mı?', fields: [
@@ -287,6 +337,22 @@
       button.textContent = `İşi izle: ${jobId}`;
       button.addEventListener('click', () => document.querySelector('#open-jobs')?.click());
       container.append(button);
+    }
+    for (const item of Array.isArray(result.setup_urls) ? result.setup_urls : []) {
+      if (!item || typeof item.url !== 'string' || typeof item.name !== 'string') continue;
+      try {
+        const url = new URL(item.url);
+        if (url.protocol !== 'https:') continue;
+      } catch {
+        continue;
+      }
+      const link = document.createElement('a');
+      link.href = item.url;
+      link.textContent = item.name;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      link.className = 'tools-link';
+      container.append(link);
     }
     const pre = document.createElement('pre');
     pre.className = 'tools-output';

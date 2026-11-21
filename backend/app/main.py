@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import csv
 import io
 import json
@@ -152,6 +153,13 @@ from app.plugins.reports import (
 )
 from app.plugins.research import ResearchPlugin, ResearchProviderError
 from app.plugins.sessions import SessionDeleteApprovalRequired, SessionsPlugin
+from app.plugins.shopify import (
+    ShopifyApiError,
+    ShopifyApprovalRequired,
+    ShopifyConfigurationError,
+    ShopifyPlugin,
+    ShopifyWebhookError,
+)
 from app.plugins.skills import SkillsPlugin
 from app.plugins.speech import (
     SpeechApprovalRequired,
@@ -306,6 +314,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(SystemPlugin(plugin_gateway))
         plugin_gateway.register(EvaluationPlugin(plugin_gateway))
         plugin_gateway.register(InstagramPlugin())
+        plugin_gateway.register(ShopifyPlugin())
         plugin_gateway.register(LicensingPlugin())
         plugin_gateway.register(DatabasePlugin())
         plugin_gateway.register(McpBridgePlugin())
@@ -682,6 +691,26 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @application.post("/api/shopify/webhooks")
+    async def shopify_webhook(request: Request) -> dict[str, Any]:
+        raw = await request.body()
+        if len(raw) > 1_000_000:
+            raise HTTPException(status_code=413, detail="Shopify webhook 1 MiB sınırını aşıyor.")
+        try:
+            return await plugin_gateway.invoke(
+                "shopify",
+                "receive_webhook",
+                {
+                    "raw_base64": base64.b64encode(raw).decode(),
+                    "hmac_sha256": request.headers.get("x-shopify-hmac-sha256", ""),
+                    "topic": request.headers.get("x-shopify-topic", ""),
+                    "webhook_id": request.headers.get("x-shopify-webhook-id", ""),
+                    "shop_domain": request.headers.get("x-shopify-shop-domain", ""),
+                },
+            )
+        except ShopifyWebhookError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
     @application.post("/api/plugins/{plugin_id}/actions/{action}")
     async def plugin_action(plugin_id: str, action: str, request: PluginActionRequest) -> Any:
         try:
@@ -709,6 +738,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             MediaApprovalRequired,
             EvaluationApprovalRequired,
             InstagramApprovalRequired,
+            ShopifyApprovalRequired,
             LicenseApprovalRequired,
             OllamaApprovalRequired,
             PromptApprovalRequired,
@@ -724,10 +754,15 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             LicenseDependencyError,
             LicenseStateError,
             InstagramConfigurationError,
+            ShopifyConfigurationError,
         ) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except InstagramApiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except ShopifyApiError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except ShopifyWebhookError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
         except OllamaProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except PromptLibraryError as exc:

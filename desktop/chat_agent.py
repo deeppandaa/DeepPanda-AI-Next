@@ -77,6 +77,9 @@ READ_ONLY_ACTIONS = {
     ("multi_agent", "roles"), ("tasks", "draft"), ("autonomous_runner", "status"),
     ("sessions", "list"), ("sessions", "messages"), ("sessions", "context"),
     ("memory", "legacy_list"), ("memory", "legacy_get"),
+    ("shopify", "status"), ("shopify", "onboarding"), ("shopify", "test_connection"),
+    ("shopify", "list_products"), ("shopify", "list_orders"), ("shopify", "preview_product"),
+    ("shopify", "events"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8

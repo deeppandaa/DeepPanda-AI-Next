@@ -90,6 +90,17 @@ class ResultView(QWidget):
             self._button(f"İndir: {name}", lambda _=False, u=url: self.ctx.open_url(self.ctx.api.url(u)))
         if jobs:
             self._button("İşleri izle", lambda _=False: self.ctx.navigate("jobs"))
+        if isinstance(result, dict):
+            for item in result.get("setup_urls", []) if isinstance(result.get("setup_urls"), list) else []:
+                if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+                    continue
+                url = item["url"]
+                if not url.startswith("https://"):
+                    continue
+                self._button(
+                    str(item.get("name") or "Shopify kurulumu"),
+                    lambda _=False, target=url: self.ctx.open_url(target),
+                )
         for prompt in self._prompts(result)[:10]:
             title = str(prompt.get("title", "Şablon"))[:40]
             content = prompt.get("content")
