@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QSettings, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QMessageBox, QWidget
 
@@ -44,6 +44,7 @@ class AppContext:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.api = ApiClient(settings.api_url, settings.request_timeout)
+        self.ui_settings = QSettings("DeepPanda", "KontrolMerkezi")
         self.notify: Callable[[str, str], None] = lambda _text, _kind="info": None
         self.navigate: Callable[[str], None] = lambda _page: None
         self.insert_into_chat: Callable[[str], None] = lambda _text: None

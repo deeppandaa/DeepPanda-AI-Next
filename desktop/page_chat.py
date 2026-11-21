@@ -166,6 +166,7 @@ class ChatPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(splitter)
+        self._restore_layout()
         QShortcut(QKeySequence("Ctrl+Return"), self, activated=self.send)
         QShortcut(QKeySequence("Ctrl+Enter"), self, activated=self.send)
         QShortcut(QKeySequence("Ctrl+N"), self, activated=self.new_chat)
@@ -221,6 +222,7 @@ class ChatPage(QWidget):
         self.session_toggle.setText("▶" if collapsed else "◀")
         self.session_panel.setMaximumWidth(target if collapsed else 600)
         self.splitter.setSizes([target, conversation_width, remaining])
+        self._save_layout()
 
     def _build_conversation(self) -> QWidget:
         panel = QWidget()
@@ -617,6 +619,7 @@ class ChatPage(QWidget):
         visible = not self.tool_panel.isVisible()
         self.tool_panel.setVisible(visible)
         self.splitter.setSizes([200, 720, 600 if visible else 0])
+        self._save_layout()
 
     def _toggle_trace(self, expanded: bool) -> None:
         self.trace.setMaximumHeight(16777215 if expanded else 36)
@@ -627,6 +630,30 @@ class ChatPage(QWidget):
             self.output_splitter.setSizes([max(240, sizes[0] - 180), 220, sizes[2] if len(sizes) > 2 else 0])
         else:
             self.trace.collapseAll()
+        self._save_layout()
+
+    def _restore_layout(self) -> None:
+        state = self.ctx.ui_settings
+        session_sizes = state.value("chat/session_splitter_sizes")
+        if isinstance(session_sizes, (list, tuple)) and len(session_sizes) == 3:
+            parsed = [int(value) for value in session_sizes]
+            if all(value >= 0 for value in parsed):
+                self.splitter.setSizes(parsed)
+        output_sizes = state.value("chat/output_splitter_sizes")
+        if isinstance(output_sizes, (list, tuple)) and len(output_sizes) == 3:
+            parsed = [int(value) for value in output_sizes]
+            if all(value >= 0 for value in parsed):
+                self.output_splitter.setSizes(parsed)
+        trace_expanded = str(state.value("chat/trace_expanded", "false")).lower() in {"1", "true", "yes", "on"}
+        self.trace_toggle.setChecked(trace_expanded)
+        self._toggle_trace(trace_expanded)
+
+    def _save_layout(self) -> None:
+        state = self.ctx.ui_settings
+        state.setValue("chat/session_splitter_sizes", self.splitter.sizes())
+        state.setValue("chat/output_splitter_sizes", self.output_splitter.sizes())
+        state.setValue("chat/trace_expanded", self.trace_toggle.isChecked())
+        state.sync()
 
     def _capture_tool_result(self, plugin: str, action: str, result: Any) -> None:
         if action in {"save_key", "delete_key"}:
@@ -1354,8 +1381,10 @@ class ChatPage(QWidget):
             agent_label += " · " + ", ".join(tools)
         if isinstance(judge, dict):
             agent_label += (
-                " · ikinci model: "
-                + ("onaylandı" if judge.get("accepted") else "uyarı")
+                " · ikinci model: denetlenemedi"
+                if judge.get("status") != "ok"
+                else " · ikinci model: "
+                + ("onaylandı" if judge.get("accepted") else "risk bulundu")
                 + f" %{judge.get('confidence', 0)}"
             )
         self.execution_label.setText(f"Seçilen ajan / araç: {agent_label}")

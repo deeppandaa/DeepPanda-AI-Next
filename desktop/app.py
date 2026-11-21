@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QMessageBox,
+    QPushButton,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -82,6 +84,19 @@ PAGES = [
 ]
 
 
+def judge_status_text(report: dict[str, Any]) -> str:
+    completed = int(report.get("completed", 0))
+    unavailable = int(report.get("unavailable", 0))
+    if completed == 0:
+        suffix = f" · denetlenemedi {unavailable}" if unavailable else ""
+        return f"Judge: hazır · henüz denetim yok{suffix}"
+    confidence = report.get("average_confidence")
+    rate = report.get("approval_rate")
+    confidence_text = int(confidence) if isinstance(confidence, (int, float)) else "-"
+    approval_text = int(rate * 100) if isinstance(rate, (int, float)) else "-"
+    return f"Judge: {completed} · %{confidence_text} · onay {approval_text}%"
+
+
 class MainWindow(QMainWindow):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
@@ -131,13 +146,18 @@ class MainWindow(QMainWindow):
         root.addWidget(self.stack)
         root.setSizes([200, 1160])
         root.setStretchFactor(1, 1)
+        self.root_splitter = root
         self.setCentralWidget(root)
 
         self.health_label = QLabel("API: …")
         self.statusBar().addPermanentWidget(self.health_label)
-        self.judge_label = QLabel("Judge: …")
+        self.judge_label = QPushButton("Judge: …")
+        self.judge_label.setFlat(True)
+        self.judge_label.setToolTip("Judge rapor ayrıntıları için tıklayın.")
+        self.judge_label.clicked.connect(self.show_judge_report)
         self.statusBar().addPermanentWidget(self.judge_label)
         self._startup_health_reported = False
+        self._judge_report: dict[str, Any] = {}
         ctx.notify = self.notify
         ctx.navigate = self.navigate
         ctx.insert_into_chat = self._insert_into_chat
@@ -149,6 +169,7 @@ class MainWindow(QMainWindow):
         self.health_timer.start()
         self.nav.setCurrentRow(0)
         QTimer.singleShot(200, self.check_health)
+        self._restore_ui_state()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         chat = self.pages["chat"]
@@ -163,7 +184,25 @@ class MainWindow(QMainWindow):
             event.ignore()
             chat.release_mcp(self.close)
             return
+        self._save_ui_state()
         super().closeEvent(event)
+
+    def _restore_ui_state(self) -> None:
+        state = self.ctx.ui_settings
+        geometry = state.value("main/geometry")
+        if geometry:
+            self.restoreGeometry(geometry)
+        sizes = state.value("main/root_splitter_sizes")
+        if isinstance(sizes, (list, tuple)) and len(sizes) == 2:
+            parsed = [int(value) for value in sizes]
+            if all(value >= 0 for value in parsed):
+                self.root_splitter.setSizes(parsed)
+
+    def _save_ui_state(self) -> None:
+        state = self.ctx.ui_settings
+        state.setValue("main/geometry", self.saveGeometry())
+        state.setValue("main/root_splitter_sizes", self.root_splitter.sizes())
+        state.sync()
 
     def _page_changed(self, row: int) -> None:
         if row < 0:
@@ -238,28 +277,56 @@ class MainWindow(QMainWindow):
 
     def refresh_judge_report(self) -> None:
         def done(result: Any) -> None:
-            completed = int(result.get("completed", 0))
-            confidence = result.get("average_confidence")
-            rate = result.get("approval_rate")
-            self.judge_label.setText(
-                f"Judge: {completed} · "
-                f"%{int(confidence) if isinstance(confidence, (int, float)) else '-'} · "
-                f"onay {int(rate * 100) if isinstance(rate, (int, float)) else '-'}%"
-            )
+            self._judge_report = result if isinstance(result, dict) else {}
+            self.judge_label.setText(judge_status_text(self._judge_report))
             self.judge_label.setToolTip(
                 f"Onay {result.get('approved', 0)} · risk {result.get('rejected', 0)} · "
                 f"tamir {result.get('repair_suggestions', 0)} · "
-                f"denetlenemedi {result.get('unavailable', 0)}"
+                f"denetlenemedi {result.get('unavailable', 0)}\nAyrıntılı rapor için tıklayın."
             )
-            self.judge_label.setStyleSheet("color: #93c5fd; padding-right: 8px;")
+            warning = int(result.get("unavailable", 0)) > 0 or int(result.get("rejected", 0)) > 0
+            self.judge_label.setStyleSheet(
+                f"color: {'#fbbf24' if warning else '#93c5fd'}; padding-right: 8px;"
+            )
 
         def failed(error: Exception) -> None:
+            self._judge_report = {}
             self.judge_label.setText("Judge: rapor yok")
             detail = error.detail if isinstance(error, ApiError) else str(error)
             self.judge_label.setToolTip(detail)
             self.judge_label.setStyleSheet("color: #fbbf24; padding-right: 8px;")
 
         run_background(self.ctx.api.judge_report, done, failed)
+
+    def show_judge_report(self) -> None:
+        report = self._judge_report
+        if not report:
+            self.refresh_judge_report()
+            self.notify("Judge raporu yenileniyor.", "info")
+            return
+        filters = report.get("filters") if isinstance(report.get("filters"), dict) else {}
+        details = [
+            f"Örnek sayısı: {report.get('sample_size', 0)}",
+            f"Tamamlanan denetim: {report.get('completed', 0)}",
+            f"Onaylanan: {report.get('approved', 0)}",
+            f"Risk bulunan: {report.get('rejected', 0)}",
+            f"Tamir önerisi: {report.get('repair_suggestions', 0)}",
+            f"Denetlenemedi: {report.get('unavailable', 0)}",
+            f"Ortalama güven: {report.get('average_confidence') if report.get('average_confidence') is not None else '-'}",
+            f"Onay oranı: {report.get('approval_rate') if report.get('approval_rate') is not None else '-'}",
+            f"Sağlayıcı filtresi: {filters.get('provider') or 'tümü'}",
+            (
+                f"Zaman penceresi: {filters['since_hours']} saat"
+                if filters.get("since_hours") is not None
+                else "Zaman penceresi: sınırsız"
+            ),
+        ]
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Gemini Judge raporu")
+        dialog.setIcon(QMessageBox.Icon.Information)
+        dialog.setText("Son Judge denetim özeti")
+        dialog.setInformativeText("\n".join(details))
+        dialog.exec()
 
     def _settings_saved(self) -> None:
         self.check_health()

@@ -17,7 +17,7 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication, QListWidgetItem
 
 from desktop.api import ApiClient, ApiError
-from desktop.app import MainWindow
+from desktop.app import MainWindow, judge_status_text
 from desktop.chat_agent import (
     READ_ONLY_ACTIONS,
     ChatAgent,
@@ -991,6 +991,27 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.assertIn("%88", self.page.messages[-1]["meta"])
         judge_updated.assert_called_once_with()
         self.assertIn("ikinci model: onaylandı", self.page.execution_label.text())
+
+    def test_unavailable_judge_never_reports_zero_confidence(self) -> None:
+        with patch.object(self.page, "refresh_sessions"), patch.object(self.page.ctx, "judge_updated"):
+            self.page._answer({
+                "message": {"content": "answer"},
+                "model": "qwen2.5-coder:7b",
+                "judge_review": {"status": "unavailable", "detail": "timeout"},
+            })
+        self.assertIn("hakim: denetlenemedi", self.page.messages[-1]["meta"])
+        self.assertIn("ikinci model: denetlenemedi", self.page.execution_label.text())
+        self.assertNotIn("%0", self.page.execution_label.text())
+
+    def test_judge_status_text_handles_empty_and_completed_reports(self) -> None:
+        self.assertEqual(
+            judge_status_text({"completed": 0, "unavailable": 2}),
+            "Judge: hazır · henüz denetim yok · denetlenemedi 2",
+        )
+        self.assertEqual(
+            judge_status_text({"completed": 4, "average_confidence": 87.5, "approval_rate": 0.75}),
+            "Judge: 4 · %87 · onay 75%",
+        )
 
     def test_passing_self_tests_show_unverified_requirements_not_green_completion(self) -> None:
         with patch.object(self.page, "refresh_sessions"):
