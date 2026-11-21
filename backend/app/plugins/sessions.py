@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
@@ -27,7 +28,7 @@ class SessionsPlugin:
         plugin_id="sessions",
         display_name="Chat Sessions",
         description="Sohbetleri oturum kimliğiyle yerel SQLite'ta saklar.",
-        actions=("list", "create", "append_turn", "messages", "context", "delete"),
+        actions=("list", "create", "append_turn", "messages", "context", "delete", "judge_report"),
     )
 
     default_context_messages: ClassVar[int] = 20
@@ -47,6 +48,7 @@ class SessionsPlugin:
             "messages": self._messages,
             "context": self._context,
             "delete": self._delete,
+            "judge_report": self._judge_report,
         }
         handler = handlers.get(action)
         if handler is None:
@@ -75,10 +77,19 @@ class SessionsPlugin:
                 session_id TEXT NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
                 role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
                 content TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                metadata_json TEXT NOT NULL DEFAULT '{}'
             )
             """
         )
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(chat_messages)").fetchall()
+        }
+        if "metadata_json" not in columns:
+            connection.execute(
+                "ALTER TABLE chat_messages ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'"
+            )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, message_id)"
         )
@@ -114,6 +125,12 @@ class SessionsPlugin:
             payload.get("assistant_message", ""), "assistant_message", MAX_CHAT_TEXT_CHARS,
         )
         title = self._text(payload.get("title", user_message[:80]), "title", 200)
+        metadata = payload.get("assistant_metadata")
+        if metadata is not None and not isinstance(metadata, dict):
+            raise ValueError("assistant_metadata must be an object when supplied.")
+        metadata_json = json.dumps(metadata or {}, ensure_ascii=False, separators=(",", ":"))
+        if len(metadata_json.encode("utf-8")) > 16_384:
+            raise ValueError("assistant_metadata must be at most 16384 bytes.")
         now = self._now()
         with self._connection() as connection:
             connection.execute(
@@ -125,10 +142,11 @@ class SessionsPlugin:
                 (session_id, title, now, now),
             )
             connection.executemany(
-                "INSERT INTO chat_messages(session_id, role, content, created_at) VALUES (?, ?, ?, ?)",
+                "INSERT INTO chat_messages(session_id, role, content, created_at, metadata_json) "
+                "VALUES (?, ?, ?, ?, ?)",
                 (
-                    (session_id, "user", user_message, now),
-                    (session_id, "assistant", assistant_message, now),
+                    (session_id, "user", user_message, now, "{}"),
+                    (session_id, "assistant", assistant_message, now, metadata_json),
                 ),
             )
         return {"session_id": session_id, "saved_messages": 2, "updated_at": now}
@@ -152,12 +170,22 @@ class SessionsPlugin:
         with self._connection() as connection:
             rows = connection.execute(
                 """
-                SELECT message_id, session_id, role, content, created_at
+                SELECT message_id, session_id, role, content, created_at, metadata_json
                 FROM chat_messages WHERE session_id = ? ORDER BY message_id DESC LIMIT ?
                 """,
                 (session_id, limit),
             ).fetchall()
-        messages = [dict(row) for row in reversed(rows)]
+        messages = []
+        for row in reversed(rows):
+            message = dict(row)
+            raw_metadata = message.pop("metadata_json", "{}")
+            try:
+                metadata = json.loads(raw_metadata)
+            except (TypeError, ValueError):
+                logger.warning("Corrupt chat message metadata ignored for message %s", message["message_id"])
+                metadata = {}
+            message["metadata"] = metadata if isinstance(metadata, dict) else {}
+            messages.append(message)
         return {"session_id": session_id, "messages": messages}
 
     def _context(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -181,6 +209,79 @@ class SessionsPlugin:
         with self._connection() as connection:
             cursor = connection.execute("DELETE FROM chat_sessions WHERE session_id = ?", (session_id,))
         return {"session_id": session_id, "deleted": cursor.rowcount > 0}
+
+    def _judge_report(self, payload: dict[str, Any]) -> dict[str, Any]:
+        limit = self._limit(payload.get("limit"), default=100, maximum=1000)
+        since_hours = payload.get("since_hours")
+        if since_hours is not None and (
+            isinstance(since_hours, bool)
+            or not isinstance(since_hours, int)
+            or not 1 <= since_hours <= 8_760
+        ):
+            raise ValueError("since_hours must be an integer from 1 to 8760.")
+        provider = payload.get("provider")
+        if provider is not None and (
+            not isinstance(provider, str) or not 1 <= len(provider.strip()) <= 80
+        ):
+            raise ValueError("provider must be a non-empty string up to 80 characters.")
+        provider_filter = provider.strip().casefold() if isinstance(provider, str) else None
+        since = (
+            datetime.now(UTC) - timedelta(hours=since_hours)
+            if isinstance(since_hours, int)
+            else None
+        )
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT metadata_json, created_at
+                FROM chat_messages
+                WHERE role = 'assistant' AND metadata_json <> '{}'
+                  AND (? IS NULL OR created_at >= ?)
+                ORDER BY message_id DESC LIMIT ?
+                """,
+                (
+                    since.isoformat(timespec="seconds") if since else None,
+                    since.isoformat(timespec="seconds") if since else None,
+                    limit,
+                ),
+            ).fetchall()
+
+        audits: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                metadata = json.loads(row["metadata_json"])
+            except (TypeError, ValueError):
+                continue
+            audit = metadata.get("judge_audit") if isinstance(metadata, dict) else None
+            if isinstance(audit, dict) and (
+                provider_filter is None
+                or str(audit.get("provider", "")).casefold() == provider_filter
+            ):
+                audits.append(audit)
+        completed = [audit for audit in audits if audit.get("status") == "ok"]
+        confidence = [
+            audit["confidence"]
+            for audit in completed
+            if isinstance(audit.get("confidence"), int)
+        ]
+        return {
+            "sample_size": len(audits),
+            "completed": len(completed),
+            "approved": sum(audit.get("accepted") is True for audit in completed),
+            "rejected": sum(audit.get("accepted") is False for audit in completed),
+            "repair_suggestions": sum(audit.get("repair_suggested") is True for audit in completed),
+            "unavailable": sum(audit.get("status") == "unavailable" for audit in audits),
+            "average_confidence": round(sum(confidence) / len(confidence), 1) if confidence else None,
+            "approval_rate": (
+                round(sum(audit.get("accepted") is True for audit in completed) / len(completed), 3)
+                if completed
+                else None
+            ),
+            "filters": {
+                "since_hours": since_hours,
+                "provider": provider_filter,
+            },
+        }
 
     @staticmethod
     def _text(value: Any, key: str, max_length: int) -> str:

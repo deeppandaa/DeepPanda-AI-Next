@@ -97,8 +97,8 @@ class AdvancedRunner(QWidget):
         try:
             payload = json.loads(self.payload.toPlainText() or "{}")
             if not isinstance(payload, dict):
-                raise ValueError
-        except ValueError:
+                raise TypeError
+        except (TypeError, ValueError):
             self.status.set("Payload bir JSON nesnesi olmalı.", "error")
             return
         self.status.set("Çalışıyor…", "busy")

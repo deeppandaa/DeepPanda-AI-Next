@@ -44,7 +44,7 @@
 ┌──────────────▼──────────────────────┐
 │   Multi-Agent Orchestrator          │
 │  ├─ MultiAgent (5-stage pipeline)   │
-│  ├─ Docker Volume Manager           │
+│  ├─ Atomic JSON runner persistence  │
 │  └─ Task Persistence Layer          │
 └──────────────┬──────────────────────┘
                │
@@ -52,7 +52,7 @@
 │   Execution & State Persistence     │
 │  ├─ /data/autonomous_runners/*      │
 │  ├─ /data/shared/tasks/*            │
-│  └─ /docker_data/ (host mount)      │
+│  └─ ai_data named volume            │
 └─────────────────────────────────────┘
 ```
 
@@ -65,7 +65,7 @@
 ```
 backend/app/plugins/
 ├── autonomous_runner.py       # Ana plugin (async invoke wrapper)
-├── docker_volume_manager.py   # Docker volume state persistence
+├── docker_volume_manager.py   # Güvenli shared-volume yardımcıları / test kapsamı
 ├── tasks.py                   # Task management & approval
 ├── multi_agent.py             # Multi-agent orchestrator
 └── gateway.py                 # Plugin gateway
@@ -117,7 +117,6 @@ python -m pytest tests/test_autonomous_runner.py -v
 cd F:\DeepPanda Agentic Al
 
 # .env'de kontrol edin:
-# DOCKER_DATA_HOST_PATH=F:/DeepPanda-Docker-Data/main
 # AI_DATA_DIR=/data
 
 # Başlat
@@ -174,7 +173,7 @@ python desktop/app.py
 ### Directory Structure
 
 ```
-/data (container) ←→ F:\DeepPanda-Docker-Data\main (host)
+/data (container) ←→ Docker Desktop `ai_data` named volume
 ├── autonomous_runners/
 │   ├── <runner_id>.json    # Runner state snapshot
 │   ├── <runner_id>.json    # ...
@@ -191,7 +190,7 @@ python desktop/app.py
 
 - **Crash Recovery**: Container yeniden başlatılsa, `autonomous_runners/*.json`'den state restore edilir
 - **Multi-Container**: Web ve API container'ları aynı `/data`'yı görebilir
-- **Host Access**: Host'dan `F:\DeepPanda-Docker-Data\main` klasöründen state'e doğrudan erişebilir
+- **Host Entegrasyonu**: Docker Desktop veri kökü `F:\DeepPanda-Docker-Data` olarak yapılandırıldığında volume'ler bu disk alanında kalır. Doğrudan dosya erişimi için Docker volume, yedek veya `db-manager` kullanılır.
 
 ---
 
@@ -237,7 +236,7 @@ Response: {
 
 ### Step 4: Real-time İzle
 
-**Web UI**: WebSocket'ten live updates
+**Web UI**: 1 saniyelik durum polling'i ile canlı güncellemeler
 ```
 runner_id: xyz789
 status: running → progress: 25% → current_step: 1/4
@@ -290,7 +289,6 @@ Results:
 # .env dosyasında
 
 # Docker
-DOCKER_DATA_HOST_PATH=F:/DeepPanda-Docker-Data/main
 AI_DATA_DIR=/data
 
 # Model
@@ -427,7 +425,7 @@ python -m pytest backend/tests/test_autonomous_runner.py backend/tests/test_gate
 1. Docker'ı başlat
 2. Web UI'da görev oluştur
 3. Otonom çalıştır
-4. WebSocket live updates'i izle
+4. Web görev panelindeki canlı polling güncellemelerini izle
 5. Qt Desktop'ta parallel progress panel'i açık tut
 6. Tamamlanmayı doğrula
 
@@ -514,14 +512,15 @@ curl -s -X POST http://localhost:8787/api/plugins/autonomous_runner/actions/stat
 
 ### Production Checklist
 
-- [ ] `.env` dosyası setup'landı (DOCKER_DATA_HOST_PATH, OLLAMA_MODEL)
-- [ ] Docker Compose health checks geçiyor
-- [ ] Backend tests 100% pass ediyorlar
-- [ ] Qt Desktop + Web UI'da runner widget çalışıyor
-- [ ] `/data` volume'ü persistent storage'a mount'lanmış
-- [ ] Approval flow kullanıcılara kommunüzüne geçti
-- [ ] Monitoring & logging setup'landı (logs: `/data/shared/logs/`)
-- [ ] EXE installer'ı packaged'ı (future: pyinstaller)
+- [x] `.env` dosyası setup'landı (`AI_DATA_DIR`, `OLLAMA_MODEL`)
+- [x] Docker Compose health checks geçiyor
+- [x] Backend/Desktop tests geçiyor
+- [x] Qt Desktop + Web UI'da runner widget çalışıyor
+- [x] `/data` volume'ü persistent `ai_data` named volume'a mount'lanmış
+- [x] Approval flow kullanıcı arayüzleriyle bağlı
+- [x] Monitoring & logging setup'landı
+- [x] Windows EXE launcher ve checksum'lı setup installer'ı üretiliyor
+- [ ] Üretimde Judge aktif edilecekse `GEMINI_API_KEY` ve `ENABLE_JUDGE_MODE=true` yapılandırılır
 
 ---
 
@@ -536,6 +535,6 @@ Co-authored by Copilot
 
 **Issues & Questions:**
 1. Backend logs: `docker logs deeppanda-ai-next-api`
-2. State files: `F:\DeepPanda-Docker-Data\main\autonomous_runners\`
+2. State files: `deeppanda-ai-next_ai_data` Docker volume'ünün `/autonomous_runners/` dizini
 3. Tests: `pytest tests/test_autonomous_runner.py -v -s`
 4. Code: `backend/app/plugins/autonomous_runner.py`

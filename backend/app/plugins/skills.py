@@ -12,7 +12,6 @@ from typing import Any
 
 import httpx
 import yaml
-
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.integration_errors import (

@@ -18,6 +18,7 @@ from PySide6.QtGui import (
     QKeySequence,
     QShortcut,
     QTextCursor,
+    QTextDocument,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -148,6 +149,7 @@ class ChatPage(QWidget):
         splitter.addWidget(self._build_conversation())
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([240, 900])
+        splitter.setChildrenCollapsible(True)
         self.tool_panel = QTabWidget()
         self.tools_page = ToolsPage(ctx)
         self.mcp_page = McpPage(ctx)
@@ -174,10 +176,19 @@ class ChatPage(QWidget):
     # ---------- layout ----------
     def _build_sessions(self) -> QWidget:
         panel = QWidget()
+        self.session_panel = panel
+        panel.setMinimumWidth(46)
         layout = QVBoxLayout(panel)
+        heading = QHBoxLayout()
         title = QLabel("Sohbetler")
         title.setObjectName("sectionTitle")
-        layout.addWidget(title)
+        heading.addWidget(title, 1)
+        self.session_toggle = QPushButton("◀")
+        self.session_toggle.setFixedWidth(30)
+        self.session_toggle.setToolTip("Sohbet geçmişini daralt / aç")
+        self.session_toggle.clicked.connect(self.toggle_sessions)
+        heading.addWidget(self.session_toggle)
+        layout.addLayout(heading)
         self.new_button = QPushButton("+ Yeni sohbet")
         self.new_button.setObjectName("primary")
         self.new_button.clicked.connect(self.new_chat)
@@ -200,6 +211,16 @@ class ChatPage(QWidget):
         row.addWidget(delete)
         layout.addLayout(row)
         return panel
+
+    def toggle_sessions(self) -> None:
+        sizes = self.splitter.sizes()
+        collapsed = sizes and sizes[0] > 80
+        target = 46 if collapsed else 240
+        conversation_width = max(420, sum(sizes[0:2]) - target)
+        remaining = sizes[2] if len(sizes) > 2 else 0
+        self.session_toggle.setText("▶" if collapsed else "◀")
+        self.session_panel.setMaximumWidth(target if collapsed else 600)
+        self.splitter.setSizes([target, conversation_width, remaining])
 
     def _build_conversation(self) -> QWidget:
         panel = QWidget()
@@ -285,20 +306,35 @@ class ChatPage(QWidget):
         self.rollback_button.hide()
         layout.addWidget(self.rollback_button)
 
+        self.execution_label = QLabel("Ajan: otomatik seçim")
+        self.execution_label.setObjectName("hint")
+        self.execution_label.setWordWrap(True)
+        layout.addWidget(self.execution_label)
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
         self.transcript.setObjectName("transcript")
-        layout.addWidget(self.transcript, 1)
+        output_splitter = QSplitter(Qt.Orientation.Vertical)
+        output_splitter.setChildrenCollapsible(True)
+        output_splitter.addWidget(self.transcript)
+        trace_header = QPushButton("İşlem adımları · daraltılmış")
+        trace_header.setCheckable(True)
+        trace_header.setChecked(False)
+        trace_header.clicked.connect(self._toggle_trace)
+        layout.addWidget(trace_header)
+        self.trace_toggle = trace_header
         self.trace = QTreeWidget()
         self.trace.setHeaderLabels(["İşlem adımları / araç çıktısı"])
-        self.trace.setMaximumHeight(150)
+        self.trace.setMaximumHeight(36)
         self.trace.hide()
-        layout.addWidget(self.trace)
+        output_splitter.addWidget(self.trace)
         self.summary_view = QTreeWidget()
         self.summary_view.setHeaderLabels(["Yerel araç özetleri · çıktı içermez / yeniden çalıştırılmaz"])
         self.summary_view.setMaximumHeight(120)
         self.summary_view.hide()
-        layout.addWidget(self.summary_view)
+        output_splitter.addWidget(self.summary_view)
+        output_splitter.setSizes([640, 36, 80])
+        layout.addWidget(output_splitter, 1)
+        self.output_splitter = output_splitter
 
         self.suggestion_row = QWidget()
         suggestion_layout = QHBoxLayout(self.suggestion_row)
@@ -358,7 +394,8 @@ class ChatPage(QWidget):
         self.input = ChatEditor()
         self.input.files_dropped.connect(self.add_paths)
         self.input.setPlaceholderText("Mesajını yaz veya dosya/klasör sürükle…  Ctrl+Enter gönder · /help")
-        self.input.setFixedHeight(110)
+        self.input.setMinimumHeight(72)
+        self.input.setMaximumHeight(260)
         layout.addWidget(self.input)
         bottom = QHBoxLayout()
         self.status = StatusLabel()
@@ -581,6 +618,16 @@ class ChatPage(QWidget):
         self.tool_panel.setVisible(visible)
         self.splitter.setSizes([200, 720, 600 if visible else 0])
 
+    def _toggle_trace(self, expanded: bool) -> None:
+        self.trace.setMaximumHeight(16777215 if expanded else 36)
+        self.trace_toggle.setText("İşlem adımları · genişletildi" if expanded else "İşlem adımları · daraltılmış")
+        if expanded:
+            self.trace.expandAll()
+            sizes = self.output_splitter.sizes()
+            self.output_splitter.setSizes([max(240, sizes[0] - 180), 220, sizes[2] if len(sizes) > 2 else 0])
+        else:
+            self.trace.collapseAll()
+
     def _capture_tool_result(self, plugin: str, action: str, result: Any) -> None:
         if action in {"save_key", "delete_key"}:
             self.status.set("Kimlik bilgisi işleminin sonucu model bağlamına eklenmedi.", "info")
@@ -799,6 +846,10 @@ class ChatPage(QWidget):
             while self.trace.topLevelItemCount() > 100:
                 self.trace.takeTopLevelItem(0)
             self.trace.show()
+            self.trace_toggle.show()
+            selected = event.get("result") if isinstance(event.get("result"), dict) else {}
+            agent_name = selected.get("name") if isinstance(selected, dict) else None
+            self.execution_label.setText(f"Seçilen ajan / araç: {agent_name or event.get('stage') or 'işlem akışı'}")
             self.trace.scrollToItem(item)
             if self._continuity_error:
                 self.status.set(self._continuity_error, "error")
@@ -987,6 +1038,9 @@ class ChatPage(QWidget):
             self.status.set("Çalışan sohbet bitmeden oturum silinemez.", "warn")
             return
         item = self.session_list.currentItem()
+        if item is None:
+            selected = self.session_list.selectedItems()
+            item = selected[0] if selected else None
         if item is None:
             self.status.set("Silmek için soldan bir sohbet seç.", "warn")
             return
@@ -1287,13 +1341,33 @@ class ChatPage(QWidget):
         tools = [tool.get("name", "") for tool in result.get("tools_used") or [] if tool.get("status") == "completed"]
         if tools:
             meta += " · araç: " + ", ".join(tools)
+        judge = result.get("judge_review")
+        if isinstance(judge, dict):
+            if judge.get("status") == "ok":
+                verdict = "onaylandı" if judge.get("accepted") else "risk bulundu"
+                repair = " · tamir önerisi var" if judge.get("repair_suggested") else ""
+                meta += f" · hakim: {verdict} %{judge.get('confidence', 0)}{repair}"
+            else:
+                meta += " · hakim: denetlenemedi"
+        agent_label = str(result.get("model") or "otomatik")
+        if tools:
+            agent_label += " · " + ", ".join(tools)
+        if isinstance(judge, dict):
+            agent_label += (
+                " · ikinci model: "
+                + ("onaylandı" if judge.get("accepted") else "uyarı")
+                + f" %{judge.get('confidence', 0)}"
+            )
+        self.execution_label.setText(f"Seçilen ajan / araç: {agent_label}")
         self.messages.append({"role": "assistant", "content": content, "meta": meta})
         self.last_answer = content
         new_session = result.get("session_id")
         if new_session and new_session != self.session_id:
             self.session_id = new_session
         self._render()
+        QTimer.singleShot(0, self._scroll_to_latest_answer)
         self.refresh_sessions()
+        self.ctx.judge_updated()
         suggestion = result.get("cloud_suggestion")
         if suggestion:
             self.suggested = [provider["id"] for provider in suggestion.get("providers", [])][:3]
@@ -1440,4 +1514,14 @@ class ChatPage(QWidget):
                          "`/help` · Ctrl+O dosya · Ctrl+Shift+O klasör · Ctrl+Enter gönder · Esc durdur")
         self.transcript.setMarkdown("\n\n---\n\n".join(parts))
         bar = self.transcript.verticalScrollBar()
-        bar.setValue(bar.maximum())
+        bar.setValue(bar.maximum() if pending else bar.value())
+
+    def _scroll_to_latest_answer(self) -> None:
+        cursor = QTextCursor(self.transcript.document())
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        found = self.transcript.document().find(
+            "🐼 DeepPanda", cursor, QTextDocument.FindFlag.FindBackward,
+        )
+        if found is not None and not found.isNull():
+            self.transcript.setTextCursor(found)
+            self.transcript.ensureCursorVisible()

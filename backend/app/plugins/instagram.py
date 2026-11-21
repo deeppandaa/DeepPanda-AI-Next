@@ -9,7 +9,6 @@ from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 import httpx
-
 from app.plugins.contracts import PluginManifest
 
 

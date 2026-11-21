@@ -13,9 +13,8 @@ import time
 from pathlib import Path
 from typing import Any, ClassVar
 
-from cryptography.exceptions import InvalidSignature
-
 from app.plugins.contracts import PluginManifest
+from cryptography.exceptions import InvalidSignature
 
 logger = logging.getLogger(__name__)
 

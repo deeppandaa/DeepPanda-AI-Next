@@ -50,7 +50,7 @@ def whisper_download_root() -> Path:
 def decode_upload(payload: dict[str, Any], max_bytes: int, key: str = "content_base64") -> bytes:
     encoded = payload.get(key)
     if not isinstance(encoded, str):
-        raise ValueError(f"{key} must be a base64 string.")
+        raise TypeError(f"{key} must be a base64 string.")
     try:
         raw = base64.b64decode(encoded, validate=True)
     except (ValueError, base64.binascii.Error) as exc:

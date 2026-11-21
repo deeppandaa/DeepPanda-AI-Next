@@ -18,7 +18,6 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 from xml.etree import ElementTree
 
 import httpx
-
 from app.model_routing import ModelRoutingPreferences
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
@@ -276,7 +275,7 @@ class ResearchPlugin:
                     }
             result = job["result"]
             if not isinstance(result, dict):
-                raise ValueError("Research job has no result to save.")
+                raise TypeError("Research job has no result to save.")
             summary = result.get("summary")
             sources = result.get("sources")
             if not isinstance(summary, str) or not summary.strip() or not isinstance(sources, list):
@@ -328,7 +327,7 @@ class ResearchPlugin:
         parts = [part for part in parsed.path.strip("/").split("/") if part]
         if len(parts) != 2 or any(not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", part) for part in parts):
             raise ValueError("GitHub URL must identify exactly one public owner/repository.")
-        repository = parts[1][:-4] if parts[1].endswith(".git") else parts[1]
+        repository = parts[1].removesuffix(".git")
         if not repository:
             raise ValueError("GitHub repository name cannot be empty.")
         return f"https://github.com/{parts[0]}/{repository}"
@@ -395,23 +394,22 @@ class ResearchPlugin:
             follow_redirects=False,
             trust_env=False,
             headers={"User-Agent": "DeepPandaAI-LocalResearch/1.0"},
-        ) as client:
-            async with client.stream(
-                "GET",
-                "https://html.duckduckgo.com/html/",
-                params={"q": query.strip()},
-            ) as response:
-                response.raise_for_status()
-                content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                if content_type not in {"text/html", "application/xhtml+xml"}:
-                    raise ValueError("Search provider returned an unsupported content type.")
-                body = bytearray()
-                async for chunk in response.aiter_bytes():
-                    remaining = self.max_response_bytes - len(body)
-                    if len(chunk) > remaining:
-                        body.extend(chunk[:remaining])
-                        break
-                    body.extend(chunk)
+        ) as client, client.stream(
+            "GET",
+            "https://html.duckduckgo.com/html/",
+            params={"q": query.strip()},
+        ) as response:
+            response.raise_for_status()
+            content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if content_type not in {"text/html", "application/xhtml+xml"}:
+                raise ValueError("Search provider returned an unsupported content type.")
+            body = bytearray()
+            async for chunk in response.aiter_bytes():
+                remaining = self.max_response_bytes - len(body)
+                if len(chunk) > remaining:
+                    body.extend(chunk[:remaining])
+                    break
+                body.extend(chunk)
         parser = _DuckDuckGoParser()
         parser.feed(bytes(body).decode("utf-8", errors="replace"))
         results = []
@@ -456,22 +454,21 @@ class ResearchPlugin:
                     "Content-Type": "application/json",
                     "User-Agent": "DeepPandaAI-LocalResearch/1.0",
                 },
-            ) as client:
-                async with client.stream(
-                    "POST",
-                    "https://searchapi.api.cloud.yandex.net/v2/web/search",
-                    json=payload,
-                ) as response:
-                    if response.status_code in {401, 403}:
-                        raise ResearchProviderError("Yandex Search API credentials or permissions were rejected.", 503)
-                    response.raise_for_status()
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes():
-                        remaining = self.max_response_bytes - len(body)
-                        if len(chunk) > remaining:
-                            body.extend(chunk[:remaining])
-                            break
-                        body.extend(chunk)
+            ) as client, client.stream(
+                "POST",
+                "https://searchapi.api.cloud.yandex.net/v2/web/search",
+                json=payload,
+            ) as response:
+                if response.status_code in {401, 403}:
+                    raise ResearchProviderError("Yandex Search API credentials or permissions were rejected.", 503)
+                response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    remaining = self.max_response_bytes - len(body)
+                    if len(chunk) > remaining:
+                        body.extend(chunk[:remaining])
+                        break
+                    body.extend(chunk)
         except ResearchProviderError:
             raise
         except httpx.HTTPStatusError as exc:
@@ -604,7 +601,7 @@ class ResearchPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, {"job_id": job_id, "worker_id": worker_id}, LOGGER)
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             try:
                 await self.gateway.invoke(
                     "jobs",
@@ -692,7 +689,7 @@ class ResearchPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, {"job_id": job_id, "worker_id": worker_id}, LOGGER)
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             try:
                 await self.gateway.invoke(
                     "jobs",

@@ -7,9 +7,8 @@ import socket
 from typing import Any
 from urllib.parse import urlsplit
 
-from playwright.async_api import async_playwright
-
 from app.plugins.contracts import PluginManifest
+from playwright.async_api import async_playwright
 
 logger = logging.getLogger(__name__)
 

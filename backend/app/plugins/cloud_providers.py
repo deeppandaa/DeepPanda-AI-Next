@@ -51,7 +51,7 @@ PROVIDERS: dict[str, CloudProvider] = {
         ),
         CloudProvider(
             "gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-            "gemini-3.5-flash", "https://aistudio.google.com/apikey", "https://aistudio.google.com/",
+            "gemini-3-flash-preview", "https://aistudio.google.com/apikey", "https://aistudio.google.com/",
             True, ("gemini", "google"),
         ),
         CloudProvider(

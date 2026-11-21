@@ -140,6 +140,21 @@ class ChatContinuityTests(unittest.TestCase):
         self.assertFalse(self.store.load(self.server, "one")[0])
         self.assertIsNone(self.page.session_id)
 
+    def test_session_deletion_accepts_keyboard_selected_item_without_current_item(self) -> None:
+        item = QListWidgetItem("one")
+        item.setData(Qt.ItemDataRole.UserRole, "one")
+        self.page.session_list.addItem(item)
+        self.page.session_list.setCurrentItem(None)
+        with (
+            patch("desktop.page_chat.confirm", return_value=True),
+            patch("desktop.page_chat.run_background") as run,
+            patch.object(self.page.session_list, "selectedItems", return_value=[item]),
+            patch.object(self.page, "refresh_sessions"),
+        ):
+            self.page.delete_session()
+            run.call_args.args[1]({"deleted": True})
+        run.assert_called_once()
+
     def test_corrupt_store_does_not_prevent_conversation_loading_or_hide_error(self) -> None:
         self.store.root.mkdir()
         self.store.location(self.server, "broken").write_text("not json")

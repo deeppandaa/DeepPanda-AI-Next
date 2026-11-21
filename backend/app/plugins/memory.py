@@ -243,14 +243,14 @@ class MemoryPlugin:
             raise ValueError("Unsupported memory import format.")
         memories = payload.get("memories")
         if not isinstance(memories, list) or len(memories) > self.max_portable_memories:
-            raise ValueError(f"memories must be a list with at most {self.max_portable_memories} entries.")
+            raise TypeError(f"memories must be a list with at most {self.max_portable_memories} entries.")
         encoded = json.dumps(memories, ensure_ascii=False, allow_nan=False).encode("utf-8")
         if len(encoded) > self.max_portable_bytes:
             raise ValueError(f"Memory import exceeds the {self.max_portable_bytes}-byte limit.")
         normalized: list[tuple[str, str, str, str, str]] = []
         for index, item in enumerate(memories):
             if not isinstance(item, dict):
-                raise ValueError(f"memories[{index}] must be an object.")
+                raise TypeError(f"memories[{index}] must be an object.")
             title = self._required_text(item, "title", 200)
             content = self._required_text(item, "content", 10_000)
             project = self._optional_text(item, "project", 200)
@@ -366,7 +366,7 @@ class MemoryPlugin:
             rows = connection.execute("SELECT * FROM memory_proposals ORDER BY created_at DESC").fetchall()
         return {
             "proposals": [
-                {**{key: row[key] for key in row.keys() if key != "expires_at"}, "expires_in": max(0, int(row["expires_at"] - now))}
+                {**{key: row[key] for key in row if key != "expires_at"}, "expires_in": max(0, int(row["expires_at"] - now))}
                 for row in rows
             ]
         }

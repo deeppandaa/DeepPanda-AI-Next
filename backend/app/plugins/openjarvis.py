@@ -4,7 +4,6 @@ import os
 from typing import Any
 
 import httpx
-
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import IntegrationUnavailableError
 

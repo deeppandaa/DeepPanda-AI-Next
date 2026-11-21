@@ -976,6 +976,22 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.assertIn("bağlam kesildi", self.page.status.text())
         self.assertIn("bağlam kesildi", self.page.messages[-1]["meta"])
 
+    def test_judge_review_is_visible_without_replacing_answer(self) -> None:
+        with (
+            patch.object(self.page, "refresh_sessions"),
+            patch.object(self.page.ctx, "judge_updated") as judge_updated,
+        ):
+            self.page._answer({
+                "message": {"content": "answer"},
+                "model": "qwen2.5-coder:7b",
+                "judge_review": {"status": "ok", "accepted": True, "summary": "safe", "confidence": 88},
+            })
+        self.assertEqual(self.page.last_answer, "answer")
+        self.assertIn("hakim: onaylandı", self.page.messages[-1]["meta"])
+        self.assertIn("%88", self.page.messages[-1]["meta"])
+        judge_updated.assert_called_once_with()
+        self.assertIn("ikinci model: onaylandı", self.page.execution_label.text())
+
     def test_passing_self_tests_show_unverified_requirements_not_green_completion(self) -> None:
         with patch.object(self.page, "refresh_sessions"):
             self.page._answer({

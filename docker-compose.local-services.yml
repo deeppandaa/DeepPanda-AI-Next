@@ -2,6 +2,9 @@ services:
   qdrant:
     image: qdrant/qdrant:latest
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
     volumes:
       - qdrant_data:/qdrant/storage
     ports:
@@ -11,6 +14,8 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data

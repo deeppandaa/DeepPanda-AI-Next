@@ -62,6 +62,12 @@ class ApiClient:
     def health(self) -> dict[str, Any]:
         return self._request("GET", "/api/health", timeout=5)
 
+    def startup_health(self) -> dict[str, Any]:
+        return self._request("GET", "/api/health/startup", timeout=30)
+
+    def judge_report(self, limit: int = 100) -> dict[str, Any]:
+        return self._request("GET", f"/api/chat/judge-report?limit={limit}", timeout=15)
+
     def plugins(self) -> list[dict[str, Any]]:
         return self._request("GET", "/api/plugins", timeout=15)
 

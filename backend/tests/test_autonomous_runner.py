@@ -2,10 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
 from app.plugins.autonomous_runner import (
     AutonomousRunnerApprovalRequired,
     AutonomousRunnerPlugin,
@@ -137,15 +136,18 @@ def test_invoke_run_returns_queued_status(runner_plugin, tasks_plugin):
     task_id = plan["task_id"]
     tasks_plugin._approve({"task_id": task_id, "approved": True})
 
-    result = asyncio.run(
-        runner_plugin.invoke(
+    async def invoke_and_drain():
+        result = await runner_plugin.invoke(
             "run",
             {
                 "task_id": task_id,
                 "approved": True,
             },
         )
-    )
+        await runner_plugin.drain_workers()
+        return result
+
+    result = asyncio.run(invoke_and_drain())
 
     assert result["status"] == "queued"
     assert "runner_id" in result
@@ -240,6 +242,19 @@ def test_invoke_cancel_stops_runner(runner_plugin, tasks_plugin):
     )
 
     assert result["status"] == "cancelled"
+
+
+def test_drain_workers_cancels_active_runner(runner_plugin, tasks_plugin, gateway):
+    task_id = _approved_task(tasks_plugin)
+    gateway.invoke = AsyncMock()
+
+    async def start_and_drain():
+        result = await runner_plugin.invoke("run", {"task_id": task_id, "approved": True})
+        await runner_plugin.drain_workers()
+        return result["runner_id"]
+
+    runner_id = asyncio.run(start_and_drain())
+    assert runner_plugin._active_runners[runner_id]["status"] == "cancelled"
 
 
 def _fake_workspace_gateway(gateway, test_passed: bool):

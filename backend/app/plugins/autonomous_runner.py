@@ -2,20 +2,26 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
-
 from app.plugins.contracts import PluginManifest
-from app.plugins.gateway import PluginGateway, PluginNotFoundError, PluginActionNotFoundError
+from app.plugins.gateway import (
+    PluginActionNotFoundError,
+    PluginGateway,
+    PluginNotFoundError,
+)
 from app.plugins.multi_agent import MultiAgentApprovalRequired, MultiAgentProviderError
 from app.plugins.ollama import OllamaProviderError
-from app.plugins.tasks import TasksPlugin, TaskApprovalRequired, TaskNotFoundError
-from app.plugins.docker_volume_manager import DockerVolumeManager
+from app.plugins.tasks import TasksPlugin
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+logger = logging.getLogger(__name__)
 
 
 class AutonomousRunnerApprovalRequired(Exception):
@@ -75,31 +81,35 @@ class AutonomousRunnerPlugin:
         self.gateway = gateway
         self.tasks_plugin = tasks_plugin or TasksPlugin()
         self._active_runners: dict[str, dict[str, Any]] = {}
-        
+
         # Persist runner state to disk for Docker/multi-process environments
         self._state_dir = Path(os.getenv("AI_DATA_DIR", "/data")) / "autonomous_runners"
         self._state_dir.mkdir(parents=True, exist_ok=True)
         self._background_tasks: set[asyncio.Task[None]] = set()
-        
-        # Docker volume integration for shared state across containers
-        docker_data_path = os.getenv("AI_DATA_DIR", "/data")
-        self.volume_manager = DockerVolumeManager(volume_base_path=docker_data_path)
-        
+        self._background_tasks_by_runner: dict[str, asyncio.Task[None]] = {}
+
         # Load any previously persisted runner state on startup
         self._load_persisted_runners()
-    
+
     def _load_persisted_runners(self) -> None:
         """Load runner state from persisted files (e.g., after container restart)."""
         if not self._state_dir.exists():
             return
         for state_file in self._state_dir.glob("*.json"):
             try:
-                with open(state_file) as f:
+                with open(state_file, encoding="utf-8") as f:
                     runner_data = json.load(f)
-            except Exception:
-                continue  # Skip malformed state files
+            except (OSError, TypeError, json.JSONDecodeError) as exc:
+                logger.warning("Skipping malformed autonomous runner state %s: %s", state_file, exc)
+                continue
             runner_id = runner_data.get("runner_id")
-            if not runner_id:
+            if not isinstance(runner_id, str) or len(runner_id) != 32:
+                logger.warning("Skipping autonomous runner state with invalid runner_id: %s", state_file)
+                continue
+            try:
+                int(runner_id, 16)
+            except ValueError:
+                logger.warning("Skipping autonomous runner state with invalid runner_id: %s", state_file)
                 continue
             # Background execution does not survive a process restart, so an unfinished runner can never progress.
             if runner_data.get("status") not in TERMINAL_STATUSES:
@@ -107,7 +117,7 @@ class AutonomousRunnerPlugin:
                 runner_data["error"] = "Önceki süreç yeniden başladığı için çalıştırma durdu."
             self._active_runners[runner_id] = runner_data
             self._persist_runner(runner_id)
-    
+
     def _persist_runner(self, runner_id: str) -> None:
         """Persist runner state to disk."""
         runner = self._active_runners.get(runner_id)
@@ -115,10 +125,12 @@ class AutonomousRunnerPlugin:
             return
         state_file = self._state_dir / f"{runner_id}.json"
         try:
-            with open(state_file, "w") as f:
+            temporary_file = state_file.with_suffix(".tmp")
+            with open(temporary_file, "w", encoding="utf-8") as f:
                 json.dump(runner, f, indent=2, default=str)
+            temporary_file.replace(state_file)
         except Exception:
-            pass  # Best-effort persistence
+            logger.exception("Could not persist autonomous runner state %s.", runner_id)
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Async wrapper for plugin actions. All actions are non-blocking."""
@@ -127,17 +139,21 @@ class AutonomousRunnerPlugin:
             # The actual execution happens in background via asyncio.create_task
             result = self._validate_and_start_run(payload)
             runner_id = result.get("runner_id")
-            
+
             # Spawn background execution; failures are recorded on the runner, not lost in an unawaited task.
             if runner_id:
                 background = asyncio.create_task(
-                    self._run_background(runner_id, result["task_id"], payload.get("model"))
+                    self._run_background(runner_id, result["task_id"], payload.get("model")),
+                    name=f"autonomous-runner-{runner_id}",
                 )
                 self._background_tasks.add(background)
-                background.add_done_callback(self._background_tasks.discard)
-            
+                self._background_tasks_by_runner[runner_id] = background
+                background.add_done_callback(
+                    lambda task, active_id=runner_id: self._finish_background(active_id, task)
+                )
+
             return result
-        
+
         if action == "status":
             return self._status(payload)
         if action == "cancel":
@@ -170,7 +186,7 @@ class AutonomousRunnerPlugin:
         test_command = self._validate_test_command(payload.get("test_command"))
         auto_code = payload.get("auto_code", False)
         if not isinstance(auto_code, bool):
-            raise ValueError("auto_code must be true or false.")
+            raise TypeError("auto_code must be true or false.")
         if workspace_edits and test_command is None:
             raise ValueError("workspace_edits requires a test_command so the change is verified before completion.")
         if auto_code and workspace_edits:
@@ -191,6 +207,9 @@ class AutonomousRunnerPlugin:
             raise ValueError(
                 f"Görev zaten {task['status']} durumundadır; tekrar çalıştırılamaz."
             )
+        for runner in self._active_runners.values():
+            if runner["task_id"] == task_id and runner["status"] not in TERMINAL_STATUSES:
+                raise ValueError(f"Görev için aktif bir otonom çalıştırma zaten var: {runner['runner_id']}")
 
         runner_id = uuid.uuid4().hex
         self._active_runners[runner_id] = {
@@ -201,12 +220,12 @@ class AutonomousRunnerPlugin:
             "results": [],
             "error": None,
             "runner_id": runner_id,
-            "created_at": str(Path(self._state_dir).stat().st_mtime),
+            "created_at": datetime.now(UTC).isoformat(),
             "workspace_edits": workspace_edits,
             "test_command": test_command,
             "auto_code": auto_code,
         }
-        
+
         # Persist runner state to disk
         self._persist_runner(runner_id)
 
@@ -229,7 +248,7 @@ class AutonomousRunnerPlugin:
         edits = []
         for edit in value:
             if not isinstance(edit, dict):
-                raise ValueError("Each workspace edit must be an object with path and content.")
+                raise TypeError("Each workspace edit must be an object with path and content.")
             path = edit.get("path")
             content = edit.get("content")
             if (
@@ -258,15 +277,51 @@ class AutonomousRunnerPlugin:
 
     async def _run_background(self, runner_id: str, task_id: str, requested_model: str | None) -> None:
         """Run a queued runner and record any failure on it, since nobody awaits this task."""
-        runner = self._active_runners[runner_id]
+        runner = self._active_runners.get(runner_id)
+        if runner is None or runner["status"] == "cancelled":
+            return
         try:
             task = self.tasks_plugin._get({"task_id": task_id})["task"]
             await self._execute_task(runner_id, task, requested_model)
+        except asyncio.CancelledError:
+            runner["status"] = "cancelled"
+            runner["error"] = runner.get("error") or "Otonom çalıştırma iptal edildi."
+            self._persist_runner(runner_id)
+            raise
         except Exception as exc:
+            logger.exception("Autonomous runner %s failed in the background.", runner_id)
             if runner["status"] not in TERMINAL_STATUSES:
                 runner["status"] = "failed"
             runner["error"] = runner.get("error") or str(exc)
             self._persist_runner(runner_id)
+
+    def _finish_background(self, runner_id: str, task: asyncio.Task[None]) -> None:
+        self._background_tasks.discard(task)
+        if self._background_tasks_by_runner.get(runner_id) is task:
+            del self._background_tasks_by_runner[runner_id]
+        if not task.cancelled():
+            error = task.exception()
+            if error is not None:
+                logger.error("Autonomous runner %s ended with an error: %s", runner_id, error)
+
+    async def drain_workers(self) -> None:
+        tasks = list(self._background_tasks)
+        if not tasks:
+            return
+        active_runner_ids = [
+            runner_id
+            for runner_id, task in self._background_tasks_by_runner.items()
+            if task in tasks and not task.done()
+        ]
+        for runner_id in active_runner_ids:
+            runner = self._active_runners.get(runner_id)
+            if runner is not None and runner["status"] not in TERMINAL_STATUSES:
+                runner["status"] = "cancelled"
+                runner["error"] = runner.get("error") or "Uygulama kapanırken otonom çalıştırma iptal edildi."
+                self._persist_runner(runner_id)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _execute_task(
         self, runner_id: str, task: dict[str, Any], requested_model: str | None
@@ -521,7 +576,7 @@ class AutonomousRunnerPlugin:
             raise AutonomousRunnerProviderError(f"Yerel model çağrısı başarısız: {exc}") from exc
 
         if not isinstance(response, dict):
-            raise ValueError("Model yanıtı beklenen biçimde değil.")
+            raise AutonomousRunnerProviderError("Model yanıtı beklenen biçimde değil.")
         if response.get("done_reason") == "length":
             raise ValueError("Model yanıtı çıktı sınırında kesildi; daha küçük dosya üretilmeli.")
         message = response.get("message")
@@ -631,8 +686,12 @@ class AutonomousRunnerPlugin:
             raise ValueError(f"Runner already in terminal state: {runner['status']}")
 
         runner["status"] = "cancelled"
+        runner["error"] = runner.get("error") or "Kullanıcı tarafından iptal edildi."
         self._persist_runner(runner_id)
-        
+        background = self._background_tasks_by_runner.get(runner_id)
+        if background is not None and not background.done():
+            background.cancel()
+
         return {
             "runner_id": runner_id,
             "task_id": runner["task_id"],

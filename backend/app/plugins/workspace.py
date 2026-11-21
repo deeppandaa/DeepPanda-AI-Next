@@ -255,9 +255,12 @@ class WorkspacePlugin:
         metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         target = self._safe_path(metadata["path"])
         written_sha256 = metadata.get("written_sha256")
-        if written_sha256 and target.exists():
-            if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != written_sha256:
-                raise ValueError("Workspace file changed since this backup; refusing to overwrite newer edits.")
+        if (
+            written_sha256
+            and target.exists()
+            and (not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != written_sha256)
+        ):
+            raise ValueError("Workspace file changed since this backup; refusing to overwrite newer edits.")
         if metadata["existed"]:
             backup_file = backup_directory / "original"
             if hashlib.sha256(backup_file.read_bytes()).hexdigest() != metadata["sha256"]:
@@ -279,8 +282,7 @@ class WorkspacePlugin:
         if Path(command[0]).name != command[0] or "/" in command[0] or "\\" in command[0]:
             raise ValueError("Command executable must be an allowlisted PATH name, not a file path.")
         executable = executable_name
-        if executable.endswith(".exe"):
-            executable = executable[:-4]
+        executable = executable.removesuffix(".exe")
         if executable not in self.allowed_commands:
             raise ValueError("Command executable is not allowlisted.")
         resolved_executable = shutil.which(command[0])
@@ -311,7 +313,7 @@ class WorkspacePlugin:
     def _content(self, payload: dict[str, Any]) -> str:
         content = payload.get("content")
         if not isinstance(content, str):
-            raise ValueError("content must be a string.")
+            raise TypeError("content must be a string.")
         if len(content.encode("utf-8")) > self.max_write_bytes:
             raise ValueError("Write content exceeds the workspace limit.")
         return content

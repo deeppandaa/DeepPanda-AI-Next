@@ -265,8 +265,8 @@ class McpPage(QWidget):
         try:
             arguments = json.loads(self.arguments.toPlainText() or "{}")
             if not isinstance(arguments, dict):
-                raise ValueError
-        except ValueError:
+                raise TypeError
+        except (TypeError, ValueError):
             self.status.set("Argümanlar bir JSON nesnesi olmalı.", "error")
             return
         if not tool.get("read_only") and not confirm(self, f"{name} › {tool['name']} çalıştırılsın mı?"):

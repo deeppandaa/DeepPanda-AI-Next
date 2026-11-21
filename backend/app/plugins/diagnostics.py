@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import yaml
-
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 

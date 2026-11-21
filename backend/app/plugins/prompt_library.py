@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 

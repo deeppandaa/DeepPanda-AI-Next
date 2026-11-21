@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import json
 import logging
 import os
@@ -28,13 +30,29 @@ from app.chat_streaming import (
 )
 from app.chat_tools import complete_with_read_only_tools
 from app.legacy_memory_browser import LegacyMemoryNotFound, LegacyMemoryUnavailable
+from app.llm import (
+    DeepPandaLLMSettings,
+    GeminiLLMProvider,
+    JudgeAudit,
+    LLMComparator,
+    LLMRequest,
+    LLMResponse,
+    LLMSettingsError,
+)
+from app.llm.comparator import LLMComparisonError
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
+from app.plugins.action_contracts import PluginPayloadError
 from app.plugins.analysis_workflow import (
     AnalysisWorkflowApprovalRequired,
     AnalysisWorkflowPlugin,
     AnalysisWorkflowProviderError,
 )
 from app.plugins.assets import AssetApprovalRequired, AssetNotFoundError, AssetsPlugin
+from app.plugins.autonomous_runner import (
+    AutonomousRunnerApprovalRequired,
+    AutonomousRunnerPlugin,
+    AutonomousRunnerProviderError,
+)
 from app.plugins.binary_analysis import (
     BinaryAnalysisApprovalRequired,
     BinaryAnalysisPlugin,
@@ -62,7 +80,6 @@ from app.plugins.documents import (
     DocumentsPlugin,
     DocumentUploadApprovalRequired,
 )
-from app.plugins.action_contracts import PluginPayloadError
 from app.plugins.evaluation import EvaluationApprovalRequired, EvaluationPlugin
 from app.plugins.freellmapi import FreeLLMAPIPlugin, FreeLLMAPIProviderError
 from app.plugins.gateway import (
@@ -77,11 +94,6 @@ from app.plugins.instagram import (
     InstagramApprovalRequired,
     InstagramConfigurationError,
     InstagramPlugin,
-)
-from app.plugins.autonomous_runner import (
-    AutonomousRunnerApprovalRequired,
-    AutonomousRunnerPlugin,
-    AutonomousRunnerProviderError,
 )
 from app.plugins.integration_errors import (
     IntegrationApprovalRequired,
@@ -279,8 +291,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(KnowledgePlugin(plugin_gateway))
         plugin_gateway.register(BinaryAnalysisPlugin())
         plugin_gateway.register(BrowserInspectionPlugin())
-        plugin_gateway.register(TasksPlugin())
-        plugin_gateway.register(AutonomousRunnerPlugin(plugin_gateway))
+        tasks_plugin = TasksPlugin()
+        plugin_gateway.register(tasks_plugin)
+        plugin_gateway.register(AutonomousRunnerPlugin(plugin_gateway, tasks_plugin))
         plugin_gateway.register(WorkspacePlugin())
         plugin_gateway.register(WindowsHostPlugin())
         plugin_gateway.register(TaskAssistantPlugin(plugin_gateway))
@@ -408,6 +421,110 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     @application.get("/api/health")
     async def health() -> dict[str, str]:
         return {"status": "ok", "plugin_gateway": "ready"}
+
+    @application.get("/api/health/startup")
+    async def startup_health() -> dict[str, Any]:
+        checks: dict[str, dict[str, Any]] = {
+            "api": {"status": "ok", "detail": "FastAPI ve eklenti ağ geçidi hazır."},
+        }
+        try:
+            plugins = plugin_gateway.list_plugins()
+            checks["plugins"] = {
+                "status": "ok" if plugins else "error",
+                "detail": f"{len(plugins)} eklenti yüklü.",
+            }
+        except Exception as exc:
+            logger.exception("Startup health plugin inventory check failed.")
+            checks["plugins"] = {"status": "error", "detail": f"Eklenti kataloğu okunamadı: {exc}"}
+
+        results = await asyncio.gather(
+            plugin_gateway.invoke("ollama", "models", {}),
+            plugin_gateway.invoke("sessions", "list", {"limit": 1}),
+            plugin_gateway.invoke("workflows", "catalog", {}),
+            return_exceptions=True,
+        )
+        model_result, storage_result, workflow_result = results
+
+        if isinstance(model_result, Exception):
+            logger.warning("Startup model check failed: %s", model_result)
+            checks["models"] = {"status": "error", "detail": f"Model kontrolü başarısız: {model_result}"}
+        else:
+            models = model_result.get("models", []) if isinstance(model_result, dict) else []
+            names = [
+                str(model.get("name") or model.get("model"))
+                for model in models
+                if isinstance(model, dict) and (model.get("name") or model.get("model"))
+            ]
+            default_model = model_result.get("default_model") if isinstance(model_result, dict) else None
+            default_ready = not default_model or default_model in names
+            checks["models"] = {
+                "status": "ok" if names and default_ready else "error",
+                "detail": (
+                    f"{len(names)} yerel model; varsayılan {default_model} hazır."
+                    if names and default_ready
+                    else (
+                        f"Varsayılan model {default_model!r} kurulu modeller arasında yok."
+                        if names
+                        else "Ollama erişilebilir ancak kurulu model bulunamadı."
+                    )
+                ),
+                "count": len(names),
+                "default_model": default_model,
+            }
+
+        if isinstance(storage_result, Exception):
+            logger.warning("Startup session storage check failed: %s", storage_result)
+            checks["storage"] = {"status": "error", "detail": f"Sohbet deposu okunamadı: {storage_result}"}
+        else:
+            checks["storage"] = {"status": "ok", "detail": "Sohbet ve veri deposu okunabilir."}
+
+        if isinstance(workflow_result, Exception):
+            logger.warning("Startup workflow check failed: %s", workflow_result)
+            checks["workflows"] = {"status": "error", "detail": f"Çalışma modları okunamadı: {workflow_result}"}
+        else:
+            workflows = workflow_result.get("workflows", []) if isinstance(workflow_result, dict) else []
+            checks["workflows"] = {
+                "status": "ok" if workflows else "error",
+                "detail": f"{len(workflows)} çalışma modu hazır.",
+            }
+
+        llm_settings: DeepPandaLLMSettings | None = None
+        try:
+            llm_settings = DeepPandaLLMSettings.from_env()
+        except LLMSettingsError as exc:
+            checks["llm_config"] = {"status": "error", "detail": str(exc)}
+        else:
+            checks["llm_config"] = {"status": "ok", "detail": "LLM sağlayıcı ayarları doğrulandı."}
+        if llm_settings and llm_settings.judge_enabled:
+            judge_provider = llm_settings.judge_provider
+            try:
+                catalog = await plugin_gateway.invoke("cloud_providers", "catalog", {})
+                configured = next(
+                    (
+                        provider
+                        for provider in catalog.get("providers", [])
+                        if provider.get("id") == judge_provider
+                    ),
+                    None,
+                )
+                checks["judge"] = {
+                    "status": "ok" if configured and configured.get("configured") else "error",
+                    "detail": (
+                        f"{judge_provider} hakim sağlayıcısı yapılandırıldı."
+                        if configured and configured.get("configured")
+                        else f"{judge_provider} hakim sağlayıcısı için API anahtarı yok."
+                    ),
+                }
+            except (PluginNotFoundError, PluginActionNotFoundError, TypeError, ValueError) as exc:
+                checks["judge"] = {"status": "error", "detail": f"Hakim denetimi yapılandırması okunamadı: {exc}"}
+
+        healthy = sum(check.get("status") == "ok" for check in checks.values())
+        return {
+            "status": "ok" if healthy == len(checks) else "degraded",
+            "healthy": healthy,
+            "total": len(checks),
+            "checks": checks,
+        }
 
     @application.get("/api/plugins")
     async def plugins() -> list[dict[str, Any]]:
@@ -726,6 +843,51 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except (TypeError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @application.get("/api/chat/judge-report")
+    async def chat_judge_report(
+        limit: int = 100,
+        since_hours: int | None = None,
+        provider: str | None = None,
+    ) -> Any:
+        try:
+            return await plugin_gateway.invoke("sessions", "judge_report", {
+                "limit": limit,
+                "since_hours": since_hours,
+                "provider": provider,
+            })
+        except PluginNotFoundError as exc:
+            raise HTTPException(status_code=503, detail="Sohbet oturum servisi hazır değil.") from exc
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @application.get("/api/chat/judge-report.csv")
+    async def chat_judge_report_csv(
+        limit: int = 100,
+        since_hours: int | None = None,
+        provider: str | None = None,
+    ) -> Response:
+        report = await chat_judge_report(limit=limit, since_hours=since_hours, provider=provider)
+        buffer = io.StringIO(newline="")
+        writer = csv.DictWriter(
+            buffer,
+            fieldnames=[
+                "sample_size", "completed", "approved", "rejected",
+                "repair_suggestions", "unavailable", "average_confidence",
+                "approval_rate", "since_hours", "provider",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow({
+            **{key: report[key] for key in writer.fieldnames[:8]},
+            "since_hours": report["filters"]["since_hours"],
+            "provider": report["filters"]["provider"],
+        })
+        return Response(
+            content=buffer.getvalue(),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="deeppanda-judge-report.csv"'},
+        )
+
     @application.get("/api/chat/sessions/{session_id}/messages")
     async def chat_session_messages(session_id: str, limit: int = 100) -> Any:
         try:
@@ -1038,6 +1200,85 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     for item in request.tool_results[-request.current_turn_tool_results:]
                 ], original_request=request.message)
                 assistant_message = response["message"]["content"]
+            judge_review: dict[str, Any] | None = None
+            judge_audit: dict[str, Any] | None = None
+            llm_settings: DeepPandaLLMSettings | None = None
+            try:
+                llm_settings = DeepPandaLLMSettings.from_env()
+            except LLMSettingsError as exc:
+                judge_review = {
+                    "status": "unavailable",
+                    "provider": "configuration",
+                    "detail": str(exc),
+                }
+            if judge_review is None and llm_settings and llm_settings.judge_enabled:
+                judge_provider = llm_settings.judge_provider
+                if judge_provider != "gemini":
+                    judge_review = {
+                        "status": "unavailable",
+                        "provider": judge_provider,
+                        "detail": "Etkin fakat yapılandırılmayan hakim sağlayıcısı; birincil yanıt kaydedildi.",
+                    }
+                else:
+                    await progress("judge", "Checking the completed answer with the configured judge model.")
+                    candidate_provider = str(response.get("provider") or intent_route["completion_provider"])
+                    candidate_model = str(response.get("model") or completion_model or "unknown")
+                    candidate = LLMResponse(
+                        provider=candidate_provider,
+                        model=candidate_model,
+                        content=assistant_message,
+                    )
+                    comparator = LLMComparator(
+                        GeminiLLMProvider(plugin_gateway, gateway=True),
+                        GeminiLLMProvider(plugin_gateway, gateway=True),
+                    )
+                    try:
+                        comparison = await comparator.review(
+                            LLMRequest(message=request.message, model=None),
+                            candidate,
+                        )
+                        judge_review = {
+                            "status": "ok",
+                            **comparison.model_dump()["review"],
+                            "accepted": comparison.accepted,
+                            "judge_model": comparison.judge.model,
+                            "confidence": comparison.confidence,
+                            "repair_suggested": (
+                                not comparison.accepted
+                                and bool(comparison.review.alternative.strip())
+                            ),
+                        }
+                        judge_audit = JudgeAudit(
+                            status="ok",
+                            provider=judge_provider,
+                            model=comparison.judge.model,
+                            accepted=comparison.accepted,
+                            risk_count=len(comparison.review.risks),
+                            confidence=comparison.confidence,
+                            repair_suggested=(
+                                not comparison.accepted
+                                and bool(comparison.review.alternative.strip())
+                            ),
+                        ).model_dump()
+                    except (
+                        CloudProviderAuthRequired,
+                        CloudProviderError,
+                        LLMComparisonError,
+                        httpx.HTTPError,
+                        TypeError,
+                        ValueError,
+                    ) as exc:
+                        logger.warning("Judge review failed without blocking the primary answer: %s", exc)
+                        judge_review = {
+                            "status": "unavailable",
+                            "provider": judge_provider,
+                            "detail": str(exc) or type(exc).__name__,
+                        }
+                        judge_audit = JudgeAudit(
+                            status="unavailable",
+                            provider=judge_provider,
+                            error_type=type(exc).__name__,
+                        ).model_dump()
             await progress("persisting", "Saving the completed answer.")
             await plugin_gateway.invoke(
                 "sessions",
@@ -1047,6 +1288,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "title": session["title"] if session else request.message[:80],
                     "user_message": request.message,
                     "assistant_message": assistant_message,
+                    "assistant_metadata": (
+                        {"judge_audit": judge_audit} if judge_audit is not None else None
+                    ),
                 },
             )
             return {
@@ -1055,6 +1299,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 "intent_route": intent_route,
                 "tools_used": tools_used,
                 "context_used": context_usage(request),
+                "judge_review": judge_review,
                 "cloud_suggestion": (
                     None if use_cloud else cloud_suggestion(assistant_message, cloud_catalog)
                 ),

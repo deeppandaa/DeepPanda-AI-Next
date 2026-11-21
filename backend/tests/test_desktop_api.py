@@ -47,10 +47,15 @@ class DesktopApiTests(unittest.TestCase):
 
     def test_short_requests_and_normal_actions_keep_existing_limits(self) -> None:
         self.api.health()
+        self.api.startup_health()
+        self.api.judge_report()
         self.api.plugins()
         self.api.models()
         self.api.action("memory", "search", {"query": "test"})
-        self.assertEqual([request.extensions["timeout"]["read"] for request in self.requests], [5, 15, 20, 600])
+        self.assertEqual(
+            [request.extensions["timeout"]["read"] for request in self.requests],
+            [5, 30, 15, 15, 20, 600],
+        )
 
     def test_explicit_timeout_overrides_long_operation_default(self) -> None:
         self.api.action("multi_agent", "run", timeout=12)

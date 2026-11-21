@@ -48,6 +48,7 @@ class PluginGateway:
         "prompt_library": frozenset({"sync", "local_search", "online_search", "online_get"}),
         "legacy_history": frozenset({"candidates", "list", "detail"}),
         "memory": frozenset({"legacy_list", "legacy_get"}),
+        "autonomous_runner": frozenset({"run"}),
     }
 
     def __init__(self) -> None:

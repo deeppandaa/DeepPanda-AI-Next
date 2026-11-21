@@ -13,7 +13,13 @@ from unittest.mock import patch
 
 from desktop.chat_context import ChatCancelled
 from desktop.config import PROJECT_ROOT
-from desktop.python_runner import ProcessJob, execution_environment, run_python, wsl_command, wsl_path
+from desktop.python_runner import (
+    ProcessJob,
+    execution_environment,
+    run_python,
+    wsl_command,
+    wsl_path,
+)
 from desktop.windows_host import HostError, WindowsHost
 
 

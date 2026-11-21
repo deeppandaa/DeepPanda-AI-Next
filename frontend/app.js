@@ -5,6 +5,7 @@ const modelSelect = document.querySelector('#model-select');
 const modelSearch = document.querySelector('#model-search');
 const refreshModelsButton = document.querySelector('#refresh-models');
 const selectedModelName = document.querySelector('#selected-model-name');
+const modelSettingsSummary = document.querySelector('#model-settings-summary');
 const defaultBadge = document.querySelector('#default-badge');
 const modelFamily = document.querySelector('#model-family');
 const modelParameters = document.querySelector('#model-parameters');
@@ -12,6 +13,8 @@ const modelQuantization = document.querySelector('#model-quantization');
 const modelSize = document.querySelector('#model-size');
 const workflowSelect = document.querySelector('#workflow-select');
 const workflowStatus = document.querySelector('#workflow-status');
+const judgeReportSummary = document.querySelector('#judge-report-summary');
+const judgeReportContent = document.querySelector('#judge-report-content');
 const form = document.querySelector('#chat-form');
 const messageInput = document.querySelector('#message');
 const sendButton = document.querySelector('#send');
@@ -37,6 +40,9 @@ const sessionSelect = document.querySelector('#session-select');
 const newChatButton = document.querySelector('#new-chat');
 const deleteSessionButton = document.querySelector('#delete-session');
 const sessionStatus = document.querySelector('#session-status');
+const historyPanel = document.querySelector('#history-panel');
+const historyList = document.querySelector('#session-history-list');
+const historyToggle = document.querySelector('#toggle-history');
 const scanDiagnosticsButton = document.querySelector('#scan-diagnostics');
 const closeDiagnosticsButton = document.querySelector('#close-diagnostics');
 const diagnosticsPanel = document.querySelector('#diagnostics-panel');
@@ -171,32 +177,83 @@ let jobsRefreshTimer = null;
 
 const SESSION_STORAGE_KEY = 'deep-panda-ai.session-id';
 
-function addMessage(text, role, isError = false) {
+function addMessage(text, role, isError = false, { focusStart = false, agent = '' } = {}) {
   const element = document.createElement('div');
   element.className = `message ${role}${isError ? ' error' : ''}`;
-  element.textContent = text;
+  if (agent) {
+    const agentLine = document.createElement('strong');
+    agentLine.className = 'answer-agent';
+    agentLine.textContent = `Ajan: ${agent}`;
+    element.append(agentLine, document.createTextNode(text));
+  } else {
+    element.textContent = text;
+  }
   messages.append(element);
-  element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  element.scrollIntoView({ behavior: 'smooth', block: focusStart ? 'start' : 'nearest' });
 }
 
-function renderToolActivity(toolsUsed) {
-  if (!Array.isArray(toolsUsed)) return;
-  const toolLabels = {
-    list_local_models: 'yerel modeller',
-    list_workflows: 'çalışma akışları',
-    get_workflow: 'çalışma akışı ayrıntısı',
-    list_jobs: 'arka plan işleri',
-    get_job: 'iş ayrıntısı',
-    search_code_symbols: 'kod sembolleri',
-    find_code_path: 'kod çağrı yolu',
-  };
-  const names = toolsUsed
-    .filter((tool) => tool && typeof tool.name === 'string')
-    .map((tool) => {
-      const label = toolLabels[tool.name] || tool.name;
-      return tool.status === 'error' ? `${label} (başarısız)` : label;
-    });
-  if (names.length) addMessage(`Salt okunur araçlar: ${names.join(', ')}`, 'tool-activity');
+function renderExecutionSummary(result) {
+  const toolsUsed = result?.tools_used;
+  if (Array.isArray(toolsUsed) && toolsUsed.length) {
+    const toolLabels = {
+      list_local_models: 'yerel modeller',
+      list_workflows: 'çalışma akışları',
+      get_workflow: 'çalışma akışı ayrıntısı',
+      list_jobs: 'arka plan işleri',
+      get_job: 'iş ayrıntısı',
+      search_code_symbols: 'kod sembolleri',
+      find_code_path: 'kod çağrı yolu',
+    };
+    const names = toolsUsed
+      .filter((tool) => tool && typeof tool.name === 'string')
+      .map((tool) => {
+        const label = toolLabels[tool.name] || tool.name;
+        return tool.status === 'error' ? `${label} (başarısız)` : label;
+      });
+    if (names.length) {
+      const details = document.createElement('details');
+      details.className = 'process-steps';
+      const summary = document.createElement('summary');
+      summary.textContent = `İşlem adımları · ${names.length} adım · Ajan: ${result.model || 'otomatik'}`;
+      const list = document.createElement('ol');
+      for (const name of names) {
+        const item = document.createElement('li');
+        item.textContent = name;
+        list.append(item);
+      }
+      details.append(summary, list);
+      messages.append(details);
+    }
+  }
+  const judge = result?.judge_review;
+  if (!judge) return;
+  const details = document.createElement('details');
+  details.className = `process-steps judge-review${judge.status !== 'ok' || judge.accepted === false ? ' warning' : ''}`;
+  const summary = document.createElement('summary');
+  summary.textContent = judge.status === 'ok'
+    ? `İkinci model denetimi · ${judge.accepted ? 'onaylandı' : 'risk bulundu'}${judge.repair_suggested ? ' · tamir önerisi var' : ''} · güven ${judge.confidence ?? 0}/100 · ${judge.judge_model || 'hakem'}`
+    : 'İkinci model denetimi · yapılamadı, birincil yanıt korundu';
+  const body = document.createElement('div');
+  body.className = 'judge-review-body';
+  const paragraph = document.createElement('p');
+  paragraph.textContent = judge.status === 'ok' ? judge.summary : judge.detail;
+  body.append(paragraph);
+  if (Array.isArray(judge.risks) && judge.risks.length) {
+    const list = document.createElement('ul');
+    for (const risk of judge.risks) {
+      const item = document.createElement('li');
+      item.textContent = risk;
+      list.append(item);
+    }
+    body.append(list);
+  }
+  if (judge.alternative) {
+    const alternative = document.createElement('p');
+    alternative.textContent = `Alternatif: ${judge.alternative}`;
+    body.append(alternative);
+  }
+  details.append(summary, body);
+  messages.append(details);
 }
 
 const intentLabels = {
@@ -360,6 +417,9 @@ function updateModelDetails() {
   const modelName = selectedValue || defaultModel;
 
   selectedModelName.textContent = modelName || 'Varsayılan model';
+  if (modelSettingsSummary) {
+    modelSettingsSummary.textContent = `Model · ${modelName || 'Varsayılan model'}`;
+  }
   defaultBadge.hidden = Boolean(selectedValue);
   modelFamily.textContent = details.family || details.families?.[0] || '-';
   modelParameters.textContent = details.parameter_size || '-';
@@ -447,17 +507,61 @@ async function loadWorkflows() {
 
 async function loadStatus() {
   try {
-    const response = await fetch('/api/health');
+    const response = await fetch('/api/health/startup');
+    if (!response.ok) throw new Error(`Sağlık denetimi ${response.status} yanıtı verdi.`);
     const health = await response.json();
+    const checks = Object.values(health.checks || {});
+    const healthy = Number(health.healthy ?? checks.filter((check) => check.status === 'ok').length);
+    const total = Number(health.total ?? checks.length);
+    const detail = Object.entries(health.checks || {})
+      .map(([name, check]) => `${name}: ${check.detail}`)
+      .join('\n');
     connection.dataset.state = health.status === 'ok' ? 'ready' : 'error';
-    connectionLabel.textContent = health.status === 'ok' ? 'AI servisi hazır' : 'AI servisi bekleniyor';
+    connectionLabel.textContent = health.status === 'ok'
+      ? `Başlangıç sağlığı hazır · ${healthy}/${total}`
+      : `Başlangıç sağlığı uyarılı · ${healthy}/${total}`;
+    connection.title = detail;
   } catch {
     connection.dataset.state = 'error';
-    connectionLabel.textContent = 'Servis bağlantısı yok';
+    connectionLabel.textContent = 'Başlangıç sağlığı alınamadı';
+    connection.title = 'API, model, depolama veya çalışma modu denetimine ulaşılamadı.';
   }
   await loadModels();
   await loadWorkflows();
   await loadSessions();
+  await loadJudgeReport();
+}
+
+async function loadJudgeReport() {
+  try {
+    const response = await fetch('/api/chat/judge-report?limit=100');
+    if (!response.ok) throw new Error(`Rapor ${response.status} yanıtı verdi.`);
+    const report = await response.json();
+    const confidence = report.average_confidence === null ? '-' : `${report.average_confidence}/100`;
+    const approval = report.approval_rate === null ? '-' : `${Math.round(report.approval_rate * 100)}%`;
+    judgeReportSummary.textContent = `Judge raporu · ${report.completed} denetim · güven ${confidence}`;
+    judgeReportContent.replaceChildren();
+    for (const [value, label] of [
+      [String(report.approved), 'Onay'],
+      [String(report.rejected), 'Riskli'],
+      [String(report.repair_suggestions), 'Tamir önerisi'],
+      [confidence, 'Ortalama güven'],
+      [approval, 'Onay oranı'],
+      [String(report.unavailable), 'Denetlenemedi'],
+    ]) {
+      const metric = document.createElement('div');
+      metric.className = 'judge-report-metric';
+      const number = document.createElement('strong');
+      number.textContent = value;
+      const caption = document.createElement('span');
+      caption.textContent = label;
+      metric.append(number, caption);
+      judgeReportContent.append(metric);
+    }
+  } catch (error) {
+    judgeReportSummary.textContent = 'Judge raporu alınamadı';
+    judgeReportContent.textContent = error.message;
+  }
 }
 
 async function loadSessions() {
@@ -471,8 +575,24 @@ async function loadSessions() {
     for (const session of sessions) {
       sessionSelect.add(new Option(session.title || 'Sohbet', session.session_id));
     }
+    historyList.replaceChildren();
+    for (const session of sessions) {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.className = 'session-history-item';
+      item.setAttribute('role', 'listitem');
+      item.textContent = session.title || 'Sohbet';
+      item.dataset.sessionId = session.session_id;
+      item.addEventListener('click', async () => {
+        sessionSelect.value = session.session_id;
+        sessionSelect.dispatchEvent(new Event('change'));
+      });
+      historyList.append(item);
+    }
+    historyPanel.append(document.querySelector('.session-controls'));
     activeSessionId = sessions.some((session) => session.session_id === storedId) ? storedId : '';
     sessionSelect.value = activeSessionId;
+    syncHistorySelection();
     deleteSessionButton.disabled = !activeSessionId;
     if (activeSessionId) await loadSessionMessages(activeSessionId);
   } catch (error) {
@@ -504,6 +624,12 @@ function startNewChat() {
   welcome.hidden = false;
   sessionStatus.textContent = 'Yeni sohbet';
   messageInput.focus();
+}
+
+function syncHistorySelection() {
+  for (const item of historyList.querySelectorAll('.session-history-item')) {
+    item.classList.toggle('active', item.dataset.sessionId === activeSessionId);
+  }
 }
 
 function renderDiagnostics(report) {
@@ -1298,6 +1424,8 @@ async function callAutonomousRunner(action, payload = {}) {
 }
 
 function createRunnerPanel(task) {
+  clearInterval(runnerPollTimer);
+  runnerPollTimer = null;
   const section = document.createElement('section');
   section.className = 'task-runner';
   const title = document.createElement('strong');
@@ -1320,29 +1448,70 @@ function createRunnerPanel(task) {
   const runnerStatus = document.createElement('div');
   runnerStatus.className = 'task-runner-status';
   runnerStatus.setAttribute('role', 'status');
-  section.append(title, editsInput, testInput, autoCodeLabel, runButton, runnerStatus);
+  const runnerResults = document.createElement('pre');
+  runnerResults.className = 'task-runner-results';
+  runnerResults.hidden = true;
+  const cancelButton = document.createElement('button');
+  cancelButton.className = 'task-step-action';
+  cancelButton.type = 'button';
+  cancelButton.textContent = 'Çalıştırmayı iptal et';
+  cancelButton.hidden = true;
+  section.append(title, editsInput, testInput, autoCodeLabel, runButton, cancelButton, runnerStatus, runnerResults);
+  let activeRunnerId = '';
+  let pollPending = false;
 
   const stopPolling = () => {
     clearInterval(runnerPollTimer);
     runnerPollTimer = null;
+    pollPending = false;
     runButton.disabled = false;
+    cancelButton.hidden = true;
   };
 
   const pollRunner = (runnerId) => {
     stopPolling();
+    activeRunnerId = runnerId;
     runButton.disabled = true;
-    runnerPollTimer = setInterval(async () => {
+    cancelButton.hidden = false;
+    const update = async () => {
+      if (pollPending) return;
+      pollPending = true;
       try {
         const snapshot = await callAutonomousRunner('status', { runner_id: runnerId });
         const error = snapshot.error ? ` · ${snapshot.error}` : '';
         runnerStatus.textContent = `${snapshot.status} · adım ${snapshot.current_step}/${snapshot.total_steps} · %${snapshot.progress}${error}`;
-        if (['completed', 'failed', 'cancelled'].includes(snapshot.status)) stopPolling();
+        if (Array.isArray(snapshot.results) && snapshot.results.length) {
+          runnerResults.textContent = snapshot.results.map((result, index) =>
+            `[Adım ${index + 1}] ${result.title || ''}\n${result.summary || JSON.stringify(result)}`
+          ).join('\n\n');
+          runnerResults.hidden = false;
+        }
+        if (['completed', 'failed', 'cancelled'].includes(snapshot.status)) {
+          stopPolling();
+          await loadTaskDetails(task.task_id);
+        }
       } catch (error) {
         runnerStatus.textContent = error.message;
         stopPolling();
+      } finally {
+        pollPending = false;
       }
-    }, 1000);
+    };
+    update();
+    runnerPollTimer = setInterval(update, 1000);
   };
+
+  cancelButton.addEventListener('click', async () => {
+    if (!activeRunnerId) return;
+    cancelButton.disabled = true;
+    try {
+      await callAutonomousRunner('cancel', { runner_id: activeRunnerId });
+      await loadTaskDetails(task.task_id);
+    } catch (error) {
+      runnerStatus.textContent = error.message;
+      cancelButton.disabled = false;
+    }
+  });
 
   runButton.addEventListener('click', async () => {
     let payload;
@@ -1451,9 +1620,9 @@ function renderTaskDetails(task) {
   stepsHeading.textContent = 'Adımlar';
   taskDetail.append(stepsHeading);
   for (const step of task.steps || []) {
-    const item = document.createElement('article');
+    const item = document.createElement('details');
     item.className = 'task-step';
-    const stepHeading = document.createElement('div');
+    const stepHeading = document.createElement('summary');
     stepHeading.className = 'task-detail-heading';
     const title = document.createElement('strong');
     title.textContent = `${step.step_index + 1}. ${step.title}`;
@@ -2634,6 +2803,7 @@ closeDiagnosticsButton.addEventListener('click', () => {
 
 sessionSelect.addEventListener('change', async () => {
   activeSessionId = sessionSelect.value;
+  syncHistorySelection();
   if (!activeSessionId) {
     startNewChat();
     return;
@@ -2642,6 +2812,15 @@ sessionSelect.addEventListener('change', async () => {
   deleteSessionButton.disabled = false;
   await loadSessionMessages(activeSessionId);
 });
+
+historyToggle.addEventListener('click', () => {
+  const collapsed = document.body.classList.toggle('history-collapsed');
+  historyToggle.textContent = collapsed ? '›' : '‹';
+  historyToggle.title = collapsed ? 'Sohbet geçmişini aç' : 'Sohbet geçmişini daralt';
+  historyToggle.setAttribute('aria-label', historyToggle.title);
+});
+
+localStorage.removeItem('deep-panda-ai.history-collapsed');
 
 newChatButton.addEventListener('click', startNewChat);
 
@@ -2919,9 +3098,10 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
     activeSessionId = result.session_id || activeSessionId;
     if (activeSessionId) localStorage.setItem(SESSION_STORAGE_KEY, activeSessionId);
     const answer = result.message?.content || 'Model boş yanıt döndürdü.';
-    addMessage(answer, 'assistant');
+    addMessage(answer, 'assistant', false, { focusStart: true, agent: result.model || 'otomatik' });
     window.DeepPandaCloud?.renderAnswerActions(message, answer, result.cloud_suggestion);
-    renderToolActivity(result.tools_used);
+    renderExecutionSummary(result);
+    void loadJudgeReport();
     renderIntentRoute(result.intent_route, message);
     modelStatus.textContent = result.model || 'Yanıt hazır';
     if (activeSessionId) {

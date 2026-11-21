@@ -7,11 +7,11 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
-    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
+    QSplitter,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -102,7 +102,8 @@ class MainWindow(QMainWindow):
 
         self.nav = QListWidget()
         self.nav.setObjectName("nav")
-        self.nav.setFixedWidth(200)
+        self.nav.setMinimumWidth(150)
+        self.nav.setMaximumWidth(360)
         self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.nav.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.stack = QStackedWidget()
@@ -114,7 +115,8 @@ class MainWindow(QMainWindow):
         self.nav.currentRowChanged.connect(self._page_changed)
 
         side = QWidget()
-        side.setFixedWidth(200)
+        side.setMinimumWidth(150)
+        side.setMaximumWidth(360)
         column = QVBoxLayout(side)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
@@ -123,19 +125,23 @@ class MainWindow(QMainWindow):
         column.addWidget(brand)
         column.addWidget(self.nav, 1)
 
-        root = QWidget()
-        layout = QHBoxLayout(root)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(side)
-        layout.addWidget(self.stack, 1)
+        root = QSplitter(Qt.Orientation.Horizontal)
+        root.setChildrenCollapsible(True)
+        root.addWidget(side)
+        root.addWidget(self.stack)
+        root.setSizes([200, 1160])
+        root.setStretchFactor(1, 1)
         self.setCentralWidget(root)
 
         self.health_label = QLabel("API: …")
         self.statusBar().addPermanentWidget(self.health_label)
+        self.judge_label = QLabel("Judge: …")
+        self.statusBar().addPermanentWidget(self.judge_label)
+        self._startup_health_reported = False
         ctx.notify = self.notify
         ctx.navigate = self.navigate
         ctx.insert_into_chat = self._insert_into_chat
+        ctx.judge_updated = self.refresh_judge_report
 
         self.health_timer = QTimer(self)
         self.health_timer.setInterval(30_000)
@@ -192,17 +198,68 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text, 10_000)
 
     def check_health(self) -> None:
-        def done(_result: Any) -> None:
-            self.health_label.setText("API: ● bağlı")
-            self.health_label.setStyleSheet("color: #4ade80; padding-right: 8px;")
+        def done(result: Any) -> None:
+            checks = result.get("checks", {}) if isinstance(result, dict) else {}
+            healthy = 0
+            if isinstance(result, dict):
+                healthy = int(
+                    result.get(
+                        "healthy",
+                        sum(item.get("status") == "ok" for item in checks.values()),
+                    )
+                )
+            total = int(result.get("total", len(checks))) if isinstance(result, dict) else 0
+            ready = isinstance(result, dict) and result.get("status") == "ok"
+            self.health_label.setText(f"Sağlık: {'●' if ready else '▲'} {healthy}/{total}")
+            self.health_label.setToolTip("\n".join(
+                f"{name}: {check.get('detail', '')}" for name, check in checks.items()
+            ))
+            self.health_label.setStyleSheet(
+                f"color: {'#4ade80' if ready else '#fbbf24'}; padding-right: 8px;"
+            )
+            if not self._startup_health_reported:
+                self._startup_health_reported = True
+                self.notify(
+                    "Başlangıç sağlığı tamamlandı." if ready else "Başlangıç sağlığında sorun var; duruma basılı açıklamayı okuyun.",
+                    "ok" if ready else "warn",
+                )
 
         def failed(error: Exception) -> None:
             detail = error.detail if isinstance(error, ApiError) else str(error)
-            self.health_label.setText("API: ○ bağlı değil")
+            self.health_label.setText("Sağlık: ○ bağlı değil")
             self.health_label.setToolTip(detail)
             self.health_label.setStyleSheet("color: #f87171; padding-right: 8px;")
+            if not self._startup_health_reported:
+                self._startup_health_reported = True
+                self.notify(f"Başlangıç sağlığı alınamadı: {detail}", "error")
 
-        run_background(self.ctx.api.health, done, failed)
+        run_background(self.ctx.api.startup_health, done, failed)
+        self.refresh_judge_report()
+
+    def refresh_judge_report(self) -> None:
+        def done(result: Any) -> None:
+            completed = int(result.get("completed", 0))
+            confidence = result.get("average_confidence")
+            rate = result.get("approval_rate")
+            self.judge_label.setText(
+                f"Judge: {completed} · "
+                f"%{int(confidence) if isinstance(confidence, (int, float)) else '-'} · "
+                f"onay {int(rate * 100) if isinstance(rate, (int, float)) else '-'}%"
+            )
+            self.judge_label.setToolTip(
+                f"Onay {result.get('approved', 0)} · risk {result.get('rejected', 0)} · "
+                f"tamir {result.get('repair_suggestions', 0)} · "
+                f"denetlenemedi {result.get('unavailable', 0)}"
+            )
+            self.judge_label.setStyleSheet("color: #93c5fd; padding-right: 8px;")
+
+        def failed(error: Exception) -> None:
+            self.judge_label.setText("Judge: rapor yok")
+            detail = error.detail if isinstance(error, ApiError) else str(error)
+            self.judge_label.setToolTip(detail)
+            self.judge_label.setStyleSheet("color: #fbbf24; padding-right: 8px;")
+
+        run_background(self.ctx.api.judge_report, done, failed)
 
     def _settings_saved(self) -> None:
         self.check_health()

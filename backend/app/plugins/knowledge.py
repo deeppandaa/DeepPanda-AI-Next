@@ -4,12 +4,12 @@ import hashlib
 import os
 import re
 import uuid
-from typing import Any, Callable
-
-from qdrant_client import AsyncQdrantClient, models
+from collections.abc import Callable
+from typing import Any
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
+from qdrant_client import AsyncQdrantClient, models
 
 
 class KnowledgeApprovalRequired(Exception):

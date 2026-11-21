@@ -200,7 +200,7 @@ class MediaPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, worker, logger)
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             try:
                 await self.gateway.invoke("jobs", "fail", {**worker, "error": str(exc)[:2_000] or exc.__class__.__name__})
             except Exception:
@@ -360,7 +360,7 @@ class MediaPlugin:
                 )
                 result["transcript"] = transcript["transcript"]
                 result["transcript_status"] = "completed"
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 result["transcript_status"] = f"unavailable: {str(exc)[:300]}"
         if vision and frames:
             model = payload.get("model") or os.getenv("OLLAMA_VISION_MODEL", "") or None
@@ -380,7 +380,7 @@ class MediaPlugin:
                     if not isinstance(content, str) or not content.strip():
                         raise ValueError("Vision provider returned no text content.")
                     result["vision_observations"].append({"timestamp_seconds": index * 10, "content": content[:4_000]})
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     result["vision_observations"].append({"timestamp_seconds": index * 10, "error": str(exc)[:300]})
         return result
 

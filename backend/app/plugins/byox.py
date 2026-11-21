@@ -10,10 +10,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
-from app.plugins.integration_errors import IntegrationNotFoundError, IntegrationUnavailableError
+from app.plugins.integration_errors import (
+    IntegrationNotFoundError,
+    IntegrationUnavailableError,
+)
 from app.plugins.worker_lifecycle import run_thread
 
 logger = logging.getLogger(__name__)

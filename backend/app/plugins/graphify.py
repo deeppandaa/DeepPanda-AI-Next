@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from app.plugins.contracts import PluginManifest
-from app.plugins.integration_errors import IntegrationNotFoundError, IntegrationUnavailableError
+from app.plugins.integration_errors import (
+    IntegrationNotFoundError,
+    IntegrationUnavailableError,
+)
 from app.plugins.worker_lifecycle import run_thread
 
 logger = logging.getLogger(__name__)
@@ -22,7 +25,7 @@ class KnowledgeGraph:
         nodes = data.get("nodes")
         links = data.get("links", data.get("edges"))
         if not isinstance(nodes, list) or not isinstance(links, list):
-            raise ValueError("graph.json must contain 'nodes' and 'links' (or 'edges') lists.")
+            raise TypeError("graph.json must contain 'nodes' and 'links' (or 'edges') lists.")
         self.nodes: dict[str, dict[str, Any]] = {}
         for node in nodes:
             if isinstance(node, dict) and "id" in node:

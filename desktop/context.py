@@ -47,6 +47,7 @@ class AppContext:
         self.notify: Callable[[str, str], None] = lambda _text, _kind="info": None
         self.navigate: Callable[[str], None] = lambda _page: None
         self.insert_into_chat: Callable[[str], None] = lambda _text: None
+        self.judge_updated: Callable[[], None] = lambda: None
 
     def apply_settings(self, settings: Settings) -> None:
         self.settings = settings

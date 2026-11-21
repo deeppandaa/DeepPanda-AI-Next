@@ -151,7 +151,7 @@ class EvaluationPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, worker, logger)
             raise
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             try:
                 await self.gateway.invoke("jobs", "fail", {**worker, "error": str(exc)[:2_000] or exc.__class__.__name__})
             except Exception:

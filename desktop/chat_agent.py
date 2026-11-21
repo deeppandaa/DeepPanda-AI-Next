@@ -1160,7 +1160,7 @@ class ChatAgent:
             check_cancelled(self.cancelled)
             snapshot = self.api.action("autonomous_runner", "status", {"runner_id": runner_id})
             if not isinstance(snapshot, dict):
-                raise ValueError("Otonom çalıştırma durumu geçerli döndürmedi.")
+                raise TypeError("Otonom çalıştırma durumu geçerli döndürmedi.")
             if snapshot.get("status") in RUNNER_TERMINAL_STATUSES:
                 return snapshot
             if time.monotonic() >= deadline:

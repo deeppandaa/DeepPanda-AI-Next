@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
-
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,

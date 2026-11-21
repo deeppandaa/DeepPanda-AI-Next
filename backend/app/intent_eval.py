@@ -24,7 +24,7 @@ def load_cases(path: Path = DEFAULT_CASES_PATH) -> list[dict[str, str]]:
     seen_ids: set[str] = set()
     for index, case in enumerate(cases):
         if not isinstance(case, dict):
-            raise ValueError(f"cases[{index}] must be an object.")
+            raise TypeError(f"cases[{index}] must be an object.")
         case_id = case.get("id")
         expected = case.get("expected")
         text = case.get("text")
@@ -142,7 +142,7 @@ async def evaluate(
                 "learning_proposal_present": routed["learning_proposal"] is not None,
                 "error": None,
             })
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             results.append({
                 "id": case["id"],
                 "expected": case["expected"],

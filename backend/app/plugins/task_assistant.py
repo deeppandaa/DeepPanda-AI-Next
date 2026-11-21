@@ -6,7 +6,6 @@ from difflib import SequenceMatcher
 from typing import Any
 
 import httpx
-
 from app.model_routing import ModelRoutingPreferences
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway

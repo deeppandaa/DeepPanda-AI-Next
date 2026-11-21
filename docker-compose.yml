@@ -11,6 +11,9 @@ services:
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 512
     gpus: all
     environment:
       OLLAMA_MAX_LOADED_MODELS: "1"
@@ -68,6 +71,11 @@ services:
       QDRANT_URL: http://qdrant:6333
       BROWSER_ALLOWED_HOSTS: ${BROWSER_ALLOWED_HOSTS:-localhost,127.0.0.1,::1,web,host.docker.internal}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:7b}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DEFAULT_PROVIDER: ${DEFAULT_PROVIDER:-qwen}
+      JUDGE_PROVIDER: ${JUDGE_PROVIDER:-gemini}
+      ENABLE_JUDGE_MODE: ${ENABLE_JUDGE_MODE:-false}
       DEEPPANDA_BRAIN_MODEL: ${DEEPPANDA_BRAIN_MODEL:-}
       WEB_SEARCH_PROVIDER: ${WEB_SEARCH_PROVIDER:-auto}
       YANDEX_SEARCH_API_KEY: ${YANDEX_SEARCH_API_KEY:-}
@@ -98,7 +106,6 @@ services:
     volumes:
       - ./:/workspace
       - ai_data:/data
-      - docker_data:/docker_data
       - ./models:/models:ro
       - ./runtimes:/runtimes:ro
     ports:
@@ -173,12 +180,6 @@ volumes:
   ollama_data:
   freellmapi_data:
   ai_data:
-  docker_data:
-    driver: local
-    driver_opts:
-      type: none
-      o: bind
-      device: ${DOCKER_DATA_HOST_PATH:-F:/DeepPanda-Docker-Data/main}
 
 networks:
   db-manager-isolated:

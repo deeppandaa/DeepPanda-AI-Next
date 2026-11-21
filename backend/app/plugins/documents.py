@@ -129,7 +129,7 @@ class DocumentsPlugin:
             raise ValueError("Unsupported document type.")
         encoded = payload.get("content_base64")
         if not isinstance(encoded, str):
-            raise ValueError("content_base64 must be a base64 string.")
+            raise TypeError("content_base64 must be a base64 string.")
         try:
             raw = base64.b64decode(encoded, validate=True)
         except (ValueError, base64.binascii.Error) as exc:
