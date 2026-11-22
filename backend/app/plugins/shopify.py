@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import time
 from contextlib import closing
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import urlparse
@@ -56,6 +57,12 @@ class ShopifyPlugin:
             "register_webhooks",
             "events",
             "receive_webhook",
+            "save_supplier",
+            "preview_supplier_feed",
+            "sync_supplier_feed",
+            "supplier_order_preview",
+            "dispatch_supplier_orders",
+            "automation_report",
         ),
     )
 
@@ -98,6 +105,17 @@ class ShopifyPlugin:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS webhook_events_topic_time ON webhook_events(topic, received_at DESC)"
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS supplier_dispatches (
+                    order_id TEXT PRIMARY KEY,
+                    supplier_name TEXT NOT NULL,
+                    dispatched_at INTEGER NOT NULL,
+                    status TEXT NOT NULL,
+                    response_json TEXT NOT NULL
+                )
+                """
+            )
             connection.commit()
 
     def _read_store(self) -> dict[str, str]:
@@ -131,6 +149,14 @@ class ShopifyPlugin:
             "webhook_base_url": stored.get("webhook_base_url") or os.getenv("SHOPIFY_WEBHOOK_BASE_URL", ""),
         }
         return {key: str(value).strip() for key, value in values.items()}
+
+    def _supplier(self) -> dict[str, str]:
+        stored = self._read_store()
+        return {
+            "name": str(stored.get("supplier_name") or "").strip(),
+            "webhook_url": str(stored.get("supplier_webhook_url") or "").strip(),
+            "secret": str(stored.get("supplier_webhook_secret") or "").strip(),
+        }
 
     def _configured_connection(self) -> dict[str, str]:
         connection = self._connection()
@@ -216,6 +242,18 @@ class ShopifyPlugin:
             return self._events(payload)
         if action == "receive_webhook":
             return self._receive_webhook(payload)
+        if action == "save_supplier":
+            return self._save_supplier(payload)
+        if action == "preview_supplier_feed":
+            return await self._preview_supplier_feed(payload)
+        if action == "sync_supplier_feed":
+            return await self._sync_supplier_feed(payload)
+        if action == "supplier_order_preview":
+            return await self._supplier_order_preview(payload)
+        if action == "dispatch_supplier_orders":
+            return await self._dispatch_supplier_orders(payload)
+        if action == "automation_report":
+            return self._automation_report()
         raise ValueError(f"Unsupported shopify action: {action}")
 
     def _status(self) -> dict[str, Any]:
@@ -231,6 +269,10 @@ class ShopifyPlugin:
                 if connection["webhook_base_url"]
                 else None
             ),
+            "supplier_configured": bool(
+                self._supplier()["name"] and self._supplier()["webhook_url"]
+            ),
+            "supplier_name": self._supplier()["name"] or None,
         }
 
     def _save_connection(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -252,13 +294,33 @@ class ShopifyPlugin:
         base_url = payload.get("webhook_base_url", current["webhook_base_url"])
         if base_url:
             base_url = self._public_https_url(base_url, "webhook_base_url")
-        self._write_store({
+        stored = self._read_store()
+        stored.update({
             "shop_domain": shop,
             "access_token": token.strip(),
             "webhook_secret": webhook_secret.strip(),
             "api_version": version.strip(),
             "webhook_base_url": str(base_url).strip(),
         })
+        self._write_store(stored)
+        return self._status()
+
+    def _save_supplier(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._approve(payload, "Tedarikçi bağlantısı kaydı")
+        name = payload.get("name")
+        webhook_url = payload.get("webhook_url")
+        secret = payload.get("secret", "")
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
+            raise ValueError("name 1-120 karakter olmalıdır.")
+        if not isinstance(secret, str) or len(secret) > 512:
+            raise ValueError("secret en fazla 512 karakter olmalıdır.")
+        stored = self._read_store()
+        stored.update({
+            "supplier_name": name.strip(),
+            "supplier_webhook_url": self._public_https_url(webhook_url, "supplier webhook_url"),
+            "supplier_webhook_secret": secret.strip(),
+        })
+        self._write_store(stored)
         return self._status()
 
     def _remove_connection(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -327,6 +389,215 @@ class ShopifyPlugin:
         products = response.get("products")
         return {"products": products if isinstance(products, list) else [], "count": len(products or [])}
 
+    async def _preview_supplier_feed(self, payload: dict[str, Any]) -> dict[str, Any]:
+        rows = await self._supplier_rows(payload)
+        margin = self._decimal(payload.get("margin_percent", 40), "margin_percent")
+        if margin < 0 or margin > 1000:
+            raise ValueError("margin_percent 0-1000 aralığında olmalıdır.")
+        products = []
+        errors = []
+        for index, row in enumerate(rows):
+            try:
+                products.append(self._supplier_product(row, margin))
+            except (TypeError, ValueError) as exc:
+                errors.append({"row": index + 1, "error": str(exc)})
+        return {
+            "products": products,
+            "count": len(products),
+            "error_count": len(errors),
+            "errors": errors,
+            "write_plan": "draft" if payload.get("publish") is not True else "active",
+            "approved_required": True,
+        }
+
+    async def _sync_supplier_feed(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._approve(payload, "Tedarikçi feed ürün senkronizasyonu")
+        preview = await self._preview_supplier_feed(payload)
+        if preview["error_count"]:
+            raise ValueError("Feed geçersiz satırlar içeriyor; önce preview errors alanını düzeltin.")
+        connection = self._configured_connection()
+        publish = payload.get("publish") is True
+        batch_id = str(payload.get("idempotency_prefix") or f"feed:{int(time.time())}")[:200]
+        async with self._client(connection) as client:
+            existing_response = await self._request(
+                client.get(
+                    "/products.json",
+                    params={
+                        "limit": 250,
+                        "fields": "id,title,status,vendor,product_type,variants,images,updated_at",
+                    },
+                )
+            )
+            existing_by_sku: dict[str, dict[str, Any]] = {}
+            for product in existing_response.get("products", []):
+                if not isinstance(product, dict):
+                    continue
+                for variant in product.get("variants", []):
+                    if isinstance(variant, dict) and isinstance(variant.get("sku"), str):
+                        existing_by_sku[variant["sku"]] = product
+            results = []
+            for index, prepared in enumerate(preview["products"]):
+                sku = prepared["source_sku"]
+                product = dict(prepared["shopify_product"])
+                product["status"] = "active" if publish else "draft"
+                current = existing_by_sku.get(sku)
+                if current is not None:
+                    variant_id = next(
+                        (
+                            variant.get("id")
+                            for variant in current.get("variants", [])
+                            if isinstance(variant, dict) and variant.get("sku") == sku
+                        ),
+                        None,
+                    )
+                    if variant_id:
+                        product["variants"][0]["id"] = variant_id
+                    response = await self._request(
+                        client.put(
+                            f"/products/{current['id']}.json",
+                            json={"product": product},
+                            headers={"X-Shopify-Idempotency-Key": f"{batch_id}:{index}:{sku}"},
+                        )
+                    )
+                    results.append({
+                        "sku": sku,
+                        "action": "updated",
+                        "product_id": current.get("id"),
+                        "status": response.get("product", {}).get("status"),
+                    })
+                else:
+                    response = await self._request(
+                        client.post(
+                            "/products.json",
+                            json={"product": product},
+                            headers={"X-Shopify-Idempotency-Key": f"{batch_id}:{index}:{sku}"},
+                        )
+                    )
+                    created = response.get("product", {})
+                    results.append({
+                        "sku": sku,
+                        "action": "created",
+                        "product_id": created.get("id"),
+                        "status": created.get("status"),
+                    })
+        return {
+            "status": "completed",
+            "batch_id": batch_id,
+            "processed": len(results),
+            "created": sum(item["action"] == "created" for item in results),
+            "updated": sum(item["action"] == "updated" for item in results),
+            "results": results,
+            "published": publish,
+        }
+
+    async def _supplier_rows(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        rows = payload.get("rows")
+        source_url = payload.get("feed_url")
+        if rows is not None:
+            if not isinstance(rows, list) or not 1 <= len(rows) <= 50:
+                raise ValueError("rows 1-50 öğeli bir liste olmalıdır.")
+            return [row for row in rows if isinstance(row, dict)]
+        if not source_url:
+            raise ValueError("rows veya feed_url gerekir.")
+        url = self._public_https_url(source_url, "feed_url")
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, connect=10.0),
+            transport=self.transport,
+            follow_redirects=False,
+        ) as client:
+            try:
+                response = await client.get(url)
+            except httpx.HTTPError as exc:
+                raise ShopifyApiError(f"Tedarikçi feed bağlantısı başarısız: {exc.__class__.__name__}") from exc
+        if response.status_code >= 400:
+            raise ShopifyApiError(f"Tedarikçi feed hatası: HTTP {response.status_code}")
+        if len(response.content) > 5_000_000:
+            raise ValueError("Tedarikçi feed 5 MiB sınırını aşıyor.")
+        content = response.text
+        stripped = content.lstrip()
+        if stripped.startswith(("[", "{")):
+            value = json.loads(content)
+            if isinstance(value, dict):
+                value = value.get("products")
+            if not isinstance(value, list):
+                raise ValueError("JSON feed products listesi döndürmelidir.")
+            rows = value
+        else:
+            import csv
+            import io
+
+            rows = list(csv.DictReader(io.StringIO(content)))
+        if len(rows) > 50:
+            raise ValueError("Tedarikçi feed en fazla 50 ürün içermelidir.")
+        return [row for row in rows if isinstance(row, dict)]
+
+    @staticmethod
+    def _decimal(value: Any, field: str) -> Decimal:
+        try:
+            if isinstance(value, bool) or value is None:
+                raise InvalidOperation
+            result = Decimal(str(value).strip())
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"{field} geçerli bir sayı olmalıdır.") from exc
+        if not result.is_finite():
+            raise ValueError(f"{field} sonlu bir sayı olmalıdır.")
+        return result
+
+    @classmethod
+    def _supplier_product(cls, row: dict[str, Any], margin: Decimal) -> dict[str, Any]:
+        sku = str(row.get("sku") or row.get("source_id") or "").strip()
+        title = str(row.get("title") or "").strip()
+        vendor = str(row.get("vendor") or row.get("supplier") or "Dropshipping supplier").strip()
+        stock_raw = row.get("stock", row.get("inventory", 0))
+        if not sku or len(sku) > 200:
+            raise ValueError("sku 1-200 karakter olmalıdır.")
+        if not title or len(title) > 255:
+            raise ValueError("title 1-255 karakter olmalıdır.")
+        cost = cls._decimal(row.get("cost", row.get("supplier_price")), "cost")
+        if cost <= 0 or cost > 1_000_000:
+            raise ValueError("cost 0'dan büyük ve 1.000.000'dan küçük olmalıdır.")
+        try:
+            stock = int(stock_raw)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("stock tam sayı olmalıdır.") from exc
+        if stock < 0 or stock > 1_000_000:
+            raise ValueError("stock 0-1.000.000 aralığında olmalıdır.")
+        sale_price = (cost * (Decimal(1) + margin / Decimal(100))).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        product_type = str(row.get("product_type") or "").strip()
+        body = str(row.get("description") or row.get("body_html") or "").strip()
+        images = []
+        image_url = row.get("image_url")
+        if image_url:
+            images.append({
+                "src": cls._public_https_url(image_url, "supplier image_url"),
+                "alt": title[:255],
+            })
+        product = {
+            "title": title,
+            "vendor": vendor[:255],
+            "product_type": product_type[:255],
+            "body_html": body[:100_000],
+            "status": "draft",
+            "variants": [{
+                "sku": sku,
+                "price": str(sale_price),
+                "inventory_quantity": stock,
+                "inventory_management": "shopify",
+            }],
+        }
+        if images:
+            product["images"] = images
+        return {
+            "source_sku": sku,
+            "supplier_cost": str(cost),
+            "margin_percent": str(margin),
+            "sale_price": str(sale_price),
+            "stock": stock,
+            "shopify_product": cls._product(product),
+        }
+
     async def _list_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
         connection = self._configured_connection()
         limit = self._limit(payload.get("limit"), 50)
@@ -337,6 +608,147 @@ class ShopifyPlugin:
             response = await self._request(client.get("/orders.json", params=params))
         orders = response.get("orders")
         return {"orders": orders if isinstance(orders, list) else [], "count": len(orders or [])}
+
+    async def _supplier_order_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
+        supplier = self._supplier()
+        if not supplier["name"]:
+            raise ShopifyConfigurationError("Tedarikçi adı yapılandırılmadı.")
+        orders_result = await self._list_orders({
+            "limit": self._limit(payload.get("limit"), 20),
+            "financial_status": "paid",
+        })
+        prepared = []
+        with closing(sqlite3.connect(self.database_path)) as database:
+            dispatched = {
+                str(row[0])
+                for row in database.execute("SELECT order_id FROM supplier_dispatches WHERE status = 'accepted'")
+            }
+        for order in orders_result.get("orders", []):
+            if not isinstance(order, dict):
+                continue
+            order_id = str(order.get("id") or "")
+            if not order_id or order_id in dispatched:
+                continue
+            line_items = []
+            for item in order.get("line_items", []):
+                if not isinstance(item, dict):
+                    continue
+                sku = str(item.get("sku") or "").strip()
+                if sku:
+                    line_items.append({
+                        "sku": sku,
+                        "quantity": int(item.get("quantity") or 0),
+                        "shopify_line_item_id": item.get("id"),
+                    })
+            if line_items:
+                prepared.append({
+                    "shopify_order_id": order_id,
+                    "shopify_order_name": order.get("name"),
+                    "supplier": supplier["name"],
+                    "items": line_items,
+                    "customer_contact": {
+                        "email_present": bool(order.get("email")),
+                        "shipping_address_present": bool(order.get("shipping_address")),
+                    },
+                    "total_price": order.get("total_price"),
+                    "currency": order.get("currency"),
+                })
+        return {
+            "orders": prepared,
+            "count": len(prepared),
+            "already_dispatched": len(orders_result.get("orders", [])) - len(prepared),
+            "approved_required": True,
+            "sensitive_data": (
+                "Preview intentionally excludes customer email/address. "
+                "Dispatch forwards only SKU and quantity by default."
+            ),
+        }
+
+    async def _dispatch_supplier_orders(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._approve(payload, "Tedarikçi sipariş gönderimi")
+        supplier = self._supplier()
+        if not supplier["webhook_url"]:
+            raise ShopifyConfigurationError("Tedarikçi webhook_url yapılandırılmadı.")
+        if not supplier["secret"]:
+            raise ShopifyConfigurationError("Tedarikçi webhook secret yapılandırılmadı.")
+        preview = await self._supplier_order_preview(payload)
+        dispatched = []
+        url = self._public_https_url(supplier["webhook_url"], "supplier webhook_url")
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(45.0, connect=10.0),
+            transport=self.transport,
+            follow_redirects=False,
+        ) as client:
+            for order in preview["orders"]:
+                body = json.dumps(order, ensure_ascii=False, separators=(",", ":")).encode()
+                signature = hmac.new(supplier["secret"].encode(), body, hashlib.sha256).hexdigest()
+                request_id = f"shopify-order:{order['shopify_order_id']}"
+                try:
+                    response = await client.post(
+                        url,
+                        content=body,
+                        headers={
+                            "Content-Type": "application/json",
+                            "X-DeepPanda-Signature": signature,
+                            "X-Idempotency-Key": request_id,
+                        },
+                    )
+                except httpx.HTTPError as exc:
+                    raise ShopifyApiError(
+                        f"Tedarikçi sipariş gönderimi başarısız: {exc.__class__.__name__}"
+                    ) from exc
+                accepted = response.is_success
+                response_body = response.text[:2_000]
+                with closing(sqlite3.connect(self.database_path)) as database:
+                    if accepted:
+                        database.execute(
+                            "INSERT OR IGNORE INTO supplier_dispatches("
+                            "order_id, supplier_name, dispatched_at, status, response_json"
+                            ") VALUES (?, ?, ?, ?, ?)",
+                            (
+                                order["shopify_order_id"],
+                                supplier["name"],
+                                int(time.time()),
+                                "accepted",
+                                json.dumps({"status": response.status_code, "body": response_body}),
+                            ),
+                        )
+                        database.commit()
+                dispatched.append({
+                    "order_id": order["shopify_order_id"],
+                    "accepted": accepted,
+                    "status_code": response.status_code,
+                    "response": response_body,
+                })
+                if not accepted:
+                    raise ShopifyApiError(
+                        f"Tedarikçi siparişi reddetti (HTTP {response.status_code}): {response_body[:500]}"
+                    )
+        return {"status": "completed", "dispatched": dispatched, "count": len(dispatched)}
+
+    def _automation_report(self) -> dict[str, Any]:
+        with closing(sqlite3.connect(self.database_path)) as database:
+            webhook_count = database.execute("SELECT COUNT(*) FROM webhook_events").fetchone()[0]
+            supplier_count = database.execute(
+                "SELECT COUNT(*) FROM supplier_dispatches WHERE status = 'accepted'"
+            ).fetchone()[0]
+        status = self._status()
+        return {
+            "shopify": {
+                "configured": status["configured"],
+                "shop_domain": status["shop_domain"],
+                "webhooks_configured": status["webhooks_configured"],
+            },
+            "supplier": {
+                "configured": status["supplier_configured"],
+                "name": status["supplier_name"],
+            },
+            "webhook_events": webhook_count,
+            "supplier_dispatches": supplier_count,
+            "automatic_account_creation": False,
+            "automatic_payments": False,
+            "approval_required_writes": True,
+        }
 
     @classmethod
     def _product(cls, raw: Any) -> dict[str, Any]:

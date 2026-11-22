@@ -88,6 +88,28 @@ def events(response: httpx.Response) -> list[dict[str, Any]]:
     return [json.loads(line) for line in response.text.splitlines()]
 
 
+def test_action_request_does_not_claim_deeppanda_lacks_host_tools() -> None:
+    class ActionIntent:
+        manifest = PluginManifest("intent_router", "Intent", "test", ("route",))
+
+        async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+            return {"intent": "action_request", "requires_local_tools": False}
+
+    app, model, _, gateway = build_app(FakeOllama("erişimim yok"))
+    gateway.register(ActionIntent())
+    response = asyncio.run(post(app, "/api/chat", {
+        "message": "VS Code uygulamasını kontrol et ve gerekli araçları yükle",
+        "mode": "agent",
+    }))
+    assert response.status_code == 200
+    prompt = model.calls[-1]["system_prompt"]
+    assert "registered approval-gated Windows, browser, Shopify" in prompt
+    assert "DeepPanda has no capability" in prompt
+    assert "install everything" in prompt
+    assert "netstat -tuln" in prompt
+    assert "apt-get" in prompt
+
+
 @pytest.mark.parametrize("streaming", [False, True])
 def test_program_verdict_is_persisted_and_does_not_certify_requirements(streaming: bool) -> None:
     app, _, sessions, _ = build_app(FakeOllama("All requirements are complete."))

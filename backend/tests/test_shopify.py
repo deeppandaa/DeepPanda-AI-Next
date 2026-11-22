@@ -121,6 +121,61 @@ class ShopifyPluginTests(unittest.TestCase):
         with self.assertRaises(ShopifyWebhookError):
             self._run(plugin.invoke("receive_webhook", {**payload, "hmac_sha256": "bad"}))
 
+    def test_supplier_feed_preview_computes_margin_and_safe_draft(self) -> None:
+        plugin = self.plugin()
+        preview = self._run(plugin.invoke("preview_supplier_feed", {
+            "rows": [{
+                "sku": "SUP-42",
+                "title": "Supplier product",
+                "cost": "100.00",
+                "stock": 12,
+                "image_url": "https://cdn.example.com/product.jpg",
+            }],
+            "margin_percent": 35,
+        }))
+        product = preview["products"][0]
+        self.assertEqual(product["sale_price"], "135.00")
+        self.assertEqual(product["stock"], 12)
+        self.assertEqual(product["shopify_product"]["status"], "draft")
+        self.assertTrue(preview["approved_required"])
+
+    def test_supplier_dispatch_is_signed_and_deduplicated(self) -> None:
+        requests: list[httpx.Request] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            requests.append(request)
+            if request.url.path.endswith("/orders.json"):
+                return httpx.Response(200, json={"orders": [{
+                    "id": 9001,
+                    "name": "#9001",
+                    "total_price": "250.00",
+                    "currency": "USD",
+                    "line_items": [{"id": 1, "sku": "SUP-42", "quantity": 2}],
+                }]})
+            return httpx.Response(202, json={"accepted": True})
+
+        plugin = self.plugin(handler)
+        self.configure(plugin)
+        self._run(plugin.invoke("save_supplier", {
+            "approved": True,
+            "name": "Supplier One",
+            "webhook_url": "https://supplier.example.com/orders",
+            "secret": "supplier-secret",
+        }))
+        result = self._run(plugin.invoke("dispatch_supplier_orders", {
+            "approved": True,
+            "limit": 20,
+        }))
+        self.assertEqual(result["count"], 1)
+        order_request = requests[1]
+        self.assertEqual(order_request.headers["X-Idempotency-Key"], "shopify-order:9001")
+        body = json.loads(order_request.content)
+        self.assertEqual(body["items"][0]["sku"], "SUP-42")
+        self.assertNotIn("shipping_address", body)
+        self.assertNotIn("email", body)
+        again = self._run(plugin.invoke("supplier_order_preview", {"limit": 20}))
+        self.assertEqual(again["count"], 0)
+
     @staticmethod
     def _run(awaitable: object) -> object:
         import asyncio

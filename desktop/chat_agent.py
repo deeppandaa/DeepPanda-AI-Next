@@ -31,7 +31,13 @@ from desktop.chat_context import (
 from desktop.chat_mcp import MAX_SERVERS, ChatMcpRuntime, McpState
 from desktop.config import Settings, ensure_backend_importable
 from desktop.forms import DRAFT, PAGE_TOOL_SPECS, load_groups
-from desktop.host_commands import API_LOGS, COMPOSE_STATUS, run_host_command
+from desktop.host_commands import (
+    API_LOGS,
+    COMPOSE_STATUS,
+    GITHUB_AUTH_STATUS,
+    VSCODE_STATUS,
+    run_host_command,
+)
 from desktop.page_mcp import ensure_github_token, prepare_server
 from desktop.program_projects import PACKAGER
 from desktop.program_repair import (
@@ -79,7 +85,8 @@ READ_ONLY_ACTIONS = {
     ("memory", "legacy_list"), ("memory", "legacy_get"),
     ("shopify", "status"), ("shopify", "onboarding"), ("shopify", "test_connection"),
     ("shopify", "list_products"), ("shopify", "list_orders"), ("shopify", "preview_product"),
-    ("shopify", "events"),
+    ("shopify", "events"), ("shopify", "preview_supplier_feed"), ("shopify", "supplier_order_preview"),
+    ("shopify", "automation_report"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8
@@ -102,6 +109,14 @@ DESKTOP_SYSTEM_TOOLS = {
     ),
     "desktop_system.api_logs": DesktopSystemTool(
         "Windows Qt sistem sayfası: API konteynerinin son 200 günlük satırı (onay gerekir).", API_LOGS, True,
+    ),
+    "desktop_system.vscode_status": DesktopSystemTool(
+        "Windows Qt: çalışan VS Code ve uzantı ana bilgisayar süreçlerini salt okunur olarak denetle. "
+        "VS Code/Copilot hesap eşleştirmesi veya yetki kanıtlamaz.", VSCODE_STATUS, False,
+    ),
+    "desktop_system.github_auth_status": DesktopSystemTool(
+        "Windows Qt: GitHub CLI hesabı giriş durumunu salt okunur doğrula. "
+        "GitHub hesabı, VS Code/Copilot uygulama oturumuyla aynı hesabı kanıtlamaz.", GITHUB_AUTH_STATUS, False,
     ),
 }
 
@@ -441,6 +456,18 @@ class ChatAgent:
             "tool_results": results, "context_cloud_approved": context_cloud_approved,
             "current_turn_tool_results": min(len(current_results), len(results)),
         }, self.cancelled, self.emit)
+        desktop_facts = [
+            str(item["result"]["verification_fact"])
+            for item in current_results
+            if item.get("name") in {"desktop_system.vscode_status", "desktop_system.github_auth_status"}
+            and item.get("status") == "completed"
+            and isinstance(item.get("result"), dict)
+            and isinstance(item["result"].get("verification_fact"), str)
+        ]
+        if desktop_facts:
+            reply.setdefault("message", {})["content"] = (
+                "Gerçek Windows kontrol sonucu:\n\n- " + "\n- ".join(desktop_facts)
+            )
         reply["tools_used"] = attachment_tools + [
             {"name": item["name"], "status": item["status"]} for item in results
         ] + list(reply.get("tools_used") or [])
@@ -479,6 +506,54 @@ class ChatAgent:
         files: list[dict[str, str]], previous_results: list[dict[str, Any]],
         *, state: McpState | None = None,
     ) -> list[dict[str, Any]]:
+        normalized = message.casefold()
+        desktop_checks: list[str] = []
+        if re.search(r"\b(?:vs\s*code|vscode)\b", normalized) and re.search(
+            r"(açık|durum|status|kontrol|hesap|oturum)", normalized
+        ):
+            desktop_checks.append("desktop_system.vscode_status")
+        if re.search(r"\b(?:github|copilot)\b", normalized) and re.search(
+            r"(hesap|giriş|login|auth|oturum|açık)", normalized
+        ):
+            desktop_checks.append("desktop_system.github_auth_status")
+        if desktop_checks:
+            completed = []
+            for name in desktop_checks:
+                self.progress(f"Qt sabit kontrol aracı çalıştırılıyor: {name}.")
+                try:
+                    result = self._desktop_action(name, {})
+                    output = str(result.get("output", ""))
+                    if name == "desktop_system.vscode_status":
+                        version = re.search(r"(?im)^Version:\s*(.+)$", output)
+                        fact = (
+                            f"VS Code açık ve yanıt verdi{f' · {version.group(1).strip()}' if version else ''}. "
+                            "Çalışan süreç/uzantı durumu doğrulandı; VS Code/Copilot UI hesabı doğrulanmadı."
+                        )
+                    else:
+                        account = re.search(r"Logged in to github\.com account\s+([^\s(]+)", output)
+                        fact = (
+                            f"GitHub CLI girişi doğrulandı{f' · hesap {account.group(1)}' if account else ''}. "
+                            "Bu sonuç VS Code/Copilot arayüzündeki hesabı doğrulamaz."
+                        )
+                    result_summary = compact_result(result)
+                    if isinstance(result_summary, dict):
+                        result_summary["verification_fact"] = fact
+                    else:
+                        result_summary = {"value": result_summary, "verification_fact": fact}
+                    item = {
+                        "name": name,
+                        "status": "completed",
+                        "result": result_summary,
+                    }
+                except (ApiError, IntegrationUnavailableError, ValueError, OSError) as exc:
+                    item = {"name": name, "status": "failed", "result": compact_result({"error": str(exc)})}
+                completed.append(item)
+                self.progress(
+                    f"{name}: {'tamamlandı' if item['status'] == 'completed' else 'başarısız'}",
+                    result=item,
+                    status="completed" if item["status"] == "completed" else "error",
+                )
+            return completed
         self.progress("Ajan, kayıtlı araç gruplarından uygun olanı seçiyor.")
         plugins = {
             item["id"]: item for item in await self._blocking(self.api.plugins)

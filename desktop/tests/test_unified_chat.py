@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QApplication, QListWidgetItem
 from desktop.api import ApiClient, ApiError
 from desktop.app import MainWindow, judge_status_text
 from desktop.chat_agent import (
+    DESKTOP_SYSTEM_TOOLS,
     READ_ONLY_ACTIONS,
     ChatAgent,
     api_tool_definitions,
@@ -38,7 +39,7 @@ from desktop.chat_context import (
 from desktop.config import Settings
 from desktop.context import AppContext
 from desktop.forms import DRAFT, load_groups
-from desktop.host_commands import API_LOGS, COMPOSE_STATUS
+from desktop.host_commands import API_LOGS, COMPOSE_STATUS, VSCODE_STATUS
 from desktop.page_chat import ChatPage
 from desktop.windows_host import HOST_FORMS
 
@@ -171,6 +172,84 @@ class AgentTests(unittest.TestCase):
         self.approve.assert_not_called()
         result = self.api.stream_chat.call_args.args[0]["tool_results"][0]
         self.assertEqual(result["result"]["output"], "running")
+
+    def test_qt_vscode_status_is_read_only_and_cannot_prove_copilot_account(self) -> None:
+        self.api.plan_tool.side_effect = [
+            {"tool": "desktop:system", "arguments": {}, "reason": "status"},
+            {"tool": "desktop_system.vscode_status", "arguments": {}, "reason": "VS Code state"},
+            {"tool": None, "arguments": {}, "reason": "done"},
+        ]
+        with patch("desktop.chat_agent.run_host_command", return_value={
+            "ok": True, "code": 0, "output": "Version: 1.99.0\nProcess: shared",
+        }) as run:
+            self.run_agent()
+        run.assert_called_once_with(list(VSCODE_STATUS), self.agent.settings.project_dir)
+        self.approve.assert_not_called()
+        definition = next(
+            tool for tool in DESKTOP_SYSTEM_TOOLS.values()
+            if tool.command == VSCODE_STATUS
+        )
+        self.assertIn("kanıtlamaz", definition.description)
+
+    def test_vscode_request_bypasses_ambiguous_model_planner(self) -> None:
+        with patch(
+            "desktop.chat_agent.run_host_command",
+            side_effect=[
+                {"ok": True, "code": 0, "output": "VS Code is running"},
+                {"ok": True, "code": 0, "output": "Logged in to github.com"},
+            ],
+        ) as run:
+            results = self.agent._tools(
+                "VS Code açık mı ve GitHub/Copilot hesabım giriş yapmış mı?",
+                None,
+                "",
+                [],
+                [],
+            )
+        self.api.plan_tool.assert_not_called()
+        self.assertEqual(
+            [item["name"] for item in results],
+            ["desktop_system.vscode_status", "desktop_system.github_auth_status"],
+        )
+        self.assertTrue(all(item["status"] == "completed" for item in results))
+        self.approve.assert_not_called()
+        self.assertEqual(run.call_count, 2)
+
+    def test_vscode_account_answer_uses_only_verified_host_facts(self) -> None:
+        fixed_results = [{
+            "name": "desktop_system.vscode_status",
+            "status": "completed",
+            "result": {
+                "ok": True,
+                "verification_fact": "VS Code açık; VS Code/Copilot UI hesabı doğrulanmadı.",
+            },
+        }, {
+            "name": "desktop_system.github_auth_status",
+            "status": "completed",
+            "result": {
+                "ok": True,
+                "verification_fact": "GitHub CLI girişli · hesap demo. Copilot hesabını doğrulamaz.",
+            },
+        }]
+        self.api.stream_chat.return_value = {
+            "message": {"content": "VS Code/Copilot hesabınız giriş yapmış."},
+            "tools_used": [],
+        }
+        with patch.object(self.agent, "_tools", return_value=fixed_results):
+            result = self.agent.run(
+                message="VS Code ve Copilot hesabım açık mı?",
+                model=None,
+                workflow="standard",
+                session_id=None,
+                paths=[],
+                mode="agent",
+                tool_results=[],
+                context_cloud_approved=False,
+            )
+        content = result["message"]["content"]
+        self.assertIn("GitHub CLI girişli", content)
+        self.assertIn("UI hesabı doğrulanmadı", content)
+        self.assertNotIn("Copilot hesabınız giriş yapmış", content)
 
     def test_qt_system_logs_require_approval_and_never_accept_arbitrary_commands(self) -> None:
         with patch("desktop.chat_agent.run_host_command") as run:
@@ -943,7 +1022,7 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.addCleanup(self.page.deleteLater)
 
     def test_unified_tools_panel_keeps_every_existing_form(self) -> None:
-        self.assertEqual(len(self.page.tools_page.form_specs()), 123 + len(HOST_FORMS))
+        self.assertEqual(len(self.page.tools_page.form_specs()), 129 + len(HOST_FORMS))
         self.assertEqual(self.page.tool_panel.count(), 2)
         self.assertEqual(self.page.agent_mode.currentData(), "agent")
 

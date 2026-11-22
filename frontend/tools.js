@@ -184,6 +184,31 @@
           { name: 'topic', label: 'Konu filtresi' },
         ] },
         { title: 'Bağlantıyı kaldır', plugin: 'shopify', action: 'remove_connection', approval: 'Bu cihazdaki Shopify bağlantısı ve gizli anahtar kaldırılacak. Devam edilsin mi?', fields: [] },
+        { title: 'Tedarikçi bağlantısını kaydet', plugin: 'shopify', action: 'save_supplier', approval: 'Tedarikçi webhook ve HMAC sırrı kaydedilsin mi?', fields: [
+          { name: 'name', label: 'Tedarikçi adı', required: true, maxLength: 120 },
+          { name: 'webhook_url', label: 'Sipariş webhook URL', type: 'url', required: true },
+          { name: 'secret', label: 'HMAC secret', type: 'password', maxLength: 512 },
+        ] },
+        { title: 'Tedarikçi feed önizle', plugin: 'shopify', action: 'preview_supplier_feed', fields: [
+          { name: 'rows', label: 'Ürünler JSON dizisi', type: 'json' },
+          { name: 'feed_url', label: 'Public CSV/JSON feed URL', type: 'url' },
+          { name: 'margin_percent', label: 'Marj yüzdesi', type: 'number', value: 40, min: 0, max: 1000 },
+          { name: 'publish', label: 'Senkronizasyonda yayınla', type: 'checkbox' },
+        ] },
+        { title: "Feed'i Shopify'a eşle ve senkronla", plugin: 'shopify', action: 'sync_supplier_feed', approval: "Önizlenen tedarikçi ürünleri Shopify'da oluşturulsun veya güncellensin mi?", fields: [
+          { name: 'rows', label: 'Ürünler JSON dizisi', type: 'json' },
+          { name: 'feed_url', label: 'Public CSV/JSON feed URL', type: 'url' },
+          { name: 'margin_percent', label: 'Marj yüzdesi', type: 'number', value: 40, min: 0, max: 1000 },
+          { name: 'publish', label: 'Senkronizasyonda yayınla', type: 'checkbox' },
+          { name: 'idempotency_prefix', label: 'Tekrarsız batch kimliği', maxLength: 200 },
+        ] },
+        { title: 'Ödenmiş siparişleri tedarikçiye hazırla', plugin: 'shopify', action: 'supplier_order_preview', fields: [
+          { name: 'limit', label: 'Sipariş sınırı', type: 'number', value: 20, min: 1, max: 100 },
+        ] },
+        { title: 'Siparişleri tedarikçiye gönder', plugin: 'shopify', action: 'dispatch_supplier_orders', approval: 'Ödenmiş siparişlerin SKU ve miktarları tedarikçiye gönderilecek; müşteri adresi gönderilmez.', fields: [
+          { name: 'limit', label: 'Sipariş sınırı', type: 'number', value: 20, min: 1, max: 100 },
+        ] },
+        { title: 'Dropshipping otomasyon raporu', plugin: 'shopify', action: 'automation_report', fields: [] },
       ],
     },
     {

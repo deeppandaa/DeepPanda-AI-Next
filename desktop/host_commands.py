@@ -8,6 +8,8 @@ from typing import Any
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 COMPOSE_STATUS = ("docker", "compose", "--profile", "web", "--profile", "manager", "ps")
 API_LOGS = ("docker", "compose", "logs", "--tail", "200", "api")
+VSCODE_STATUS = ("code", "--status")
+GITHUB_AUTH_STATUS = ("gh", "auth", "status")
 
 
 def run_host_command(

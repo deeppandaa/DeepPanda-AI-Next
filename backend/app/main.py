@@ -1074,7 +1074,17 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 "plan": "Provide a concise, ordered plan. Do not execute steps.",
                 "research": "Do not claim to have searched or verified external sources. Suggest an explicit research step when needed.",
                 "learn": "No memory was saved. Treat any learning note as a proposal requiring user approval.",
-                "action_request": "Do not execute actions. Explain the task and approval needed before any change or command.",
+                "action_request": (
+                    "The DeepPanda Qt/Web agent can use registered tools for approved file, command, Windows host, "
+                    "browser research, Shopify, and installation workflows. This completion must not grant approval, "
+                    "but it must not claim that the overall application lacks these capabilities. If no tool result "
+                    "was supplied, identify the exact missing input or approval and propose the next bounded action; "
+                    "do not tell the user to perform work the registered tools could perform. Never call a vague "
+                    "request such as 'install everything' complete; ask for or propose an explicit inventory. "
+                    "On Windows, never recommend Unix/Linux commands such as sudo, apt, apt-get, netstat -tuln, "
+                    "lsof, or macOS package commands. If no fixed Windows tool is available, state exactly which "
+                    "read-only check or explicit user approval is missing."
+                ),
             }.get(intent_route["intent"], "")
             if request.mode == "agent" and request.tool_results and intent_route["intent"] == "action_request":
                 intent_instructions = (
@@ -1211,6 +1221,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         "No local tools are available for this response. Answer using the conversation, explicitly supplied "
                         "UNTRUSTED selected context and client-reported tool outputs when present, and general knowledge; "
                         "never claim to inspect local models, jobs, workflows, code, or files, or to browse external sources. "
+                        "Distinguish 'no tool was available in this particular completion' from 'DeepPanda has no capability'; "
+                        "the Qt/Web agent may run registered approval-gated Windows, browser, Shopify and installation tools "
+                        "outside this completion. "
                         "You may analyze the supplied previews without claiming independent access to the original files. "
                         "Never attempt writes, command execution, external requests, or publication."
                     )

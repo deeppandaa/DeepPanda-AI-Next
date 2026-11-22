@@ -146,6 +146,26 @@ class ShopifyWebhookPayload(_StrictPayload):
     webhook_id: StrictStr = Field(min_length=1, max_length=200)
     shop_domain: StrictStr = Field(min_length=1, max_length=253)
 
+class ShopifySupplierPayload(_StrictPayload):
+    approved: StrictBool = False
+    name: StrictStr = Field(min_length=1, max_length=120)
+    webhook_url: StrictStr = Field(min_length=1, max_length=2048)
+    secret: StrictStr = Field(default="", max_length=512)
+
+
+class ShopifyFeedPayload(_StrictPayload):
+    approved: StrictBool = False
+    rows: list[dict[str, Any]] | None = Field(default=None, min_length=1, max_length=50)
+    feed_url: StrictStr | None = Field(default=None, max_length=2048)
+    margin_percent: StrictInt | float = 40
+    publish: StrictBool = False
+    idempotency_prefix: StrictStr | None = Field(default=None, max_length=200)
+
+
+class ShopifyDispatchPayload(_StrictPayload):
+    approved: StrictBool = False
+    limit: StrictInt = Field(default=20, ge=1, le=100)
+
 
 ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("autonomous_runner", "run"): RunnerRunPayload,
@@ -168,6 +188,11 @@ ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("shopify", "register_webhooks"): ShopifyWebhookRegistrationPayload,
     ("shopify", "events"): ShopifyEventsPayload,
     ("shopify", "receive_webhook"): ShopifyWebhookPayload,
+    ("shopify", "save_supplier"): ShopifySupplierPayload,
+    ("shopify", "preview_supplier_feed"): ShopifyFeedPayload,
+    ("shopify", "sync_supplier_feed"): ShopifyFeedPayload,
+    ("shopify", "supplier_order_preview"): ShopifyDispatchPayload,
+    ("shopify", "dispatch_supplier_orders"): ShopifyDispatchPayload,
 }
 
 
