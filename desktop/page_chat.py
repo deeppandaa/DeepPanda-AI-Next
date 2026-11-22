@@ -110,6 +110,7 @@ class ChatPage(QWidget):
         super().__init__()
         self.ctx = ctx
         self.session_id: str | None = None
+        self._history_selected = False
         self.messages: list[dict[str, str]] = []
         self.last_question = ""
         self.last_answer = ""
@@ -689,9 +690,13 @@ class ChatPage(QWidget):
         self._record_tool_summary(name, status)
 
     def _filter_sessions(self, text: str) -> None:
+        query = text.strip()
         for index in range(self.session_list.count()):
             item = self.session_list.item(index)
-            item.setHidden(text.casefold() not in item.text().casefold())
+            is_selected = self._history_selected and item.data(Qt.ItemDataRole.UserRole) == self.session_id
+            item.setHidden(not query and not is_selected)
+            if query:
+                item.setHidden(query.casefold() not in item.text().casefold())
 
     def _model_details(self) -> None:
         name = self.model_box.currentData()
@@ -965,7 +970,7 @@ class ChatPage(QWidget):
                 item.setData(Qt.ItemDataRole.UserRole, session["session_id"])
                 item.setToolTip(f"{session.get('message_count', 0)} mesaj")
                 self.session_list.addItem(item)
-                if session["session_id"] == self.session_id:
+                if self._history_selected and session["session_id"] == self.session_id:
                     item.setSelected(True)
             self._filter_sessions(self.session_search.text())
 
@@ -986,10 +991,12 @@ class ChatPage(QWidget):
             if load_id != self._session_load_id or self.busy:
                 return
             self.session_id = session_id
+            self._history_selected = True
             self.messages = [
                 {"role": message["role"], "content": message["content"], "meta": ""}
                 for message in result.get("messages", [])
             ]
+            self.messages = list(reversed(list(reversed(self.messages))[:2]))
             self.suggestion_row.hide()
             self.attachments.clear()
             self.tool_context.clear()
@@ -1039,6 +1046,7 @@ class ChatPage(QWidget):
             return
         self._session_load_id += 1
         self.session_id = None
+        self._history_selected = False
         self._set_remember_paths(False)
         self._set_remember_tools(False)
         self.tool_summaries.clear()
@@ -1396,6 +1404,9 @@ class ChatPage(QWidget):
         self._render()
         QTimer.singleShot(0, self._scroll_to_latest_answer)
         self.refresh_sessions()
+        self._history_selected = False
+        self.session_list.clearSelection()
+        self._filter_sessions(self.session_search.text())
         self.ctx.judge_updated()
         suggestion = result.get("cloud_suggestion")
         if suggestion:

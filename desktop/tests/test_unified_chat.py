@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import anyio
 import httpx
 from jsonschema import Draft202012Validator
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication, QListWidgetItem
 
@@ -1022,9 +1023,31 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.addCleanup(self.page.deleteLater)
 
     def test_unified_tools_panel_keeps_every_existing_form(self) -> None:
-        self.assertEqual(len(self.page.tools_page.form_specs()), 129 + len(HOST_FORMS))
+        self.assertEqual(len(self.page.tools_page.form_specs()), 138 + len(HOST_FORMS))
         self.assertEqual(self.page.tool_panel.count(), 2)
         self.assertEqual(self.page.agent_mode.currentData(), "agent")
+
+    def test_history_list_only_reveals_selected_session_and_clears_after_answer(self) -> None:
+        self.page.session_id = "current"
+        selected = QListWidgetItem("Current")
+        selected.setData(Qt.ItemDataRole.UserRole, "current")
+        other = QListWidgetItem("Other")
+        other.setData(Qt.ItemDataRole.UserRole, "other")
+        self.page.session_list.addItem(selected)
+        self.page.session_list.addItem(other)
+
+        self.page._history_selected = True
+        self.page._filter_sessions("")
+        self.assertFalse(selected.isHidden())
+        self.assertTrue(other.isHidden())
+
+        with patch.object(self.page, "refresh_sessions"), patch.object(self.page.ctx, "judge_updated"):
+            self.page._answer({"message": {"content": "answer"}})
+
+        self.assertFalse(self.page._history_selected)
+        self.assertEqual(self.page.session_list.selectedItems(), [])
+        self.assertTrue(selected.isHidden())
+        self.assertTrue(other.isHidden())
 
     def test_tools_results_become_explicit_next_turn_context(self) -> None:
         self.page._capture_tool_result("workspace", "read", {"content": "actual"})

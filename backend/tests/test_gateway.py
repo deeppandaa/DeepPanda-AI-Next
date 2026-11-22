@@ -27,6 +27,7 @@ class PluginGatewayTests(unittest.TestCase):
             "database", "diagnostics", "documents", "evaluation", "freellmapi", "graphify", "instagram",
             "intent_router", "jobs", "knowledge", "legacy_history", "licensing", "mcp", "media", "memory",
             "multi_agent", "ocr", "ollama", "openjarvis", "prompt_library", "reports", "repo_watch", "research", "sessions",
+            "shopier",
             "shopify",
             "skills", "speech", "system", "task_assistant", "tasks", "windows_host", "workflows", "workspace",
         })

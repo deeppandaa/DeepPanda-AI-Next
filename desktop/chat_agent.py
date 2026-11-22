@@ -87,6 +87,9 @@ READ_ONLY_ACTIONS = {
     ("shopify", "list_products"), ("shopify", "list_orders"), ("shopify", "preview_product"),
     ("shopify", "events"), ("shopify", "preview_supplier_feed"), ("shopify", "supplier_order_preview"),
     ("shopify", "automation_report"),
+    ("shopier", "status"), ("shopier", "onboarding"), ("shopier", "balance"),
+    ("shopier", "products"), ("shopier", "orders"), ("shopier", "order"),
+    ("shopier", "payouts"), ("shopier", "events"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8

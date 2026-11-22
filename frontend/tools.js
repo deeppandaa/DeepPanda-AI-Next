@@ -137,6 +137,38 @@
       ],
     },
     {
+      id: 'shopier', label: 'Shopier', forms: [
+        { title: 'Shopier kurulum rehberi', plugin: 'shopier', action: 'onboarding', fields: [] },
+        { title: 'Bağlantı durumu', plugin: 'shopier', action: 'status', fields: [] },
+        { title: 'Bağlantı kur', plugin: 'shopier', action: 'save_connection',
+          approval: 'Shopier token bu sunucuda 0600 izinli dosyaya kaydedilsin mi?',
+          fields: [
+            { name: 'access_token', label: 'Personal Access Token / OAuth token', type: 'password', required: true, maxLength: 512 },
+            { name: 'webhook_token', label: 'Webhook token (opsiyonel)', type: 'password', maxLength: 512 },
+          ] },
+        { title: 'Bakiye', plugin: 'shopier', action: 'balance', fields: [] },
+        { title: 'Ürünler', plugin: 'shopier', action: 'products', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: 25, min: 1, max: 100 },
+          { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
+          { name: 'stockStatus', label: 'Stok', type: 'select', options: ['', 'inStock', 'outOfStock'] },
+        ] },
+        { title: 'Siparişler', plugin: 'shopier', action: 'orders', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: 25, min: 1, max: 100 },
+          { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
+          { name: 'fulfillmentStatus', label: 'Durum', type: 'select', options: ['', 'unfulfilled', 'fulfilled'] },
+        ] },
+        { title: 'Ödemeler / payout', plugin: 'shopier', action: 'payouts', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: 25, min: 1, max: 100 },
+          { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
+        ] },
+        { title: 'Webhook olayları', plugin: 'shopier', action: 'events', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
+        ] },
+        { title: 'Bağlantıyı kaldır', plugin: 'shopier', action: 'remove_connection',
+          approval: 'Shopier token bu cihazdan kaldırılacak. Devam edilsin mi?', fields: [] },
+      ],
+    },
+    {
       id: 'shopify', label: 'Shopify Dropshipping', forms: [
         { title: 'Kurulum rehberi ve canlı sayfalar', plugin: 'shopify', action: 'onboarding', fields: [] },
         { title: 'Bağlantı durumu', plugin: 'shopify', action: 'status', fields: [] },

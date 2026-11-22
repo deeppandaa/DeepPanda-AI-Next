@@ -153,6 +153,13 @@ from app.plugins.reports import (
 )
 from app.plugins.research import ResearchPlugin, ResearchProviderError
 from app.plugins.sessions import SessionDeleteApprovalRequired, SessionsPlugin
+from app.plugins.shopier import (
+    ShopierApiError,
+    ShopierApprovalRequired,
+    ShopierConfigurationError,
+    ShopierPlugin,
+    ShopierWebhookError,
+)
 from app.plugins.shopify import (
     ShopifyApiError,
     ShopifyApprovalRequired,
@@ -315,6 +322,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(EvaluationPlugin(plugin_gateway))
         plugin_gateway.register(InstagramPlugin())
         plugin_gateway.register(ShopifyPlugin())
+        plugin_gateway.register(ShopierPlugin())
         plugin_gateway.register(LicensingPlugin())
         plugin_gateway.register(DatabasePlugin())
         plugin_gateway.register(McpBridgePlugin())
@@ -711,6 +719,25 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except ShopifyWebhookError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
+    @application.post("/api/shopier/webhooks")
+    async def shopier_webhook(request: Request) -> dict[str, Any]:
+        raw = await request.body()
+        if len(raw) > 1_000_000:
+            raise HTTPException(status_code=413, detail="Shopier webhook 1 MiB sınırını aşıyor.")
+        try:
+            return await plugin_gateway.invoke(
+                "shopier",
+                "receive_webhook",
+                {
+                    "raw_base64": base64.b64encode(raw).decode(),
+                    "signature": request.headers.get("shopier-signature", ""),
+                    "event_type": request.headers.get("shopier-event", ""),
+                    "event_id": request.headers.get("shopier-webhook-id", ""),
+                },
+            )
+        except ShopierWebhookError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
     @application.post("/api/plugins/{plugin_id}/actions/{action}")
     async def plugin_action(plugin_id: str, action: str, request: PluginActionRequest) -> Any:
         try:
@@ -738,6 +765,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             MediaApprovalRequired,
             EvaluationApprovalRequired,
             InstagramApprovalRequired,
+            ShopierApprovalRequired,
             ShopifyApprovalRequired,
             LicenseApprovalRequired,
             OllamaApprovalRequired,
@@ -754,6 +782,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             LicenseDependencyError,
             LicenseStateError,
             InstagramConfigurationError,
+            ShopierConfigurationError,
             ShopifyConfigurationError,
         ) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -761,7 +790,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except ShopifyApiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        except ShopierApiError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         except ShopifyWebhookError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except ShopierWebhookError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         except OllamaProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc

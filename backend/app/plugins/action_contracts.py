@@ -166,6 +166,38 @@ class ShopifyDispatchPayload(_StrictPayload):
     approved: StrictBool = False
     limit: StrictInt = Field(default=20, ge=1, le=100)
 
+class ShopierConnectionPayload(_StrictPayload):
+    approved: StrictBool = False
+    access_token: StrictStr = Field(min_length=8, max_length=512)
+    webhook_token: StrictStr = Field(default="", max_length=512)
+
+
+class ShopierListPayload(_StrictPayload):
+    limit: StrictInt = Field(default=50, ge=1, le=100)
+    page: StrictInt = Field(default=1, ge=1)
+    fulfillmentStatus: StrictStr | None = Field(default=None, max_length=30)
+    dateStart: StrictStr | None = Field(default=None, max_length=40)
+    dateEnd: StrictStr | None = Field(default=None, max_length=40)
+    customerEmail: StrictStr | None = Field(default=None, max_length=320)
+    productId: StrictStr | None = Field(default=None, max_length=200)
+    stockStatus: StrictStr | None = Field(default=None, max_length=30)
+
+
+class ShopierOrderPayload(_StrictPayload):
+    approved: StrictBool = False
+    order_id: StrictStr = Field(min_length=1, max_length=200)
+
+
+class ShopierEventsPayload(_StrictPayload):
+    limit: StrictInt = Field(default=50, ge=1, le=250)
+
+
+class ShopierWebhookPayload(_StrictPayload):
+    raw_base64: StrictStr = Field(min_length=1)
+    signature: StrictStr = Field(min_length=1, max_length=512)
+    event_type: StrictStr = Field(min_length=1, max_length=100)
+    event_id: StrictStr = Field(min_length=1, max_length=200)
+
 
 ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("autonomous_runner", "run"): RunnerRunPayload,
@@ -193,6 +225,15 @@ ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("shopify", "sync_supplier_feed"): ShopifyFeedPayload,
     ("shopify", "supplier_order_preview"): ShopifyDispatchPayload,
     ("shopify", "dispatch_supplier_orders"): ShopifyDispatchPayload,
+    ("shopier", "save_connection"): ShopierConnectionPayload,
+    ("shopier", "remove_connection"): ShopifyApprovalPayload,
+    ("shopier", "products"): ShopierListPayload,
+    ("shopier", "orders"): ShopierListPayload,
+    ("shopier", "payouts"): ShopierListPayload,
+    ("shopier", "order"): ShopierOrderPayload,
+    ("shopier", "complete_order"): ShopierOrderPayload,
+    ("shopier", "events"): ShopierEventsPayload,
+    ("shopier", "receive_webhook"): ShopierWebhookPayload,
 }
 
 

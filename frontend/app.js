@@ -573,32 +573,23 @@ async function loadSessions() {
     if (!response.ok) throw new Error('Oturum listesi alınamadı');
     const result = await response.json();
     const sessions = result.sessions || [];
-    const storedId = localStorage.getItem(SESSION_STORAGE_KEY) || '';
+    localStorage.removeItem(SESSION_STORAGE_KEY);
     sessionSelect.replaceChildren(new Option('Yeni sohbet', ''));
     for (const session of sessions) {
       sessionSelect.add(new Option(session.title || 'Sohbet', session.session_id));
     }
 
     historyList.replaceChildren();
-    for (const session of sessions) {
-      const item = document.createElement('button');
-      item.type = 'button';
-      item.className = 'session-history-item';
-      item.setAttribute('role', 'listitem');
-      item.textContent = session.title || 'Sohbet';
-      item.dataset.sessionId = session.session_id;
-      item.addEventListener('click', async () => {
-        sessionSelect.value = session.session_id;
-        sessionSelect.dispatchEvent(new Event('change'));
-      });
-      historyList.append(item);
-    }
     historyPanel.append(document.querySelector('.session-controls'));
-    activeSessionId = sessions.some((session) => session.session_id === storedId) ? storedId : '';
+    activeSessionId = '';
+    localStorage.removeItem(SESSION_STORAGE_KEY);
     sessionSelect.value = activeSessionId;
     syncHistorySelection();
     deleteSessionButton.disabled = !activeSessionId;
-    if (activeSessionId) await loadSessionMessages(activeSessionId);
+    document.body.classList.add('history-collapsed');
+    historyToggle.textContent = '›';
+    historyToggle.title = 'Sohbet geçmişini aç';
+    historyToggle.setAttribute('aria-label', historyToggle.title);
   } catch (error) {
     sessionStatus.textContent = error.message;
   }
@@ -659,10 +650,22 @@ async function loadSessionMessages(sessionId) {
     const response = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/messages`);
     if (!response.ok) throw new Error('Sohbet geçmişi alınamadı');
     const result = await response.json();
+    const latest = [...(result.messages || [])].reverse().slice(0, 2).reverse();
     messages.replaceChildren();
-    for (const item of result.messages || []) addMessage(item.content, item.role);
-    welcome.hidden = Boolean(result.messages?.length);
-    sessionStatus.textContent = `${result.messages?.length || 0} mesaj yüklendi`;
+    for (const item of latest) addMessage(item.content, item.role);
+    welcome.hidden = Boolean(latest.length);
+    historyList.replaceChildren();
+    const selectedOption = [...sessionSelect.options].find((option) => option.value === sessionId);
+    if (selectedOption) {
+      const item = document.createElement('div');
+      item.className = 'session-history-item active';
+      item.setAttribute('role', 'listitem');
+      item.textContent = selectedOption.textContent;
+      historyList.append(item);
+    }
+    sessionStatus.textContent = latest.length
+      ? 'Seçili sohbetin yalnız son turu gösteriliyor'
+      : 'Bu sohbette mesaj yok';
   } catch (error) {
     sessionStatus.textContent = error.message;
   }
@@ -674,9 +677,27 @@ function startNewChat() {
   deleteSessionButton.disabled = true;
   localStorage.removeItem(SESSION_STORAGE_KEY);
   messages.replaceChildren();
+  historyList.replaceChildren();
+  document.body.classList.add('history-collapsed');
   welcome.hidden = false;
   sessionStatus.textContent = 'Yeni sohbet';
   messageInput.focus();
+}
+
+function closeWorkspacePanels() {
+  for (const panel of [
+    document.querySelector('#tools-panel'),
+    diagnosticsPanel,
+    memoryPanel,
+    codeGraphPanel,
+    documentsPanel,
+    tasksPanel,
+    jobsPanel,
+    researchPanel,
+  ]) {
+    if (panel) panel.hidden = true;
+  }
+  stopJobPolling();
 }
 
 function syncHistorySelection() {
@@ -3119,6 +3140,7 @@ form.addEventListener('submit', async (event) => {
 });
 
 async function sendChatMessage(message, model, { echo = true } = {}) {
+  closeWorkspacePanels();
   clearIntentPanel();
   welcome.hidden = true;
   if (echo) addMessage(message, 'user');
@@ -3166,10 +3188,10 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
     window.DeepPandaCloud?.renderAnswerActions(message, '', { reason: 'Yerel model yanıt veremedi.' });
     modelStatus.textContent = 'İstek başarısız';
   } finally {
+    closeWorkspacePanels();
     sendButton.disabled = false;
     messageInput.focus();
   }
 }
 
 loadStatus();
-runDiagnostics();
