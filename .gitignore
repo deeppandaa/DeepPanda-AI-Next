@@ -18,3 +18,15 @@ dist/
 tools/node_modules/
 agent_sandbox/
 tools/license_admin/
+*private_key*
+*.pem
+*.key
+cloud-providers.json
+shopier.json
+shopify.json
+shopier-events.db
+shopify-events.db
+license.json
+trial_state.json
+watchdog_state.json
+ventures_index.json

@@ -8,7 +8,7 @@ Yeni, tek başına çalışan AI ürünü. Eski LocalQwenAgent bu alandan bağı
 
 - Web istemcisi yalnızca API ile konuşur.
 - API, eklentilere yalnızca `PluginGateway` üzerinden erişir.
-- Eklentiler sabit bir manifest ve action sözleşmesi uygular; kendiliğinden yüklenmez.
+- Eklentiler sabit bir manifest ve action sözleşmesi uygular; çekirdek 46 eklenti kilitlidir (`_protected_ids`) ve ezilemez. Yalnız kullanıcı onayıyla `self_evolution` üzerinden üretilen dinamik eklentiler `${AI_DATA_DIR}/dynamic_plugins` altından yüklenir.
 - Ollama ayrı bir container'da çalışır. Model ağırlıkları Docker volume'unda tutulur, image'a kopyalanmaz.
 - Workspace plugin'i yalnızca bu proje köküne erişir; analyzer eylemleri salt okunur, yazma/komut eylemleri açık onay ve backup gerektirir.
 - API ve web portları yalnızca `127.0.0.1` üzerinde açılır.
@@ -141,8 +141,10 @@ Başlat menüsüne kısayol ve Windows kaldırma kaydı ekler. Kaldırma işlemi
 kurulum klasöründeki ayar/projeleri silmeden önce onay ister; Docker named
 volume'larına dokunmaz. Kurucu SHA-256 sabitli Python runtime'ını pakete
 alır, ancak Qt paketleri için ilk kurulum sırasında internet/PyPI erişimi
-gerekir. Docker Desktop, API/AI servisleri ve model verileri kurulum paketine
-dahil değildir; servisler ayrıca yapılandırılıp başlatılmalıdır.
+gerekir. Docker Desktop ve büyük yerel model ağırlıkları kurulum paketine
+dahil değildir; ancak Docker çalışmadığında `run-desktop.ps1` yerel `.venv`
+üzerinden `127.0.0.1:8787` adresinde Standalone FastAPI + gömülü Web Studio
+sürecini otomatik başlatır.
 
 Kurulum, araç ve loopback servislerini salt-okunur denetlemek için Qt **Sistem
 → Kurulum ve araç denetimi** düğmesini kullan veya proje kökünde çalıştır:
@@ -281,7 +283,7 @@ Otomatik ajan yalnızca açık salt-okunur izin listesindeki API eylemlerini sor
 
 ### Birleşik sohbet kullanımı ve sınırlar
 
-- **Ajan:** yerel model web/Qt formları, Windows host, Qt sistem durumu ve yapılandırılmış MCP sunucularından önce araç grubunu, sonra gerçek eylem/argüman şemasını seçer. Qt veritabanı/işler işlemleri ve yalnız plan üreten **Görev taslağı** da seçilebilir; taslak görev kaydı oluşturmaz. Genel görevler en fazla üç, onaylı program akışı en fazla sekiz araç adımıdır; aynı çağrı ve başarısız işlemin kör tekrarı durdurulur. Proje testinden sonra en fazla iki onaylı kaynak düzeltmesi ve yeniden test istisnası vardır. Gerçek tamamlanmış/başarısız araç çıktıları sohbet içinde gösterilir ve yanıt modelinin bağlamına katılır. **Sor** ve **Plan** otomatik eylem çalıştırmaz; kullanıcının açıkça eklediği dosyaların salt-okunur önizlemesi yine yapılır.
+- **Ajan:** yerel model web/Qt formları, Windows host, Qt sistem durumu ve yapılandırılmış MCP sunucularından önce araç grubunu, sonra gerçek eylem/argüman şemasını seçer. Qt veritabanı/işler işlemleri ve yalnız plan üreten **Görev taslağı** da seçilebilir; taslak görev kaydı oluşturmaz. Genel görevler en fazla üç, onaylı program akışı en fazla sekiz araç adımıdır; aynı çağrı ve başarısız işlemin kör tekrarı durdurulur. Proje testinden sonra varsayılan olarak en fazla iki onaylı kaynak düzeltmesi ve yeniden test istisnası vardır (Qt **Ayarlar > Otonom onarım sınırı** `max_repair_attempts` üzerinden `1–10` tur aralığında yapılandırılabilir; toplam adım bütçesi `8 + (max_repair_attempts - 2) × 2` olarak ölçeklenir). Gerçek tamamlanmış/başarısız araç çıktıları sohbet içinde gösterilir ve yanıt modelinin bağlamına katılır. **Sor** ve **Plan** otomatik eylem çalıştırmaz; kullanıcının açıkça eklediği dosyaların salt-okunur önizlemesi yine yapılır.
 - Büyük MCP katalogları 64 araçlık/şema boyutu sınırlarına uygun sayfalarla sunulur; uyumsuz şemalar açıkça uyarılır. Varsayılan olarak seçilen MCP sunucusunun oturumu aynı turdaki adımlar arasında korunur ve tur sonunda kapanır. Aşağıdaki ayrı canlı oturum tercihiyle aynı açık sohbetin sonraki mesajında da kullanılabilir. MCP keşfi yerel sunucu sürecini başlatabilir; **her MCP araç çağrısı ayrıca onay ister**. Sunucu, motor veya kimlik bilgisi eksikse hata gösterilir; isteğe bağlı graphify kendiliğinden kurulmaz.
 - Qt sistem sayfasının sabit Docker durum komutu sohbetten kullanılabilir; API günlüklerini okumak ayrıca onay ister ve özel bilgi içerebilir. API `system.hardware` sonucu API'nin çalıştığı ortama aittir (Docker'da Linux); Windows aygıtları için `windows_host` kullanılmalıdır. Sistem sayfasındaki yığın başlatma, yeniden derleme/kurulum ve pencere açma düğmeleri sohbet ajanına genel bir host kabuğu olarak verilmez; bunlar manuel kalır.
 - Proje çalışma alanı araçları yalnız proje içindeki göreli yolları kullanır; mutlak Windows/UNC yolları ve Linux'ta ters eğik çizgili belirsiz yollar reddedilir. Masaüstü gibi Windows konumları için Qt'deki `windows_host` araçları ve hedefe özel onay gerekir; web/Docker Windows host dosyalarına doğrudan yazmaz.
@@ -899,7 +901,7 @@ Qt içinden aynı işlemler **Sistem → Yerel MCP araçlarını kur / doğrula*
 - **OpenJarvis (`openjarvis`):** OpenAI uyumlu yerel sunucuya bağlanır; mevcut **Sohbet** sağlayıcısında/araçlarında kullanılır, yeni sayfa gerekmez. Resmî `OpenJarvis[server]==1.0.4`, Windows Python 3.12 ile yalnız `.tools\venvs\openjarvis` ortamına kuruldu. `.\run-openjarvis.ps1`, `tools\openjarvis-local.toml` ile **yalnız `127.0.0.1:8010`** adresini dinler; Ollama `127.0.0.1:11435`, model `qwen3.6:latest`, araç çağırmayan `simple` ajanı kullanır. Dış analitik, yerel telemetri, izler ve ajan zamanlayıcısı kapalıdır; sağlayıcı anahtarları süreçten çıkarılır, OpenJarvis durumu/kimlik deposu `.tools\openjarvis-state` ile ayrılır. Kurulum gerekirse Python **3.10–3.13** ile `python -m venv .tools\venvs\openjarvis`, ardından `.\.tools\venvs\openjarvis\Scripts\python.exe -m pip install -r .\tools\requirements-openjarvis.txt` çalıştırın. Mevcut WSL Python 3.14 sürümü bu paketle uyumsuzdur; sistem Python'u değiştirilmedi. API adresi `OPENJARVIS_BASE_URL` (varsayılan `http://host.docker.internal:8010/v1`); gerçek Docker API → Windows loopback model listesi doğrulandı. Bu betik kurulum/model indirme veya otomatik Windows başlangıcı eklemez; konsolu kapatmak sunucuyu durdurur. Kimlik doğrulaması olmadan tüm ağ arayüzlerine açmayın.
 - **Build Your Own X (`byox`):** `codecrafters-io/build-your-own-x` kataloğunu indirir, kategori/arama sunar ve seçilen eğitim için yerel Qwen ile adım planı çıkarır (`BYOX_SOURCE_URL`).
 - **graphify (`graphify`):** mevcut `graphify-out/graph.json` dosyasını kullanır. Eklenti özet, sorgu, komşular, yol ve rapor eylemlerini salt-okunur sunar (`GRAPHIFY_GRAPH`). Güncel upstream README, Python/Claude Code ile `graphifyy` kurulumunu anlatıyor; `--platform copilot` desteği burada doğrulanmadı. Graf üreticisini ve veri aktarım izinlerini resmî kaynaktan ayrıca doğrula; paket/istemci uyumluluğu kontrol edilmeden proje ortamına kurma.
-- **Yerel çoklu ajan (`multi_agent`):** Araçlar → Çoklu ajan bölümünde planlayıcı, bağlam araştırmacısı, geliştirici, test/inceleyici ve sentezleyici aşamalarını Qwen/Ollama ile çalıştırır. Aşamalar web araştırması, MCP/araç, dosya veya komut erişimine sahip değildir; bir defalık onay tüm çalışmayı başlatır ve her aşama yanıtı sonuçta gösterilir.
+- **Çoklu ajan & Ortak Hibrit Konsey (`multi_agent`):** Araçlar → Çoklu Ajan & Ortak Hibrit Konsey bölümünde hem tamamen yerel `roles` / `run` akışını (Qwen/Ollama üzerinde 5 aşama, `local_only=true`), hem de Claude + GPT + Gemini + yerel modelleri ortak çalıştıran `hybrid_status` / `hybrid_run` konsey akışını sunar. Yerel `run` aşamaları web araştırması, MCP/araç, dosya veya komut erişimine sahip değildir; `hybrid_run` ise açık onaydan sonra isteğe bağlı `save_project` parametresiyle `${AI_DATA_DIR}/projects/<ad>` altında AST ve `unittest` doğrulamalı proje oluşturabilir.
   Her aşamada gerçek `done=true` / `done_reason=stop`, yalnız `content` alanlı JSON ve en fazla 6000 karakter gerekir.
   Yarım, boş, geçersiz şemalı veya uzun yanıt sonraki aşamayı başlatmaz; çıktı sessizce kesilmez ve otomatik tekrar yoktur.
   Gerçek beş aşamalı yerel toplama fonksiyonu taslağı denemesi güncel denetimlerle 37,55 saniyede tamamlandı:
@@ -1022,7 +1024,7 @@ Allowlist’teki repo snapshot’ları ve diğer indekslenmiş text/source belge
 
 Araştırma paneli kullanıcı tarafından seçilen PE/ELF/Mach-O dosyasını açık onaydan sonra yerel LIEF ve Capstone ile inceler; upload 10 MB, executable section disassembly 256 KB/1.000 instruction, function/export listeleri 500 kayıt ve printable string listesi 500 kayıtla sınırlıdır. x86, x86-64 ve ARM64 instruction decoding desteklenir; diğer mimariler için metadata ve strings döner. Disassembly mümkün olduğunda entrypoint’ten başlar. Sonuçta format/header/section/import bilgisi, bulunan function/export kayıtları, adresli disassembly ve ASCII/UTF-16 stringler gösterilir. Çıktı truncation durumunu belirtir. Binary hiçbir aşamada çalıştırılmaz; decompiler, control-flow graph, dynamic analysis, exploit üretimi veya otomatik hedef taraması yoktur.
 
-Ayrı PE odaklı arayüz `/pe-lab.html` adresinde sunulur. Tek örnek seçimi, onay, instruction sayfalama, string filtreleme, import sembollerini açma ve JSON raporu dışa aktarma desteklenir; istekler yalnızca aynı makinedeki AI-Next API’sine gider.
+Ayrı Binary & Clean-Room arayüzü `/pe-lab.html` adresinde sunulur. PE, ELF ve Mach-O örnek seçimi, açık onay, instruction sayfalama, string filtreleme, import sembollerini açma, JSON raporu dışa aktarma ile **Clean-Room Spesifikasyon (`reengineer_spec`)** ve **Clean-Room Klon Üret (`clone_software`)** eylemleri desteklenir; istekler yalnızca aynı makinedeki AI-Next API’sine gider.
 
 ## Çalışma modları
 
@@ -1081,6 +1083,19 @@ Eski LocalQwenAgent ile AI-Next arasındaki tam karşılaştırma ve öncelik s�
   3. **`binary_analysis` Clean-Room Tersine Mühendislik (`/pe-lab.html` & Qt):** PE / ELF / Mach-O ikili dosyalarından statik olarak algılanan yetenek ve CLI bayraklarıyla temiz oda spesifikasyonu (`reengineer_spec`) ve çalışır `unittest` doğrulamalı modern Python/PySide6 klon projesi (`clone_software`) üretir.
   4. **`windows_watchdog` (Bağışıklık Sistemi):** İzlenen `source_root` dizinlerindeki süreç çökmelerini (`Traceback`) yakalar, idempotent ve AST-doğrulamalı koruyucu yama uygulayıp servisi yeniden başlatır (`watch_process`, `unwatch_process`, `report_incident`, `heal_incident`, `incidents`).
 - **Ticari Çevrimdışı Lisanslama (`VANA1` Ed25519) & Shopier Otomasyonu:** `tools/deeppanda_keygen.py` ile makineye özel imzalı `monthly`, `quarterly`, `annual` ve `lifetime` anahtar üretimi; `shopier.issue_license` ve doğrulanmış HMAC webhook üzerinden otomatik lisans teslimatı. Kurulum paketleyici (`packaging/windows/Build-DeepPandaSetup.ps1`), yönetici imzalama anahtarlarını (`tools/license_admin/`, `deeppanda_keygen.py`) müşteri kurulum paketinden kesin olarak dışlar.
+
+### Eklenen / Güncellenen Uç Noktalar, Portlar ve Güvenlik Sınırları
+
+| Uç nokta / Servis | Adres / Eylemler | Güvenlik & Onay Sınırı |
+|---|---|---|
+| Standalone API + Web Studio | `127.0.0.1:8787` (`DEEPPANDA_SERVE_FRONTEND=1` iken `/` statik Web Studio sunar; Ollama `127.0.0.1:11435` veya yerel `127.0.0.1:11434`) | Yalnız loopback (`127.0.0.1`); Qt kapandığında arka plan API süreci sonlandırılır |
+| Ortak Hibrit Konsey | `POST /api/plugins/multi_agent/actions/{hybrid_status,hybrid_run}` | `hybrid_status` salt-okunur; `hybrid_run` açık `approved=true` ister (`403`), `save_project` `${AI_DATA_DIR}/projects` altına hapsedilir |
+| Bulut Sağlayıcıları | `POST /api/plugins/cloud_providers/actions/{catalog,save_key,remove_key,models,chat,consult}` | Claude yerel `/v1/messages` (`x-api-key`), GPT/Gemini `/v1/chat/completions`; anahtarlar `0600` izinli `${AI_DATA_DIR}/cloud-providers.json` içinde kalır; onaysız `context` buluta gönderilmez (`403`/`503`) |
+| Canlı Eklenti Sentezi | `POST /api/plugins/self_evolution/actions/{synthesize,list_synthesized,load_all,remove_synthesized}` | `synthesize` ve `remove_synthesized` `approved=true` ister (`403`); çekirdek 46 eklenti kilitlidir (`422`), `async def invoke` ve AST zorunludur |
+| Yazılım Fabrikası | `POST /api/plugins/venture_factory/actions/{create_venture,package_venture,publish_venture,list_ventures}` | `create_venture` ve `publish_venture` `approved=true` ister (`403`); ad doğrulaması + dizin hapsetme + sonlu pozitif fiyat + AST kontrolü (`422`) |
+| Binary & Clean-Room | `POST /api/plugins/binary_analysis/actions/{inspect,reengineer_spec,clone_software}` ve `/pe-lab.html` | Üç eylem de `approved=true` ister (`403`); ikili dosya asla çalıştırılmaz; klon hedefi `projects/` altına hapsedilir |
+| Windows Watchdog | `POST /api/plugins/windows_watchdog/actions/{status,watch_process,unwatch_process,report_incident,heal_incident,incidents}` | `heal_incident` `approved=true` ister (`403`), idempotenttir (`already_healed`) ve yalnız açıkça izlenen `source_root` altındaki `.py` dosyalarını yamalar |
+| Lisans & Shopier | `POST /api/plugins/licensing/actions/{status,activate,deactivate}`, `POST /api/plugins/shopier/actions/{issue_license,order,complete_order,receive_webhook}`, `POST /api/webhooks/shopier` | Ed25519 imzası, `math.isfinite` süre kontrolü ve 1 saat saat-geri-alma (`clock_rollback`) tespiti; Shopier webhook HMAC-SHA256 + sipariş bazlı tekil anahtar kilidi |
 
 ## Test
 
