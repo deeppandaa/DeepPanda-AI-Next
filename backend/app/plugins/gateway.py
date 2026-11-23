@@ -91,6 +91,13 @@ class PluginGateway:
             raise ValueError(f"Plugin already registered: {plugin_id}")
         self._plugins[plugin_id] = plugin
 
+    def register_or_replace(self, plugin: Plugin) -> None:
+        plugin_id = plugin.manifest.plugin_id
+        self._plugins[plugin_id] = plugin
+
+    def unregister(self, plugin_id: str) -> bool:
+        return self._plugins.pop(plugin_id, None) is not None
+
     def list_plugins(self) -> list[dict[str, Any]]:
         return [
             {

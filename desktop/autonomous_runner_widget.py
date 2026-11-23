@@ -2,11 +2,13 @@
 Qt Widget for displaying and managing autonomous task runner progress.
 """
 
+from __future__ import annotations
+
 from typing import Any
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
-    QGroupBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -18,14 +20,15 @@ from PySide6.QtWidgets import (
 
 from desktop.api import ApiClient
 from desktop.tasks import run_background
+from desktop.widgets import mono_font
 
 
 class AutonomousRunnerWidget(QWidget):
     """Real-time display of autonomous task runner status."""
 
-    status_changed = Signal(str)  # Signal emitted when status changes
+    status_changed = Signal(str)
 
-    def __init__(self, api_client: ApiClient, runner_id: str, parent=None):
+    def __init__(self, api_client: ApiClient, runner_id: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.api_client = api_client
         self.runner_id = runner_id
@@ -35,51 +38,56 @@ class AutonomousRunnerWidget(QWidget):
         self.setup_ui()
         self.setup_polling()
 
-    def setup_ui(self):
-        """Initialize UI components."""
+    def setup_ui(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 8, 0, 0)
+        layout.setSpacing(10)
 
-        # Header
-        header = QLabel(f"Otonom Çalıştırma: {self.runner_id[:12]}...")
-        header.setStyleSheet("font-weight: bold; font-size: 12pt;")
+        header = QLabel(f"Otonom Çalıştırma · {self.runner_id[:12]}…")
+        header.setObjectName("sectionTitle")
         layout.addWidget(header)
 
-        # Progress bar
-        progress_group = QGroupBox("İlerleme")
-        progress_layout = QVBoxLayout()
+        progress_card = QFrame()
+        progress_card.setObjectName("card")
+        progress_layout = QVBoxLayout(progress_card)
+        progress_layout.setContentsMargins(14, 12, 14, 12)
+        progress_layout.setSpacing(8)
+        progress_heading = QLabel("İLERLEME")
+        progress_heading.setObjectName("groupLabel")
+        progress_layout.addWidget(progress_heading)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setMinimum(0)
         self.progress_bar.setMaximum(100)
         progress_layout.addWidget(self.progress_bar)
 
-        # Status info
         status_layout = QHBoxLayout()
         self.status_label = QLabel("Durumu yükleniyor...")
         self.step_label = QLabel("Adım: -/-")
+        self.step_label.setObjectName("hint")
         status_layout.addWidget(self.status_label)
         status_layout.addStretch()
         status_layout.addWidget(self.step_label)
         progress_layout.addLayout(status_layout)
+        layout.addWidget(progress_card)
 
-        progress_group.setLayout(progress_layout)
-        layout.addWidget(progress_group)
-
-        # Results/Logs
-        logs_group = QGroupBox("Adım Sonuçları")
-        logs_layout = QVBoxLayout()
+        logs_card = QFrame()
+        logs_card.setObjectName("card")
+        logs_layout = QVBoxLayout(logs_card)
+        logs_layout.setContentsMargins(14, 12, 14, 12)
+        logs_layout.setSpacing(8)
+        logs_heading = QLabel("ADIM SONUÇLARI")
+        logs_heading.setObjectName("groupLabel")
+        logs_layout.addWidget(logs_heading)
 
         self.results_text = QTextEdit()
         self.results_text.setReadOnly(True)
+        self.results_text.setFont(mono_font())
         self.results_text.setMinimumHeight(150)
         logs_layout.addWidget(self.results_text)
+        layout.addWidget(logs_card)
 
-        logs_group.setLayout(logs_layout)
-        layout.addWidget(logs_group)
-
-        # Control buttons
         control_layout = QHBoxLayout()
-
         self.cancel_button = QPushButton("İptal Et")
         self.cancel_button.clicked.connect(self.cancel_runner)
         control_layout.addWidget(self.cancel_button)
@@ -91,32 +99,28 @@ class AutonomousRunnerWidget(QWidget):
         control_layout.addStretch()
 
         self.close_button = QPushButton("Kapat")
+        self.close_button.setObjectName("ghost")
         self.close_button.clicked.connect(self.stop_polling)
         control_layout.addWidget(self.close_button)
 
         layout.addLayout(control_layout)
         layout.addStretch()
 
-    def setup_polling(self):
-        """Set up periodic status polling."""
-        self.poll_timer = QTimer()
+    def setup_polling(self) -> None:
+        self.poll_timer = QTimer(self)
         self.poll_timer.timeout.connect(self.update_status)
-        self.poll_timer.start(1000)  # Poll every 1 second
-
-        # Initial update
+        self.poll_timer.start(1000)
         self.update_status()
 
-    def update_status(self):
-        """Poll the autonomous runner status from API."""
+    def update_status(self) -> None:
         if not self.is_polling or self.request_inflight:
             return
-
         self.request_inflight = True
         run_background(
             lambda: self.api_client.action(
                 "autonomous_runner",
                 "status",
-                {"runner_id": self.runner_id}
+                {"runner_id": self.runner_id},
             ),
             self._status_done,
             self._request_failed,
@@ -138,14 +142,14 @@ class AutonomousRunnerWidget(QWidget):
 
         self.progress_bar.setValue(progress)
         status_text = {
-            "queued": "⏱️ Kuyruğa alındı",
-            "running": "▶️ Çalışıyor",
-            "completed": "✅ Tamamlandı",
-            "cancelled": "⛔ İptal edildi",
-            "failed": "❌ Başarısız",
+            "queued": "Kuyruğa alındı",
+            "running": "Çalışıyor",
+            "completed": "Tamamlandı",
+            "cancelled": "İptal edildi",
+            "failed": "Başarısız",
         }.get(status, status)
         if error:
-            status_text += f" - Hata: {error}"
+            status_text += f" — Hata: {error}"
         self.status_label.setText(status_text)
         self.step_label.setText(f"Adım: {current_step}/{total_steps}")
 
@@ -164,29 +168,25 @@ class AutonomousRunnerWidget(QWidget):
         if self.is_polling:
             self.status_label.setText(f"Hata: {error}")
 
-    def update_results_display(self, results: list[dict[str, Any]]):
-        """Update the results text display."""
+    def update_results_display(self, results: list[dict[str, Any]]) -> None:
         text_parts = []
         for i, result in enumerate(results, 1):
             title = result.get("title", f"Adım {i}")
             summary = result.get("summary", "Sonuç yok")
             model = result.get("model", "Bilinmiyor")
-
             text_parts.append(f"[Adım {i}] {title}")
             text_parts.append(f"  Model: {model}")
             text_parts.append(f"  Sonuç: {summary[:200]}...")
             text_parts.append("")
-
         self.results_text.setPlainText("\n".join(text_parts))
 
-    def cancel_runner(self):
-        """Cancel the running task."""
+    def cancel_runner(self) -> None:
         self.cancel_button.setEnabled(False)
         run_background(
             lambda: self.api_client.action(
                 "autonomous_runner",
                 "cancel",
-                {"runner_id": self.runner_id}
+                {"runner_id": self.runner_id},
             ),
             self._cancel_done,
             self._cancel_failed,
@@ -196,7 +196,7 @@ class AutonomousRunnerWidget(QWidget):
         if not self.is_polling:
             return
         if isinstance(response, dict) and response.get("status") == "cancelled":
-            self.status_label.setText("✓ İptal edildi")
+            self.status_label.setText("İptal edildi")
             self.is_polling = False
             self.poll_timer.stop()
             self.status_changed.emit("cancelled")
@@ -210,12 +210,10 @@ class AutonomousRunnerWidget(QWidget):
         self.cancel_button.setEnabled(True)
         self.status_label.setText(f"İptal hatası: {error}")
 
-    def force_refresh(self):
-        """Force immediate status update."""
+    def force_refresh(self) -> None:
         self.update_status()
 
-    def stop_polling(self):
-        """Stop polling and close the widget."""
+    def stop_polling(self) -> None:
         self.is_polling = False
         self.poll_timer.stop()
         self.deleteLater()

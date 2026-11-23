@@ -157,6 +157,13 @@
           { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
           { name: 'fulfillmentStatus', label: 'Durum', type: 'select', options: ['', 'unfulfilled', 'fulfilled'] },
         ] },
+        { title: 'Tek sipariş detayı', plugin: 'shopier', action: 'order', fields: [
+          { name: 'order_id', label: 'Sipariş ID', required: true, maxLength: 200 },
+        ] },
+        { title: 'Siparişi tamamla (fulfilled)', plugin: 'shopier', action: 'complete_order',
+          approval: 'Seçili Shopier siparişi tamamlandı olarak işaretlensin mi?', fields: [
+            { name: 'order_id', label: 'Sipariş ID', required: true, maxLength: 200 },
+          ] },
         { title: 'Ödemeler / payout', plugin: 'shopier', action: 'payouts', fields: [
           { name: 'limit', label: 'Sınır', type: 'number', value: 25, min: 1, max: 100 },
           { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
@@ -164,6 +171,13 @@
         { title: 'Webhook olayları', plugin: 'shopier', action: 'events', fields: [
           { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
         ] },
+        { title: 'Sipariş için lisans üret', plugin: 'shopier', action: 'issue_license',
+          approval: 'Bu Shopier siparişi için VANA1 lisans anahtarı üretilsin mi?', fields: [
+            { name: 'order_id', label: 'Sipariş ID', required: true, maxLength: 200 },
+            { name: 'installation_id', label: 'Kurulum Kimliği (64 HEX / tireli)', required: true, maxLength: 120 },
+            { name: 'customer', label: 'Müşteri adı / e-posta', maxLength: 200 },
+            { name: 'plan', label: 'Plan', type: 'select', options: ['annual', 'lifetime', 'quarterly', 'monthly'] },
+          ] },
         { title: 'Bağlantıyı kaldır', plugin: 'shopier', action: 'remove_connection',
           approval: 'Shopier token bu cihazdan kaldırılacak. Devam edilsin mi?', fields: [] },
       ],
@@ -257,6 +271,100 @@
         { title: 'Mesaj gönder', plugin: 'instagram', action: 'send_message', approval: 'Mesaj gönderilsin mi?', fields: [
           { name: 'recipient_id', label: 'Alıcı ID', required: true, maxLength: 40, pattern: '[0-9]{1,40}' },
           { name: 'text', label: 'Mesaj', type: 'textarea', required: true, maxLength: 2_000 },
+        ] },
+      ],
+    },
+    {
+      id: 'multi_agent', label: 'Ortak Hibrit Konsey', forms: [
+        { title: 'Ortak hibrit konsey durumu (Claude+GPT+Gemini+Yerel)', plugin: 'multi_agent', action: 'hybrid_status', fields: [] },
+        { title: 'Ortak hibrit geliştirme çalıştır', plugin: 'multi_agent', action: 'hybrid_run',
+          approval: 'İstek Claude, GPT, Gemini ve yerel modellerden oluşan Ortak Hibrit Konsey üzerinde çalıştırılsın mı?', fields: [
+            { name: 'request', label: 'Mühendislik / yazılım isteği', type: 'textarea', required: true, maxLength: 12_000 },
+            { name: 'providers', label: 'Sağlayıcı filtresi (satır başına; boş = aktif tümü)', type: 'lines', maxLines: 8, placeholder: 'anthropic\nopenai\ngemini\nollama' },
+            { name: 'save_project', label: 'Projeyi kaydet ve test et (opsiyonel ad, örn: hybrid_app)', maxLength: 64 },
+          ] },
+        { title: 'Yerel çoklu ajan rolleri', plugin: 'multi_agent', action: 'roles', fields: [] },
+        { title: 'Yerel çoklu ajan akışı', plugin: 'multi_agent', action: 'run',
+          approval: 'İstek Qwen/Ollama üzerinde beş yerel ajan aşamasından geçirilsin mi?', fields: [
+            { name: 'request', label: 'İstek', type: 'textarea', required: true, maxLength: 6_000 },
+            { name: 'model', label: 'Yerel model (boş = otomatik)' },
+          ] },
+      ],
+    },
+    {
+      id: 'self_evolution', label: 'Canlı Sentezleyici', forms: [
+        { title: 'Yeni eklenti sentezle (Hot-Reload)', plugin: 'self_evolution', action: 'synthesize',
+          approval: 'Yeni Python eklentisi çalışma anında sisteme monte edilsin mi?', fields: [
+            { name: 'plugin_id', label: 'Eklenti kimliği (örn: my_tool)', required: true, maxLength: 64 },
+            { name: 'display_name', label: 'Görünen ad', maxLength: 100 },
+            { name: 'description', label: 'Açıklama', maxLength: 200 },
+            { name: 'code', label: 'Python kodu', type: 'textarea', required: true, maxLength: 100_000 },
+          ] },
+        { title: 'Sentezlenmiş eklentileri listele', plugin: 'self_evolution', action: 'list_synthesized', fields: [] },
+        { title: 'Sentezlenmiş eklentileri yeniden yükle', plugin: 'self_evolution', action: 'load_all', fields: [] },
+        { title: 'Sentezlenmiş eklentiyi kaldır', plugin: 'self_evolution', action: 'remove_synthesized',
+          approval: 'Dinamik eklenti sistemden kaldırılsın mı?', fields: [
+            { name: 'plugin_id', label: 'Eklenti kimliği', required: true, maxLength: 64 },
+          ] },
+      ],
+    },
+    {
+      id: 'venture_factory', label: 'Yazılım Fabrikası', forms: [
+        { title: 'Yeni mikro-girişim oluştur', plugin: 'venture_factory', action: 'create_venture',
+          approval: 'Yeni yazılım girişimi dosyaları oluşturulsun mu?', fields: [
+            { name: 'name', label: 'Girişim kısa adı (örn: pdf_pro)', required: true, maxLength: 64 },
+            { name: 'title', label: 'Ürün başlığı', maxLength: 100 },
+            { name: 'description', label: 'Ürün açıklaması', maxLength: 500 },
+            { name: 'price_try', label: 'Fiyat (TRY)', type: 'number', value: '299', min: 1, max: 100000 },
+            { name: 'plan', label: 'Lisans planı', type: 'select', options: ['annual', 'lifetime', 'quarterly', 'monthly'] },
+            { name: 'use_ai', label: 'Ortak Hibrit AI Konseyi ile uygulama kodu üret', type: 'checkbox' },
+            { name: 'app_code', label: 'Özel Python kodu (opsiyonel)', type: 'textarea', maxLength: 100_000 },
+          ] },
+        { title: 'Girişimi paketle (ZIP)', plugin: 'venture_factory', action: 'package_venture', fields: [
+          { name: 'name', label: 'Girişim kısa adı', required: true, maxLength: 64 },
+        ] },
+        { title: 'Girişimi mağazada yayınla', plugin: 'venture_factory', action: 'publish_venture',
+          approval: 'Yazılım mağazada satışa çıkarılsın mı?', fields: [
+            { name: 'name', label: 'Girişim kısa adı', required: true, maxLength: 64 },
+            { name: 'platform', label: 'Platform', type: 'select', options: ['shopier', 'shopify'] },
+          ] },
+        { title: 'Girişimleri listele', plugin: 'venture_factory', action: 'list_ventures', fields: [] },
+      ],
+    },
+    {
+      id: 'clean_room_clone', label: 'Tersine Mühendislik', forms: [
+        { title: 'Temiz klonlama spesifikasyonu çıkar', plugin: 'binary_analysis', action: 'reengineer_spec',
+          approval: 'Binary analiziyle temiz oda spesifikasyonu çıkarılsın mı?', fields: [
+            { name: 'file', label: 'PE / ELF / Mach-O binary dosyası', type: 'file', required: true, maxBytes: 10_000_000 },
+          ] },
+        { title: 'Temiz oda yazılım klonu üret', plugin: 'binary_analysis', action: 'clone_software',
+          approval: 'Spesifikasyona göre temiz Python/Qt klon projesi oluşturulsun mu?', fields: [
+            { name: 'file', label: 'PE / ELF / Mach-O binary dosyası', type: 'file', required: true, maxBytes: 10_000_000 },
+          ] },
+      ],
+    },
+    {
+      id: 'windows_watchdog', label: 'Watchdog', forms: [
+        { title: 'Bağışıklık durumu', plugin: 'windows_watchdog', action: 'status', fields: [] },
+        { title: 'Süreci izlemeye al', plugin: 'windows_watchdog', action: 'watch_process', fields: [
+          { name: 'name', label: 'Süreç / Servis adı', required: true, maxLength: 100 },
+          { name: 'command', label: 'Yeniden başlatma komutu', required: true, maxLength: 500 },
+          { name: 'source_root', label: 'Kaynak kod dizini', maxLength: 500 },
+        ] },
+        { title: 'Süreç izlemeyi durdur', plugin: 'windows_watchdog', action: 'unwatch_process', fields: [
+          { name: 'name', label: 'Süreç / Servis adı', required: true, maxLength: 100 },
+        ] },
+        { title: 'Çökme olayı kaydet', plugin: 'windows_watchdog', action: 'report_incident', fields: [
+          { name: 'process_name', label: 'Süreç adı', required: true, maxLength: 100 },
+          { name: 'exit_code', label: 'Çıkış kodu', type: 'number', value: '1', min: -255, max: 255 },
+          { name: 'stderr', label: 'Hata izi (Traceback)', type: 'textarea', required: true, maxLength: 3000 },
+        ] },
+        { title: 'Çöken süreci onar ve başlat', plugin: 'windows_watchdog', action: 'heal_incident',
+          approval: 'Koddaki hata otomatik yamalanıp süreç yeniden başlatılsın mı?', fields: [
+            { name: 'incident_id', label: 'Olay kimliği (inc-...)', required: true, maxLength: 100 },
+          ] },
+        { title: 'Çökme geçmişini listele', plugin: 'windows_watchdog', action: 'incidents', fields: [
+          { name: 'limit', label: 'Sınır', type: 'number', value: '20', min: 1, max: 100 },
         ] },
       ],
     },

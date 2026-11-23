@@ -36,7 +36,20 @@ _DOC = 20_000_000
 # Forms for features that live in the web app's main panels (app.js / cloud.js) and for the new
 # integrations. Same schema as frontend/tools.js TOOLS so one form builder serves both.
 EXTRA_GROUPS: list[dict[str, Any]] = [
-    {"id": "multi_agent", "label": "Çoklu ajan", "forms": [
+    {"id": "multi_agent", "label": "Çoklu Ajan & Ortak Hibrit Konsey", "forms": [
+        {"title": "Ortak hibrit konsey durumu (Claude+GPT+Gemini+Yerel)", "plugin": "multi_agent",
+         "action": "hybrid_status", "fields": []},
+        {"title": "Ortak hibrit geliştirme çalıştır (Claude+GPT+Gemini+Yerel)", "plugin": "multi_agent",
+         "action": "hybrid_run",
+         "approval": "İstek Claude, GPT, Gemini ve yerel modellerden oluşan Ortak Hibrit Konsey'de çalıştırılsın mı?",
+         "fields": [
+             {"name": "request", "label": "Mühendislik / yazılım isteği", "type": "textarea",
+              "required": True, "maxLength": 12000},
+             {"name": "providers", "label": "Sağlayıcı filtresi (satır başına; boş = aktif tümü)",
+              "type": "lines", "maxLines": 8, "placeholder": "anthropic\nopenai\ngemini\nollama"},
+             {"name": "save_project", "label": "Projeyi kaydet ve test et (opsiyonel ad, örn: hybrid_app)",
+              "maxLength": 64}]},
+        {"title": "Yerel çoklu ajan rolleri", "plugin": "multi_agent", "action": "roles", "fields": []},
         {"title": "Yerel çoklu ajan akışı", "plugin": "multi_agent", "action": "run",
          "approval": "İstek Qwen/Ollama üzerinde beş yerel ajan aşamasından geçirilsin mi? Ajanlar dosya, ağ veya araç erişimi kullanmaz.",
          "fields": [
@@ -217,8 +230,9 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
     {"id": "cloud", "label": "Bulut API", "forms": [
         {"title": "Sağlayıcılar", "plugin": "cloud_providers", "action": "catalog", "fields": []},
         {"title": "API anahtarı kaydet", "plugin": "cloud_providers", "action": "save_key", "fields": [
-            {"name": "provider", "label": "Sağlayıcı ID", "required": True},
-            {"name": "api_key", "label": "API anahtarı", "type": "password", "required": True}]},
+            {"name": "provider", "label": "Sağlayıcı ID (örn: anthropic, openai, gemini)", "required": True},
+            {"name": "api_key", "label": "API anahtarı", "type": "password", "required": True},
+            {"name": "model", "label": "Varsayılan model ID (opsiyonel)", "maxLength": 200}]},
         {"title": "API anahtarını kaldır", "plugin": "cloud_providers", "action": "remove_key",
          "approval": "Sağlayıcının kayıtlı anahtarı silinsin mi?", "fields": [
             {"name": "provider", "label": "Sağlayıcı ID", "required": True}]},
@@ -299,11 +313,22 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "page", "label": "Sayfa", "type": "number", "value": "1", "min": 1},
             {"name": "fulfillmentStatus", "label": "Durum", "type": "select",
              "options": ["", "unfulfilled", "fulfilled"]}]},
+        {"title": "Tek sipariş detayı", "plugin": "shopier", "action": "order", "fields": [
+            {"name": "order_id", "label": "Sipariş ID", "required": True, "maxLength": 200}]},
+        {"title": "Siparişi tamamla (fulfilled)", "plugin": "shopier", "action": "complete_order",
+         "approval": "Seçili Shopier siparişi tamamlandı olarak işaretlensin mi?", "fields": [
+            {"name": "order_id", "label": "Sipariş ID", "required": True, "maxLength": 200}]},
         {"title": "Ödemeler / payout", "plugin": "shopier", "action": "payouts", "fields": [
             {"name": "limit", "label": "Sınır", "type": "number", "value": "25", "min": 1, "max": 100},
             {"name": "page", "label": "Sayfa", "type": "number", "value": "1", "min": 1}]},
         {"title": "Webhook olayları", "plugin": "shopier", "action": "events", "fields": [
             {"name": "limit", "label": "Sınır", "type": "number", "value": "50", "min": 1, "max": 250}]},
+        {"title": "Sipariş için lisans üret", "plugin": "shopier", "action": "issue_license",
+         "approval": "Bu Shopier siparişi için VANA1 lisans anahtarı üretilsin mi?", "fields": [
+            {"name": "order_id", "label": "Sipariş ID", "required": True, "maxLength": 200},
+            {"name": "installation_id", "label": "Kurulum Kimliği (64 HEX / tireli)", "required": True, "maxLength": 120},
+            {"name": "customer", "label": "Müşteri adı / e-posta", "maxLength": 200},
+            {"name": "plan", "label": "Plan", "type": "select", "options": ["annual", "lifetime", "quarterly", "monthly"]}]},
         {"title": "Bağlantıyı kaldır", "plugin": "shopier", "action": "remove_connection",
          "approval": "Shopier token bu cihazdan kaldırılacak. Devam edilsin mi?", "fields": []},
     ]},
@@ -384,6 +409,63 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
              {"name": "limit", "label": "Sipariş sınırı", "type": "number", "value": "20", "min": 1, "max": 100}]},
         {"title": "Dropshipping otomasyon raporu", "plugin": "shopify", "action": "automation_report", "fields": []},
     ]},
+    {"id": "self_evolution", "label": "Canlı Eklenti Sentezleyici", "forms": [
+        {"title": "Yeni eklenti sentezle", "plugin": "self_evolution", "action": "synthesize",
+         "approval": "Yeni Python eklentisi çalışma anında sisteme monte edilsin mi?", "fields": [
+            {"name": "plugin_id", "label": "Eklenti kimliği (örn: my_tool)", "required": True, "maxLength": 64},
+            {"name": "display_name", "label": "Görünen ad", "maxLength": 100},
+            {"name": "description", "label": "Açıklama", "maxLength": 200},
+            {"name": "code", "label": "Python kodu", "type": "textarea", "required": True, "maxLength": 100_000}]},
+        {"title": "Sentezlenmiş eklentileri listele", "plugin": "self_evolution", "action": "list_synthesized", "fields": []},
+        {"title": "Sentezlenmiş eklentileri yeniden yükle", "plugin": "self_evolution", "action": "load_all", "fields": []},
+        {"title": "Sentezlenmiş eklentiyi kaldır", "plugin": "self_evolution", "action": "remove_synthesized",
+         "approval": "Dinamik eklenti sistemden kaldırılsın mı?", "fields": [
+            {"name": "plugin_id", "label": "Eklenti kimliği", "required": True, "maxLength": 64}]},
+    ]},
+    {"id": "venture_factory", "label": "Otonom Yazılım Fabrikası", "forms": [
+        {"title": "Yeni mikro-girişim oluştur", "plugin": "venture_factory", "action": "create_venture",
+         "approval": "Yeni yazılım girişimi dosyaları oluşturulsun mu?", "fields": [
+            {"name": "name", "label": "Girişim kısa adı (örn: pdf_pro)", "required": True, "maxLength": 64},
+            {"name": "title", "label": "Ürün başlığı", "maxLength": 100},
+            {"name": "description", "label": "Ürün açıklaması", "maxLength": 500},
+            {"name": "price_try", "label": "Fiyat (TRY)", "type": "number", "value": "299", "min": 1, "max": 100000},
+            {"name": "plan", "label": "Lisans planı", "type": "select", "options": ["annual", "lifetime", "quarterly", "monthly"]},
+            {"name": "use_ai", "label": "Ortak Hibrit AI Konseyi ile uygulama kodu üret", "type": "checkbox"},
+            {"name": "app_code", "label": "Özel Python kodu (opsiyonel)", "type": "textarea", "maxLength": 100_000}]},
+        {"title": "Girişimi paketle (ZIP)", "plugin": "venture_factory", "action": "package_venture", "fields": [
+            {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64}]},
+        {"title": "Girişimi mağazada yayınla", "plugin": "venture_factory", "action": "publish_venture",
+         "approval": "Yazılım mağazada satışa çıkarılsın mı?", "fields": [
+            {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64},
+            {"name": "platform", "label": "Platform", "type": "select", "options": ["shopier", "shopify"]}]},
+        {"title": "Girişimleri listele", "plugin": "venture_factory", "action": "list_ventures", "fields": []},
+    ]},
+    {"id": "clean_room_clone", "label": "Tersine Mühendislik & Klonlama", "forms": [
+        {"title": "Temiz klonlama spesifikasyonu çıkar", "plugin": "binary_analysis", "action": "reengineer_spec",
+         "approval": "Binary analiziyle temiz oda spesifikasyonu çıkarılsın mı?", "fields": [
+            {"name": "file", "label": "PE / ELF binary dosyası", "type": "file", "required": True, "maxBytes": 10_000_000}]},
+        {"title": "Temiz oda yazılım klonu üret", "plugin": "binary_analysis", "action": "clone_software",
+         "approval": "Spesifikasyona göre temiz Python/Qt klon projesi oluşturulsun mu?", "fields": [
+            {"name": "file", "label": "PE / ELF binary dosyası", "type": "file", "required": True, "maxBytes": 10_000_000}]},
+    ]},
+    {"id": "windows_watchdog", "label": "Windows Bağışıklık Sistemi (Watchdog)", "forms": [
+        {"title": "Bağışıklık durumu", "plugin": "windows_watchdog", "action": "status", "fields": []},
+        {"title": "Süreci izlemeye al", "plugin": "windows_watchdog", "action": "watch_process", "fields": [
+            {"name": "name", "label": "Süreç / Servis adı", "required": True, "maxLength": 100},
+            {"name": "command", "label": "Yeniden başlatma komutu", "required": True, "maxLength": 500},
+            {"name": "source_root", "label": "Kaynak kod dizini", "maxLength": 500}]},
+        {"title": "Süreç izlemeyi durdur", "plugin": "windows_watchdog", "action": "unwatch_process", "fields": [
+            {"name": "name", "label": "Süreç / Servis adı", "required": True, "maxLength": 100}]},
+        {"title": "Çökme olayı kaydet", "plugin": "windows_watchdog", "action": "report_incident", "fields": [
+            {"name": "process_name", "label": "Süreç adı", "required": True, "maxLength": 100},
+            {"name": "exit_code", "label": "Çıkış kodu", "type": "number", "value": "1", "min": -255, "max": 255},
+            {"name": "stderr", "label": "Hata izi (Traceback)", "type": "textarea", "required": True, "maxLength": 3000}]},
+        {"title": "Çöken süreci onar ve başlat", "plugin": "windows_watchdog", "action": "heal_incident",
+         "approval": "Koddaki hata otomatik yamalanıp süreç yeniden başlatılsın mı?", "fields": [
+            {"name": "incident_id", "label": "Olay kimliği (inc-...)", "required": True, "maxLength": 100}]},
+        {"title": "Çökme geçmişini listele", "plugin": "windows_watchdog", "action": "incidents", "fields": [
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "20", "min": 1, "max": 100}]},
+    ]},
 ]
 
 
@@ -415,7 +497,7 @@ PAGE_TOOL_SPECS: list[dict[str, Any]] = [
     ],
     {"plugin": "jobs", "action": "list", "title": "Arka plan işlerini listele", "fields": [
         {"name": "status", "label": "Durum", "type": "select",
-         "options": ["queued", "running", "cancel_requested", "succeeded", "failed", "cancelled"]},
+         "options": ["queued", "running", "cancel_requested", "completed", "failed", "cancelled"]},
         {"name": "limit", "label": "Sınır", "type": "number", "min": 1, "max": 100}]},
     *[
         {"plugin": "jobs", "action": action, "title": title, "fields": [
@@ -475,8 +557,9 @@ def load_groups() -> list[dict[str, Any]]:
         web_groups = json.loads(WEB_FORMS_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         web_groups = []
+    extra_ids = {group["id"] for group in EXTRA_GROUPS} | {"windows_host"}
     return [*EXTRA_GROUPS, {"id": "windows_host", "label": "Windows host / USB / COM / Kayıt", "forms": HOST_FORMS},
-            *(group for group in web_groups if group["id"] != "windows_host")]
+            *(group for group in web_groups if group["id"] not in extra_ids)]
 
 
 def _number(raw: Any, default: float) -> float:
@@ -498,6 +581,8 @@ class FormWidget(QWidget):
         self.inputs: dict[str, Any] = {}
         self.file_paths: dict[str, Path | None] = {}
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
         title = QLabel(spec["title"])
         title.setObjectName("formTitle")
         layout.addWidget(title)
@@ -505,6 +590,8 @@ class FormWidget(QWidget):
         hint.setObjectName("hint")
         layout.addWidget(hint)
         form = QFormLayout()
+        form.setVerticalSpacing(9)
+        form.setHorizontalSpacing(14)
         for field in spec.get("fields", []):
             form.addRow(self._caption(field), self._build_field(field))
         layout.addLayout(form)

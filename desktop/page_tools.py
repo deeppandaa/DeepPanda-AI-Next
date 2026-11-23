@@ -39,6 +39,8 @@ class AdvancedRunner(QWidget):
         self.ctx = ctx
         self.plugins: list[dict[str, Any]] = []
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
         title = QLabel("Gelişmiş: herhangi bir eklenti eylemi")
         title.setObjectName("formTitle")
         layout.addWidget(title)
@@ -123,8 +125,13 @@ class ToolsPage(QWidget):
 
         left = QWidget()
         left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(14, 14, 10, 14)
+        left_layout.setSpacing(8)
+        left_title = QLabel("Araç dizini")
+        left_title.setObjectName("sectionTitle")
+        left_layout.addWidget(left_title)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Araç ara…")
+        self.search.setPlaceholderText("Araç veya eklenti ara…")
         self.search.textChanged.connect(self._filter)
         left_layout.addWidget(self.search)
         self.tree = QTreeWidget()

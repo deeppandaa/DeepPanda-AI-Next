@@ -511,7 +511,8 @@ class DeepPandaDoctor:
         self._record(
             "Redis",
             ready,
-            "Redis PING başarılı." if ready else "Redis'e ulaşılamıyor.",
+            "Redis PING başarılı." if ready else "Redis'e ulaşılamıyor (Standalone modda isteğe bağlı).",
+            optional=True,
         )
 
 

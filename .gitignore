@@ -17,3 +17,4 @@ graphify-out/
 dist/
 tools/node_modules/
 agent_sandbox/
+tools/license_admin/

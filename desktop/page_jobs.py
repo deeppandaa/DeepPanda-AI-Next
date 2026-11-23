@@ -7,8 +7,10 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
+    QLabel,
     QPushButton,
     QSplitter,
     QTableWidget,
@@ -32,7 +34,15 @@ class JobsPage(QWidget):
         self.ctx = ctx
         self.loading = False
         layout = QVBoxLayout(self)
-        bar = QHBoxLayout()
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+        title = QLabel("Arka Plan İşleri")
+        title.setObjectName("formTitle")
+        layout.addWidget(title)
+        bar_frame = QFrame()
+        bar_frame.setObjectName("toolbarCard")
+        bar = QHBoxLayout(bar_frame)
+        bar.setContentsMargins(10, 8, 10, 8)
         self.filter_box = QComboBox()
         self.filter_box.addItem("Tümü", None)
         for key, label in STATUS_TR.items():
@@ -48,7 +58,7 @@ class JobsPage(QWidget):
         self.auto.setChecked(True)
         bar.addWidget(self.auto)
         bar.addStretch(1)
-        layout.addLayout(bar)
+        layout.addWidget(bar_frame)
 
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels([label for _key, label in COLUMNS])

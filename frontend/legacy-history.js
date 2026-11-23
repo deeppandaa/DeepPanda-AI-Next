@@ -33,8 +33,8 @@
       throw new Error('1 bayt ile 64 MiB arasında bir ZIP seçin.');
     }
     const origin = new URL(window.location.origin);
-    if (!['http:', 'https:'].includes(origin.protocol) || !['127.0.0.1', '[::1]'].includes(origin.hostname)) {
-      throw new Error('Hassas arşiv yalnız sayısal yerel adresteki DeepPanda sunucusuna gönderilebilir.');
+    if (!['http:', 'https:'].includes(origin.protocol) || !['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname)) {
+      throw new Error('Hassas arşiv yalnız yerel adresteki DeepPanda sunucusuna gönderilebilir.');
     }
     if (navigator.serviceWorker && navigator.serviceWorker.controller) {
       throw new Error('Etkin service worker varken arşiv gönderilemez.');

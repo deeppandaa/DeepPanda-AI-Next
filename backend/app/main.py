@@ -32,13 +32,14 @@ from app.chat_streaming import (
 from app.chat_tools import complete_with_read_only_tools
 from app.legacy_memory_browser import LegacyMemoryNotFound, LegacyMemoryUnavailable
 from app.llm import (
+    CloudLLMProvider,
     DeepPandaLLMSettings,
-    GeminiLLMProvider,
     JudgeAudit,
     LLMComparator,
     LLMRequest,
     LLMResponse,
     LLMSettingsError,
+    OllamaQwenLLMProvider,
 )
 from app.llm.comparator import LLMComparisonError
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
@@ -152,6 +153,11 @@ from app.plugins.reports import (
     ReportsPlugin,
 )
 from app.plugins.research import ResearchPlugin, ResearchProviderError
+from app.plugins.self_evolution import (
+    SelfEvolutionApprovalRequired,
+    SelfEvolutionPlugin,
+    SelfEvolutionValidationError,
+)
 from app.plugins.sessions import SessionDeleteApprovalRequired, SessionsPlugin
 from app.plugins.shopier import (
     ShopierApiError,
@@ -180,7 +186,9 @@ from app.plugins.task_assistant import (
     TaskAssistantProviderError,
 )
 from app.plugins.tasks import TaskApprovalRequired, TaskNotFoundError, TasksPlugin
+from app.plugins.venture_factory import VentureApprovalRequired, VentureFactoryPlugin
 from app.plugins.windows_host import WindowsHostPlugin
+from app.plugins.windows_watchdog import WatchdogApprovalRequired, WindowsWatchdogPlugin
 from app.plugins.workflows import WorkflowNotFoundError, WorkflowsPlugin
 from app.plugins.workspace import (
     WorkspaceCommandApprovalRequired,
@@ -331,6 +339,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(OpenJarvisPlugin())
         plugin_gateway.register(BuildYourOwnXPlugin(plugin_gateway))
         plugin_gateway.register(GraphifyPlugin())
+        plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
+        plugin_gateway.register(VentureFactoryPlugin(plugin_gateway))
+        plugin_gateway.register(WindowsWatchdogPlugin(plugin_gateway))
 
     if not any(plugin["id"] == "chat_attachments" for plugin in plugin_gateway.list_plugins()):
         plugin_gateway.register(ChatAttachmentsPlugin(plugin_gateway))
@@ -514,26 +525,37 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             checks["llm_config"] = {"status": "ok", "detail": "LLM sağlayıcı ayarları doğrulandı."}
         if llm_settings and llm_settings.judge_enabled:
             judge_provider = llm_settings.judge_provider
-            try:
-                catalog = await plugin_gateway.invoke("cloud_providers", "catalog", {})
-                configured = next(
-                    (
-                        provider
-                        for provider in catalog.get("providers", [])
-                        if provider.get("id") == judge_provider
-                    ),
-                    None,
-                )
+            if judge_provider == "qwen":
+                ollama_ok = checks.get("models", {}).get("status") == "ok"
                 checks["judge"] = {
-                    "status": "ok" if configured and configured.get("configured") else "error",
+                    "status": "ok" if ollama_ok else "error",
                     "detail": (
-                        f"{judge_provider} hakim sağlayıcısı yapılandırıldı."
-                        if configured and configured.get("configured")
-                        else f"{judge_provider} hakim sağlayıcısı için API anahtarı yok."
+                        "Yerel Qwen hakim sağlayıcısı hazır."
+                        if ollama_ok
+                        else "Yerel Qwen hakim sağlayıcısı için kurulu Ollama modeli bulunamadı."
                     ),
                 }
-            except (PluginNotFoundError, PluginActionNotFoundError, TypeError, ValueError) as exc:
-                checks["judge"] = {"status": "error", "detail": f"Hakim denetimi yapılandırması okunamadı: {exc}"}
+            else:
+                try:
+                    catalog = await plugin_gateway.invoke("cloud_providers", "catalog", {})
+                    configured = next(
+                        (
+                            provider
+                            for provider in catalog.get("providers", [])
+                            if provider.get("id") == judge_provider
+                        ),
+                        None,
+                    )
+                    checks["judge"] = {
+                        "status": "ok" if configured and configured.get("configured") else "error",
+                        "detail": (
+                            f"{judge_provider} hakim sağlayıcısı yapılandırıldı."
+                            if configured and configured.get("configured")
+                            else f"{judge_provider} hakim sağlayıcısı için API anahtarı yok."
+                        ),
+                    }
+                except (PluginNotFoundError, PluginActionNotFoundError, TypeError, ValueError) as exc:
+                    checks["judge"] = {"status": "error", "detail": f"Hakim denetimi yapılandırması okunamadı: {exc}"}
 
         healthy = sum(check.get("status") == "ok" for check in checks.values())
         return {
@@ -696,7 +718,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail="Yerel yönlendirme servisi hazır değil.") from exc
         except IntentRouterProviderError as exc:
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.post("/api/shopify/webhooks")
@@ -770,6 +792,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             LicenseApprovalRequired,
             OllamaApprovalRequired,
             PromptApprovalRequired,
+            SelfEvolutionApprovalRequired,
+            VentureApprovalRequired,
+            WatchdogApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except AssetNotFoundError as exc:
@@ -870,7 +895,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except ModelRoutingUnavailableError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.get("/api/plugins/documents/assets/{document_id}")
@@ -899,7 +924,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             return await plugin_gateway.invoke("sessions", "list", {"limit": limit})
         except PluginNotFoundError as exc:
             raise HTTPException(status_code=503, detail="Sohbet oturum servisi hazır değil.") from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.post("/api/chat/sessions")
@@ -908,7 +933,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             return await plugin_gateway.invoke("sessions", "create", {"title": request.title})
         except PluginNotFoundError as exc:
             raise HTTPException(status_code=503, detail="Sohbet oturum servisi hazır değil.") from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.get("/api/chat/judge-report")
@@ -925,7 +950,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             })
         except PluginNotFoundError as exc:
             raise HTTPException(status_code=503, detail="Sohbet oturum servisi hazır değil.") from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.get("/api/chat/judge-report.csv")
@@ -962,7 +987,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             return await plugin_gateway.invoke("sessions", "messages", {"session_id": session_id, "limit": limit})
         except PluginNotFoundError as exc:
             raise HTTPException(status_code=503, detail="Sohbet oturum servisi hazır değil.") from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.delete("/api/chat/sessions/{session_id}")
@@ -977,7 +1002,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail="Sohbet oturum servisi hazır değil.") from exc
         except SessionDeleteApprovalRequired as exc:
             raise HTTPException(status_code=403, detail="Sohbeti silmek için açık onay gerekir.") from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.post("/api/chat/attachments/analyze")
@@ -992,7 +1017,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except (PluginNotFoundError, PluginActionNotFoundError) as exc:
             raise HTTPException(status_code=503, detail="Attachment preview service is unavailable.") from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.post("/api/chat/tool-plan")
@@ -1009,7 +1034,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail="Local tool planner is unavailable.") from exc
         except OllamaProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        except (TypeError, ValueError) as exc:
+        except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @application.post("/api/chat/stream")
@@ -1072,15 +1097,33 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     model_catalog = await plugin_gateway.invoke("ollama", "models", {})
                 except (PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError):
                     model_catalog = None
+                if (
+                    (not model_catalog or not model_catalog.get("models"))
+                    and configured_cloud
+                    and not has_supplied_context
+                ):
+                    preferred = next(
+                        (
+                            e
+                            for pid in ("gemini", "anthropic", "openai")
+                            for e in configured_cloud
+                            if e.get("id") == pid
+                        ),
+                        None,
+                    )
+                    fallback_provider = preferred or configured_cloud[0]
+                    cloud_provider_id = fallback_provider["id"]
+                    cloud_model = fallback_provider.get("default_model") or fallback_provider.get("model")
+                    use_cloud = True
             if use_cloud:
                 intent_route = {
                     "intent": "answer",
                     "confidence": 1.0,
-                    "rationale": "Kullanıcı bulut sağlayıcıyı açıkça seçti.",
+                    "rationale": "Bulut sağlayıcı seçildi veya yerel model kapalıyken otomatik yönlendirildi.",
                     "next_step": "",
                     "requires_local_tools": False,
                     "learning_proposal": None,
-                    "model": None,
+                    "model": f"{cloud_provider_id}:{cloud_model}",
                     "saved": False,
                     "executed": False,
                     "routing_status": "explicit_cloud",
@@ -1294,7 +1337,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 }
             if judge_review is None and llm_settings and llm_settings.judge_enabled:
                 judge_provider = llm_settings.judge_provider
-                if judge_provider != "gemini":
+                if judge_provider not in {"gemini", "anthropic", "openai", "qwen"}:
                     judge_review = {
                         "status": "unavailable",
                         "provider": judge_provider,
@@ -1309,10 +1352,18 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         model=candidate_model,
                         content=assistant_message,
                     )
-                    comparator = LLMComparator(
-                        GeminiLLMProvider(plugin_gateway, gateway=True),
-                        GeminiLLMProvider(plugin_gateway, gateway=True),
+                    ollama_plugin = plugin_gateway._plugins.get("ollama")
+                    candidate_adapter = (
+                        OllamaQwenLLMProvider(ollama_plugin)
+                        if ollama_plugin is not None
+                        else CloudLLMProvider(plugin_gateway, "gemini", gateway=True)
                     )
+                    judge_adapter = (
+                        OllamaQwenLLMProvider(ollama_plugin)
+                        if judge_provider == "qwen" and ollama_plugin is not None
+                        else CloudLLMProvider(plugin_gateway, judge_provider, gateway=True)
+                    )
+                    comparator = LLMComparator(candidate_adapter, judge_adapter)
                     try:
                         comparison = await comparator.review(
                             LLMRequest(message=request.message, model=None),
@@ -1405,6 +1456,15 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=503, detail="Model servisine ulaşılamıyor.") from exc
+
+    if os.getenv("DEEPPANDA_SERVE_FRONTEND", "").strip().lower() in {"1", "true", "yes", "on"}:
+        from pathlib import Path
+
+        frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
+        if frontend_dir.is_dir():
+            from fastapi.staticfiles import StaticFiles
+
+            application.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
 
     return application
 

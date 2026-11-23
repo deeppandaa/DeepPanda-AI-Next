@@ -11,21 +11,21 @@
   <body>
     <main class="lab-shell">
       <header class="lab-topbar">
-        <a class="lab-brand" href="/" aria-label="DeepPanda AI ana sayfa">
+        <a class="lab-brand" href="/" aria-label="DeepPanda Studio ana sayfa">
           <span class="brand-mark" aria-hidden="true">dp</span>
-          <span>DeepPanda <b>AI</b></span>
+          <span>DeepPanda <b>Studio</b></span>
         </a>
-        <div class="local-indicator"><span class="local-dot" aria-hidden="true"></span>YEREL · ÇEVRİM DIŞI ANALİZ</div>
+        <div class="local-indicator"><span class="local-dot" aria-hidden="true"></span>YEREL · ÇEVRİM DIŞI ANALİZ & KLONLAMA</div>
       </header>
 
       <section class="lab-heading" aria-labelledby="page-title">
-        <p class="eyebrow">WINDOWS · PORTABLE EXECUTABLE</p>
+        <p class="eyebrow">BINARY ANALYSIS · CLEAN-ROOM RE-ENGINEERING</p>
         <div class="heading-row">
           <div>
-            <h1 id="page-title">PE Workbench</h1>
-            <p class="heading-subtitle">Statik örnek incelemesi</p>
+            <h1 id="page-title">Binary &amp; Clean-Room Workbench</h1>
+            <p class="heading-subtitle">Statik PE / ELF / Mach-O incelemesi ve temiz oda yazılım klonlama</p>
           </div>
-          <p class="format-badge">PE32 / PE32+</p>
+          <p class="format-badge">PE · ELF · Mach-O</p>
         </div>
       </section>
 
@@ -33,15 +33,15 @@
         <form id="pe-form">
           <div class="sample-grid">
             <div class="file-source" id="drop-zone">
-              <input id="pe-file" type="file" accept=".exe,.dll,.sys,.scr,.ocx,.com,application/octet-stream" hidden />
+              <input id="pe-file" type="file" accept=".exe,.dll,.sys,.scr,.ocx,.com,.elf,.so,.dylib,.bin,application/octet-stream" hidden />
               <div class="file-source-copy">
-                <span class="file-mark" aria-hidden="true">MZ</span>
+                <span class="file-mark" aria-hidden="true">BIN</span>
                 <div>
                   <strong id="file-name">Dosya seçilmedi</strong>
-                  <span id="file-meta">Windows PE · en fazla 10 MB</span>
+                  <span id="file-meta">PE / ELF / Mach-O · en fazla 10 MB</span>
                 </div>
               </div>
-              <button id="choose-file" class="button-secondary" type="button">PE dosyası seç</button>
+              <button id="choose-file" class="button-secondary" type="button">Binary dosyası seç</button>
             </div>
             <div class="approval-control">
               <label class="consent-row" for="pe-approved">
@@ -64,8 +64,13 @@
             <h2 id="sample-title"></h2>
             <p id="sample-hash" class="mono-line"></p>
           </div>
-          <button id="export-report" class="button-secondary" type="button">JSON dışa aktar</button>
+          <div class="analysis-actions">
+            <button id="reengineer-spec-btn" class="button-secondary" type="button">Clean-Room Spesifikasyon</button>
+            <button id="clone-software-btn" class="button-primary" type="button">Clean-Room Klon Üret</button>
+            <button id="export-report" class="button-secondary" type="button">JSON dışa aktar</button>
+          </div>
         </header>
+        <pre id="reengineer-output" class="panel-note mono-line" hidden style="padding:12px;border:1px solid var(--line);border-radius:10px;white-space:pre-wrap;margin-bottom:14px;"></pre>
 
         <dl id="sample-facts" class="sample-facts"></dl>
 
@@ -153,10 +158,10 @@
       </section>
 
       <footer class="lab-footer">
-        <span>PE WORKBENCH · YALNIZCA STATİK</span>
-        <a href="/">DeepPanda AI</a>
+        <span>BINARY &amp; CLEAN-ROOM WORKBENCH · YALNIZCA STATİK</span>
+        <a href="/">DeepPanda Studio</a>
       </footer>
     </main>
-    <script src="/pe-lab.js?v=2026-10-31-pe-workbench" defer></script>
+    <script src="/pe-lab.js?v=2026-11-24-hybrid" defer></script>
   </body>
 </html>

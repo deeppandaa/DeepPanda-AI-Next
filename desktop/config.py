@@ -24,6 +24,7 @@ class Settings:
     cline_workspace: str = str(PROJECT_ROOT / "projects")
     cline_model: str = ""
     program_review_model: str = ""
+    max_repair_attempts: int = 2
 
     @classmethod
     def load(cls) -> Settings:

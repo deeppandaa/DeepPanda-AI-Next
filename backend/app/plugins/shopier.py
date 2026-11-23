@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import time
 from contextlib import closing
 from pathlib import Path
@@ -14,6 +15,15 @@ from typing import Any
 
 import httpx
 from app.plugins.contracts import PluginManifest
+
+try:
+    from tools.deeppanda_keygen import issue_license, normalize_machine_id
+except ImportError:
+    try:
+        from deeppanda_keygen import issue_license, normalize_machine_id
+    except ImportError:
+        issue_license = None  # type: ignore[assignment]
+        normalize_machine_id = None  # type: ignore[assignment]
 
 
 class ShopierApprovalRequired(Exception):
@@ -51,6 +61,7 @@ class ShopierPlugin:
             "order",
             "payouts",
             "complete_order",
+            "issue_license",
             "events",
             "receive_webhook",
         ),
@@ -66,6 +77,7 @@ class ShopierPlugin:
         self.store_path = store_path or data_dir / "shopier.json"
         self.database_path = database_path or data_dir / "shopier-events.db"
         self.transport = transport
+        self._lock = threading.Lock()
         self._initialize_database()
 
     def _initialize_database(self) -> None:
@@ -78,6 +90,18 @@ class ShopierPlugin:
                     event_type TEXT NOT NULL,
                     received_at INTEGER NOT NULL,
                     payload_json TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS issued_licenses (
+                    order_id TEXT PRIMARY KEY,
+                    customer TEXT NOT NULL,
+                    installation_id TEXT NOT NULL,
+                    plan TEXT NOT NULL,
+                    license_key TEXT NOT NULL,
+                    created_at INTEGER NOT NULL
                 )
                 """
             )
@@ -159,6 +183,8 @@ class ShopierPlugin:
             return {"order": await self._get(f"/orders/{order_id}")}
         if action == "complete_order":
             return await self._complete_order(payload)
+        if action == "issue_license":
+            return self._issue_license(payload)
         if action == "events":
             return self._events(payload)
         if action == "receive_webhook":
@@ -285,10 +311,93 @@ class ShopierPlugin:
             )
             inserted = connection.total_changes
             connection.commit()
-        return {
+
+        issued_license: dict[str, Any] | None = None
+        possible_install_id = body.get("installation_id") or body.get("custom_field") or body.get("buyer_notes")
+        if isinstance(possible_install_id, str) and len(possible_install_id.replace("-", "").strip()) == 64:
+            customer_name = body.get("buyer_name") or body.get("customer_email") or "Shopier Buyer"
+            plan = body.get("plan") or "annual"
+            try:
+                issued_license = self._issue_license({
+                    "approved": True,
+                    "order_id": event_id.strip(),
+                    "installation_id": possible_install_id,
+                    "customer": customer_name,
+                    "plan": plan,
+                })
+            except (ShopierConfigurationError, ShopierApprovalRequired, TypeError, ValueError, OSError):
+                issued_license = None
+
+        result: dict[str, Any] = {
             "status": "accepted" if inserted else "duplicate",
             "event_id": event_id.strip(),
             "event_type": event_type.strip(),
+        }
+        if issued_license:
+            result["issued_license"] = issued_license
+        return result
+
+    def _issue_license(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._approve(payload, "Lisans üretme")
+        order_id = self._identifier(payload.get("order_id"), "order_id")
+        raw_install = payload.get("installation_id", "")
+        if not isinstance(raw_install, str):
+            raise TypeError("installation_id metin (str) olmalıdır.")
+        installation_id = raw_install.strip()
+        raw_customer = payload.get("customer", "")
+        if raw_customer is not None and not isinstance(raw_customer, str):
+            raise TypeError("customer metin (str) olmalıdır.")
+        customer = (raw_customer or "").strip() or "Shopier Customer"
+        if len(customer) > 200:
+            raise ValueError("customer en fazla 200 karakter olmalıdır.")
+        raw_plan = payload.get("plan", "annual")
+        if raw_plan is not None and not isinstance(raw_plan, str):
+            raise TypeError("plan metin (str) olmalıdır.")
+        plan = (raw_plan or "annual").strip() or "annual"
+        if plan not in {"monthly", "quarterly", "annual", "lifetime"}:
+            raise ValueError(f"Geçersiz lisans planı: {plan}")
+
+        if issue_license is None or normalize_machine_id is None:
+            raise ShopierConfigurationError("Lisans üretici modülü (deeppanda_keygen) yüklenemedi.")
+
+        norm_machine = normalize_machine_id(installation_id)
+
+        with self._lock, closing(sqlite3.connect(self.database_path)) as connection:
+            row = connection.execute(
+                "SELECT license_key, plan, customer, installation_id FROM issued_licenses WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()
+            if row:
+                return {
+                    "status": "already_issued",
+                    "order_id": order_id,
+                    "license_key": row[0],
+                    "plan": row[1],
+                    "customer": row[2],
+                    "installation_id": row[3],
+                }
+
+            try:
+                key = issue_license(machine_id=norm_machine, customer=customer, plan=plan)
+            except (TypeError, ValueError):
+                raise
+            except Exception as exc:
+                raise ShopierConfigurationError(f"Lisans üretilemedi: {exc}") from exc
+
+            connection.execute(
+                "INSERT INTO issued_licenses(order_id, customer, installation_id, plan, license_key, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (order_id, customer, norm_machine, plan, key, int(time.time())),
+            )
+            connection.commit()
+
+        return {
+            "status": "issued",
+            "order_id": order_id,
+            "license_key": key,
+            "plan": plan,
+            "customer": customer,
+            "installation_id": norm_machine,
         }
 
     @staticmethod

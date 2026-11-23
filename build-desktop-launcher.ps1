@@ -7,8 +7,11 @@ $outputDir = Join-Path $root 'dist'
 $output = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     Join-Path $outputDir 'DeepPanda.exe'
 }
+elseif ([System.IO.Path]::IsPathRooted($OutputPath)) {
+    $OutputPath
+}
 else {
-    [System.IO.Path]::GetFullPath($OutputPath)
+    Join-Path $root $OutputPath
 }
 $compilerCandidates = @(
     (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'),

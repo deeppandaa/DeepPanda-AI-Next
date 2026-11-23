@@ -254,11 +254,12 @@ document.querySelector('#pe-form').addEventListener('submit', async (event) => {
     return;
   }
   inspectButton.disabled = true;
-  analysisStatus.textContent = 'PE başlığı doğrulanıp yerel statik analiz yapılıyor...';
+  analysisStatus.textContent = 'Binary başlığı doğrulanıp yerel statik analiz yapılıyor...';
   results.hidden = true;
+  const reengOut = document.querySelector('#reengineer-output');
+  if (reengOut) { reengOut.hidden = true; reengOut.textContent = ''; }
   try {
     const bytes = new Uint8Array(await selectedFile.arrayBuffer());
-    if (bytes[0] !== 0x4d || bytes[1] !== 0x5a) throw new Error('Dosyada Windows MZ başlığı bulunamadı.');
     const response = await fetch('/api/plugins/binary_analysis/actions/inspect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -268,10 +269,9 @@ document.querySelector('#pe-form').addEventListener('submit', async (event) => {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(payload.detail || `Analiz başarısız · HTTP ${response.status}`);
-    if (payload.metadata?.format !== 'PE') throw new Error('Dosya PE biçiminde tanımlanmadı.');
     analysisResult = payload;
     renderAnalysis(payload);
-    analysisStatus.textContent = 'Statik analiz tamamlandı · örnek çalıştırılmadı.';
+    analysisStatus.textContent = `Statik analiz tamamlandı (${payload.metadata?.format || 'Binary'}) · örnek çalıştırılmadı.`;
   } catch (error) {
     analysisStatus.textContent = error.message;
   } finally {
@@ -301,3 +301,68 @@ document.querySelector('#next-page').addEventListener('click', () => {
   renderInstructionPage();
 });
 document.querySelector('#export-report').addEventListener('click', exportReport);
+
+const specButton = document.querySelector('#reengineer-spec-btn');
+const cloneButton = document.querySelector('#clone-software-btn');
+const reengOutput = document.querySelector('#reengineer-output');
+
+if (specButton) {
+  specButton.addEventListener('click', async () => {
+    if (!analysisResult) return;
+    specButton.disabled = true;
+    try {
+      const response = await fetch('/api/plugins/binary_analysis/actions/reengineer_spec', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payload: { approved: true, filename: analysisResult.filename, metadata: analysisResult.metadata },
+        }),
+      });
+      const res = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(res.detail || `Spesifikasyon hatası (${response.status})`);
+      analysisResult.spec = res.spec;
+      if (reengOutput) {
+        reengOutput.hidden = false;
+        reengOutput.textContent = `Clean-Room Spesifikasyonu:\n${JSON.stringify(res.spec, null, 2)}`;
+      }
+    } catch (error) {
+      if (reengOutput) { reengOutput.hidden = false; reengOutput.textContent = error.message; }
+    } finally {
+      specButton.disabled = false;
+    }
+  });
+}
+
+if (cloneButton) {
+  cloneButton.addEventListener('click', async () => {
+    if (!analysisResult) return;
+    if (!window.confirm(`${analysisResult.filename} için Clean-Room Python/Qt klon projesi üretilsin mi?`)) return;
+    cloneButton.disabled = true;
+    try {
+      const specRes = analysisResult.spec
+        ? { spec: analysisResult.spec }
+        : await (await fetch('/api/plugins/binary_analysis/actions/reengineer_spec', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            payload: { approved: true, filename: analysisResult.filename, metadata: analysisResult.metadata },
+          }),
+        })).json();
+      const response = await fetch('/api/plugins/binary_analysis/actions/clone_software', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: { approved: true, spec: specRes.spec } }),
+      });
+      const cloned = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(cloned.detail || `Klonlama hatası (${response.status})`);
+      if (reengOutput) {
+        reengOutput.hidden = false;
+        reengOutput.textContent = `Clean-Room Klon Üretildi:\n${JSON.stringify(cloned, null, 2)}`;
+      }
+    } catch (error) {
+      if (reengOutput) { reengOutput.hidden = false; reengOutput.textContent = error.message; }
+    } finally {
+      cloneButton.disabled = false;
+    }
+  });
+}

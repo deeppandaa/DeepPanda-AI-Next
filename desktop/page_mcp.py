@@ -84,6 +84,8 @@ class McpPage(QWidget):
 
         left = QWidget()
         left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(14, 14, 8, 14)
+        left_layout.setSpacing(8)
         title = QLabel("MCP sunucuları")
         title.setObjectName("sectionTitle")
         left_layout.addWidget(title)
@@ -101,6 +103,11 @@ class McpPage(QWidget):
 
         middle = QWidget()
         middle_layout = QVBoxLayout(middle)
+        middle_layout.setContentsMargins(8, 14, 8, 14)
+        middle_layout.setSpacing(8)
+        middle_title = QLabel("Sunucu araçları")
+        middle_title.setObjectName("sectionTitle")
+        middle_layout.addWidget(middle_title)
         self.tool_filter = QLineEdit()
         self.tool_filter.setPlaceholderText("Araç ara…")
         self.tool_filter.textChanged.connect(self._filter_tools)
@@ -115,6 +122,8 @@ class McpPage(QWidget):
 
         right = QWidget()
         right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(10, 14, 16, 14)
+        right_layout.setSpacing(10)
         self.tool_title = QLabel("Bir sunucu ve araç seç")
         self.tool_title.setObjectName("formTitle")
         right_layout.addWidget(self.tool_title)

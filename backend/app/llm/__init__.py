@@ -1,5 +1,12 @@
 from app.llm.comparator import LLMComparator
-from app.llm.providers import BaseLLMProvider, GeminiLLMProvider, OllamaQwenLLMProvider
+from app.llm.providers import (
+    AnthropicClaudeLLMProvider,
+    BaseLLMProvider,
+    CloudLLMProvider,
+    GeminiLLMProvider,
+    OllamaQwenLLMProvider,
+    OpenAIGPTLLMProvider,
+)
 from app.llm.schemas import (
     JudgeAudit,
     JudgeReview,
@@ -10,7 +17,9 @@ from app.llm.schemas import (
 from app.llm.settings import DeepPandaLLMSettings, LLMSettingsError
 
 __all__ = [
+    "AnthropicClaudeLLMProvider",
     "BaseLLMProvider",
+    "CloudLLMProvider",
     "DeepPandaLLMSettings",
     "GeminiLLMProvider",
     "JudgeAudit",
@@ -21,4 +30,5 @@ __all__ = [
     "LLMResponse",
     "LLMSettingsError",
     "OllamaQwenLLMProvider",
+    "OpenAIGPTLLMProvider",
 ]

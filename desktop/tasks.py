@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import traceback
 from collections.abc import Callable
 from typing import Any
@@ -44,9 +45,11 @@ class _Job(QRunnable):
             result = self.fn()
         except Exception as exc:  # noqa: BLE001 - every failure is shown to the user
             exc.__dict__.setdefault("trace", traceback.format_exc())
-            self.relay.failed.emit(exc)
+            with contextlib.suppress(RuntimeError):
+                self.relay.failed.emit(exc)
         else:
-            self.relay.finished.emit(result)
+            with contextlib.suppress(RuntimeError):
+                self.relay.finished.emit(result)
 
 
 _ACTIVE: set[_Relay] = set()

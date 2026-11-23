@@ -7,6 +7,8 @@ import asyncio
 import json
 import logging
 import re
+import subprocess
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -320,13 +322,35 @@ class DockerizedTaskExecutor:
         target.write_text(content, encoding="utf-8")
 
     async def _run_test_step(self, step: dict) -> dict[str, Any]:
-        """Run test step execution"""
-        # TODO: Implement actual test execution
+        """Run test step execution confined to the shared workspace."""
+        root = self.volume_manager.workspace_dir.resolve()
+        raw_path = str(step.get("input_data", {}).get("test_path") or "").strip()
+        target = (root / raw_path).resolve() if raw_path else root
+        if not target.is_relative_to(root) or not target.exists():
+            return {"test_path": raw_path, "passed": 0, "failed": 1, "status": "failed", "error": "Invalid test_path"}
+
+        cmd = (
+            [sys.executable, "-m", "unittest", str(target)]
+            if target.is_file()
+            else [sys.executable, "-m", "unittest", "discover", "-s", str(target)]
+        )
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            cmd,
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        ok = proc.returncode == 0
         return {
-            "test_path": step.get("input_data", {}).get("test_path"),
-            "passed": 0,
-            "failed": 0,
-            "status": "completed",
+            "test_path": raw_path or ".",
+            "passed": 1 if ok else 0,
+            "failed": 0 if ok else 1,
+            "exit_code": proc.returncode,
+            "output": (proc.stdout + "\n" + proc.stderr).strip()[:2000],
+            "status": "completed" if ok else "failed",
         }
 
     async def _git_commit_step(self, task_id: str, step: dict) -> dict[str, Any]:
@@ -339,24 +363,39 @@ class DockerizedTaskExecutor:
             "input_data": step.get("input_data"),
         }
 
-        # Request approval
         await self.volume_manager.request_approval(task_id, step_id, step_info)
         await self.volume_manager.write_log(
             task_id, f"Waiting for approval on: {step.get('title')}"
         )
 
-        # Wait for approval decision
-        max_wait = 300  # 5 minutes
+        max_wait = 300
         waited = 0
         while waited < max_wait:
             decision = await self.volume_manager.check_approval_decision(step_id)
             if decision is not None:
                 if decision:
                     await self.volume_manager.write_log(task_id, "Step approved, continuing...")
-                    # TODO: Execute git commit
+                    root = self.volume_manager.workspace_dir.resolve()
+                    msg = str((step.get("input_data") or {}).get("message") or step.get("title") or "Task update")[:200]
+                    if (root / ".git").exists():
+                        await asyncio.to_thread(
+                            subprocess.run, ["git", "add", "-A"], cwd=str(root), check=False, timeout=15
+                        )
+                        proc = await asyncio.to_thread(
+                            subprocess.run,
+                            ["git", "commit", "-m", msg],
+                            cwd=str(root),
+                            capture_output=True,
+                            text=True,
+                            check=False,
+                            timeout=15,
+                        )
+                        return {
+                            "status": "committed" if proc.returncode == 0 else "no_changes",
+                            "message": (proc.stdout or proc.stderr or "Commit processed").strip()[:500],
+                        }
                     return {"status": "committed", "message": "Commit approved"}
-                else:
-                    raise StepApprovalRejectedError("Step rejected by user")
+                raise StepApprovalRejectedError("Step rejected by user")
 
             await asyncio.sleep(1)
             waited += 1

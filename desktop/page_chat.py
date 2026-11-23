@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -181,11 +182,14 @@ class ChatPage(QWidget):
         self.session_panel = panel
         panel.setMinimumWidth(46)
         layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 14, 10, 12)
+        layout.setSpacing(8)
         heading = QHBoxLayout()
         title = QLabel("Sohbetler")
         title.setObjectName("sectionTitle")
         heading.addWidget(title, 1)
         self.session_toggle = QPushButton("◀")
+        self.session_toggle.setObjectName("ghost")
         self.session_toggle.setFixedWidth(30)
         self.session_toggle.setToolTip("Sohbet geçmişini daralt / aç")
         self.session_toggle.clicked.connect(self.toggle_sessions)
@@ -206,8 +210,10 @@ class ChatPage(QWidget):
         layout.addWidget(self.session_list, 1)
         row = QHBoxLayout()
         refresh = QPushButton("Yenile")
+        refresh.setObjectName("ghost")
         refresh.clicked.connect(self.refresh_sessions)
         delete = QPushButton("Sil")
+        delete.setObjectName("ghost")
         delete.clicked.connect(self.delete_session)
         row.addWidget(refresh)
         row.addWidget(delete)
@@ -228,29 +234,121 @@ class ChatPage(QWidget):
     def _build_conversation(self) -> QWidget:
         panel = QWidget()
         layout = QVBoxLayout(panel)
-        top = QHBoxLayout()
-        top.addWidget(QLabel("Model"))
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(8)
+
+        # Unified Studio Header Toolbar
+        header_card = QFrame()
+        header_card.setObjectName("toolbarCard")
+        header_layout = QHBoxLayout(header_card)
+        header_layout.setContentsMargins(10, 7, 10, 7)
+        header_layout.setSpacing(8)
+
         self.model_box = QComboBox()
-        self.model_box.setMinimumWidth(260)
+        self.model_box.setMinimumWidth(220)
+        self.model_box.setToolTip("Aktif yapay zekâ modeli")
         self.model_box.currentIndexChanged.connect(self._model_details)
-        top.addWidget(self.model_box, 1)
-        top.addWidget(QLabel("Mod"))
+        header_layout.addWidget(self.model_box, 1)
+
+        reload_models = QPushButton("↻")
+        reload_models.setObjectName("ghost")
+        reload_models.setToolTip("Model listesini yenile")
+        reload_models.setFixedWidth(32)
+        reload_models.clicked.connect(self.refresh_models)
+        header_layout.addWidget(reload_models)
+
+        self.agent_mode = QComboBox()
+        self.agent_mode.addItem("Ajan · araçları otomatik seç", "agent")
+        self.agent_mode.addItem("Sor · ekleri oku, araç çağırma", "ask")
+        self.agent_mode.addItem("Planla · çalıştırmadan planla", "plan")
+        header_layout.addWidget(self.agent_mode)
+
         self.workflow_box = QComboBox()
         self.workflow_box.addItem("Standart", "standard")
-        top.addWidget(self.workflow_box)
-        reload_models = QPushButton("↻")
-        reload_models.setToolTip("Model listesini yenile")
-        reload_models.setFixedWidth(36)
-        reload_models.clicked.connect(self.refresh_models)
-        top.addWidget(reload_models)
-        layout.addLayout(top)
+        self.workflow_box.setToolTip("İş akışı profili")
+        header_layout.addWidget(self.workflow_box)
+
+        tools_button = QPushButton("Araçlar / MCP")
+        tools_button.setObjectName("ghost")
+        tools_button.clicked.connect(self.toggle_tools)
+        header_layout.addWidget(tools_button)
+
+        self.options_toggle = QPushButton("⚙ Seçenekler")
+        self.options_toggle.setObjectName("ghost")
+        self.options_toggle.setCheckable(True)
+        self.options_toggle.setChecked(False)
+        self.options_toggle.setToolTip("Sohbet sürekliliği, dışa aktarma ve model ayrıntıları")
+        header_layout.addWidget(self.options_toggle)
+        layout.addWidget(header_card)
+
+        # Collapsible Options & Continuity Drawer (clean by default)
+        self.options_card = QFrame()
+        self.options_card.setObjectName("card")
+        options_layout = QVBoxLayout(self.options_card)
+        options_layout.setContentsMargins(12, 10, 12, 10)
+        options_layout.setSpacing(6)
+        self.options_toggle.toggled.connect(self.options_card.setVisible)
+
         self.model_details = QLabel("Otomatik seçim, ölçülmüş konu önceliklerini kullanır.")
         self.model_details.setWordWrap(True)
         self.model_details.setObjectName("hint")
-        layout.addWidget(self.model_details)
-        self.cline_controls = QWidget()
+        options_layout.addWidget(self.model_details)
+
+        self.execution_label = QLabel("Ajan: otomatik seçim")
+        self.execution_label.setObjectName("hint")
+        self.execution_label.setWordWrap(True)
+        options_layout.addWidget(self.execution_label)
+
+        actions_row = QHBoxLayout()
+        copy_button = QPushButton("Son yanıtı kopyala")
+        copy_button.setObjectName("ghost")
+        copy_button.clicked.connect(lambda: QApplication.clipboard().setText(self.last_answer))
+        actions_row.addWidget(copy_button)
+        self.retry_button = QPushButton("Düzenle / tekrar sor")
+        self.retry_button.setObjectName("ghost")
+        self.retry_button.clicked.connect(self.edit_last_question)
+        actions_row.addWidget(self.retry_button)
+        export_button = QPushButton("Dışa aktar")
+        export_button.setObjectName("ghost")
+        export_button.clicked.connect(self.export_chat)
+        actions_row.addWidget(export_button)
+        actions_row.addStretch(1)
+        options_layout.addLayout(actions_row)
+
+        self.remember_paths = QCheckBox("Bu sohbetin ek yollarını bu bilgisayarda hatırla")
+        self.remember_paths.setToolTip(
+            "İsteğe bağlıdır. Yalnız dosya/klasör yolları saklanır; içerikler ve araç izleri saklanmaz. "
+            "Yeniden açınca içerik okunmaz; sonraki Gönder işleminde güncel dosyalar kullanılır."
+        )
+        self.remember_paths.toggled.connect(self._remember_paths_changed)
+        options_layout.addWidget(self.remember_paths)
+        self.remember_tools = QCheckBox("Bu sohbetin araç adlarını ve durumlarını yerelde hatırla")
+        self.remember_tools.setToolTip(
+            "Ayrı onayla yalnız bu andan sonraki son 100 araç adı/durumu saklanır. "
+            "Çıktı/argüman/komut kaydedilmez; modele bağlam veya çalıştırma izni verilmez."
+        )
+        self.remember_tools.toggled.connect(self._remember_tools_changed)
+        options_layout.addWidget(self.remember_tools)
+        self.keep_mcp = QCheckBox("MCP oturumlarını bu açık sohbette mesajlar arasında tut")
+        self.keep_mcp.setToolTip(
+            "Varsayılan kapalı; diske kaydedilmez. Her araç çağrısı yine onay ister. "
+            "10 dakika boşta kalma/yeni sohbet/oturum değişimi/iptal/kapanış bağlantıları kapatır."
+        )
+        self.keep_mcp.toggled.connect(self._keep_mcp_changed)
+        options_layout.addWidget(self.keep_mcp)
+        self.mcp_live_status = QLabel("Canlı MCP sürekliliği kapalı.")
+        self.mcp_live_status.setWordWrap(True)
+        self.mcp_live_status.setObjectName("hint")
+        options_layout.addWidget(self.mcp_live_status)
+        self.options_card.hide()
+        layout.addWidget(self.options_card)
+
+        # Cline controls card (only visible when Cline model is active)
+        self.cline_controls = QFrame()
+        self.cline_controls.setObjectName("card")
         cline_layout = QVBoxLayout(self.cline_controls)
-        cline_layout.setContentsMargins(0, 0, 0, 0)
+        cline_layout.setContentsMargins(12, 10, 12, 10)
+        cline_layout.setSpacing(6)
         cline_row = QHBoxLayout()
         login = QPushButton("Cline hesabını bağla")
         login.clicked.connect(self._cline_login)
@@ -258,6 +356,7 @@ class ChatPage(QWidget):
         folder.clicked.connect(self._cline_folder)
         self.cline_path = QLabel(str(self.cline_workspace))
         self.cline_path.setWordWrap(True)
+        self.cline_path.setObjectName("hint")
         cline_row.addWidget(login)
         cline_row.addWidget(folder)
         cline_row.addWidget(self.cline_path, 1)
@@ -281,50 +380,36 @@ class ChatPage(QWidget):
         cline_layout.addLayout(cline_options)
         self.cline_connection = QLabel("Cline hesabı/oturumu henüz doğrulanmadı.")
         self.cline_connection.setWordWrap(True)
+        self.cline_connection.setObjectName("hint")
         cline_layout.addWidget(self.cline_connection)
         self.cline_controls.hide()
         layout.addWidget(self.cline_controls)
-        controls = QHBoxLayout()
-        self.agent_mode = QComboBox()
-        self.agent_mode.addItem("Ajan · araçları otomatik seç", "agent")
-        self.agent_mode.addItem("Sor · ekleri oku, araç çağırma", "ask")
-        self.agent_mode.addItem("Planla · çalıştırmadan planla", "plan")
-        controls.addWidget(self.agent_mode, 1)
-        tools_button = QPushButton("Araçlar / MCP")
-        tools_button.clicked.connect(self.toggle_tools)
-        controls.addWidget(tools_button)
-        copy_button = QPushButton("Kopyala")
-        copy_button.clicked.connect(lambda: QApplication.clipboard().setText(self.last_answer))
-        controls.addWidget(copy_button)
-        self.retry_button = QPushButton("Düzenle / tekrar sor")
-        self.retry_button.clicked.connect(self.edit_last_question)
-        controls.addWidget(self.retry_button)
-        export_button = QPushButton("Dışa aktar")
-        export_button.clicked.connect(self.export_chat)
-        controls.addWidget(export_button)
-        layout.addLayout(controls)
+
         self.rollback_button = QPushButton("Son dosya değişikliğini geri al")
         self.rollback_button.clicked.connect(self.rollback_last_change)
         self.rollback_button.setEnabled(False)
         self.rollback_button.hide()
         layout.addWidget(self.rollback_button)
 
-        self.execution_label = QLabel("Ajan: otomatik seçim")
-        self.execution_label.setObjectName("hint")
-        self.execution_label.setWordWrap(True)
-        layout.addWidget(self.execution_label)
+        # Transcript & collapsible trace splitter
         self.transcript = QTextBrowser()
         self.transcript.setOpenExternalLinks(True)
         self.transcript.setObjectName("transcript")
+        self.transcript.document().setDefaultStyleSheet(
+            "body { color: #e2e8f0; line-height: 1.55; }"
+            "h3 { color: #f8fafc; font-size: 14pt; font-weight: 700; margin-top: 12px; margin-bottom: 6px; }"
+            "h4 { color: #93c5fd; font-size: 9.5pt; font-weight: 600; margin-top: 14px; margin-bottom: 4px; }"
+            "sub { color: #64748b; font-size: 8.5pt; }"
+            "p { margin-top: 4px; margin-bottom: 10px; }"
+            "pre { background-color: #151b26; color: #e2e8f0; padding: 10px 12px; margin: 8px 0; "
+            "font-family: 'Cascadia Mono', Consolas, monospace; font-size: 9.5pt; }"
+            "code { background-color: #18202f; color: #93c5fd; font-family: 'Cascadia Mono', Consolas, monospace; }"
+            "hr { background-color: #1c2331; border: none; height: 1px; margin: 14px 0; }"
+            "a { color: #60a5fa; text-decoration: none; }"
+        )
         output_splitter = QSplitter(Qt.Orientation.Vertical)
         output_splitter.setChildrenCollapsible(True)
         output_splitter.addWidget(self.transcript)
-        trace_header = QPushButton("İşlem adımları · daraltılmış")
-        trace_header.setCheckable(True)
-        trace_header.setChecked(False)
-        trace_header.clicked.connect(self._toggle_trace)
-        layout.addWidget(trace_header)
-        self.trace_toggle = trace_header
         self.trace = QTreeWidget()
         self.trace.setHeaderLabels(["İşlem adımları / araç çıktısı"])
         self.trace.setMaximumHeight(36)
@@ -335,13 +420,25 @@ class ChatPage(QWidget):
         self.summary_view.setMaximumHeight(120)
         self.summary_view.hide()
         output_splitter.addWidget(self.summary_view)
-        output_splitter.setSizes([640, 36, 80])
+        output_splitter.setSizes([680, 36, 80])
         layout.addWidget(output_splitter, 1)
         self.output_splitter = output_splitter
 
-        self.suggestion_row = QWidget()
+        trace_bar = QHBoxLayout()
+        trace_header = QPushButton("İşlem adımları · daraltılmış")
+        trace_header.setObjectName("ghost")
+        trace_header.setCheckable(True)
+        trace_header.setChecked(False)
+        trace_header.clicked.connect(self._toggle_trace)
+        trace_bar.addWidget(trace_header)
+        trace_bar.addStretch(1)
+        layout.addLayout(trace_bar)
+        self.trace_toggle = trace_header
+
+        self.suggestion_row = QFrame()
+        self.suggestion_row.setObjectName("card")
         suggestion_layout = QHBoxLayout(self.suggestion_row)
-        suggestion_layout.setContentsMargins(0, 0, 0, 0)
+        suggestion_layout.setContentsMargins(10, 6, 10, 6)
         self.suggestion_label = QLabel()
         self.suggestion_label.setWordWrap(True)
         ask_other = QPushButton("Başka yapay zekâya sor")
@@ -351,67 +448,55 @@ class ChatPage(QWidget):
         self.suggestion_row.hide()
         layout.addWidget(self.suggestion_row)
 
-        self.remember_paths = QCheckBox("Bu sohbetin ek yollarını bu bilgisayarda hatırla")
-        self.remember_paths.setToolTip(
-            "İsteğe bağlıdır. Yalnız dosya/klasör yolları saklanır; içerikler ve araç izleri saklanmaz. "
-            "Yeniden açınca içerik okunmaz; sonraki Gönder işleminde güncel dosyalar kullanılır."
-        )
-        self.remember_paths.toggled.connect(self._remember_paths_changed)
-        layout.addWidget(self.remember_paths)
-        self.remember_tools = QCheckBox("Bu sohbetin araç adlarını ve durumlarını yerelde hatırla")
-        self.remember_tools.setToolTip(
-            "Ayrı onayla yalnız bu andan sonraki son 100 araç adı/durumu saklanır. "
-            "Çıktı/argüman/komut kaydedilmez; modele bağlam veya çalıştırma izni verilmez."
-        )
-        self.remember_tools.toggled.connect(self._remember_tools_changed)
-        layout.addWidget(self.remember_tools)
-        self.keep_mcp = QCheckBox("MCP oturumlarını bu açık sohbette mesajlar arasında tut")
-        self.keep_mcp.setToolTip(
-            "Varsayılan kapalı; diske kaydedilmez. Her araç çağrısı yine onay ister. "
-            "10 dakika boşta kalma/yeni sohbet/oturum değişimi/iptal/kapanış bağlantıları kapatır."
-        )
-        self.keep_mcp.toggled.connect(self._keep_mcp_changed)
-        layout.addWidget(self.keep_mcp)
-        self.mcp_live_status = QLabel("Canlı MCP sürekliliği kapalı.")
-        self.mcp_live_status.setWordWrap(True)
-        self.mcp_live_status.setObjectName("hint")
-        layout.addWidget(self.mcp_live_status)
-        attachment_row = QHBoxLayout()
+        # Unified Studio Composer Card
+        composer = QFrame()
+        composer.setObjectName("composerCard")
+        composer_layout = QVBoxLayout(composer)
+        composer_layout.setContentsMargins(12, 10, 12, 10)
+        composer_layout.setSpacing(6)
+
+        self.attachment_list = QListWidget()
+        self.attachment_list.setMaximumHeight(68)
+        self.attachment_list.hide()
+        composer_layout.addWidget(self.attachment_list)
+
+        self.input = ChatEditor()
+        self.input.setObjectName("composerInput")
+        self.input.files_dropped.connect(self.add_paths)
+        self.input.setPlaceholderText("Ne üretmek veya çözmek istiyorsun? Dosya/klasör sürükle…  (Ctrl+Enter gönder)")
+        self.input.setMinimumHeight(64)
+        self.input.setMaximumHeight(220)
+        composer_layout.addWidget(self.input)
+
+        bottom = QHBoxLayout()
+        bottom.setSpacing(6)
         self.file_button = QPushButton("+ Dosya")
+        self.file_button.setObjectName("ghost")
         self.file_button.clicked.connect(self.choose_files)
         self.folder_button = QPushButton("+ Klasör")
+        self.folder_button.setObjectName("ghost")
         self.folder_button.clicked.connect(self.choose_folder)
-        self.remove_attachment_button = QPushButton("Seçili eki kaldır")
+        self.remove_attachment_button = QPushButton("Eki kaldır")
+        self.remove_attachment_button.setObjectName("ghost")
         self.remove_attachment_button.clicked.connect(self.remove_attachment)
-        attachment_row.addWidget(self.file_button)
-        attachment_row.addWidget(self.folder_button)
-        attachment_row.addWidget(self.remove_attachment_button)
-        self.context_label = QLabel("Ek yok · araç sonucu yok")
+        bottom.addWidget(self.file_button)
+        bottom.addWidget(self.folder_button)
+        bottom.addWidget(self.remove_attachment_button)
+        self.context_label = QLabel("Ek yok")
         self.context_label.setObjectName("hint")
-        attachment_row.addWidget(self.context_label, 1)
-        layout.addLayout(attachment_row)
-        self.attachment_list = QListWidget()
-        self.attachment_list.setMaximumHeight(75)
-        self.attachment_list.hide()
-        layout.addWidget(self.attachment_list)
-        self.input = ChatEditor()
-        self.input.files_dropped.connect(self.add_paths)
-        self.input.setPlaceholderText("Mesajını yaz veya dosya/klasör sürükle…  Ctrl+Enter gönder · /help")
-        self.input.setMinimumHeight(72)
-        self.input.setMaximumHeight(260)
-        layout.addWidget(self.input)
-        bottom = QHBoxLayout()
+        bottom.addWidget(self.context_label)
         self.status = StatusLabel()
         bottom.addWidget(self.status, 1)
-        self.send_button = QPushButton("Gönder")
-        self.send_button.setObjectName("primary")
-        self.send_button.clicked.connect(self.send)
         self.stop_button = QPushButton("Durdur")
         self.stop_button.clicked.connect(self.stop)
         self.stop_button.setEnabled(False)
+        self.send_button = QPushButton("Gönder")
+        self.send_button.setObjectName("primary")
+        self.send_button.clicked.connect(self.send)
         bottom.addWidget(self.stop_button)
         bottom.addWidget(self.send_button)
-        layout.addLayout(bottom)
+        composer_layout.addLayout(bottom)
+        layout.addWidget(composer)
         return panel
 
     def choose_files(self) -> None:
@@ -1537,21 +1622,23 @@ class ChatPage(QWidget):
         parts: list[str] = []
         for message in self.messages:
             if message["role"] == "user":
-                header = "#### 🧑 Sen"
+                header = "#### SİZ"
             elif message["role"] == "error":
-                header = "#### ⚠️ Hata"
+                header = "#### HATA"
             elif message["role"] == "tool":
-                header = "#### Araç sonucu"
+                header = "#### ARAÇ SONUCU"
             else:
                 header = "#### 🐼 DeepPanda" + (f"  \n<sub>{html.escape(message['meta'])}</sub>" if message.get("meta") else "")
             parts.append(f"{header}\n\n{message['content']}")
         if pending:
-            parts.append(f"#### 🐼 DeepPanda\n\n{self._partial_answer or '_işlem sürüyor…_'}")
+            parts.append(f"#### 🐼 DeepPanda\n\n{self._partial_answer or '_Yanıt hazırlanıyor…_'}")
         if not parts:
-            parts.append("### Birlikte ne yapalım?\n\nDosya veya klasör ekle, ne istediğini yaz. "
-                         "**Ajan** uygun araçları seçer; değişiklik ve dış erişim önce onayına sunulur. "
-                         "**Sor** yalnız ekleri yorumlar, **Planla** eylem yürütmez.\n\n"
-                         "`/help` · Ctrl+O dosya · Ctrl+Shift+O klasör · Ctrl+Enter gönder · Esc durdur")
+            parts.append("### DeepPanda Studio\n\n"
+                         "Kod geliştirme, otonom yazılım üretimi veya sistem analizi için isteğini aşağıya yaz.\n\n"
+                         "- **Ajan:** Gerekli araçları seçer, test eder ve hataları otonom onarır.\n"
+                         "- **Sor:** Yalnızca eklenen dosyaları ve soruyu yanıtlar.\n"
+                         "- **Planla:** Değişiklik yapmadan adım adım yol haritası çıkarır.\n\n"
+                         "<sub>`Ctrl+O` Dosya ekle · `Ctrl+Shift+O` Klasör ekle · `Ctrl+Enter` Gönder · `Esc` Durdur</sub>")
         self.transcript.setMarkdown("\n\n---\n\n".join(parts))
         bar = self.transcript.verticalScrollBar()
         bar.setValue(bar.maximum() if pending else bar.value())

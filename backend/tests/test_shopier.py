@@ -96,6 +96,54 @@ class ShopierPluginTests(unittest.TestCase):
         with self.assertRaises(ShopierWebhookError):
             self.execute(plugin.invoke("receive_webhook", {**payload, "signature": "invalid"}))
 
+    def test_issue_license_and_auto_webhook_fulfillment(self) -> None:
+        plugin = ShopierPlugin(self.store, self.database)
+        self.execute(plugin.invoke("save_connection", {
+            "approved": True,
+            "access_token": "pat_secret",
+            "webhook_token": "webhook_secret",
+        }))
+        machine_id = "C" * 64
+        # 1. Manual issue_license action
+        lic_result = self.execute(plugin.invoke("issue_license", {
+            "approved": True,
+            "order_id": "shopier-order-100",
+            "installation_id": machine_id,
+            "customer": "Musteri",
+            "plan": "annual",
+        }))
+        self.assertEqual(lic_result["status"], "issued")
+        self.assertTrue(lic_result["license_key"].startswith("VANA1."))
+
+        # Re-issuing the same order returns already_issued with identical key
+        repeat = self.execute(plugin.invoke("issue_license", {
+            "approved": True,
+            "order_id": "shopier-order-100",
+            "installation_id": machine_id,
+        }))
+        self.assertEqual(repeat["status"], "already_issued")
+        self.assertEqual(repeat["license_key"], lic_result["license_key"])
+
+        # 2. Webhook with auto-fulfillment
+        raw = json.dumps({
+            "id": "order-200",
+            "installation_id": machine_id,
+            "buyer_name": "Otomatik Musteri",
+            "plan": "quarterly",
+        }).encode()
+        signature = base64.b64encode(
+            hmac.new(b"webhook_secret", raw, hashlib.sha256).digest()
+        ).decode()
+        webhook_res = self.execute(plugin.invoke("receive_webhook", {
+            "raw_base64": base64.b64encode(raw).decode(),
+            "signature": signature,
+            "event_type": "order.paid",
+            "event_id": "event-order-200",
+        }))
+        self.assertEqual(webhook_res["status"], "accepted")
+        self.assertIn("issued_license", webhook_res)
+        self.assertEqual(webhook_res["issued_license"]["plan"], "quarterly")
+
 
 if __name__ == "__main__":
     unittest.main()

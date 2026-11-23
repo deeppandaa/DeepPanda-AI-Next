@@ -80,7 +80,7 @@ READ_ONLY_ACTIONS = {
     ("system", "hardware"), ("system", "model_assets"), ("system", "readiness"),
     ("prompt_library", "local_search"), ("media", "status"), ("reports", "status"),
     ("evaluation", "suites"), ("database", "overview"), ("database", "check"),
-    ("multi_agent", "roles"), ("tasks", "draft"), ("autonomous_runner", "status"),
+    ("multi_agent", "roles"), ("multi_agent", "hybrid_status"), ("tasks", "draft"), ("autonomous_runner", "status"),
     ("sessions", "list"), ("sessions", "messages"), ("sessions", "context"),
     ("memory", "legacy_list"), ("memory", "legacy_get"),
     ("shopify", "status"), ("shopify", "onboarding"), ("shopify", "test_connection"),
@@ -90,10 +90,14 @@ READ_ONLY_ACTIONS = {
     ("shopier", "status"), ("shopier", "onboarding"), ("shopier", "balance"),
     ("shopier", "products"), ("shopier", "orders"), ("shopier", "order"),
     ("shopier", "payouts"), ("shopier", "events"),
+    ("self_evolution", "list_synthesized"),
+    ("venture_factory", "list_ventures"),
+    ("windows_watchdog", "status"), ("windows_watchdog", "incidents"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8
-MAX_VALIDATION_RETRIES = 2
+MAX_VALIDATION_RETRIES = 5
+DEFAULT_REPAIR_ATTEMPTS = 2
 RUNNER_TERMINAL_STATUSES = {"completed", "failed", "cancelled"}
 RUNNER_POLL_SECONDS = 2.0
 RUNNER_TIMEOUT_SECONDS = 1800.0
@@ -632,6 +636,8 @@ class ChatAgent:
         if mcp_sessions is None:
             mcp_sessions = {}
         step_limit = MAX_AGENT_STEPS
+        max_repairs = max(1, min(10, int(getattr(self.settings, "max_repair_attempts", DEFAULT_REPAIR_ATTEMPTS))))
+        program_step_limit = MAX_PROGRAM_STEPS + max(0, max_repairs - DEFAULT_REPAIR_ATTEMPTS) * 2
         repairs = 0
         validation_retries = 0
         validation_feedback: str | None = None
@@ -675,7 +681,7 @@ class ChatAgent:
         if deliver_after_tests and next_program_action == "windows_host.project_test":
             next_program_action = "windows_host.project_environment"
         environment_prepared = False
-        for step in range(MAX_PROGRAM_STEPS):
+        for step in range(program_step_limit):
             if step >= step_limit:
                 break
             check_cancelled(self.cancelled)
@@ -781,8 +787,8 @@ class ChatAgent:
                         "application dependencies. Installation requires separate user approval."
                     )
                 if failed_project is not None and next_program_action == "windows_host.project_update":
-                    if repairs >= 2:
-                        self.progress("İki düzeltme sınırına ulaşıldı; başka model/yazma çağrısı yapılmadı.",
+                    if repairs >= max_repairs:
+                        self.progress(f"{max_repairs} düzeltme sınırına ulaşıldı; başka model/yazma çağrısı yapılmadı.",
                                       status="warning")
                         break
                     step_message = (
@@ -879,7 +885,7 @@ class ChatAgent:
                 if validation_feedback is not None:
                     step_message += "\n" + validation_feedback
                 attempt_model = planner_model
-                if validation_retries == MAX_VALIDATION_RETRIES and planner_model is not None:
+                if validation_retries >= 2 and planner_model is not None:
                     attempt_model = consult_model(planner_model) or planner_model
                 proposed = await self._blocking(self.api.plan_tool, step_message, definitions, state, attempt_model)
                 validation_feedback = None
@@ -917,9 +923,9 @@ class ChatAgent:
                 self.progress("Aynı çağrı tekrarlanmadı; eldeki sonuçlar özetlenecek.", status="warning")
                 break
             if actual_name == "windows_host.project_update" and failed_project is not None and (
-                arguments.get("project") != failed_project or repairs >= 2
+                arguments.get("project") != failed_project or repairs >= max_repairs
             ):
-                self.progress("İki düzeltme sınırına ulaşıldı veya proje hedefi değişti.", status="warning")
+                self.progress(f"{max_repairs} düzeltme sınırına ulaşıldı veya proje hedefi değişti.", status="warning")
                 break
             if actual_name == "windows_host.project_update" and failed_project is not None:
                 try:
@@ -962,7 +968,7 @@ class ChatAgent:
             except (ApiError, IntegrationUnavailableError, ValueError, OSError) as exc:
                 if kind == "api" and isinstance(exc, ApiError) and exc.status == 422 and validation_retries < MAX_VALIDATION_RETRIES:
                     validation_retries += 1
-                    step_limit = min(MAX_PROGRAM_STEPS, step_limit + 1)
+                    step_limit = min(program_step_limit, step_limit + 1)
                     validation_feedback = (
                         f"Önceki çağrı ({actual_name}) şema doğrulamasından geçmedi: {str(exc.detail)[:2000]}\n"
                         "Hatayı düzeltmek için yalnızca şemada tanımlı alanları ve doğru tipteki değerleri kullanarak "
@@ -988,7 +994,7 @@ class ChatAgent:
                 break
             if project_action:
                 program_project = arguments["project"]
-                step_limit = MAX_PROGRAM_STEPS
+                step_limit = program_step_limit
                 if actual_name == "windows_host.project_create":
                     next_program_action = "windows_host.project_environment"
                 elif actual_name in {"windows_host.project_environment", "windows_host.project_update"}:

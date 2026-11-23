@@ -41,10 +41,15 @@ class LicensingPlugin:
         actions=("status", "activate", "deactivate"),
     )
 
-    PUBLIC_KEY_B64: ClassVar[str] = "ME0q7xA4vxeUvLcZ3m/gakNnXRMLyXWDHsQdLce0YnM="
+    PUBLIC_KEY_B64: ClassVar[str] = "QxmwT3iyKal0VRlYPil0yVrizvSwm6EWVVd3YcOgSec="
     PREFIX: ClassVar[str] = "VANA1"
     TRIAL_SECONDS: ClassVar[int] = 30 * 24 * 60 * 60
-    PLAN_DURATIONS: ClassVar[dict[str, int]] = {"quarterly": 90 * 24 * 60 * 60, "annual": 365 * 24 * 60 * 60}
+    PLAN_DURATIONS: ClassVar[dict[str, int]] = {
+        "monthly": 30 * 24 * 60 * 60,
+        "quarterly": 90 * 24 * 60 * 60,
+        "annual": 365 * 24 * 60 * 60,
+        "lifetime": 100 * 365 * 24 * 60 * 60,
+    }
     max_key_chars: ClassVar[int] = 8_000
 
     def __init__(
@@ -99,8 +104,11 @@ class LicensingPlugin:
             payload = json.loads(payload_bytes.decode("utf-8"))
         except (ValueError, UnicodeError, binascii.Error, InvalidSignature):
             return {"status": "invalid", "active": False, "message": "Lisans anahtarı veya imzası geçersiz."}
+        if not isinstance(payload, dict):
+            return {"status": "invalid", "active": False, "message": "Lisans verisi geçersiz."}
+        raw_version = payload.get("version", 0)
         try:
-            version = int(payload.get("version", 0)) if isinstance(payload, dict) else 0
+            version = 0 if isinstance(raw_version, bool) else int(raw_version)
         except (TypeError, ValueError):
             version = 0
         if version != 1:
@@ -113,13 +121,20 @@ class LicensingPlugin:
         expires_at = payload.get("expires_at")
         issued_at = payload.get("issued_at")
         try:
+            exp_f = float(expires_at)  # type: ignore[arg-type]
+            iss_f = float(issued_at)  # type: ignore[arg-type]
             valid_expiry = (
                 expires_at is not None
                 and issued_at is not None
-                and float(expires_at) > float(issued_at)
-                and float(expires_at) <= float(issued_at) + self.PLAN_DURATIONS[plan] + 60
+                and not isinstance(expires_at, bool)
+                and not isinstance(issued_at, bool)
+                and math.isfinite(exp_f)
+                and math.isfinite(iss_f)
+                and iss_f >= 0
+                and exp_f > iss_f
+                and exp_f <= iss_f + self.PLAN_DURATIONS[plan] + 60
             )
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             valid_expiry = False
         if not valid_expiry:
             return {"status": "invalid", "active": False, "message": "Lisans bitiş tarihi planla uyuşmuyor."}

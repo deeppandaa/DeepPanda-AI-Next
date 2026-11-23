@@ -26,10 +26,12 @@ class PluginGatewayTests(unittest.TestCase):
             "analysis", "assets", "autonomous_runner", "binary_analysis", "browser", "byox", "chat_attachments", "cloud_providers", "codegraph",
             "database", "diagnostics", "documents", "evaluation", "freellmapi", "graphify", "instagram",
             "intent_router", "jobs", "knowledge", "legacy_history", "licensing", "mcp", "media", "memory",
-            "multi_agent", "ocr", "ollama", "openjarvis", "prompt_library", "reports", "repo_watch", "research", "sessions",
+            "multi_agent", "ocr", "ollama", "openjarvis", "prompt_library", "reports", "repo_watch", "research",
+            "self_evolution", "sessions",
             "shopier",
             "shopify",
-            "skills", "speech", "system", "task_assistant", "tasks", "windows_host", "workflows", "workspace",
+            "skills", "speech", "system", "task_assistant", "tasks", "venture_factory",
+            "windows_host", "windows_watchdog", "workflows", "workspace",
         })
         self.assertTrue(all(actions for actions in plugin_actions.values()))
         self.assertTrue(all(len(actions) == len(set(actions)) for actions in plugin_actions.values()))

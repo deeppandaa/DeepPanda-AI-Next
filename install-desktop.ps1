@@ -50,11 +50,12 @@ if ($LASTEXITCODE -ne 0) { throw "Python ortami hazirlanamadi (cikis kodu $LASTE
 
 $python = Join-Path $root '.venv\Scripts\python.exe'
 $requirements = Join-Path $root 'desktop\requirements.txt'
-$probe = "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(name) for name in ('PySide6','httpx','mcp','jsonschema')) else 1)"
+$backendRequirements = Join-Path $root 'backend\requirements.txt'
+$probe = "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(name) for name in ('PySide6','httpx','mcp','jsonschema','fastapi','uvicorn','cryptography')) else 1)"
 & $python -c $probe
 if ($LASTEXITCODE -ne 0) {
-    Write-Host 'Qt ve masaustu bagimliliklari proje .venv ortaminda kuruluyor...'
-    & $python -m pip install --disable-pip-version-check --no-input -r $requirements
+    Write-Host 'Qt ve Standalone API bagimliliklari proje .venv ortaminda kuruluyor...'
+    & $python -m pip install --disable-pip-version-check --no-input -r $requirements -r $backendRequirements
     if ($LASTEXITCODE -ne 0) { throw "Masaustu bagimliliklari kurulurken pip $LASTEXITCODE koduyla sonlandi." }
 }
 

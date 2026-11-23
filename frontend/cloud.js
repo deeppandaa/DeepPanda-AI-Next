@@ -5,6 +5,18 @@
     ['review', 'Revizyon / inceleme'],
     ['debug', 'Hata bul'],
   ];
+  const RECOMMENDED_MODELS = {
+    anthropic: 'claude-sonnet-4-6',
+    openai: 'gpt-4.1',
+    gemini: 'gemini-2.5-flash',
+    deepseek: 'deepseek-chat',
+    groq: 'llama-3.3-70b-versatile',
+    openrouter: 'openrouter/auto',
+    xai: 'grok-3',
+    mistral: 'mistral-small-latest',
+    kimi: 'kimi-k2-turbo-preview',
+    nvidia: 'meta/llama-3.1-8b-instruct',
+  };
   let providers = [];
 
   async function postAction(action, payload) {
@@ -36,7 +48,7 @@
   function modelOptions() {
     return providers.map((provider) => ({
       value: `cloud:${provider.id}`,
-      label: `☁ ${provider.name} · ${provider.configured ? 'oturum açık' : 'oturum yok'}${provider.free_tier ? ' · ücretsiz katman' : ''}`,
+      label: `☁ ${provider.name} (${provider.model || RECOMMENDED_MODELS[provider.id] || 'varsayılan'}) · ${provider.configured ? 'oturum açık' : 'oturum yok'}${provider.free_tier ? ' · ücretsiz katman' : ''}`,
     }));
   }
 
@@ -53,23 +65,29 @@
     card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  function keyForm(auth, onSaved) {
+  function keyForm(auth, onSaved, initialModel) {
     const form = element('form', 'cloud-key-form');
     const input = element('input');
     input.type = 'password';
     input.autocomplete = 'off';
     input.placeholder = `${auth.provider_name} API anahtarını yapıştırın`;
     input.required = true;
+    const modelInput = element('input');
+    modelInput.type = 'text';
+    modelInput.placeholder = 'Varsayılan model ID (opsiyonel)';
+    modelInput.value = initialModel || RECOMMENDED_MODELS[auth.provider] || '';
     const save = element('button', 'session-action', 'Kaydet ve devam et');
     save.type = 'submit';
     const status = element('p', 'memory-status');
-    form.append(input, save, status);
+    form.append(input, modelInput, save, status);
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       save.disabled = true;
-      status.textContent = 'Anahtar yerel olarak kaydediliyor...';
+      status.textContent = 'Anahtar ve model yerel olarak kaydediliyor...';
       try {
-        await postAction('save_key', { provider: auth.provider, api_key: input.value.trim() });
+        const payload = { provider: auth.provider, api_key: input.value.trim() };
+        if (modelInput.value.trim()) payload.model = modelInput.value.trim();
+        await postAction('save_key', payload);
         input.value = '';
         status.textContent = 'Oturum kaydedildi.';
         await loadCatalog();
@@ -97,13 +115,13 @@
     yes.addEventListener('click', () => {
       actions.remove();
       const guide = element('p', 'memory-status');
-      guide.append(`1) ${auth.provider_name} sayfasında oturum açın veya kayıt olun. 2) API anahtarı oluşturun. 3) Anahtarı aşağıya yapıştırın. `);
+      guide.append(`1) ${auth.provider_name} sayfasında oturum açın. 2) API anahtarı oluşturun. 3) Anahtar ve modeli aşağıya girin. `);
       const link = element('a', '', 'API anahtarı sayfasını aç');
       link.href = auth.key_url;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       guide.append(link);
-      card.append(guide, keyForm(auth, retry));
+      card.append(guide, keyForm(auth, retry, RECOMMENDED_MODELS[auth.provider]));
       window.open(auth.key_url, '_blank', 'noopener,noreferrer');
     });
     no.addEventListener('click', () => {
@@ -151,7 +169,7 @@
 
   function consultForm(question, previousAnswer, suggested) {
     const form = element('form', 'cloud-consult-form');
-    form.append(element('strong', '', 'Başka yapay zekâya sor'));
+    form.append(element('strong', '', 'Başka yapay zekâya sor (Claude · GPT · Gemini)'));
     const list = element('div', 'cloud-provider-list');
     for (const provider of providers) {
       const label = element('label', 'cloud-provider-option');
@@ -210,21 +228,38 @@
       row.append(element('span', '', `${provider.name}${provider.free_tier ? ' · ücretsiz katman' : ''}`));
       row.append(element('span', 'memory-status', provider.configured
         ? `oturum açık (${provider.key_source === 'env' ? 'ortam değişkeni' : 'yerel'}) · ${provider.model}`
-        : 'oturum yok'));
-      if (provider.configured && provider.key_source === 'ui') {
-        const remove = element('button', 'session-action danger', 'Oturumu kapat');
-        remove.type = 'button';
-        remove.addEventListener('click', async () => {
-          if (!window.confirm(`${provider.name} anahtarı silinsin mi?`)) return;
-          await postAction('remove_key', { provider: provider.id });
-          await loadCatalog();
+        : `oturum yok · önerilen: ${provider.model || RECOMMENDED_MODELS[provider.id] || '-'}`));
+      if (provider.configured) {
+        const modelsBtn = element('button', 'session-action', 'Modelleri gör');
+        modelsBtn.type = 'button';
+        modelsBtn.addEventListener('click', async () => {
+          modelsBtn.disabled = true;
+          try {
+            const res = await postAction('models', { provider: provider.id });
+            const names = Array.isArray(res.models) ? res.models.slice(0, 12).join(', ') : 'liste yok';
+            row.append(element('p', 'memory-status', `${provider.name} modelleri (${(res.models || []).length}): ${names}`));
+          } catch (error) {
+            row.append(element('p', 'memory-status', error.message));
+          } finally {
+            modelsBtn.disabled = false;
+          }
         });
-        row.append(remove);
-      } else if (!provider.configured) {
+        row.append(modelsBtn);
+        if (provider.key_source === 'ui') {
+          const remove = element('button', 'session-action danger', 'Oturumu kapat');
+          remove.type = 'button';
+          remove.addEventListener('click', async () => {
+            if (!window.confirm(`${provider.name} anahtarı silinsin mi?`)) return;
+            await postAction('remove_key', { provider: provider.id });
+            await loadCatalog();
+          });
+          row.append(remove);
+        }
+      } else {
         const login = element('button', 'session-action', 'Oturum aç');
         login.type = 'button';
         login.addEventListener('click', () => {
-          row.append(keyForm({ provider: provider.id, provider_name: provider.name }, null));
+          row.append(keyForm({ provider: provider.id, provider_name: provider.name }, null, provider.model));
           login.remove();
           window.open(provider.key_url, '_blank', 'noopener,noreferrer');
         });

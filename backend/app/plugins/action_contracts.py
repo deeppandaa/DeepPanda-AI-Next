@@ -67,6 +67,13 @@ class MultiAgentRunPayload(_StrictPayload):
     model: StrictStr | None = Field(default=None, max_length=200)
 
 
+class MultiAgentHybridRunPayload(_StrictPayload):
+    approved: StrictBool = False
+    request: StrictStr = Field(min_length=1, max_length=12_000)
+    providers: list[StrictStr] | None = Field(default=None, max_length=8)
+    save_project: StrictStr | None = Field(default=None, max_length=64)
+
+
 class TaskProposeChangePayload(_StrictPayload):
     approved: StrictBool = False
     task_id: StrictStr = Field(min_length=1, max_length=200)
@@ -188,6 +195,14 @@ class ShopierOrderPayload(_StrictPayload):
     order_id: StrictStr = Field(min_length=1, max_length=200)
 
 
+class ShopierIssueLicensePayload(_StrictPayload):
+    approved: StrictBool = False
+    order_id: StrictStr = Field(min_length=1, max_length=200)
+    installation_id: StrictStr = Field(min_length=16, max_length=120)
+    customer: StrictStr = Field(default="", max_length=200)
+    plan: StrictStr = Field(default="annual", max_length=40)
+
+
 class ShopierEventsPayload(_StrictPayload):
     limit: StrictInt = Field(default=50, ge=1, le=250)
 
@@ -206,6 +221,7 @@ ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("tasks", "create"): TaskCreatePayload,
     ("tasks", "approve"): TaskApprovePayload,
     ("multi_agent", "run"): MultiAgentRunPayload,
+    ("multi_agent", "hybrid_run"): MultiAgentHybridRunPayload,
     ("task_assistant", "propose_change"): TaskProposeChangePayload,
     ("ollama", "pull"): OllamaPullPayload,
     ("ollama", "embed"): OllamaEmbedPayload,
@@ -232,6 +248,7 @@ ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("shopier", "payouts"): ShopierListPayload,
     ("shopier", "order"): ShopierOrderPayload,
     ("shopier", "complete_order"): ShopierOrderPayload,
+    ("shopier", "issue_license"): ShopierIssueLicensePayload,
     ("shopier", "events"): ShopierEventsPayload,
     ("shopier", "receive_webhook"): ShopierWebhookPayload,
 }

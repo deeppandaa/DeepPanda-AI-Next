@@ -579,6 +579,602 @@
     ]
   },
   {
+    "id": "shopier",
+    "label": "Shopier",
+    "forms": [
+      {
+        "title": "Shopier kurulum rehberi",
+        "plugin": "shopier",
+        "action": "onboarding",
+        "fields": []
+      },
+      {
+        "title": "Bağlantı durumu",
+        "plugin": "shopier",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Bağlantı kur",
+        "plugin": "shopier",
+        "action": "save_connection",
+        "approval": "Shopier token bu sunucuda 0600 izinli dosyaya kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "access_token",
+            "label": "Personal Access Token / OAuth token",
+            "type": "password",
+            "required": true,
+            "maxLength": 512
+          },
+          {
+            "name": "webhook_token",
+            "label": "Webhook token (opsiyonel)",
+            "type": "password",
+            "maxLength": 512
+          }
+        ]
+      },
+      {
+        "title": "Bakiye",
+        "plugin": "shopier",
+        "action": "balance",
+        "fields": []
+      },
+      {
+        "title": "Ürünler",
+        "plugin": "shopier",
+        "action": "products",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": 25,
+            "min": 1,
+            "max": 100
+          },
+          {
+            "name": "page",
+            "label": "Sayfa",
+            "type": "number",
+            "value": 1,
+            "min": 1
+          },
+          {
+            "name": "stockStatus",
+            "label": "Stok",
+            "type": "select",
+            "options": [
+              "",
+              "inStock",
+              "outOfStock"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Siparişler",
+        "plugin": "shopier",
+        "action": "orders",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": 25,
+            "min": 1,
+            "max": 100
+          },
+          {
+            "name": "page",
+            "label": "Sayfa",
+            "type": "number",
+            "value": 1,
+            "min": 1
+          },
+          {
+            "name": "fulfillmentStatus",
+            "label": "Durum",
+            "type": "select",
+            "options": [
+              "",
+              "unfulfilled",
+              "fulfilled"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Tek sipariş detayı",
+        "plugin": "shopier",
+        "action": "order",
+        "fields": [
+          {
+            "name": "order_id",
+            "label": "Sipariş ID",
+            "required": true,
+            "maxLength": 200
+          }
+        ]
+      },
+      {
+        "title": "Siparişi tamamla (fulfilled)",
+        "plugin": "shopier",
+        "action": "complete_order",
+        "approval": "Seçili Shopier siparişi tamamlandı olarak işaretlensin mi?",
+        "fields": [
+          {
+            "name": "order_id",
+            "label": "Sipariş ID",
+            "required": true,
+            "maxLength": 200
+          }
+        ]
+      },
+      {
+        "title": "Ödemeler / payout",
+        "plugin": "shopier",
+        "action": "payouts",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": 25,
+            "min": 1,
+            "max": 100
+          },
+          {
+            "name": "page",
+            "label": "Sayfa",
+            "type": "number",
+            "value": 1,
+            "min": 1
+          }
+        ]
+      },
+      {
+        "title": "Webhook olayları",
+        "plugin": "shopier",
+        "action": "events",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": 50,
+            "min": 1,
+            "max": 250
+          }
+        ]
+      },
+      {
+        "title": "Sipariş için lisans üret",
+        "plugin": "shopier",
+        "action": "issue_license",
+        "approval": "Bu Shopier siparişi için VANA1 lisans anahtarı üretilsin mi?",
+        "fields": [
+          {
+            "name": "order_id",
+            "label": "Sipariş ID",
+            "required": true,
+            "maxLength": 200
+          },
+          {
+            "name": "installation_id",
+            "label": "Kurulum Kimliği (64 HEX / tireli)",
+            "required": true,
+            "maxLength": 120
+          },
+          {
+            "name": "customer",
+            "label": "Müşteri adı / e-posta",
+            "maxLength": 200
+          },
+          {
+            "name": "plan",
+            "label": "Plan",
+            "type": "select",
+            "options": [
+              "annual",
+              "lifetime",
+              "quarterly",
+              "monthly"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Bağlantıyı kaldır",
+        "plugin": "shopier",
+        "action": "remove_connection",
+        "approval": "Shopier token bu cihazdan kaldırılacak. Devam edilsin mi?",
+        "fields": []
+      }
+    ]
+  },
+  {
+    "id": "shopify",
+    "label": "Shopify Dropshipping",
+    "forms": [
+      {
+        "title": "Kurulum rehberi ve canlı sayfalar",
+        "plugin": "shopify",
+        "action": "onboarding",
+        "fields": []
+      },
+      {
+        "title": "Bağlantı durumu",
+        "plugin": "shopify",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Mağaza bağlantısını kaydet",
+        "plugin": "shopify",
+        "action": "save_connection",
+        "approval": "Shopify bağlantı bilgileri yalnız bu sunucuda saklanacaktır. Kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "shop_domain",
+            "label": "Mağaza alanı",
+            "required": true,
+            "maxLength": 253,
+            "placeholder": "magazaadi.myshopify.com"
+          },
+          {
+            "name": "access_token",
+            "label": "Admin API access token",
+            "type": "password",
+            "required": true,
+            "maxLength": 512
+          },
+          {
+            "name": "webhook_secret",
+            "label": "Webhook API secret",
+            "type": "password",
+            "maxLength": 512
+          },
+          {
+            "name": "api_version",
+            "label": "API sürümü",
+            "value": "2026-10",
+            "maxLength": 16
+          },
+          {
+            "name": "webhook_base_url",
+            "label": "Public HTTPS callback ana adresi",
+            "type": "url",
+            "maxLength": 2048,
+            "placeholder": "https://deep-panda.example.com"
+          }
+        ]
+      },
+      {
+        "title": "Bağlantıyı sınırla",
+        "plugin": "shopify",
+        "action": "test_connection",
+        "fields": []
+      },
+      {
+        "title": "Ürünleri listele",
+        "plugin": "shopify",
+        "action": "list_products",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": 50,
+            "min": 1,
+            "max": 250
+          },
+          {
+            "name": "status",
+            "label": "Durum",
+            "type": "select",
+            "options": [
+              "active",
+              "draft",
+              "archived"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Ürün önizlemesi",
+        "plugin": "shopify",
+        "action": "preview_product",
+        "fields": [
+          {
+            "name": "product",
+            "label": "Shopify ürün JSON",
+            "type": "json",
+            "required": true
+          }
+        ]
+      },
+      {
+        "title": "Ürün oluştur",
+        "plugin": "shopify",
+        "action": "create_product",
+        "approval": "Önizlenen ürün Shopify mağazasında oluşturulsun mu?",
+        "fields": [
+          {
+            "name": "product",
+            "label": "Shopify ürün JSON",
+            "type": "json",
+            "required": true
+          },
+          {
+            "name": "idempotency_key",
+            "label": "Tekrarsız işlem anahtarı",
+            "maxLength": 255
+          }
+        ]
+      },
+      {
+        "title": "Ürün güncelle",
+        "plugin": "shopify",
+        "action": "update_product",
+        "approval": "Seçili Shopify ürünü güncellensin mi?",
+        "fields": [
+          {
+            "name": "product_id",
+            "label": "Ürün ID",
+            "type": "number",
+            "required": true,
+            "min": 1
+          },
+          {
+            "name": "product",
+            "label": "Shopify ürün JSON",
+            "type": "json",
+            "required": true
+          },
+          {
+            "name": "idempotency_key",
+            "label": "Tekrarsız işlem anahtarı",
+            "maxLength": 255
+          }
+        ]
+      },
+      {
+        "title": "Stok senkronizasyonu",
+        "plugin": "shopify",
+        "action": "sync_inventory",
+        "approval": "Shopify stok seviyesi bu miktara ayarlansın mı?",
+        "fields": [
+          {
+            "name": "inventory_item_id",
+            "label": "Inventory item ID",
+            "type": "number",
+            "required": true,
+            "min": 1
+          },
+          {
+            "name": "location_id",
+            "label": "Location ID",
+            "type": "number",
+            "required": true,
+            "min": 1
+          },
+          {
+            "name": "available",
+            "label": "Mevcut stok",
+            "type": "number",
+            "required": true,
+            "min": 0,
+            "max": 1000000
+          },
+          {
+            "name": "idempotency_key",
+            "label": "Tekrarsız işlem anahtarı",
+            "maxLength": 255
+          }
+        ]
+      },
+      {
+        "title": "Siparişleri izle",
+        "plugin": "shopify",
+        "action": "list_orders",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": 50,
+            "min": 1,
+            "max": 250
+          },
+          {
+            "name": "financial_status",
+            "label": "Ödeme durumu",
+            "type": "select",
+            "options": [
+              "paid",
+              "pending",
+              "authorized",
+              "partially_paid",
+              "refunded",
+              "voided"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Webhook kayıt",
+        "plugin": "shopify",
+        "action": "register_webhooks",
+        "approval": "Desteklenen Shopify webhookları mağazaya kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "topics",
+            "label": "Konu başlıkları",
+            "type": "lines",
+            "maxLines": 50
+          }
+        ]
+      },
+      {
+        "title": "Canlı Shopify olayları",
+        "plugin": "shopify",
+        "action": "events",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": 50,
+            "min": 1,
+            "max": 250
+          },
+          {
+            "name": "topic",
+            "label": "Konu filtresi"
+          }
+        ]
+      },
+      {
+        "title": "Bağlantıyı kaldır",
+        "plugin": "shopify",
+        "action": "remove_connection",
+        "approval": "Bu cihazdaki Shopify bağlantısı ve gizli anahtar kaldırılacak. Devam edilsin mi?",
+        "fields": []
+      },
+      {
+        "title": "Tedarikçi bağlantısını kaydet",
+        "plugin": "shopify",
+        "action": "save_supplier",
+        "approval": "Tedarikçi webhook ve HMAC sırrı kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Tedarikçi adı",
+            "required": true,
+            "maxLength": 120
+          },
+          {
+            "name": "webhook_url",
+            "label": "Sipariş webhook URL",
+            "type": "url",
+            "required": true
+          },
+          {
+            "name": "secret",
+            "label": "HMAC secret",
+            "type": "password",
+            "maxLength": 512
+          }
+        ]
+      },
+      {
+        "title": "Tedarikçi feed önizle",
+        "plugin": "shopify",
+        "action": "preview_supplier_feed",
+        "fields": [
+          {
+            "name": "rows",
+            "label": "Ürünler JSON dizisi",
+            "type": "json"
+          },
+          {
+            "name": "feed_url",
+            "label": "Public CSV/JSON feed URL",
+            "type": "url"
+          },
+          {
+            "name": "margin_percent",
+            "label": "Marj yüzdesi",
+            "type": "number",
+            "value": 40,
+            "min": 0,
+            "max": 1000
+          },
+          {
+            "name": "publish",
+            "label": "Senkronizasyonda yayınla",
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "title": "Feed'i Shopify'a eşle ve senkronla",
+        "plugin": "shopify",
+        "action": "sync_supplier_feed",
+        "approval": "Önizlenen tedarikçi ürünleri Shopify'da oluşturulsun veya güncellensin mi?",
+        "fields": [
+          {
+            "name": "rows",
+            "label": "Ürünler JSON dizisi",
+            "type": "json"
+          },
+          {
+            "name": "feed_url",
+            "label": "Public CSV/JSON feed URL",
+            "type": "url"
+          },
+          {
+            "name": "margin_percent",
+            "label": "Marj yüzdesi",
+            "type": "number",
+            "value": 40,
+            "min": 0,
+            "max": 1000
+          },
+          {
+            "name": "publish",
+            "label": "Senkronizasyonda yayınla",
+            "type": "checkbox"
+          },
+          {
+            "name": "idempotency_prefix",
+            "label": "Tekrarsız batch kimliği",
+            "maxLength": 200
+          }
+        ]
+      },
+      {
+        "title": "Ödenmiş siparişleri tedarikçiye hazırla",
+        "plugin": "shopify",
+        "action": "supplier_order_preview",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sipariş sınırı",
+            "type": "number",
+            "value": 20,
+            "min": 1,
+            "max": 100
+          }
+        ]
+      },
+      {
+        "title": "Siparişleri tedarikçiye gönder",
+        "plugin": "shopify",
+        "action": "dispatch_supplier_orders",
+        "approval": "Ödenmiş siparişlerin SKU ve miktarları tedarikçiye gönderilecek; müşteri adresi gönderilmez.",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sipariş sınırı",
+            "type": "number",
+            "value": 20,
+            "min": 1,
+            "max": 100
+          }
+        ]
+      },
+      {
+        "title": "Dropshipping otomasyon raporu",
+        "plugin": "shopify",
+        "action": "automation_report",
+        "fields": []
+      }
+    ]
+  },
+  {
     "id": "instagram",
     "label": "Instagram",
     "forms": [
@@ -649,6 +1245,377 @@
             "type": "textarea",
             "required": true,
             "maxLength": 2000
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "multi_agent",
+    "label": "Ortak Hibrit Konsey",
+    "forms": [
+      {
+        "title": "Ortak hibrit konsey durumu (Claude+GPT+Gemini+Yerel)",
+        "plugin": "multi_agent",
+        "action": "hybrid_status",
+        "fields": []
+      },
+      {
+        "title": "Ortak hibrit geliştirme çalıştır",
+        "plugin": "multi_agent",
+        "action": "hybrid_run",
+        "approval": "İstek Claude, GPT, Gemini ve yerel modellerden oluşan Ortak Hibrit Konsey üzerinde çalıştırılsın mı?",
+        "fields": [
+          {
+            "name": "request",
+            "label": "Mühendislik / yazılım isteği",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 12000
+          },
+          {
+            "name": "providers",
+            "label": "Sağlayıcı filtresi (satır başına; boş = aktif tümü)",
+            "type": "lines",
+            "maxLines": 8,
+            "placeholder": "anthropic\nopenai\ngemini\nollama"
+          },
+          {
+            "name": "save_project",
+            "label": "Projeyi kaydet ve test et (opsiyonel ad, örn: hybrid_app)",
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Yerel çoklu ajan rolleri",
+        "plugin": "multi_agent",
+        "action": "roles",
+        "fields": []
+      },
+      {
+        "title": "Yerel çoklu ajan akışı",
+        "plugin": "multi_agent",
+        "action": "run",
+        "approval": "İstek Qwen/Ollama üzerinde beş yerel ajan aşamasından geçirilsin mi?",
+        "fields": [
+          {
+            "name": "request",
+            "label": "İstek",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 6000
+          },
+          {
+            "name": "model",
+            "label": "Yerel model (boş = otomatik)"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "self_evolution",
+    "label": "Canlı Sentezleyici",
+    "forms": [
+      {
+        "title": "Yeni eklenti sentezle (Hot-Reload)",
+        "plugin": "self_evolution",
+        "action": "synthesize",
+        "approval": "Yeni Python eklentisi çalışma anında sisteme monte edilsin mi?",
+        "fields": [
+          {
+            "name": "plugin_id",
+            "label": "Eklenti kimliği (örn: my_tool)",
+            "required": true,
+            "maxLength": 64
+          },
+          {
+            "name": "display_name",
+            "label": "Görünen ad",
+            "maxLength": 100
+          },
+          {
+            "name": "description",
+            "label": "Açıklama",
+            "maxLength": 200
+          },
+          {
+            "name": "code",
+            "label": "Python kodu",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 100000
+          }
+        ]
+      },
+      {
+        "title": "Sentezlenmiş eklentileri listele",
+        "plugin": "self_evolution",
+        "action": "list_synthesized",
+        "fields": []
+      },
+      {
+        "title": "Sentezlenmiş eklentileri yeniden yükle",
+        "plugin": "self_evolution",
+        "action": "load_all",
+        "fields": []
+      },
+      {
+        "title": "Sentezlenmiş eklentiyi kaldır",
+        "plugin": "self_evolution",
+        "action": "remove_synthesized",
+        "approval": "Dinamik eklenti sistemden kaldırılsın mı?",
+        "fields": [
+          {
+            "name": "plugin_id",
+            "label": "Eklenti kimliği",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "venture_factory",
+    "label": "Yazılım Fabrikası",
+    "forms": [
+      {
+        "title": "Yeni mikro-girişim oluştur",
+        "plugin": "venture_factory",
+        "action": "create_venture",
+        "approval": "Yeni yazılım girişimi dosyaları oluşturulsun mu?",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Girişim kısa adı (örn: pdf_pro)",
+            "required": true,
+            "maxLength": 64
+          },
+          {
+            "name": "title",
+            "label": "Ürün başlığı",
+            "maxLength": 100
+          },
+          {
+            "name": "description",
+            "label": "Ürün açıklaması",
+            "maxLength": 500
+          },
+          {
+            "name": "price_try",
+            "label": "Fiyat (TRY)",
+            "type": "number",
+            "value": "299",
+            "min": 1,
+            "max": 100000
+          },
+          {
+            "name": "plan",
+            "label": "Lisans planı",
+            "type": "select",
+            "options": [
+              "annual",
+              "lifetime",
+              "quarterly",
+              "monthly"
+            ]
+          },
+          {
+            "name": "use_ai",
+            "label": "Ortak Hibrit AI Konseyi ile uygulama kodu üret",
+            "type": "checkbox"
+          },
+          {
+            "name": "app_code",
+            "label": "Özel Python kodu (opsiyonel)",
+            "type": "textarea",
+            "maxLength": 100000
+          }
+        ]
+      },
+      {
+        "title": "Girişimi paketle (ZIP)",
+        "plugin": "venture_factory",
+        "action": "package_venture",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Girişim kısa adı",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Girişimi mağazada yayınla",
+        "plugin": "venture_factory",
+        "action": "publish_venture",
+        "approval": "Yazılım mağazada satışa çıkarılsın mı?",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Girişim kısa adı",
+            "required": true,
+            "maxLength": 64
+          },
+          {
+            "name": "platform",
+            "label": "Platform",
+            "type": "select",
+            "options": [
+              "shopier",
+              "shopify"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Girişimleri listele",
+        "plugin": "venture_factory",
+        "action": "list_ventures",
+        "fields": []
+      }
+    ]
+  },
+  {
+    "id": "clean_room_clone",
+    "label": "Tersine Mühendislik",
+    "forms": [
+      {
+        "title": "Temiz klonlama spesifikasyonu çıkar",
+        "plugin": "binary_analysis",
+        "action": "reengineer_spec",
+        "approval": "Binary analiziyle temiz oda spesifikasyonu çıkarılsın mı?",
+        "fields": [
+          {
+            "name": "file",
+            "label": "PE / ELF / Mach-O binary dosyası",
+            "type": "file",
+            "required": true,
+            "maxBytes": 10000000
+          }
+        ]
+      },
+      {
+        "title": "Temiz oda yazılım klonu üret",
+        "plugin": "binary_analysis",
+        "action": "clone_software",
+        "approval": "Spesifikasyona göre temiz Python/Qt klon projesi oluşturulsun mu?",
+        "fields": [
+          {
+            "name": "file",
+            "label": "PE / ELF / Mach-O binary dosyası",
+            "type": "file",
+            "required": true,
+            "maxBytes": 10000000
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "windows_watchdog",
+    "label": "Watchdog",
+    "forms": [
+      {
+        "title": "Bağışıklık durumu",
+        "plugin": "windows_watchdog",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Süreci izlemeye al",
+        "plugin": "windows_watchdog",
+        "action": "watch_process",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Süreç / Servis adı",
+            "required": true,
+            "maxLength": 100
+          },
+          {
+            "name": "command",
+            "label": "Yeniden başlatma komutu",
+            "required": true,
+            "maxLength": 500
+          },
+          {
+            "name": "source_root",
+            "label": "Kaynak kod dizini",
+            "maxLength": 500
+          }
+        ]
+      },
+      {
+        "title": "Süreç izlemeyi durdur",
+        "plugin": "windows_watchdog",
+        "action": "unwatch_process",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Süreç / Servis adı",
+            "required": true,
+            "maxLength": 100
+          }
+        ]
+      },
+      {
+        "title": "Çökme olayı kaydet",
+        "plugin": "windows_watchdog",
+        "action": "report_incident",
+        "fields": [
+          {
+            "name": "process_name",
+            "label": "Süreç adı",
+            "required": true,
+            "maxLength": 100
+          },
+          {
+            "name": "exit_code",
+            "label": "Çıkış kodu",
+            "type": "number",
+            "value": "1",
+            "min": -255,
+            "max": 255
+          },
+          {
+            "name": "stderr",
+            "label": "Hata izi (Traceback)",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 3000
+          }
+        ]
+      },
+      {
+        "title": "Çöken süreci onar ve başlat",
+        "plugin": "windows_watchdog",
+        "action": "heal_incident",
+        "approval": "Koddaki hata otomatik yamalanıp süreç yeniden başlatılsın mı?",
+        "fields": [
+          {
+            "name": "incident_id",
+            "label": "Olay kimliği (inc-...)",
+            "required": true,
+            "maxLength": 100
+          }
+        ]
+      },
+      {
+        "title": "Çökme geçmişini listele",
+        "plugin": "windows_watchdog",
+        "action": "incidents",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": "20",
+            "min": 1,
+            "max": 100
           }
         ]
       }

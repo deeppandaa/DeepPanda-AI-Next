@@ -16,12 +16,16 @@ class LLMSettingsError(ValueError):
 class DeepPandaLLMSettings(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    default_provider: Literal["qwen", "gemini"] = "qwen"
-    judge_provider: Literal["gemini"] = "gemini"
+    default_provider: Literal["qwen", "gemini", "anthropic", "openai"] = "qwen"
+    judge_provider: Literal["gemini", "anthropic", "openai", "qwen"] = "gemini"
     judge_enabled: bool = False
     gemini_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
     qwen_api_key: SecretStr | None = None
-    gemini_model: str = Field(default="gemini-3-flash-preview", min_length=1, max_length=200)
+    gemini_model: str = Field(default="gemini-2.5-flash", min_length=1, max_length=200)
+    openai_model: str = Field(default="gpt-4.1", min_length=1, max_length=200)
+    anthropic_model: str = Field(default="claude-sonnet-4-6", min_length=1, max_length=200)
 
     @classmethod
     def from_env(cls) -> DeepPandaLLMSettings:
@@ -40,8 +44,12 @@ class DeepPandaLLMSettings(BaseModel):
                 "judge_provider": os.getenv("JUDGE_PROVIDER", "gemini").strip().casefold(),
                 "judge_enabled": judge_enabled,
                 "gemini_api_key": os.getenv("GEMINI_API_KEY") or None,
+                "openai_api_key": os.getenv("OPENAI_API_KEY") or None,
+                "anthropic_api_key": os.getenv("ANTHROPIC_API_KEY") or None,
                 "qwen_api_key": os.getenv("QWEN_API_KEY") or None,
-                "gemini_model": os.getenv("GEMINI_MODEL", "gemini-3-flash-preview").strip(),
+                "gemini_model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+                "openai_model": os.getenv("OPENAI_MODEL", "gpt-4.1").strip(),
+                "anthropic_model": os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6").strip(),
             })
         except ValidationError as exc:
             raise LLMSettingsError(
@@ -52,4 +60,12 @@ class DeepPandaLLMSettings(BaseModel):
             ) from exc
 
     def judge_configured(self) -> bool:
-        return bool(self.gemini_api_key.get_secret_value()) if self.gemini_api_key else False
+        if self.judge_provider == "qwen":
+            return True
+        key_map = {
+            "gemini": self.gemini_api_key,
+            "openai": self.openai_api_key,
+            "anthropic": self.anthropic_api_key,
+        }
+        secret = key_map.get(self.judge_provider)
+        return bool(secret.get_secret_value()) if secret else False

@@ -55,10 +55,12 @@ class OllamaQwenLLMProvider(BaseLLMProvider):
         })
 
 
-class GeminiLLMProvider(BaseLLMProvider):
+class CloudLLMProvider(BaseLLMProvider):
     provider_id = "gemini"
 
-    def __init__(self, plugin: Any, *, gateway: bool = False) -> None:
+    def __init__(self, plugin: Any, provider_id: str | None = None, *, gateway: bool = False) -> None:
+        if provider_id is not None:
+            self.provider_id = provider_id
         self._plugin = plugin
         self._gateway = gateway
 
@@ -84,7 +86,28 @@ class GeminiLLMProvider(BaseLLMProvider):
         message = result.get("message", {}) if isinstance(result, dict) else {}
         return LLMResponse.model_validate({
             "provider": self.provider_id,
-            "model": str(result.get("model", request.model or "gemini")),
+            "model": str(result.get("model", request.model or self.provider_id)),
             "content": message.get("content"),
             "usage": result.get("usage"),
         })
+
+
+class GeminiLLMProvider(CloudLLMProvider):
+    provider_id = "gemini"
+
+    def __init__(self, plugin: Any, *, gateway: bool = False) -> None:
+        super().__init__(plugin, "gemini", gateway=gateway)
+
+
+class AnthropicClaudeLLMProvider(CloudLLMProvider):
+    provider_id = "anthropic"
+
+    def __init__(self, plugin: Any, *, gateway: bool = False) -> None:
+        super().__init__(plugin, "anthropic", gateway=gateway)
+
+
+class OpenAIGPTLLMProvider(CloudLLMProvider):
+    provider_id = "openai"
+
+    def __init__(self, plugin: Any, *, gateway: bool = False) -> None:
+        super().__init__(plugin, "openai", gateway=gateway)

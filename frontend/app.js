@@ -428,15 +428,26 @@ function updateModelDetails() {
   modelQuantization.textContent = details.quantization_level || '-';
   modelSize.textContent = selectedModel ? formatBytes(selectedModel.size) : '-';
 
-  if (!availableModels.length) {
-    modelStatus.textContent = 'Model indirilmesi gerekiyor';
-  } else if (modelName && modelName.startsWith('cloud:')) {
+  const privacySpan = document.querySelector('.composer-footer > span:first-child');
+  if (modelName && modelName.startsWith('cloud:')) {
     modelStatus.textContent = 'Bulut API · soru seçili sağlayıcıya gönderilir';
+    if (privacySpan) privacySpan.textContent = 'Bulut API · Seçili sağlayıcı üzerinden çalışır';
+  } else if (!availableModels.length) {
+    modelStatus.textContent = 'Yerel model yok (Bulut API seçebilir veya model indirebilirsiniz)';
+    if (privacySpan) privacySpan.textContent = 'Hibrit mod · Bulut veya yerel model seçin';
   } else if (modelName && !selectedModel) {
     modelStatus.textContent = 'Seçili model kurulu değil';
+    if (privacySpan) privacySpan.textContent = 'Yerel model · Veri cihazında kalır';
   } else {
     modelStatus.textContent = `${availableModels.length} model hazır`;
+    if (privacySpan) privacySpan.textContent = 'Yerel model · Veri cihazında kalır';
   }
+}
+
+function localOnlyModelValue() {
+  const raw = modelSelect.value || '';
+  if (!raw || raw.startsWith('cloud:') || raw.startsWith('freellmapi:')) return null;
+  return raw;
 }
 
 async function loadModels() {
@@ -1322,7 +1333,7 @@ function createTaskWorkspaceForm(task, step) {
         path,
         context_paths: contextPaths,
         instruction: instructionInput.value.trim(),
-        model: modelSelect.value || null,
+        model: localOnlyModelValue(),
       });
       invalidatePreview();
       contentInput.value = proposal.content;
@@ -2108,7 +2119,7 @@ async function loadRepoWatch() {
                   approved: true,
                   document_id: file.document_id,
                   question: 'Summarize architecture, entrypoints, dependencies, trust boundaries, and concrete review risks. Cite exact source lines; do not propose exploit steps.',
-                  model: modelSelect.value || null,
+                  model: localOnlyModelValue(),
                 });
                 repoWatchStatus.textContent = report.unverified_findings
                   ? `Analiz tamamlandı · ${report.model} · ${report.unverified_findings} kanıtlanamayan bulgu gösterilmedi.`
@@ -2443,7 +2454,7 @@ researchForm.addEventListener('submit', async (event) => {
     const job = await callResearch('start', {
       question,
       urls,
-      model: modelSelect.value || null,
+      model: localOnlyModelValue(),
       approved: true,
     });
     researchStatus.textContent = `Araştırma işi oluşturuldu · ${job.job_id}`;
@@ -2471,7 +2482,7 @@ githubResearchForm.addEventListener('submit', async (event) => {
     const job = await callResearch('start_github', {
       question,
       repositories,
-      model: modelSelect.value || null,
+      model: localOnlyModelValue(),
       approved: true,
     });
     githubResearchStatus.textContent = `GitHub araştırması oluşturuldu · ${job.job_id}`;
@@ -2550,7 +2561,7 @@ taskDraftButton.addEventListener('click', async () => {
     const response = await fetch('/api/tasks/draft', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ request, model: modelSelect.value || null }),
+      body: JSON.stringify({ request, model: localOnlyModelValue() }),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.detail || 'Görev taslağı oluşturulamadı.');

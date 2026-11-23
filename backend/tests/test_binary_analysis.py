@@ -3,7 +3,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import capstone
@@ -55,13 +58,15 @@ class BinaryAnalysisPluginTests(unittest.TestCase):
         expected = {"format": "PE", "architecture": "AMD64", "bits": 64, "sections": [], "imports": []}
 
         async def exercise() -> dict[str, object]:
-            with patch("app.plugins.binary_analysis.lief.parse", return_value=object()) as parse:
-                with patch.object(plugin, "_metadata", return_value=expected):
-                    result = await plugin.invoke("inspect", {
-                        "approved": True,
-                        "filename": "sample.exe",
-                        "content_base64": base64.b64encode(raw).decode("ascii"),
-                    })
+            with (
+                patch("app.plugins.binary_analysis.lief.parse", return_value=object()) as parse,
+                patch.object(plugin, "_metadata", return_value=expected),
+            ):
+                result = await plugin.invoke("inspect", {
+                    "approved": True,
+                    "filename": "sample.exe",
+                    "content_base64": base64.b64encode(raw).decode("ascii"),
+                })
             parse.assert_called_once()
             return result
 
@@ -148,15 +153,53 @@ class BinaryAnalysisPluginTests(unittest.TestCase):
 
     def test_unparseable_binary_is_rejected_without_execution(self) -> None:
         async def exercise() -> None:
-            with patch("app.plugins.binary_analysis.lief.parse", return_value=None):
-                with self.assertRaisesRegex(ValueError, "could not parse"):
-                    await BinaryAnalysisPlugin().invoke("inspect", {
-                        "approved": True,
-                        "filename": "unknown.bin",
-                        "content_base64": base64.b64encode(b"not a supported binary").decode("ascii"),
-                    })
+            with (
+                patch("app.plugins.binary_analysis.lief.parse", return_value=None),
+                self.assertRaisesRegex(ValueError, "could not parse"),
+            ):
+                await BinaryAnalysisPlugin().invoke("inspect", {
+                    "approved": True,
+                    "filename": "unknown.bin",
+                    "content_base64": base64.b64encode(b"not a supported binary").decode("ascii"),
+                })
 
         asyncio.run(exercise())
+
+    def test_reengineer_spec_and_clone_software(self) -> None:
+        plugin = BinaryAnalysisPlugin()
+        mock_meta = {
+            "format": "PE",
+            "subsystem": "WINDOWS_GUI",
+            "imports": [
+                {"name": "USER32.dll", "symbols": ["MessageBoxW"]},
+                {"name": "KERNEL32.dll", "symbols": ["CreateFileW"]},
+                {"name": "WS2_32.dll", "symbols": ["connect"]},
+            ],
+            "static_analysis": {
+                "strings": [
+                    {"offset": "0x100", "encoding": "ascii", "value": "--help"},
+                    {"offset": "0x120", "encoding": "ascii", "value": "Connection error"},
+                    {"offset": "0x150", "encoding": "ascii", "value": "https://example.com/api"},
+                ],
+            },
+        }
+        spec_res = asyncio.run(plugin.invoke("reengineer_spec", {
+            "approved": True,
+            "filename": "old_tool.exe",
+            "metadata": mock_meta,
+        }))
+        self.assertEqual(spec_res["status"], "specified")
+        self.assertEqual(spec_res["spec"]["subsystem"], "gui")
+        self.assertIn("network_communication", spec_res["spec"]["detected_capabilities"])
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"AI_DATA_DIR": tmp}):
+            clone_res = asyncio.run(plugin.invoke("clone_software", {
+                "approved": True,
+                "spec": spec_res["spec"],
+            }))
+            self.assertEqual(clone_res["status"], "cloned")
+            self.assertEqual(clone_res["project_name"], "old_tool")
+            self.assertTrue(Path(clone_res["path"]).is_dir())
 
 
 if __name__ == "__main__":

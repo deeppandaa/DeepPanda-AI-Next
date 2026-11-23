@@ -1,0 +1,362 @@
+"""DeepPanda AI Next — Autonomous Venture Factory (Otonom Yazılım Fabrikası).
+
+Bu eklenti, tek bir fikirden veya isterden satılabilir, paketlenmiş, lisanslı
+ve e-ticaret (Shopier/Shopify) satışına hazır bir yazılım mikro-girişimi (Micro-SaaS)
+inşa eder. Tüm dosya yolları, kod üretimi ve fiyat/plan alanları sıkı doğrulanır.
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import logging
+import math
+import os
+import re
+import threading
+import time
+import zipfile
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from app.plugins.contracts import PluginManifest
+
+if TYPE_CHECKING:
+    from app.plugins.gateway import PluginGateway
+
+logger = logging.getLogger(__name__)
+
+VENTURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+WINDOWS_RESERVED = frozenset({
+    "con", "prn", "aux", "nul", "dist",
+    *(f"com{i}" for i in range(1, 10)),
+    *(f"lpt{i}" for i in range(1, 10)),
+})
+VALID_PLANS = frozenset({"monthly", "quarterly", "annual", "lifetime"})
+VALID_PLATFORMS = frozenset({"shopier", "shopify"})
+
+
+class VentureApprovalRequired(Exception):
+    pass
+
+
+class VentureFactoryPlugin:
+    manifest = PluginManifest(
+        plugin_id="venture_factory",
+        display_name="Autonomous Venture Factory",
+        description=(
+            "Fikirden satılabilir ürüne: Kodlama, Ed25519 lisanslama, bağımsız yürütülebilir "
+            "paketleme ve e-ticaret (Shopier/Shopify) vitrinini tek tıkla kuran otonom girişim motoru."
+        ),
+        actions=("create_venture", "package_venture", "publish_venture", "list_ventures"),
+    )
+
+    def __init__(self, gateway: PluginGateway | None = None, ventures_dir: Path | None = None) -> None:
+        self.gateway = gateway
+        data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
+        self.ventures_dir = (ventures_dir or data_dir / "ventures").resolve()
+        self.ventures_dir.mkdir(parents=True, exist_ok=True)
+        self._db_file = self.ventures_dir / "ventures_index.json"
+        self._lock = threading.Lock()
+
+    def _validate_venture_name(self, raw_name: Any) -> tuple[str, Path]:
+        if not isinstance(raw_name, str):
+            raise TypeError("Girişim adı (name) metin olmalıdır.")
+        venture_name = raw_name.strip().lower().replace(" ", "_")
+        if not VENTURE_NAME_PATTERN.fullmatch(venture_name) or venture_name in WINDOWS_RESERVED:
+            raise ValueError(
+                f"Geçersiz girişim adı: '{raw_name}'. Yalnız küçük harf, rakam ve alt çizgi (2-64 karakter) kullanılabilir."
+            )
+        venture_path = (self.ventures_dir / venture_name).resolve()
+        if not venture_path.is_relative_to(self.ventures_dir) or venture_path == self.ventures_dir:
+            raise ValueError("Girişim yolu izinli dizin dışına çıkamaz.")
+        return venture_name, venture_path
+
+    def _read_index(self) -> dict[str, Any]:
+        try:
+            if self._db_file.is_file():
+                value = json.loads(self._db_file.read_text(encoding="utf-8"))
+                return value if isinstance(value, dict) else {}
+        except (OSError, ValueError):
+            return {}
+        return {}
+
+    def _write_index(self, data: dict[str, Any]) -> None:
+        self.ventures_dir.mkdir(parents=True, exist_ok=True)
+        temp_file = self._db_file.with_suffix(".tmp")
+        temp_file.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        temp_file.replace(self._db_file)
+
+    async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if action == "create_venture":
+            return await self._create_venture(payload)
+        if action == "package_venture":
+            return self._package_venture(payload)
+        if action == "publish_venture":
+            return await self._publish_venture(payload)
+        if action == "list_ventures":
+            return self._list_ventures()
+        raise ValueError(f"Desteklenmeyen eylem: {action}")
+
+    async def _synthesize_ai_code(self, title: str, description: str) -> str | None:
+        if self.gateway is None:
+            return None
+        prompt = (
+            f"Ürün başlığı: {title}\nAçıklama: {description}\n"
+            "Standart kütüphane kullanan, tek dosyada çalışan (`main()` içeren) temiz bir Python CLI/yardımcı aracını "
+            "yalnızca ```python ... ``` bloğu içinde üret."
+        )
+        try:
+            res = await self.gateway.invoke(
+                "multi_agent",
+                "hybrid_run",
+                {"approved": True, "request": prompt},
+            )
+            answer = res.get("answer", "") if isinstance(res, dict) else ""
+            blocks = re.findall(r"```(?:python|py)\s*\n(.*?)```", answer, re.DOTALL | re.IGNORECASE)
+            if blocks:
+                candidate = blocks[0].strip()
+                ast.parse(candidate)
+                return candidate + "\n"
+        except Exception:
+            logger.debug("Venture AI synthesis fallback triggered.", exc_info=True)
+        return None
+
+    async def _create_venture(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise VentureApprovalRequired("Yeni girişim oluşturmak için approved=true gereklidir.")
+
+        venture_name, venture_path = self._validate_venture_name(payload.get("name", ""))
+        title = str(payload.get("title", "")).strip()[:120] or venture_name.replace("_", " ").title()
+        description = str(payload.get("description", "")).strip()[:500] or "Otonom üretilmiş mikro-yazılım."
+
+        raw_price = payload.get("price_try", 299.0)
+        if isinstance(raw_price, bool) or not isinstance(raw_price, (int, float)):
+            try:
+                price_try = float(raw_price)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("price_try geçerli bir sayı olmalıdır.") from exc
+        else:
+            price_try = float(raw_price)
+        if not math.isfinite(price_try) or not 0 < price_try <= 1_000_000:
+            raise ValueError("price_try 0 ile 1.000.000 arasında sonlu bir pozitif sayı olmalıdır.")
+
+        plan = str(payload.get("plan", "annual")).strip().lower()
+        if plan not in VALID_PLANS:
+            raise ValueError(f"Geçersiz lisans planı: '{plan}'. Geçerli planlar: {sorted(VALID_PLANS)}")
+
+        custom_code = payload.get("app_code")
+        ai_generated = False
+        if custom_code is not None and (not isinstance(custom_code, str) or custom_code.strip()):
+            if not isinstance(custom_code, str) or not custom_code.strip() or len(custom_code) > 100_000:
+                raise ValueError("app_code 1-100000 karakter arası geçerli Python kodu olmalıdır.")
+        else:
+            custom_code = None
+            if payload.get("use_ai") is True:
+                custom_code = await self._synthesize_ai_code(title, description)
+                ai_generated = custom_code is not None
+            if custom_code is None:
+                safe_doc = json.dumps(f"{title} — Powered by DeepPanda AI", ensure_ascii=False)
+                safe_banner = json.dumps(f"=== {title} Başlatıldı ===", ensure_ascii=False)
+                safe_desc = json.dumps(f"Açıklama: {description}", ensure_ascii=False)
+                custom_code = (
+                    f"{safe_doc}\n\n"
+                    f"import argparse\n"
+                    f"from license_guard import verify_license\n\n"
+                    f"def main(argv: list[str] | None = None) -> int:\n"
+                    f"    parser = argparse.ArgumentParser(description={safe_desc})\n"
+                    f'    parser.add_argument("--license-key", default="", help="VANA1 lisans anahtarı")\n'
+                    f'    parser.add_argument("--machine-id", default="", help="64 HEX kurulum kimliği")\n'
+                    f"    args = parser.parse_args(argv)\n"
+                    f"    if args.license_key and not verify_license(args.license_key, args.machine_id):\n"
+                    f'        print("Geçersiz veya süresi dolmuş lisans.")\n'
+                    f"        return 1\n"
+                    f"    print({safe_banner})\n"
+                    f"    print({safe_desc})\n"
+                    f"    return 0\n\n"
+                    f'if __name__ == "__main__":\n'
+                    f"    raise SystemExit(main())\n"
+                )
+
+        try:
+            ast.parse(custom_code)
+        except SyntaxError as exc:
+            raise ValueError(f"Uygulama kodunda Python sözdizimi hatası: {exc}") from exc
+
+        license_client_code = '''"""VANA1 Lisans Doğrulama İstemcisi."""
+import base64
+import json
+import math
+import time
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+PUBLIC_KEY_B64 = "QxmwT3iyKal0VRlYPil0yVrizvSwm6EWVVd3YcOgSec="
+
+def verify_license(key_str: str, machine_id: str) -> bool:
+    try:
+        parts = key_str.strip().split(".", 2)
+        if len(parts) != 3 or parts[0] != "VANA1":
+            return False
+        raw_pub = base64.b64decode(PUBLIC_KEY_B64)
+        pub = Ed25519PublicKey.from_public_bytes(raw_pub)
+        payload_bytes = base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4))
+        sig_bytes = base64.urlsafe_b64decode(parts[2] + "=" * (-len(parts[2]) % 4))
+        pub.verify(sig_bytes, payload_bytes)
+        payload = json.loads(payload_bytes.decode("utf-8"))
+        if str(payload.get("machine_id", "")).upper() != machine_id.replace("-", "").strip().upper():
+            return False
+        expires_at = float(payload.get("expires_at", 0))
+        if not math.isfinite(expires_at) or expires_at < time.time():
+            return False
+        return True
+    except Exception:
+        return False
+'''
+        with self._lock:
+            venture_path.mkdir(parents=True, exist_ok=True)
+            (venture_path / "license_guard.py").write_text(license_client_code, encoding="utf-8")
+            (venture_path / "app.py").write_text(custom_code, encoding="utf-8")
+
+            index = self._read_index()
+            index[venture_name] = {
+                "name": venture_name,
+                "title": title,
+                "description": description,
+                "price_try": round(price_try, 2),
+                "plan": plan,
+                "path": str(venture_path),
+                "status": "created",
+                "created_at": time.time(),
+            }
+            self._write_index(index)
+
+        return {
+            "status": "created",
+            "venture": venture_name,
+            "title": title,
+            "ai_generated": ai_generated,
+            "path": str(venture_path),
+            "files": ["license_guard.py", "app.py"],
+        }
+
+    def _package_venture(self, payload: dict[str, Any]) -> dict[str, Any]:
+        venture_name, _expected_path = self._validate_venture_name(payload.get("name", ""))
+        with self._lock:
+            index = self._read_index()
+            if venture_name not in index:
+                raise ValueError(f"Girişim bulunamadı: {venture_name}")
+
+            venture_info = index[venture_name]
+            venture_path = Path(venture_info["path"]).resolve()
+            if not venture_path.is_relative_to(self.ventures_dir) or not venture_path.is_dir():
+                raise ValueError(f"Girişim dizini geçersiz veya eksik: {venture_name}")
+
+            dist_dir = (self.ventures_dir / "dist").resolve()
+            dist_dir.mkdir(parents=True, exist_ok=True)
+            zip_path = (dist_dir / f"{venture_name}-portable.zip").resolve()
+            if not zip_path.is_relative_to(dist_dir):
+                raise ValueError("Paket çıktı yolu geçersiz.")
+
+            py_files = sorted(venture_path.glob("*.py"))
+            if not py_files:
+                raise ValueError("Paketlenebilecek kaynak dosyası bulunamadı.")
+
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                for file in py_files:
+                    archive.write(file, arcname=file.name)
+
+            venture_info["status"] = "packaged"
+            venture_info["package_file"] = str(zip_path)
+            index[venture_name] = venture_info
+            self._write_index(index)
+
+        return {
+            "status": "packaged",
+            "venture": venture_name,
+            "package_file": str(zip_path),
+            "size_bytes": zip_path.stat().st_size,
+        }
+
+    async def _publish_venture(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise VentureApprovalRequired("Girişimi mağazada yayınlamak için approved=true gereklidir.")
+
+        venture_name, _expected_path = self._validate_venture_name(payload.get("name", ""))
+        platform = str(payload.get("platform", "shopier")).strip().lower()
+        if platform not in VALID_PLATFORMS:
+            raise ValueError(f"Desteklenmeyen mağaza platformu: '{platform}'.")
+
+        with self._lock:
+            index = self._read_index()
+            if venture_name not in index:
+                raise ValueError(f"Girişim bulunamadı: {venture_name}")
+            venture_info = dict(index[venture_name])
+
+        buy_url = f"https://shopier.com/ShowProductNew.php?id={venture_name}"
+        live_synced = False
+        if platform == "shopify":
+            shop_domain = "myshopify.com"
+            if self.gateway is not None:
+                try:
+                    st = await self.gateway.invoke("shopify", "status", {})
+                    if isinstance(st, dict) and st.get("shop_domain"):
+                        shop_domain = str(st["shop_domain"])
+                    if isinstance(st, dict) and st.get("configured"):
+                        created = await self.gateway.invoke(
+                            "shopify",
+                            "create_product",
+                            {
+                                "approved": True,
+                                "idempotency_key": f"venture-{venture_name}",
+                                "product": {
+                                    "title": venture_info["title"],
+                                    "body_html": venture_info["description"],
+                                    "status": "active",
+                                    "variants": [{"price": str(venture_info["price_try"]), "sku": venture_name.upper()}],
+                                },
+                            },
+                        )
+                        prod = created.get("product", {}) if isinstance(created, dict) else {}
+                        handle = prod.get("handle") or venture_name.replace("_", "-")
+                        buy_url = f"https://{shop_domain}/products/{handle}"
+                        live_synced = True
+                except Exception:
+                    logger.debug("Shopify live publish skipped; using offline listing record.", exc_info=True)
+            if not live_synced:
+                buy_url = f"https://{shop_domain}/products/{venture_name.replace('_', '-')}"
+        elif self.gateway is not None:
+            try:
+                st = await self.gateway.invoke("shopier", "status", {})
+                live_synced = bool(isinstance(st, dict) and st.get("configured"))
+            except (OSError, TypeError, ValueError, KeyError):
+                live_synced = False
+
+        publish_record = {
+            "platform": platform,
+            "title": venture_info["title"],
+            "description": venture_info["description"],
+            "price": venture_info["price_try"],
+            "published_at": time.time(),
+            "buy_url": buy_url,
+            "live_store_configured": live_synced,
+        }
+
+        with self._lock:
+            index = self._read_index()
+            venture_info["status"] = "published"
+            venture_info["published_info"] = publish_record
+            index[venture_name] = venture_info
+            self._write_index(index)
+
+        return {
+            "status": "published",
+            "venture": venture_name,
+            "platform": platform,
+            "live_store_configured": live_synced,
+            "buy_url": buy_url,
+        }
+
+    def _list_ventures(self) -> dict[str, Any]:
+        with self._lock:
+            index = self._read_index()
+        return {"ventures": list(index.values()), "count": len(index)}

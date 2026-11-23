@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -36,6 +37,11 @@ class CatalogPage(QWidget):
         self.loading = False
         self.visible_entries: list[ToolEntry] = []
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+        title = QLabel("Gelişmiş Araçlar Kataloğu")
+        title.setObjectName("formTitle")
+        layout.addWidget(title)
         hint = QLabel(
             f"Resmî kaynak araştırması: {RESEARCHED_ON}. Liste çevrimdışı açılır; otomatik kurulum veya izin verme yapmaz.\n"
             "API kaydı, servisin/modelin hazır olduğu anlamına gelmez. MCP bağlantıları MCP / Copilot ekranında doğrulanır."
@@ -43,7 +49,10 @@ class CatalogPage(QWidget):
         hint.setWordWrap(True)
         hint.setObjectName("hint")
         layout.addWidget(hint)
-        bar = QHBoxLayout()
+        bar_frame = QFrame()
+        bar_frame.setObjectName("toolbarCard")
+        bar = QHBoxLayout(bar_frame)
+        bar.setContentsMargins(10, 8, 10, 8)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Araç, yetenek veya kullanım alanı ara…")
         self.search.textChanged.connect(self._populate)
@@ -63,7 +72,7 @@ class CatalogPage(QWidget):
         self.refresh_button = QPushButton("API kaydını kontrol et")
         self.refresh_button.clicked.connect(self.refresh)
         bar.addWidget(self.refresh_button)
-        layout.addLayout(bar)
+        layout.addWidget(bar_frame)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Araç", "Kategori", "Bağlantı", "Kayıt durumu"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

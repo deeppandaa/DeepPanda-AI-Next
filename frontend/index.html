@@ -3,17 +3,17 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#f3f5f2" />
-    <title>DeepPanda AI</title>
+    <meta name="theme-color" content="#f8fafc" />
+    <title>DeepPanda Studio</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=2026-11-23-studio" />
   </head>
   <body>
     <main class="workspace">
       <header class="topbar">
         <a class="brand" href="/" aria-label="DeepPanda AI ana sayfa">
           <span class="brand-mark" aria-hidden="true">dp</span>
-          <span>DeepPanda <b>AI</b></span>
+          <span>DeepPanda <b>Studio</b></span>
         </a>
         <div class="top-actions">
           <a class="pe-lab-link" href="/pe-lab.html">PE Lab</a>
@@ -66,9 +66,9 @@
 
       <section class="conversation" aria-label="Sohbet">
         <div class="welcome" id="welcome">
-          <p class="eyebrow">YEREL ZEKA · MERKEZİ EKLENTİ KATMANI</p>
-          <h1>Bugün ne<br /><em>üreteceğiz?</em></h1>
-          <p class="welcome-copy">DeepPanda AI hazır olduğunda sohbeti buradan başlat.</p>
+          <p class="eyebrow">HİBRİT AKIL · OTONOM GELİŞTİRME STÜDYOSU</p>
+          <h1>Bugün ne <em>geliştiriyoruz?</em></h1>
+          <p class="welcome-copy">Kod yazma, otonom araç sentezi veya sistem analizi için isteğinizi aşağıya yazın.</p>
         </div>
         <div class="messages" id="messages" aria-live="polite"></div>
         <section id="intent-panel" class="intent-panel" aria-labelledby="intent-title" hidden>
@@ -383,7 +383,7 @@
             </form>
             <form id="browser-inspection-form" class="research-form browser-inspection-form">
               <h3>Salt-okunur browser snapshot</h3>
-              <label>Local/allowlisted URL<input id="browser-inspection-url" type="url" maxlength="2048" value="http://web/" required /></label>
+              <label>Local/allowlisted URL<input id="browser-inspection-url" type="url" maxlength="2048" value="http://127.0.0.1:8787/api/health" required /></label>
               <label class="memory-consent">
                 <input id="browser-inspection-approved" type="checkbox" />
                 <span>Yalnızca izinli sayfayı GET ile açıp metin snapshot’ı almayı onaylıyorum. Etkileşim, form gönderimi ve harici hostlar engellenir.</span>
@@ -471,7 +471,7 @@
             </div>
           </details>
           <details id="cloud-provider-panel" class="cloud-provider-panel">
-            <summary>Bulut API sağlayıcıları (Gemini, Kimi, GPT, Claude...)</summary>
+            <summary>Ortak Hibrit Bulut Sağlayıcıları (Claude, GPT, Gemini...)</summary>
             <p class="memory-status">Anahtarlar yalnızca bu cihazdaki API veri klasöründe saklanır ve arayüze geri gönderilmez.</p>
             <div class="cloud-manager-list"></div>
           </details>
@@ -489,10 +489,10 @@
       <p id="document-preview-status" class="memory-status"></p>
       <pre id="document-preview-content" class="document-preview-content"></pre>
     </dialog>
-    <script src="/app.js?v=2026-11-06-cloud-providers" defer></script>
-    <script src="/cloud.js?v=2026-11-06-cloud-providers" defer></script>
-    <script src="/legacy-history.js" defer></script>
-    <script src="/legacy-memory.js" defer></script>
-    <script src="/tools.js?v=2026-11-06-prompt-preview" defer></script>
+    <script src="/app.js?v=2026-11-24-hybrid" defer></script>
+    <script src="/cloud.js?v=2026-11-24-hybrid" defer></script>
+    <script src="/legacy-history.js?v=2026-11-24-hybrid" defer></script>
+    <script src="/legacy-memory.js?v=2026-11-24-hybrid" defer></script>
+    <script src="/tools.js?v=2026-11-24-hybrid" defer></script>
   </body>
 </html>

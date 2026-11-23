@@ -51,7 +51,7 @@ PROVIDERS: dict[str, CloudProvider] = {
         ),
         CloudProvider(
             "gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-            "gemini-3-flash-preview", "https://aistudio.google.com/apikey", "https://aistudio.google.com/",
+            "gemini-2.5-flash", "https://aistudio.google.com/apikey", "https://aistudio.google.com/",
             True, ("gemini", "google"),
         ),
         CloudProvider(
@@ -60,12 +60,12 @@ PROVIDERS: dict[str, CloudProvider] = {
             True, ("kimi", "moonshot"),
         ),
         CloudProvider(
-            "openai", "OpenAI GPT", "https://api.openai.com/v1", "gpt-5.6-luna",
+            "openai", "OpenAI GPT", "https://api.openai.com/v1", "gpt-4.1",
             "https://platform.openai.com/api-keys", "https://platform.openai.com/signup",
             False, ("gpt", "openai", "chatgpt"),
         ),
         CloudProvider(
-            "anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "claude-sonnet-5",
+            "anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", "claude-sonnet-4-6",
             "https://console.anthropic.com/settings/keys", "https://console.anthropic.com/",
             False, ("claude", "anthropic"),
             extra_headers={"anthropic-version": "2023-06-01"}, key_header="x-api-key",
@@ -89,7 +89,7 @@ PROVIDERS: dict[str, CloudProvider] = {
             ("mistral", "codestral"),
         ),
         CloudProvider(
-            "xai", "xAI Grok", "https://api.x.ai/v1", "grok-4.5",
+            "xai", "xAI Grok", "https://api.x.ai/v1", "grok-3",
             "https://console.x.ai/", "https://console.x.ai/", False, ("grok", "xai"),
         ),
         CloudProvider(
@@ -214,10 +214,9 @@ class CloudProvidersPlugin:
         return key, model
 
     def _headers(self, provider: CloudProvider, key: str) -> dict[str, str]:
-        headers = {"Authorization": f"Bearer {key}", **provider.extra_headers}
         if provider.key_header:
-            headers[provider.key_header] = key
-        return headers
+            return {provider.key_header: key, **provider.extra_headers}
+        return {"Authorization": f"Bearer {key}", **provider.extra_headers}
 
     @staticmethod
     def auth_prompt(provider: CloudProvider) -> dict[str, Any]:
@@ -314,8 +313,9 @@ class CloudProvidersPlugin:
             raise ValueError("Model adı geçersiz.")
         chat_messages: list[dict[str, str]] = []
         system_prompt = payload.get("system_prompt")
-        if isinstance(system_prompt, str) and system_prompt.strip():
-            chat_messages.append({"role": "system", "content": system_prompt})
+        clean_system = system_prompt.strip() if isinstance(system_prompt, str) and system_prompt.strip() else ""
+        if clean_system and provider.provider_id != "anthropic":
+            chat_messages.append({"role": "system", "content": clean_system})
         for item in payload.get("messages") or []:
             if (
                 isinstance(item, dict)
@@ -326,11 +326,25 @@ class CloudProvidersPlugin:
         chat_messages.append({"role": "user", "content": message})
 
         async with self._client(provider) as client:
-            response = await client.post(
-                "/chat/completions",
-                headers=self._headers(provider, key),
-                json={"model": model, "messages": chat_messages, "stream": False},
-            )
+            if provider.provider_id == "anthropic":
+                anthropic_body: dict[str, Any] = {
+                    "model": model,
+                    "max_tokens": int(payload.get("max_tokens") or 4096),
+                    "messages": chat_messages,
+                }
+                if clean_system:
+                    anthropic_body["system"] = clean_system
+                response = await client.post(
+                    "/messages",
+                    headers=self._headers(provider, key),
+                    json=anthropic_body,
+                )
+            else:
+                response = await client.post(
+                    "/chat/completions",
+                    headers=self._headers(provider, key),
+                    json={"model": model, "messages": chat_messages, "stream": False},
+                )
         if response.status_code in {401, 403}:
             raise CloudProviderError(f"{provider.name} API anahtarı reddedildi; oturumu yenileyin.")
         if response.status_code == 429:
@@ -344,20 +358,34 @@ class CloudProvidersPlugin:
             result = response.json()
         except ValueError as exc:
             raise CloudProviderError(f"{provider.name} geçersiz JSON döndürdü.") from exc
-        choices = result.get("choices") if isinstance(result, dict) else None
-        choice = choices[0] if isinstance(choices, list) and choices else None
-        reply = choice.get("message") if isinstance(choice, dict) else None
-        content = reply.get("content") if isinstance(reply, dict) else None
+
+        content: str | None = None
+        finish_reason: str | None = None
+        if isinstance(result, dict) and isinstance(result.get("content"), list):
+            parts = [
+                block.get("text", "")
+                for block in result["content"]
+                if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
+            ]
+            content = "".join(parts)
+            raw_stop = result.get("stop_reason")
+            finish_reason = "stop" if raw_stop in {"end_turn", "stop_sequence", None} else str(raw_stop)
+        else:
+            choices = result.get("choices") if isinstance(result, dict) else None
+            choice = choices[0] if isinstance(choices, list) and choices else None
+            reply = choice.get("message") if isinstance(choice, dict) else None
+            content = reply.get("content") if isinstance(reply, dict) else None
+            finish_reason = choice.get("finish_reason") if isinstance(choice, dict) else None
         if not isinstance(content, str) or not content.strip():
             raise CloudProviderError(f"{provider.name} metin yanıtı döndürmedi.")
         normalized: dict[str, Any] = {
-            "model": f"{provider.provider_id}:{result.get('model', model)}",
+            "model": f"{provider.provider_id}:{result.get('model', model) if isinstance(result, dict) else model}",
             "message": {"role": "assistant", "content": content},
             "done": True,
-            "done_reason": choice.get("finish_reason") if isinstance(choice, dict) else None,
+            "done_reason": finish_reason,
             "provider": provider.provider_id,
         }
-        if isinstance(result.get("usage"), dict):
+        if isinstance(result, dict) and isinstance(result.get("usage"), dict):
             normalized["usage"] = result["usage"]
         return normalized
 

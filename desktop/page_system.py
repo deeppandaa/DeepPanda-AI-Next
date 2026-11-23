@@ -57,39 +57,75 @@ class SystemPage(QWidget):
         super().__init__()
         self.ctx = ctx
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        title = QLabel("Sistem ve Altyapı Durumu")
+        title.setObjectName("formTitle")
+        header.addWidget(title, 1)
+        refresh_btn = QPushButton("Durumu yenile")
+        refresh_btn.setObjectName("primary")
+        refresh_btn.clicked.connect(self.refresh)
+        header.addWidget(refresh_btn)
+        web_btn = QPushButton("Web arayüzünü aç")
+        web_btn.clicked.connect(self.open_web)
+        header.addWidget(web_btn)
+        layout.addLayout(header)
+
         grid = QGridLayout()
+        grid.setSpacing(10)
         self.cards: dict[str, StatusCard] = {}
-        for index, (key, title) in enumerate(CARDS):
-            card = StatusCard(title)
+        for index, (key, card_title) in enumerate(CARDS):
+            card = StatusCard(card_title)
             self.cards[key] = card
             grid.addWidget(card, index // 3, index % 3)
         layout.addLayout(grid)
 
-        rows = [
-            [("Durumu yenile", self.refresh), ("Yığını başlat", self.compose_up), ("Konteyner durumu", self.compose_ps),
-             ("API günlükleri", self.api_logs)],
-            [("Qwen 2.5 modelini indir", self.pull_model), ("API'yi yeniden derle", self.rebuild_api),
-             ("Web arayüzünü aç", self.open_web), ("Tanılama taraması", self.diagnostics)],
-            [("Yerel MCP araçlarını kur", self.install_local_tools), ("Yerel MCP araçlarını doğrula", self.verify_local_tools),
-             ("Cline kur / doğrula", self.install_cline)],
-            [("Hata koçu", self.error_bot), ("Kurulum ve araç denetimi", self.doctor),
-             ("Yeni temiz profili başlat", self.start_clean_profile),
-             ("Normal profili başlat", self.start_default_profile)],
+        groups = [
+            ("SERVİS VE KONTEYNERLER", [
+                ("Yığını başlat", self.compose_up),
+                ("Konteyner durumu", self.compose_ps),
+                ("API günlükleri", self.api_logs),
+                ("API'yi yeniden derle", self.rebuild_api),
+                ("Normal profili başlat", self.start_default_profile),
+                ("Temiz profili başlat", self.start_clean_profile),
+            ]),
+            ("MODELLER, ARAÇLAR VE TANILAMA", [
+                ("Qwen 2.5 indir", self.pull_model),
+                ("MCP araçlarını kur", self.install_local_tools),
+                ("MCP doğrula", self.verify_local_tools),
+                ("Cline kur / doğrula", self.install_cline),
+                ("Kurulum denetimi (Doctor)", self.doctor),
+                ("Tanılama taraması", self.diagnostics),
+                ("Hata koçu", self.error_bot),
+            ]),
         ]
-        for buttons in rows:
+        actions_card = QFrame()
+        actions_card.setObjectName("card")
+        actions_layout = QVBoxLayout(actions_card)
+        actions_layout.setContentsMargins(14, 12, 14, 12)
+        actions_layout.setSpacing(8)
+        for group_title, buttons in groups:
+            lbl = QLabel(group_title)
+            lbl.setObjectName("groupLabel")
+            actions_layout.addWidget(lbl)
             row = QHBoxLayout()
+            row.setSpacing(6)
             for text, slot in buttons:
                 button = QPushButton(text)
                 button.clicked.connect(slot)
                 row.addWidget(button)
             row.addStretch(1)
-            layout.addLayout(row)
+            actions_layout.addLayout(row)
+        layout.addWidget(actions_card)
+
         self.status = StatusLabel()
         layout.addWidget(self.status)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setFont(mono_font())
-        self.log.setPlaceholderText("Docker ve sistem çıktıları burada görünür.")
+        self.log.setPlaceholderText("Sistem, Docker ve tanılama çıktıları burada görünür.")
         layout.addWidget(self.log, 1)
 
     def activate(self) -> None:
