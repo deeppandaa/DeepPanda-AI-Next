@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 import capstone
 import lief
 from app.plugins.contracts import PluginManifest
+from app.yara_engine import load_all_yara_rules, parse_yara_source, scan_bytes_with_yara
 
 _SAFE_TARGET_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _WINDOWS_RESERVED = {
@@ -120,7 +121,15 @@ class BinaryAnalysisPlugin:
             "Onaylı yerel PE/ELF/Mach-O dosyalarından derin yetenek/güvenlik analizi çıkarır, "
             "benzer referans uygulamalarla kıyaslayarak sağlamlaştırma önerir ve çok seçenekli Clean-Room klon üretir."
         ),
-        actions=("inspect", "reengineer_spec", "benchmark_similar", "clone_software"),
+        actions=(
+            "inspect",
+            "reengineer_spec",
+            "benchmark_similar",
+            "clone_software",
+            "list_yara_rules",
+            "save_yara_rule",
+            "yara_scan",
+        ),
     )
     max_binary_bytes = 10_000_000
     max_sections = 100
@@ -134,6 +143,9 @@ class BinaryAnalysisPlugin:
     max_string_length = 512
     supported_variants: ClassVar[tuple[str, ...]] = ("auto", "cli_hardened", "desktop_studio", "service_api")
 
+    def _yara_dir(self) -> Path:
+        return (Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "yara_rules").resolve()
+
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "inspect":
             return self._inspect(payload)
@@ -143,7 +155,96 @@ class BinaryAnalysisPlugin:
             return self._benchmark_similar(payload)
         if action == "clone_software":
             return self._clone_software(payload)
+        if action == "list_yara_rules":
+            return self._list_yara_rules()
+        if action == "save_yara_rule":
+            return self._save_yara_rule(payload)
+        if action == "yara_scan":
+            return self._yara_scan(payload)
         raise ValueError(f"Unsupported binary analysis action: {action}")
+
+    def _list_yara_rules(self) -> dict[str, Any]:
+        rules = load_all_yara_rules(self._yara_dir())
+        return {
+            "count": len(rules),
+            "rules": [
+                {
+                    "name": r.name,
+                    "origin": r.origin,
+                    "severity": r.meta.get("severity", "medium"),
+                    "description": r.meta.get("description", ""),
+                    "pattern_count": len(r.patterns),
+                    "condition": r.condition,
+                }
+                for r in rules
+            ],
+        }
+
+    def _save_yara_rule(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise BinaryAnalysisApprovalRequired("Saving a custom YARA rule requires approved=true.")
+        rule_file = str(payload.get("rule_file") or "custom_rules").strip()
+        safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(rule_file).stem).strip("_")[:64]
+        if not safe_stem:
+            raise ValueError("Geçerli bir rule_file adı gereklidir.")
+        rule_text = str(payload.get("rule_text") or payload.get("yara_source") or "")
+        compiled = parse_yara_source(rule_text, origin=f"custom:{safe_stem}.yar")
+        y_dir = self._yara_dir()
+        y_dir.mkdir(parents=True, exist_ok=True)
+        dest = (y_dir / f"{safe_stem}.yar").resolve()
+        if not dest.is_relative_to(y_dir):
+            raise ValueError("Geçersiz YARA kural yolu.")
+        dest.write_text(rule_text, encoding="utf-8")
+        return {
+            "status": "saved",
+            "file": dest.name,
+            "rules_validated": [r.name for r in compiled],
+        }
+
+    def _yara_scan(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise BinaryAnalysisApprovalRequired("YARA static scanning requires approved=true.")
+        filename = str(payload.get("filename") or "sample.bin").strip()[:255]
+        encoded = payload.get("content_base64")
+        text_sample = payload.get("text_content")
+        if isinstance(encoded, str) and encoded.strip():
+            if len(encoded) > self.max_binary_bytes * 4 // 3 + 16:
+                raise ValueError("content_base64 exceeds the binary size limit.")
+            try:
+                raw = base64.b64decode(encoded, validate=True)
+            except (ValueError, binascii.Error) as exc:
+                raise ValueError("content_base64 is invalid.") from exc
+        elif isinstance(text_sample, str) and text_sample:
+            raw = text_sample.encode("utf-8")
+        else:
+            raise ValueError("content_base64 veya text_content zorunludur.")
+
+        if not raw or len(raw) > self.max_binary_bytes:
+            raise ValueError(f"Sample must be between 1 byte and {self.max_binary_bytes} bytes.")
+
+        rules = load_all_yara_rules(self._yara_dir())
+        inline_rule = payload.get("inline_yara_rule") or payload.get("custom_yara_source")
+        if isinstance(inline_rule, str) and inline_rule.strip():
+            rules = [*rules, *parse_yara_source(inline_rule, origin="inline")]
+
+        matches = scan_bytes_with_yara(raw, rules)
+        severities = {m["severity"] for m in matches}
+        verdict = (
+            "critical_indicators"
+            if "critical" in severities
+            else ("suspicious_indicators" if matches else "clean")
+        )
+        return {
+            "status": "scanned",
+            "static_only": True,
+            "filename": filename,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "size_bytes": len(raw),
+            "rules_evaluated": len(rules),
+            "verdict": verdict,
+            "match_count": len(matches),
+            "matches": matches,
+        }
 
     def _inspect(self, payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("approved") is not True:

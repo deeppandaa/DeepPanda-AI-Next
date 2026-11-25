@@ -452,19 +452,38 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
         {"title": "Bağımsız tek dosya EXE derle (PyInstaller)", "plugin": "venture_factory", "action": "build_venture_exe",
          "approval": "Girişim PyInstaller ile bağımsız .exe dosyası olarak derlensin mi?", "fields": [
             {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64}]},
+        {"title": "Gumroad Global USD dijital satış paketi üret", "plugin": "venture_factory", "action": "build_gumroad_bundle",
+         "approval": "Gizli dosya filtreli Gumroad USD dijital satış arşivi ve ilan metni üretilsin mi?", "fields": [
+            {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64},
+            {"name": "price_usd", "label": "Satış fiyatı (USD)", "type": "number", "value": "29", "min": 1, "max": 10000, "step": "any"},
+            {"name": "permalink", "label": "Gumroad kısa bağlantı kodu (opsiyonel)", "maxLength": 80},
+            {"name": "tier", "label": "Eşleşen SaaS katmanı", "type": "select", "options": ["pro", "enterprise", "lifetime"]}]},
         {"title": "Girişimi mağazada yayınla", "plugin": "venture_factory", "action": "publish_venture",
          "approval": "Yazılım mağazada satışa çıkarılsın mı?", "fields": [
             {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64},
-            {"name": "platform", "label": "Platform", "type": "select", "options": ["shopier", "shopify"]}]},
+            {"name": "platform", "label": "Platform", "type": "select", "options": ["shopier", "shopify", "gumroad"]}]},
         {"title": "Girişimleri listele", "plugin": "venture_factory", "action": "list_ventures", "fields": []},
     ]},
-    {"id": "clean_room_clone", "label": "Tersine Mühendislik & Klonlama", "forms": [
+    {"id": "clean_room_clone", "label": "Tersine Mühendislik, YARA & Klonlama", "forms": [
+        {"title": "Yerleşik + özel YARA tehdit kurallarını listele", "plugin": "binary_analysis", "action": "list_yara_rules", "fields": []},
+        {"title": "YARA kural motoruyla binary / betik tehdit taraması yap", "plugin": "binary_analysis", "action": "yara_scan",
+         "approval": "Seçilen dosya statik YARA tehdit ve kalıcılık kurallarıyla taransın mı? (çalıştırılmaz)", "fields": [
+            {"name": "file", "label": "Taranacak binary / betik dosyası", "type": "file", "required": True, "maxBytes": 10_000_000},
+            {"name": "inline_yara_rule", "label": "Ek anlık YARA kuralı (opsiyonel)", "type": "textarea", "maxLength": 30_000}]},
+        {"title": "Özel YARA tehdit kuralı kaydet", "plugin": "binary_analysis", "action": "save_yara_rule",
+         "approval": "Bu özel YARA kural dosyası derlenip kalıcı kurallara eklensin mi?", "fields": [
+            {"name": "rule_file", "label": "Kural dosya adı (örn: custom_loader.yar)", "required": True, "maxLength": 80},
+            {"name": "rule_text", "label": "YARA kural kaynağı", "type": "textarea", "required": True, "maxLength": 50_000}]},
+        {"title": "Benzer uygulamalarla kıyasla & sağlamlaştırma seçenekleri", "plugin": "binary_analysis", "action": "benchmark_similar",
+         "approval": "İkili dosya parmak izi referans uygulamalarla kıyaslanıp 3 mimari seçenek çıkarılsın mı?", "fields": [
+            {"name": "file", "label": "PE / ELF / Mach-O binary dosyası", "type": "file", "required": True, "maxBytes": 10_000_000}]},
         {"title": "Temiz klonlama spesifikasyonu çıkar", "plugin": "binary_analysis", "action": "reengineer_spec",
          "approval": "Binary analiziyle temiz oda spesifikasyonu çıkarılsın mı?", "fields": [
-            {"name": "file", "label": "PE / ELF binary dosyası", "type": "file", "required": True, "maxBytes": 10_000_000}]},
-        {"title": "Temiz oda yazılım klonu üret", "plugin": "binary_analysis", "action": "clone_software",
-         "approval": "Spesifikasyona göre temiz Python/Qt klon projesi oluşturulsun mu?", "fields": [
-            {"name": "file", "label": "PE / ELF binary dosyası", "type": "file", "required": True, "maxBytes": 10_000_000}]},
+            {"name": "file", "label": "PE / ELF / Mach-O binary dosyası", "type": "file", "required": True, "maxBytes": 10_000_000}]},
+        {"title": "Seçenekli sağlamlaştırılmış Clean-Room klon üret", "plugin": "binary_analysis", "action": "clone_software",
+         "approval": "Seçilen mimariyle sağlamlaştırılmış Clean-Room klon projesi oluşturulsun mu?", "fields": [
+            {"name": "file", "label": "PE / ELF / Mach-O binary dosyası", "type": "file", "required": True, "maxBytes": 10_000_000},
+            {"name": "variant", "label": "Mimari seçeneği", "type": "select", "options": ["auto", "cli_hardened", "desktop_studio", "service_api"]}]},
     ]},
     {"id": "windows_watchdog", "label": "Windows Bağışıklık Sistemi (Watchdog)", "forms": [
         {"title": "Bağışıklık durumu", "plugin": "windows_watchdog", "action": "status", "fields": []},

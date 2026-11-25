@@ -40,7 +40,7 @@ WINDOWS_RESERVED = frozenset({
     *(f"lpt{i}" for i in range(1, 10)),
 })
 VALID_PLANS = frozenset({"monthly", "quarterly", "annual", "lifetime"})
-VALID_PLATFORMS = frozenset({"shopier", "shopify"})
+VALID_PLATFORMS = frozenset({"shopier", "shopify", "gumroad"})
 
 
 class VentureApprovalRequired(Exception):
@@ -59,7 +59,14 @@ class VentureFactoryPlugin:
             "Fikirden satılabilir ürüne: Kodlama, Ed25519 lisanslama, bağımsız yürütülebilir "
             "(.zip ve PyInstaller .exe) paketleme ve e-ticaret (Shopier/Shopify) vitrinini kuran otonom girişim motoru."
         ),
-        actions=("create_venture", "package_venture", "build_venture_exe", "publish_venture", "list_ventures"),
+        actions=(
+            "create_venture",
+            "package_venture",
+            "build_venture_exe",
+            "build_gumroad_bundle",
+            "publish_venture",
+            "list_ventures",
+        ),
     )
 
     def __init__(
@@ -111,6 +118,8 @@ class VentureFactoryPlugin:
             return self._package_venture(payload)
         if action == "build_venture_exe":
             return await self._build_venture_exe(payload)
+        if action == "build_gumroad_bundle":
+            return self._build_gumroad_bundle(payload)
         if action == "publish_venture":
             return await self._publish_venture(payload)
         if action == "list_ventures":
@@ -396,6 +405,93 @@ def verify_license(key_str: str, machine_id: str) -> bool:
                 tail = (proc.stderr or proc.stdout)[-500:]
                 raise VentureBuildError(f"PyInstaller hata kodu {proc.returncode}: {tail}")
 
+    def _build_gumroad_bundle(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise VentureApprovalRequired("Gumroad satış paketi oluşturmak için approved=true gereklidir.")
+        venture_name, venture_path = self._validate_venture_name(payload.get("name", ""))
+        if not venture_path.is_dir():
+            raise ValueError(f"Girişim dizini bulunamadı: {venture_name}")
+
+        with self._lock:
+            index = self._read_index()
+            if venture_name not in index:
+                raise ValueError(f"Girişim kaydı bulunamadı: {venture_name}")
+            venture_info = dict(index[venture_name])
+
+        raw_usd = payload.get("price_usd")
+        if raw_usd is None or raw_usd == "":
+            price_usd = max(5.0, round(float(venture_info.get("price_try", 299.0)) / 36.0, 2))
+        else:
+            price_usd = float(raw_usd)
+            if not math.isfinite(price_usd) or price_usd <= 0 or price_usd > 50_000:
+                raise ValueError("price_usd 0 ile 50000 arasında geçerli bir sayı olmalıdır.")
+
+        bundle_dir = (venture_path / "gumroad_bundle").resolve()
+        bundle_dir.mkdir(parents=True, exist_ok=True)
+        zip_path = bundle_dir / f"{venture_name}-gumroad-release.zip"
+        excluded = {".env", ".git", "__pycache__", ".pytest_cache", "gumroad_bundle", "dist", "build"}
+
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in sorted(venture_path.rglob("*")):
+                rel_parts = item.relative_to(venture_path).parts
+                if any(p in excluded or p.startswith(".env.") for p in rel_parts):
+                    continue
+                if item.is_file():
+                    zf.write(item, arcname=str(item.relative_to(venture_path)).replace("\\", "/"))
+
+        zip_sha256 = hashlib.sha256(zip_path.read_bytes()).hexdigest()
+        slug = venture_name.replace("_", "-")
+        handle = os.getenv("GUMROAD_CREATOR_HANDLE", "deeppanda").strip() or "deeppanda"
+        tiers = [
+            {"tier": "Standard", "price_usd": price_usd, "license_plan": "annual"},
+            {"tier": "Unlimited Pro", "price_usd": round(price_usd * 2.4, 2), "license_plan": "lifetime"},
+        ]
+        listing_md = (
+            f"# {venture_info['title']}\n\n"
+            f"{venture_info['description']}\n\n"
+            "## What's Included\n"
+            f"- Clean-room verified source & portable package (`{zip_path.name}`)\n"
+            f"- Offline Ed25519 `VANA1` License Guard (`{venture_info.get('plan', 'annual')}`)\n"
+            f"- SHA-256 Integrity Digest: `{zip_sha256}`\n"
+        )
+        (bundle_dir / "GUMROAD_LISTING.md").write_text(listing_md, encoding="utf-8")
+
+        bundle_manifest = {
+            "product_name": venture_info["title"],
+            "slug": slug,
+            "currency": "USD",
+            "price_usd": price_usd,
+            "tiers": tiers,
+            "archive_name": zip_path.name,
+            "archive_sha256": zip_sha256,
+            "archive_bytes": zip_path.stat().st_size,
+            "suggested_url": f"https://{handle}.gumroad.com/l/{slug}",
+            "webhook_endpoint": "/api/webhooks/payment/gumroad",
+            "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+        manifest_path = venture_path / "gumroad_bundle.json"
+        manifest_path.write_text(json.dumps(bundle_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        (bundle_dir / "gumroad_sale_ready.json").write_text(
+            json.dumps(bundle_manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+        with self._lock:
+            index = self._read_index()
+            if venture_name in index:
+                index[venture_name]["gumroad_bundle"] = bundle_manifest
+                self._write_index(index)
+
+        return {
+            "status": "gumroad_bundled",
+            "venture": venture_name,
+            "manifest_path": str(manifest_path),
+            "archive_path": str(zip_path),
+            "archive_sha256": zip_sha256,
+            "price_usd": price_usd,
+            "tiers": tiers,
+            "suggested_url": bundle_manifest["suggested_url"],
+        }
+
     async def _publish_venture(self, payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("approved") is not True:
             raise VentureApprovalRequired("Girişimi mağazada yayınlamak için approved=true gereklidir.")
@@ -443,6 +539,12 @@ def verify_license(key_str: str, machine_id: str) -> bool:
                     logger.debug("Shopify live publish skipped; using offline listing record.", exc_info=True)
             if not live_synced:
                 buy_url = f"https://{shop_domain}/products/{venture_name.replace('_', '-')}"
+        elif platform == "gumroad":
+            bundle_res = self._build_gumroad_bundle(
+                {"approved": True, "name": venture_name, "price_usd": payload.get("price_usd")}
+            )
+            buy_url = bundle_res["suggested_url"]
+            live_synced = bool(os.getenv("GUMROAD_ACCESS_TOKEN", "").strip())
         elif self.gateway is not None:
             try:
                 st = await self.gateway.invoke("shopier", "status", {})

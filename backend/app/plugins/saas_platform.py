@@ -81,7 +81,9 @@ class SaasPlatformPlugin:
         "pro": 20_000,
         "enterprise": 200_000,
     }
-    SUPPORTED_GATEWAYS: ClassVar[frozenset[str]] = frozenset({"lemonsqueezy", "paddle", "paytr", "iyzico"})
+    SUPPORTED_GATEWAYS: ClassVar[frozenset[str]] = frozenset(
+        {"lemonsqueezy", "paddle", "paytr", "iyzico", "gumroad"}
+    )
     TOKEN_TTL_SECONDS: ClassVar[int] = 24 * 60 * 60
 
     def __init__(
@@ -498,6 +500,7 @@ class SaasPlatformPlugin:
 
         event_id = str(
             body.get("event_id")
+            or body.get("sale_id")
             or meta.get("event_id")
             or data.get("id")
             or body.get("merchant_oid")
@@ -508,6 +511,8 @@ class SaasPlatformPlugin:
 
         email = str(
             body.get("customer_email")
+            or body.get("email")
+            or body.get("purchaser_email")
             or attrs.get("user_email")
             or data.get("customer_email")
             or (meta.get("custom_data") or {}).get("email", "")
@@ -517,6 +522,7 @@ class SaasPlatformPlugin:
 
         requested_plan = str(
             body.get("plan")
+            or body.get("tier")
             or (meta.get("custom_data") or {}).get("plan")
             or attrs.get("variant_name")
             or "pro"

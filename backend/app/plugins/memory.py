@@ -51,6 +51,190 @@ def memory_rejection_reason(text: str) -> str:
     return ""
 
 
+CURATED_DECISION_CARDS: tuple[dict[str, str], ...] = (
+    {
+        "card_id": "agenticseek",
+        "title": "Karar Kartı: AgenticSeek (Otonom Yerel Ajan Referansı)",
+        "category": "library_knowledge",
+        "domain": "agent_architecture",
+        "license": "GPL-3.0",
+        "source": "decision-note:github.com/Fosowl/agenticSeek",
+        "content": (
+            "Kanonik kaynak: https://github.com/Fosowl/agenticSeek (main). "
+            "Alan: tarayıcı, kodlama, planlama ve ajan yönlendirme özellikli yerel-öncelikli otonom asistan referansı. "
+            "Karar uyumu: görev ayrıştırma ve çok adımlı kullanıcı deneyimini incelemek için uygundur; ancak DeepPanda'nın "
+            "açık onay, yedekleme ve yol kapsamı (path-scope) politikalarıyla karşılaştırılmalıdır. "
+            "Kısıtlar: GPL-3.0 lisanslıdır — lisans uyumluluğu doğrulanmadan kod kopyalanmamalı, yalnızca mimari referans alınmalıdır."
+        ),
+    },
+    {
+        "card_id": "coolify",
+        "title": "Karar Kartı: Coolify (Kendi Sunucunda PaaS Kontrol Düzlemi)",
+        "category": "library_knowledge",
+        "domain": "devops_paas",
+        "license": "Apache-2.0",
+        "source": "decision-note:github.com/coollabsio/coolify",
+        "content": (
+            "Kanonik kaynak: https://github.com/coollabsio/coolify (main). "
+            "Alan: SSH üzerinden erişilen VPS/bare-metal sunuculara uygulama, veritabanı ve servis dağıtımı yapan PaaS kontrol düzlemi. "
+            "Karar uyumu: sunucu operasyon sorumluluğu kabul edildiğinde kendi barındırdığın dağıtım için güçlü adaydır; serverless "
+            "platformların sıfır-operasyon muadili değildir. "
+            "Kısıtlar: Apache-2.0; yama, yedekleme, ağ güvenliği ve gizli anahtar yönetimi operatöre aittir."
+        ),
+    },
+    {
+        "card_id": "documenso",
+        "title": "Karar Kartı: Documenso (Açık Kaynak Elektronik Belge İmzalama)",
+        "category": "library_knowledge",
+        "domain": "document_signing",
+        "license": "AGPL-3.0",
+        "source": "decision-note:github.com/documenso/documenso",
+        "content": (
+            "Kanonik kaynak: https://github.com/documenso/documenso (TypeScript, React Router v7, Hono, Prisma, PostgreSQL). "
+            "Alan: kendi sunucunda barındırılabilir açık kaynak elektronik imza altyapısı. "
+            "Karar uyumu: veri sahipliği ve denetlenebilir TypeScript yığını gerektiren imza akışları için değerlendirilir. "
+            "Kısıtlar: AGPL-3.0 ağ üzerinden kullanım yükümlülükleri ticari SaaS entegrasyonu öncesinde hukuki inceleme gerektirir."
+        ),
+    },
+    {
+        "card_id": "openbb",
+        "title": "Karar Kartı: OpenBB (Finansal Veri ve Analitik Platformu)",
+        "category": "library_knowledge",
+        "domain": "finance_data",
+        "license": "Other/Verify",
+        "source": "decision-note:github.com/openbq-org/OpenBB",
+        "content": (
+            "Kanonik kaynak: https://github.com/openbq-org/OpenBB (develop). "
+            "Alan: finansal analistler, kantitatif araştırmacılar ve yapay zeka ajanları için çoklu sağlayıcı veri katmanı (Python + REST API). "
+            "Karar uyumu: çoklu finansal veri sağlayıcısını tek şemada birleştirmek için uygundur; açık kaynak veri platformu ile "
+            "barındırılan ticari Workspace ürünü birbirine karıştırılmamalıdır. "
+            "Kısıtlar: alt bileşen ve veri sağlayıcı lisansları ayrı ayrı doğrulanmalıdır; çıktılar yatırım tavsiyesi değildir."
+        ),
+    },
+    {
+        "card_id": "openvoice",
+        "title": "Karar Kartı: OpenVoice (Yerel Ses Sentezi ve Ton Klonlama)",
+        "category": "library_knowledge",
+        "domain": "speech_tts",
+        "license": "MIT",
+        "source": "decision-note:myshell-ai/OpenVoice",
+        "content": (
+            "Alan: metinden sese (TTS) ve referans ses tonu/stili klonlama (V1/V2 MIT lisanslı). "
+            "Karar uyumu: desteklenen diller (EN, ES, FR, ZH, JA, KO) ve GPU/CPU gecikme bütçesi ürünle örtüştüğünde yerel ses üretimi için uygundur. "
+            "Kısıtlar: V2 README'sinden doğrudan Türkçe desteği varsayılmamalıdır; ses klonlama açık konuşmacı onayı, provenans ve "
+            "kimliğe bürünme önlemleri gerektirir."
+        ),
+    },
+    {
+        "card_id": "scrapling",
+        "title": "Karar Kartı: Scrapling (Uyarlanabilir Python Web Veri Çekme Çatısı)",
+        "category": "library_knowledge",
+        "domain": "web_extraction",
+        "license": "BSD-3-Clause",
+        "source": "decision-note:github.com/D4Vinci/Scrapling",
+        "content": (
+            "Kanonik kaynak: https://github.com/D4Vinci/Scrapling (main). "
+            "Alan: ayrıştırıcı, oturum tabanlı Fetcher, DynamicFetcher, asenkron örümcek (spider), kontrol noktası devamı ve MCP/RAG entegrasyonu. "
+            "Karar uyumu: değişen DOM yapılarında yapılandırılmış veri çıkarımı gerektiğinde önce en hafif uyumlu Fetcher ile başlanmalıdır. "
+            "Kısıtlar: BSD-3-Clause; hedef site kullanım koşullarına, robots kurallarına ve resmi API önceliğine kesin uyulmalıdır."
+        ),
+    },
+    {
+        "card_id": "twenty",
+        "title": "Karar Kartı: Twenty (Kod Olarak Özelleştirilebilir CRM Yapıtaşları)",
+        "category": "library_knowledge",
+        "domain": "crm_platform",
+        "license": "Other/Verify",
+        "source": "decision-note:github.com/twentyhq/twenty",
+        "content": (
+            "Kanonik kaynak: https://github.com/twentyhq/twenty (Nx, NestJS, PostgreSQL, Redis, React). "
+            "Alan: özel iş nesneleri, görünümler, iş akışları ve ajan uzantıları sunan modern CRM platformu. "
+            "Karar uyumu: kendi sunucunda genişletilebilir TypeScript/NestJS tabanlı CRM ihtiyacı olduğunda değerlendirilir. "
+            "Kısıtlar: dizin/alt paket lisansları (AGPL/ticari katman ayrımları) üretim kullanımından önce mutlaka kontrol edilmelidir."
+        ),
+    },
+    {
+        "card_id": "anyrpg_core",
+        "title": "Karar Kartı: AnyRPG Core (Unity Tabanlı C# RPG Sistemleri)",
+        "category": "library_knowledge",
+        "domain": "game_engine_rpg",
+        "license": "MIT",
+        "source": "decision-note:AnyRPGCore-master@1b7fb2b38ed6",
+        "content": (
+            "Provenans: AnyRPGCore-master.zip (SHA-256: 1b7fb2b38ed665ef515a6340858ca84fc46b55340ab033b19cc7727e4d4be839). "
+            "Alan: Unity (6000.3.10f1) üzerinde çalışan hazır yetenek (Ability), karakter beceri verisi ve oyun yöneticisi C# çatısı. "
+            "Karar uyumu: yalnızca hedef çalışma zamanı Unity olan RPG projelerinde tercih edilir; bağımsız (Unity dışı) motor değildir."
+        ),
+    },
+    {
+        "card_id": "godot",
+        "title": "Karar Kartı: Godot Engine (2D/3D Sahne Ağacı ve Editör Motoru)",
+        "category": "library_knowledge",
+        "domain": "game_engine",
+        "license": "MIT",
+        "source": "decision-note:godot-master@f533b6856f35",
+        "content": (
+            "Provenans: godot-master.zip (SHA-256: f533b6856f354ab1493c3fcd011bf4724f582e6ffef7b25ea230a112562423cc). "
+            "Alan: C++ çekirdekli, GDScript/C# betik destekli, entegre sahne/düğüm (Node/SceneTree) editörlü çapraz platform 2D/3D oyun motoru. "
+            "Karar uyumu: görsel sahne düzenleme, varlık içe/dışa aktarma ve tek editörde 2D/3D üretim öncelikli olduğunda birinci tercihtir."
+        ),
+    },
+    {
+        "card_id": "libgdx",
+        "title": "Karar Kartı: libGDX (Java/JVM Çapraz Platform Oyun Çatısı)",
+        "category": "library_knowledge",
+        "domain": "game_framework_jvm",
+        "license": "Apache-2.0",
+        "source": "decision-note:libgdx-master@f120789a7ed9",
+        "content": (
+            "Provenans: libgdx-master.zip (SHA-256: f120789a7ed9976e7b68bec509b1d295b09a7e72db08a553532684d0822ad314). "
+            "Alan: ApplicationListener, Game/Screen ve InputProcessor arayüzleriyle doğrudan kod kontrollü Java/Gradle oyun çatısı. "
+            "Karar uyumu: görsel editör yerine JVM ekosistemi, masaüstü/mobil arka uçlar ve açık yaşam döngüsü kontrolü istendiğinde seçilir; "
+            "ECS varsayılan olarak yerleşik değildir."
+        ),
+    },
+    {
+        "card_id": "openrpg",
+        "title": "Karar Kartı: OpenRpg (C#/.NET Motor-Bağımsız RPG Kural Yapıtaşları)",
+        "category": "library_knowledge",
+        "domain": "game_rules_dotnet",
+        "license": "MIT/Verify",
+        "source": "decision-note:OpenRpg-master@3cdbad2ab8ce",
+        "content": (
+            "Provenans: OpenRpg-master.zip (SHA-256: 3cdbad2ab8ce35430060bdf9f34088151a50081ed16e1c5ff516fa522c49b6ac). "
+            "Alan: statik Templates ile çalışma zamanı TemplateData'yı, etkileri (Effects), yetenekleri ve savaş aksiyonlarını ayıran C#/.NET kütüphanesi. "
+            "Karar uyumu: kendi render motoruna temiz veri/kural ayrımı eklemek isteyen projeler için idealdir; tek başına tam oyun motoru değildir."
+        ),
+    },
+    {
+        "card_id": "phaser",
+        "title": "Karar Kartı: Phaser 4 (HTML5 Canvas/WebGL Tarayıcı 2D Oyun Çatısı)",
+        "category": "library_knowledge",
+        "domain": "game_framework_web",
+        "license": "MIT",
+        "source": "decision-note:phaser-master@6599e4587170",
+        "content": (
+            "Provenans: phaser-master.zip v4.2.1 (SHA-256: 6599e45871702bc3dc54b0f7a22be99d9dfc664b8f512af06aced534db11a31f). "
+            "Alan: düğüm tabanlı WebGL/Canvas render mimarisi, Game/Scene yaşam döngüsü ve Arcade fizik testlerine sahip JS/TS 2D oyun çatısı. "
+            "Karar uyumu: tarayıcıdan anında çalışan web-öncelikli 2D oyunlar ve TypeScript araç zinciri için en hızlı yoldur."
+        ),
+    },
+    {
+        "card_id": "deeppanda_architecture_boundary",
+        "title": "Karar Kartı: DeepPanda Çoklu Proje Sınır ve Güvenlik Sözleşmesi",
+        "category": "project_fact",
+        "domain": "workspace_governance",
+        "license": "Internal",
+        "source": "decision-note:deeppanda-workspace-map",
+        "content": (
+            "Kural özeti: çalışma alanı araması sınırlı metin/doküman uzantılarıyla sorgu bazlı yapılır; çalışma zamanı veritabanları, "
+            "imzalama anahtarları, müşteri paket kimlik bilgileri ve .env dosyaları asla indekslenmez veya istemlere kopyalanmaz. "
+            "Dosya yazma, komut çalıştırma, paket kurulumu ve dış ağ/yayın işlemleri açık onay (approved=true) ve geri alma planı gerektirir."
+        ),
+    },
+)
+
+
 class MemoryPlugin:
     manifest = PluginManifest(
         plugin_id="memory",
@@ -60,6 +244,7 @@ class MemoryPlugin:
             "remember", "search", "semantic_search", "timeline", "taxonomy", "export", "import", "preview_source", "delete_source",
             "propose", "proposals", "approve_proposal", "reject_proposal",
             "save_playbook", "list_playbooks", "match_playbook",
+            "list_decision_cards", "seed_decision_cards",
             "vector_status", "vector_reindex",
             "legacy_list", "legacy_get",
         ),
@@ -116,6 +301,8 @@ class MemoryPlugin:
             "save_playbook": partial(self._save_playbook, payload),
             "list_playbooks": partial(self._list_playbooks, payload),
             "match_playbook": partial(self._match_playbook, payload),
+            "list_decision_cards": partial(self._list_decision_cards, payload),
+            "seed_decision_cards": partial(self._seed_decision_cards, payload),
             "vector_status": self._vector_status,
             "vector_reindex": partial(self._vector_reindex, payload),
         }
@@ -963,6 +1150,82 @@ class MemoryPlugin:
                 matches.append({**pb, "score": score})
         matches.sort(key=lambda x: (x["score"], x["success_count"]), reverse=True)
         return {"scenario": scenario, "engine": engine, "matches": matches[:limit]}
+
+    def _list_decision_cards(self, payload: dict[str, Any]) -> dict[str, Any]:
+        domain_filter = self._optional_text(payload, "domain", 80).casefold()
+        cards = [
+            dict(card)
+            for card in CURATED_DECISION_CARDS
+            if not domain_filter or domain_filter in card["domain"].casefold()
+        ]
+        with self._connection() as connection:
+            seeded_sources = {
+                row["source"]
+                for row in connection.execute(
+                    "SELECT DISTINCT source FROM memories WHERE source LIKE 'decision-note:%'"
+                ).fetchall()
+            }
+        for card in cards:
+            card["seeded_in_memory"] = card["source"] in seeded_sources
+        return {"count": len(cards), "cards": cards}
+
+    def _seed_decision_cards(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise MemoryWriteApprovalRequired("Seeding decision cards requires approved=true.")
+        project = self._optional_text(payload, "project", 200) or "DeepPanda-AI-Next"
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        inserted_ids: list[tuple[int, dict[str, str]]] = []
+        skipped = 0
+
+        with self._connection() as connection:
+            existing_sources = {
+                row["source"]
+                for row in connection.execute(
+                    "SELECT source FROM memories WHERE source LIKE 'decision-note:%'"
+                ).fetchall()
+            }
+            for card in CURATED_DECISION_CARDS:
+                if card["source"] in existing_sources:
+                    skipped += 1
+                    continue
+                if memory_rejection_reason(f"{card['title']}\n{card['content']}"):
+                    skipped += 1
+                    continue
+                cur = connection.execute(
+                    "INSERT INTO memories(created_at,project,category,title,content,source) VALUES(?,?,?,?,?,?)",
+                    (now, project, card["category"], card["title"], card["content"], card["source"]),
+                )
+                if cur.lastrowid is not None:
+                    inserted_ids.append((int(cur.lastrowid), card))
+                existing_sources.add(card["source"])
+
+        vector_indexed = 0
+        if inserted_ids and self._vector_available():
+            owner = current_tenant_user_id()
+            for mem_id, card in inserted_ids:
+                ok = self._upsert_vector_point(
+                    self.memories_collection,
+                    mem_id,
+                    f"{card['title']}\n{card['domain']}\n{card['content']}",
+                    {
+                        "memory_id": mem_id,
+                        "project": project,
+                        "category": card["category"],
+                        "source": card["source"],
+                        "owner_user_id": owner,
+                    },
+                )
+                if ok:
+                    vector_indexed += 1
+
+        return {
+            "status": "seeded",
+            "total_cards": len(CURATED_DECISION_CARDS),
+            "inserted": len(inserted_ids),
+            "already_present": skipped,
+            "vector_indexed": vector_indexed,
+            "project": project,
+        }
 
     @staticmethod
     def _required_text(payload: dict[str, Any], key: str, max_length: int) -> str:

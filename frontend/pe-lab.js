@@ -302,11 +302,39 @@ document.querySelector('#next-page').addEventListener('click', () => {
 });
 document.querySelector('#export-report').addEventListener('click', exportReport);
 
+const yaraScanButton = document.querySelector('#yara-scan-btn');
 const benchmarkButton = document.querySelector('#benchmark-similar-btn');
 const variantSelect = document.querySelector('#clone-variant-select');
 const specButton = document.querySelector('#reengineer-spec-btn');
 const cloneButton = document.querySelector('#clone-software-btn');
 const reengOutput = document.querySelector('#reengineer-output');
+
+if (yaraScanButton) {
+  yaraScanButton.addEventListener('click', async () => {
+    if (!selectedFile || !approvedInput.checked) return;
+    yaraScanButton.disabled = true;
+    try {
+      const bytes = new Uint8Array(await selectedFile.arrayBuffer());
+      const response = await fetch('/api/plugins/binary_analysis/actions/yara_scan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payload: { approved: true, filename: selectedFile.name, content_base64: bytesToBase64(bytes) },
+        }),
+      });
+      const res = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(res.detail || `YARA tarama hatası (${response.status})`);
+      if (reengOutput) {
+        reengOutput.hidden = false;
+        reengOutput.textContent = `YARA Tehdit & Kalıcılık Taraması (${res.verdict?.toUpperCase() || 'CLEAN'} · Eşleşme: ${res.match_count ?? 0}/${res.rules_evaluated ?? 0}):\n${JSON.stringify(res, null, 2)}`;
+      }
+    } catch (error) {
+      if (reengOutput) { reengOutput.hidden = false; reengOutput.textContent = error.message; }
+    } finally {
+      yaraScanButton.disabled = false;
+    }
+  });
+}
 
 if (benchmarkButton) {
   benchmarkButton.addEventListener('click', async () => {

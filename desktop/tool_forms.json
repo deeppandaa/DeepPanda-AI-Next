@@ -1544,6 +1544,44 @@
         ]
       },
       {
+        "title": "Gumroad Global USD dijital satış paketi üret",
+        "plugin": "venture_factory",
+        "action": "build_gumroad_bundle",
+        "approval": "Gizli dosya filtreli Gumroad USD dijital satış arşivi ve ilan metni üretilsin mi?",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Girişim kısa adı",
+            "required": true,
+            "maxLength": 64
+          },
+          {
+            "name": "price_usd",
+            "label": "Satış fiyatı (USD)",
+            "type": "number",
+            "value": "29",
+            "min": 1,
+            "max": 10000,
+            "step": "any"
+          },
+          {
+            "name": "permalink",
+            "label": "Gumroad kısa bağlantı kodu (opsiyonel)",
+            "maxLength": 80
+          },
+          {
+            "name": "tier",
+            "label": "Eşleşen SaaS katmanı",
+            "type": "select",
+            "options": [
+              "pro",
+              "enterprise",
+              "lifetime"
+            ]
+          }
+        ]
+      },
+      {
         "title": "Girişimi mağazada yayınla",
         "plugin": "venture_factory",
         "action": "publish_venture",
@@ -1561,7 +1599,8 @@
             "type": "select",
             "options": [
               "shopier",
-              "shopify"
+              "shopify",
+              "gumroad"
             ]
           }
         ]
@@ -1576,8 +1615,56 @@
   },
   {
     "id": "clean_room_clone",
-    "label": "Tersine Mühendislik",
+    "label": "Tersine Mühendislik & YARA",
     "forms": [
+      {
+        "title": "Yerleşik + özel YARA tehdit kurallarını listele",
+        "plugin": "binary_analysis",
+        "action": "list_yara_rules",
+        "fields": []
+      },
+      {
+        "title": "YARA kural motoruyla binary / betik tehdit taraması yap",
+        "plugin": "binary_analysis",
+        "action": "yara_scan",
+        "approval": "Seçilen dosya statik YARA tehdit ve kalıcılık kurallarıyla taransın mı? (çalıştırılmaz)",
+        "fields": [
+          {
+            "name": "file",
+            "label": "Taranacak binary / betik dosyası",
+            "type": "file",
+            "required": true,
+            "maxBytes": 10000000
+          },
+          {
+            "name": "inline_yara_rule",
+            "label": "Ek anlık YARA kuralı (opsiyonel)",
+            "type": "textarea",
+            "maxLength": 30000
+          }
+        ]
+      },
+      {
+        "title": "Özel YARA tehdit kuralı kaydet",
+        "plugin": "binary_analysis",
+        "action": "save_yara_rule",
+        "approval": "Bu özel YARA kural dosyası derlenip kalıcı kurallara eklensin mi?",
+        "fields": [
+          {
+            "name": "rule_file",
+            "label": "Kural dosya adı (örn: custom_loader.yar)",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "rule_text",
+            "label": "YARA kural kaynağı",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 50000
+          }
+        ]
+      },
       {
         "title": "Benzer uygulamalarla kıyasla & sağlamlaştırma seçenekleri",
         "plugin": "binary_analysis",
@@ -2792,6 +2879,7 @@
             "options": [
               "lemonsqueezy",
               "paddle",
+              "gumroad",
               "paytr",
               "iyzico"
             ]
@@ -2802,6 +2890,479 @@
             "type": "password",
             "required": true,
             "maxLength": 512
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "repair_capsules",
+    "label": "İmzalı Onarım Kapsülleri",
+    "forms": [
+      {
+        "title": "Onarım kapsülü motoru durumu",
+        "plugin": "repair_capsules",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Kayıtlı onarım kapsüllerini listele",
+        "plugin": "repair_capsules",
+        "action": "list_capsules",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": "30",
+            "min": 1,
+            "max": 100,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "HMAC-SHA256 imzalı onarım kapsülü oluştur",
+        "plugin": "repair_capsules",
+        "action": "create_capsule",
+        "approval": "İmzalı ve geri alınabilir onarım kapsülü manifestosu oluşturulsun mu?",
+        "fields": [
+          {
+            "name": "title",
+            "label": "Kapsül başlığı",
+            "required": true,
+            "maxLength": 160
+          },
+          {
+            "name": "description",
+            "label": "Açıklama",
+            "maxLength": 1000
+          },
+          {
+            "name": "operations",
+            "label": "Atomik adımlar (JSON dizi: file_write / json_set / text_replace)",
+            "type": "json",
+            "required": true
+          }
+        ]
+      },
+      {
+        "title": "Kapsül HMAC-SHA256 imzasını doğrula",
+        "plugin": "repair_capsules",
+        "action": "verify_capsule",
+        "fields": [
+          {
+            "name": "capsule_id",
+            "label": "Kapsül ID (cap-...)",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Uygulama öncesi ön kontrol (Preflight)",
+        "plugin": "repair_capsules",
+        "action": "preflight_capsule",
+        "fields": [
+          {
+            "name": "capsule_id",
+            "label": "Kapsül ID (cap-...)",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Kapsülü atomik uygula (otomatik yedekli)",
+        "plugin": "repair_capsules",
+        "action": "apply_capsule",
+        "approval": "İmzası doğrulanan onarım kapsülü anlık yedek alınarak uygulansın mı?",
+        "fields": [
+          {
+            "name": "capsule_id",
+            "label": "Kapsül ID (cap-...)",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Uygulanan kapsülü tam geri al (Rollback)",
+        "plugin": "repair_capsules",
+        "action": "rollback_capsule",
+        "approval": "Kapsül değişiklikleri uygulama öncesi SHA-256 yedeğine geri döndürülsün mü?",
+        "fields": [
+          {
+            "name": "capsule_id",
+            "label": "Kapsül ID (cap-...)",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "redteam_eval",
+    "label": "Red-Team & Kev Provenans",
+    "forms": [
+      {
+        "title": "Güvenlik & dondurulmuş değerlendirme durumu",
+        "plugin": "redteam_eval",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "9 senaryolu izole Prompt Red-Team paketi çalıştır",
+        "plugin": "redteam_eval",
+        "action": "run_redteam_suite",
+        "approval": "9 senaryolu izole (temp DB) güvenlik ve gizli anahtar sızıntı testi çalıştırılsın mı?",
+        "fields": []
+      },
+      {
+        "title": "Kev-tarzı provenans mühürlü Frozen Eval çalıştır",
+        "plugin": "redteam_eval",
+        "action": "run_frozen_eval",
+        "fields": [
+          {
+            "name": "model_tag",
+            "label": "Değerlendirilen model etiketi",
+            "value": "qwen2.5-coder:7b",
+            "maxLength": 120
+          }
+        ]
+      },
+      {
+        "title": "Üretilen değerlendirme kanıtlarını listele",
+        "plugin": "redteam_eval",
+        "action": "list_eval_artifacts",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": "25",
+            "min": 1,
+            "max": 100,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "Değerlendirme kanıtının SHA-256 mühür ve git provenansını doğrula",
+        "plugin": "redteam_eval",
+        "action": "verify_artifact_provenance",
+        "fields": [
+          {
+            "name": "artifact_id",
+            "label": "Kanıt ID (redteam-... veya frozen-eval-...)",
+            "required": true,
+            "maxLength": 120
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "lora_studio",
+    "label": "LoRA / QLoRA Stüdyosu",
+    "forms": [
+      {
+        "title": "LoRA veri kümesi ve eğitim stüdyosu durumu",
+        "plugin": "lora_studio",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Onaylı hafıza & Playbook kayıtlarından SFT JSONL hasat et",
+        "plugin": "lora_studio",
+        "action": "harvest_from_memory",
+        "approval": "Gizli veri / CV süzgecinden geçirilmiş SFT eğitim veri kümesi oluşturulsun mu?",
+        "fields": [
+          {
+            "name": "dataset_name",
+            "label": "Veri kümesi adı",
+            "value": "deeppanda_sft_v1",
+            "maxLength": 80
+          }
+        ]
+      },
+      {
+        "title": "SFT JSONL veri kümesini şema ve sızıntıya karşı doğrula",
+        "plugin": "lora_studio",
+        "action": "validate_dataset",
+        "fields": [
+          {
+            "name": "dataset_name",
+            "label": "Kayıtlı veri kümesi adı (veya aşağıya JSONL yapıştırın)",
+            "value": "deeppanda_sft_v1",
+            "maxLength": 80
+          },
+          {
+            "name": "jsonl_text",
+            "label": "Ham JSONL satırları (opsiyonel)",
+            "type": "textarea",
+            "maxLength": 200000
+          }
+        ]
+      },
+      {
+        "title": "Deterministik Train / Validation / Test ayrımı üret",
+        "plugin": "lora_studio",
+        "action": "split_dataset",
+        "approval": "Veri kümesi SHA-256 deterministik olarak train/validation/test dosyalarına bölünsün mü?",
+        "fields": [
+          {
+            "name": "dataset_name",
+            "label": "Veri kümesi adı",
+            "value": "deeppanda_sft_v1",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "val_ratio",
+            "label": "Validation oranı",
+            "type": "number",
+            "value": "0.15",
+            "min": 0.05,
+            "max": 0.35,
+            "step": "any"
+          },
+          {
+            "name": "test_ratio",
+            "label": "Test oranı",
+            "type": "number",
+            "value": "0.10",
+            "min": 0,
+            "max": 0.3,
+            "step": "any"
+          }
+        ]
+      },
+      {
+        "title": "WSL2 QLoRA (4-bit NF4) eğitim komutu ve Ollama Modelfile üret",
+        "plugin": "lora_studio",
+        "action": "generate_training_plan",
+        "fields": [
+          {
+            "name": "base_model",
+            "label": "Temel HuggingFace modeli",
+            "value": "Qwen/Qwen2.5-Coder-7B-Instruct",
+            "maxLength": 160
+          },
+          {
+            "name": "dataset_name",
+            "label": "Veri kümesi adı",
+            "value": "deeppanda_sft_v1",
+            "maxLength": 80
+          },
+          {
+            "name": "vram_gb",
+            "label": "Hedef GPU VRAM (GB)",
+            "type": "number",
+            "value": "8.0",
+            "min": 4,
+            "max": 192,
+            "step": "any"
+          },
+          {
+            "name": "lora_rank",
+            "label": "LoRA Rank (r)",
+            "type": "number",
+            "value": "16",
+            "min": 4,
+            "max": 128,
+            "step": 1
+          },
+          {
+            "name": "epochs",
+            "label": "Epoch sayısı",
+            "type": "number",
+            "value": "3",
+            "min": 1,
+            "max": 20,
+            "step": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "arc_lan",
+    "label": "ARC-AGI & LAN Kapsül",
+    "forms": [
+      {
+        "title": "ARC-AGI sembolik DSL operatörlerini listele",
+        "plugin": "arc_lan",
+        "action": "arc_primitives",
+        "fields": []
+      },
+      {
+        "title": "ARC matrisini bağlı bileşen ve palet olarak analiz et",
+        "plugin": "arc_lan",
+        "action": "arc_analyze_grid",
+        "fields": [
+          {
+            "name": "grid",
+            "label": "2B tam sayı matrisi (0-9 JSON)",
+            "type": "json",
+            "required": true
+          },
+          {
+            "name": "diagonal",
+            "label": "Çapraz komşuluk dahil",
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "title": "ARC matrisine tekil sembolik dönüşüm uygula",
+        "plugin": "arc_lan",
+        "action": "arc_transform",
+        "fields": [
+          {
+            "name": "grid",
+            "label": "2B tam sayı matrisi (0-9 JSON)",
+            "type": "json",
+            "required": true
+          },
+          {
+            "name": "operation",
+            "label": "Sembolik operatör",
+            "type": "select",
+            "options": [
+              "rotate90",
+              "rotate180",
+              "rotate270",
+              "flip_horizontal",
+              "flip_vertical",
+              "transpose",
+              "crop_foreground",
+              "keep_largest_object",
+              "keep_smallest_object",
+              "scale_2x",
+              "tile_2x2",
+              "gravity_down",
+              "identity"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Eğitim çiftlerinden deterministik ARC-AGI programı sentezle ve çöz",
+        "plugin": "arc_lan",
+        "action": "arc_solve",
+        "fields": [
+          {
+            "name": "train",
+            "label": "Eğitim çiftleri ([{\"input\":[[...]],\"output\":[[...]]}])",
+            "type": "json",
+            "required": true
+          },
+          {
+            "name": "test_input",
+            "label": "Test girdi matrisi (opsiyonel JSON)",
+            "type": "json"
+          }
+        ]
+      },
+      {
+        "title": "TLS parmak izi + HMAC zincirli LAN paketi oluştur",
+        "plugin": "arc_lan",
+        "action": "lan_pack_bundle",
+        "fields": [
+          {
+            "name": "filename",
+            "label": "Paket dosya adı",
+            "value": "capsule_export.json",
+            "required": true,
+            "maxLength": 120
+          },
+          {
+            "name": "text_content",
+            "label": "Metin / JSON içeriği",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 500000
+          },
+          {
+            "name": "shared_secret",
+            "label": "Eşler arası paylaşılan sır (en az 8 krk)",
+            "type": "password",
+            "required": true,
+            "maxLength": 256
+          },
+          {
+            "name": "tls_cert_sha256",
+            "label": "Eş TLS sertifikası SHA-256 parmak izi (opsiyonel 64 hex)",
+            "maxLength": 95
+          },
+          {
+            "name": "chunk_size_bytes",
+            "label": "Parça boyutu (bayt)",
+            "type": "number",
+            "value": "65536",
+            "min": 1024,
+            "max": 1048576,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "Zincirli LAN paketini doğrula ve diske aç",
+        "plugin": "arc_lan",
+        "action": "lan_verify_and_unpack",
+        "approval": "LAN paketinin TLS parmak izi, HMAC imzası ve parça zinciri doğrulanıp diske kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "bundle",
+            "label": "Paketlenmiş LAN bundle JSON nesnesi",
+            "type": "json",
+            "required": true
+          },
+          {
+            "name": "shared_secret",
+            "label": "Eşler arası paylaşılan sır",
+            "type": "password",
+            "required": true,
+            "maxLength": 256
+          },
+          {
+            "name": "expected_tls_cert_sha256",
+            "label": "Beklenen eş TLS SHA-256 parmak izi (opsiyonel)",
+            "maxLength": 95
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "decision_cards",
+    "label": "Mimari Karar Kartları",
+    "forms": [
+      {
+        "title": "Küratörlü 13 mimari ve kütüphane karar kartını listele",
+        "plugin": "memory",
+        "action": "list_decision_cards",
+        "fields": [
+          {
+            "name": "domain",
+            "label": "Alan filtresi (opsiyonel: game, devops, agent, finance...)",
+            "maxLength": 80
+          }
+        ]
+      },
+      {
+        "title": "13 karar kartını SQLite + Qdrant vektör hafızasına işle",
+        "plugin": "memory",
+        "action": "seed_decision_cards",
+        "approval": "Provenanslı 13 mimari karar kartı yerel SQLite ve Qdrant vektör belleğine tekilleştirilerek eklensin mi?",
+        "fields": [
+          {
+            "name": "project",
+            "label": "Hedef proje etiketi",
+            "value": "DeepPanda-AI-Next",
+            "maxLength": 200
           }
         ]
       }

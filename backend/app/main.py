@@ -56,6 +56,11 @@ from app.plugins.analysis_workflow import (
     AnalysisWorkflowPlugin,
     AnalysisWorkflowProviderError,
 )
+from app.plugins.arc_lan import (
+    ArcLanApprovalRequired,
+    ArcLanPlugin,
+    LanBundleIntegrityError,
+)
 from app.plugins.assets import AssetApprovalRequired, AssetNotFoundError, AssetsPlugin
 from app.plugins.autonomous_runner import (
     AutonomousRunnerApprovalRequired,
@@ -138,6 +143,10 @@ from app.plugins.licensing import (
     LicenseStateError,
     LicensingPlugin,
 )
+from app.plugins.lora_studio import (
+    LoraStudioApprovalRequired,
+    LoraStudioPlugin,
+)
 from app.plugins.mcp_bridge import McpBridgePlugin
 from app.plugins.media import MediaApprovalRequired, MediaPlugin, MediaUnavailableError
 from app.plugins.memory import (
@@ -162,6 +171,16 @@ from app.plugins.prompt_library import (
     PromptApprovalRequired,
     PromptLibraryError,
     PromptLibraryPlugin,
+)
+from app.plugins.redteam_eval import (
+    RedTeamApprovalRequired,
+    RedTeamEvalPlugin,
+)
+from app.plugins.repair_capsules import (
+    RepairCapsuleApprovalRequired,
+    RepairCapsuleNotFoundError,
+    RepairCapsuleSignatureError,
+    RepairCapsulesPlugin,
 )
 from app.plugins.repo_watch import (
     RepoWatchApprovalRequired,
@@ -391,6 +410,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(AgenticCorePlugin(plugin_gateway))
         plugin_gateway.register(SaasPlatformPlugin())
         plugin_gateway.register(KTransformersPlugin())
+        plugin_gateway.register(RepairCapsulesPlugin())
+        plugin_gateway.register(RedTeamEvalPlugin())
+        plugin_gateway.register(LoraStudioPlugin(plugin_gateway))
+        plugin_gateway.register(ArcLanPlugin())
 
     if not any(plugin["id"] == "chat_attachments" for plugin in plugin_gateway.list_plugins()):
         plugin_gateway.register(ChatAttachmentsPlugin(plugin_gateway))
@@ -1047,12 +1070,21 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             SaasApprovalRequired,
             ShopifyCjApprovalRequired,
             KTransformersApprovalRequired,
+            RepairCapsuleApprovalRequired,
+            RedTeamApprovalRequired,
+            LoraStudioApprovalRequired,
+            ArcLanApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
-        except (AssetNotFoundError, AgenticNotFoundError) as exc:
-            raise HTTPException(status_code=404, detail=str(exc) if isinstance(exc, AgenticNotFoundError) else "Dosya bulunamadı.") from exc
+        except (AssetNotFoundError, AgenticNotFoundError, RepairCapsuleNotFoundError) as exc:
+            raise HTTPException(
+                status_code=404,
+                detail="Dosya bulunamadı." if isinstance(exc, AssetNotFoundError) else str(exc),
+            ) from exc
+        except (RepairCapsuleSignatureError, LanBundleIntegrityError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except (
             ReportDependencyError,
             SpeechUnavailableError,

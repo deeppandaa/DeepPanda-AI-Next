@@ -47,6 +47,9 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "prefix_cache_benchmark", "event_log", "policy_matrix", "evaluate_policy", "list_alerts",
     "check_stock", "automation_report", "hardware", "summary", "query", "neighbors",
     "shortest_path", "report", "scan",
+    "list_yara_rules", "list_capsules", "verify_capsule",
+    "list_eval_artifacts", "verify_artifact_provenance",
+    "list_decision_cards", "arc_primitives", "arc_analyze_grid",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
@@ -54,10 +57,13 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "prepare_listing_draft", "preview_product", "preview_supplier_feed",
     "supplier_order_preview", "preview_source", "propose", "onboarding",
     "reengineer_spec", "benchmark_similar",
+    "preflight_capsule", "validate_dataset", "generate_training_plan",
+    "arc_transform", "arc_solve",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
     "windows_host", "windows_watchdog", "self_evolution", "gemini_cli", "ktransformers",
+    "repair_capsules",
 })
 
 PUBLIC_WEB_BLOCKED_WORKSPACE_ACTIONS: frozenset[str] = frozenset({
