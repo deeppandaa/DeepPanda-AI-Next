@@ -361,6 +361,101 @@ class CloudSseSaasRegistryWatchdogTests(unittest.TestCase):
             st_off = asyncio.run(run_daemon_cycle())
             self.assertFalse(st_off["daemon_enabled"])
 
+    def test_full_tenant_isolation_across_sessions_tasks_and_jobs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            with patch.dict(
+                os.environ,
+                {
+                    "AI_DATA_DIR": str(tmp_path),
+                    "DEEPPANDA_REQUIRE_JWT": "1",
+                    "DEEPPANDA_JWT_SECRET": "tenant-isolation-secret-key-at-least-32-chars!!",
+                },
+            ):
+                client = TestClient(create_app())
+                t_alice = client.post(
+                    "/api/plugins/saas_platform/actions/register_user",
+                    json={"payload": {"email": "alice2@example.com", "password": "AliceStrongPassword123!"}},
+                ).json()["access_token"]
+                t_bob = client.post(
+                    "/api/plugins/saas_platform/actions/register_user",
+                    json={"payload": {"email": "bob2@example.com", "password": "BobStrongPassword123!"}},
+                ).json()["access_token"]
+                h_alice = {"Authorization": f"Bearer {t_alice}"}
+                h_bob = {"Authorization": f"Bearer {t_bob}"}
+
+                # Alice creates a chat session, a task, and a job
+                sess_a = client.post("/api/chat/sessions", headers=h_alice, json={"title": "Alice Private Chat"}).json()
+                task_a = client.post(
+                    "/api/plugins/tasks/actions/create",
+                    headers=h_alice,
+                    json={"payload": {"request": "Alice task", "steps": ["Step 1"]}},
+                ).json()
+                job_a = client.post(
+                    "/api/plugins/jobs/actions/create",
+                    headers=h_alice,
+                    json={"payload": {"approved": True, "kind": "eval_test", "input": {"k": "v"}}},
+                ).json()
+
+                # Bob sees 0 sessions, 0 tasks, 0 jobs and gets 404 trying to inspect Alice's task or job
+                bob_sessions = client.get("/api/chat/sessions", headers=h_bob).json()["sessions"]
+                bob_tasks = client.post("/api/plugins/tasks/actions/list", headers=h_bob, json={"payload": {}}).json()["tasks"]
+                bob_jobs = client.post("/api/plugins/jobs/actions/list", headers=h_bob, json={"payload": {}}).json()["jobs"]
+                self.assertEqual(bob_sessions, [])
+                self.assertEqual(bob_tasks, [])
+                self.assertEqual(bob_jobs, [])
+
+                bob_steal_task = client.post(
+                    "/api/plugins/tasks/actions/get",
+                    headers=h_bob,
+                    json={"payload": {"task_id": task_a["task_id"]}},
+                )
+                bob_steal_job = client.post(
+                    "/api/plugins/jobs/actions/get",
+                    headers=h_bob,
+                    json={"payload": {"job_id": job_a["job_id"]}},
+                )
+                bob_del_sess = client.request(
+                    "DELETE",
+                    f"/api/chat/sessions/{sess_a['session_id']}",
+                    headers=h_bob,
+                    json={"approved": True},
+                )
+                self.assertEqual(bob_steal_task.status_code, 404)
+                self.assertEqual(bob_steal_job.status_code, 404)
+                self.assertFalse(bob_del_sess.json()["deleted"])
+
+                # Alice sees her own session, task, and job
+                self.assertEqual(len(client.get("/api/chat/sessions", headers=h_alice).json()["sessions"]), 1)
+                self.assertEqual(
+                    len(client.post("/api/plugins/tasks/actions/list", headers=h_alice, json={"payload": {}}).json()["tasks"]),
+                    1,
+                )
+                self.assertEqual(
+                    len(client.post("/api/plugins/jobs/actions/list", headers=h_alice, json={"payload": {}}).json()["jobs"]),
+                    1,
+                )
+
+    def test_venture_factory_exe_builder_and_qt_alerts_badge(self) -> None:
+        from app.plugins.venture_factory import (
+            VentureApprovalRequired,
+            VentureFactoryPlugin,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            vf = VentureFactoryPlugin(
+                ventures_dir=Path(tmp) / "ventures",
+                exe_builder=lambda _src, out_exe: out_exe.write_bytes(b"MZ_FAKE_PE_BINARY"),
+            )
+            asyncio.run(vf.invoke("create_venture", {"approved": True, "name": "invoice_pro", "price_try": 499}))
+            with self.assertRaises(VentureApprovalRequired):
+                asyncio.run(vf.invoke("build_venture_exe", {"name": "invoice_pro"}))
+            built = asyncio.run(vf.invoke("build_venture_exe", {"approved": True, "name": "invoice_pro"}))
+            self.assertEqual(built["status"], "exe_built")
+            self.assertTrue(Path(built["exe_file"]).is_file())
+            self.assertTrue(Path(built["sha256_file"]).is_file())
+            self.assertEqual(built["size_bytes"], len(b"MZ_FAKE_PE_BINARY"))
+
 
 if __name__ == "__main__":
     unittest.main()

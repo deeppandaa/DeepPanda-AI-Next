@@ -18,6 +18,11 @@
         <div class="top-actions">
           <a class="pe-lab-link" href="/pe-lab.html">PE Lab</a>
           <a class="pe-lab-link" href="/portal.html">Portal &amp; Lisans</a>
+          <button id="open-alerts" class="tools-trigger" type="button" aria-label="Uyarılar ve onay kuyruğu">
+            <span aria-hidden="true">🔔</span>
+            <span>Uyarılar</span>
+            <span id="alerts-count-badge" style="padding:1px 6px;border-radius:999px;color:#fff;font-size:0.75rem;font-weight:700;" hidden>0</span>
+          </button>
           <button id="open-tools" class="tools-trigger" type="button" aria-label="Yerel araçlar">
             <span aria-hidden="true">✦</span>
             <span>Araçlar</span>
@@ -490,10 +495,18 @@
       <p id="document-preview-status" class="memory-status"></p>
       <pre id="document-preview-content" class="document-preview-content"></pre>
     </dialog>
+    <aside id="alerts-drawer" style="position:fixed;top:64px;right:18px;width:min(420px,92vw);max-height:78vh;overflow:auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:16px;box-shadow:0 12px 32px rgba(15,23,42,0.16);z-index:90;" hidden aria-label="Canlı uyarılar ve onay kuyruğu">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <strong>Canlı Uyarılar &amp; Onay Kuyruğu</strong>
+        <button id="close-alerts" class="close-diagnostics" type="button" aria-label="Kapat">×</button>
+      </div>
+      <div id="alerts-drawer-body"></div>
+    </aside>
     <script src="/app.js?v=2026-11-24-hybrid" defer></script>
     <script src="/cloud.js?v=2026-11-24-hybrid" defer></script>
     <script src="/legacy-history.js?v=2026-11-24-hybrid" defer></script>
     <script src="/legacy-memory.js?v=2026-11-24-hybrid" defer></script>
-    <script src="/tools.js?v=2026-11-24-hybrid" defer></script>
+    <script src="/tools.js?v=2026-11-25-final" defer></script>
+    <script src="/alerts.js?v=2026-11-25-final" defer></script>
   </body>
 </html>

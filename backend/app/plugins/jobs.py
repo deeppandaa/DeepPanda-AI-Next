@@ -16,6 +16,7 @@ from typing import Any, ClassVar
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.worker_lifecycle import run_thread
+from app.tenant_context import current_tenant_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -102,10 +103,20 @@ class JobsPlugin:
                 result_json TEXT NOT NULL DEFAULT 'null',
                 error TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        job_cols = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(jobs)").fetchall()
+        }
+        if "owner_user_id" not in job_cols:
+            connection.execute(
+                "ALTER TABLE jobs ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''"
+            )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_jobs_owner ON jobs(owner_user_id, updated_at DESC)")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS job_events (
@@ -146,11 +157,12 @@ class JobsPlugin:
             raise TypeError("input must be a JSON object.")
         input_json = self._json(job_input, self.max_input_bytes, "input")
         job_id = uuid.uuid4().hex
+        owner = current_tenant_user_id()
         with self._connection(write=True) as connection:
             now = self._now()
             connection.execute(
-                "INSERT INTO jobs(job_id,kind,input_json,status,created_at,updated_at) VALUES (?,?,?,'queued',?,?)",
-                (job_id, kind, input_json, now, now),
+                "INSERT INTO jobs(job_id,kind,input_json,status,created_at,updated_at,owner_user_id) VALUES (?,?,?,'queued',?,?,?)",
+                (job_id, kind, input_json, now, now, owner),
             )
             self._event(connection, job_id, "created", {"kind": kind}, now)
         return {"job_id": job_id, "kind": kind, "input": job_input, "status": "queued", "progress": 0, "created_at": now}
@@ -158,12 +170,16 @@ class JobsPlugin:
     def _list(self, payload: dict[str, Any]) -> dict[str, Any]:
         limit = self._limit(payload.get("limit"), default=50, maximum=100)
         status = payload.get("status")
-        query = "SELECT job_id,parent_job_id,kind,status,progress,worker_id,error,created_at,updated_at FROM jobs"
+        owner = current_tenant_user_id()
+        query = "SELECT job_id,parent_job_id,kind,status,progress,worker_id,error,created_at,updated_at FROM jobs WHERE 1=1"
         values: list[Any] = []
+        if owner:
+            query += " AND owner_user_id=?"
+            values.append(owner)
         if status is not None:
             if status not in {"queued", "running", "cancel_requested", *self.terminal_statuses}:
                 raise ValueError("status is not a known job state.")
-            query += " WHERE status=?"
+            query += " AND status=?"
             values.append(status)
         query += " ORDER BY updated_at DESC LIMIT ?"
         values.append(limit)
@@ -173,8 +189,15 @@ class JobsPlugin:
 
     def _get(self, payload: dict[str, Any]) -> dict[str, Any]:
         job_id = self._job_id(payload.get("job_id"))
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            row = connection.execute("SELECT * FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+            if owner:
+                row = connection.execute(
+                    "SELECT * FROM jobs WHERE job_id=? AND owner_user_id=?",
+                    (job_id, owner),
+                ).fetchone()
+            else:
+                row = connection.execute("SELECT * FROM jobs WHERE job_id=?", (job_id,)).fetchone()
             if row is None:
                 raise JobNotFoundError("Job was not found.")
             events = connection.execute(
@@ -287,9 +310,10 @@ class JobsPlugin:
         if payload.get("approved") is not True:
             raise JobApprovalRequired("Cancelling a background job requires approved=true.")
         job_id = self._job_id(payload.get("job_id"))
+        owner = current_tenant_user_id()
         with self._connection(write=True) as connection:
             now = self._now()
-            job = self._job(connection, job_id)
+            job = self._job(connection, job_id, owner_user_id=owner)
             if job["status"] == "queued":
                 status = "cancelled"
             elif job["status"] == "running":
@@ -306,16 +330,17 @@ class JobsPlugin:
         if payload.get("approved") is not True:
             raise JobApprovalRequired("Retrying a background job requires approved=true.")
         parent_id = self._job_id(payload.get("job_id"))
+        owner = current_tenant_user_id()
         job_id = uuid.uuid4().hex
         with self._connection(write=True) as connection:
             now = self._now()
-            parent = self._job(connection, parent_id)
+            parent = self._job(connection, parent_id, owner_user_id=owner)
             if parent["status"] not in {"failed", "cancelled"}:
                 raise ValueError("Only failed or cancelled jobs can be retried.")
             connection.execute(
-                "INSERT INTO jobs(job_id,parent_job_id,kind,input_json,status,created_at,updated_at) "
-                "VALUES (?,?,?,?, 'queued',?,?)",
-                (job_id, parent_id, parent["kind"], parent["input_json"], now, now),
+                "INSERT INTO jobs(job_id,parent_job_id,kind,input_json,status,created_at,updated_at,owner_user_id) "
+                "VALUES (?,?,?,?, 'queued',?,?,?)",
+                (job_id, parent_id, parent["kind"], parent["input_json"], now, now, parent["owner_user_id"]),
             )
             self._event(connection, job_id, "retry_created", {"parent_job_id": parent_id}, now)
             self._event(connection, parent_id, "retried_as", {"job_id": job_id}, now)
@@ -414,8 +439,14 @@ class JobsPlugin:
             connection.execute("UPDATE jobs SET updated_at=? WHERE job_id=?", (now, job_id))
         return {"job_id": job_id, "memory_id": memory_id, "saved": True, "already_saved": False}
 
-    def _job(self, connection: sqlite3.Connection, job_id: str) -> sqlite3.Row:
-        job = connection.execute("SELECT * FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+    def _job(self, connection: sqlite3.Connection, job_id: str, *, owner_user_id: str = "") -> sqlite3.Row:
+        if owner_user_id:
+            job = connection.execute(
+                "SELECT * FROM jobs WHERE job_id=? AND owner_user_id=?",
+                (job_id, owner_user_id),
+            ).fetchone()
+        else:
+            job = connection.execute("SELECT * FROM jobs WHERE job_id=?", (job_id,)).fetchone()
         if job is None:
             raise JobNotFoundError("Job was not found.")
         return job

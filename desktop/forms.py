@@ -445,6 +445,9 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "app_code", "label": "Özel Python kodu (opsiyonel)", "type": "textarea", "maxLength": 100_000}]},
         {"title": "Girişimi paketle (ZIP)", "plugin": "venture_factory", "action": "package_venture", "fields": [
             {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64}]},
+        {"title": "Bağımsız tek dosya EXE derle (PyInstaller)", "plugin": "venture_factory", "action": "build_venture_exe",
+         "approval": "Girişim PyInstaller ile bağımsız .exe dosyası olarak derlensin mi?", "fields": [
+            {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64}]},
         {"title": "Girişimi mağazada yayınla", "plugin": "venture_factory", "action": "publish_venture",
          "approval": "Yazılım mağazada satışa çıkarılsın mı?", "fields": [
             {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64},

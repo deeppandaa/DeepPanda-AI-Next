@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
+from app.tenant_context import current_tenant_user_id
 
 
 class TaskApprovalRequired(Exception):
@@ -92,10 +93,20 @@ class TasksPlugin:
                 status TEXT NOT NULL CHECK(status IN ('plan_only', 'approved', 'in_progress', 'completed', 'blocked')),
                 approved INTEGER NOT NULL DEFAULT 0 CHECK(approved IN (0, 1)),
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        task_cols = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(task_records)").fetchall()
+        }
+        if "owner_user_id" not in task_cols:
+            connection.execute(
+                "ALTER TABLE task_records ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''"
+            )
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_task_records_owner ON task_records(owner_user_id, updated_at DESC)")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS task_steps (
@@ -149,11 +160,12 @@ class TasksPlugin:
 
         task_id = uuid.uuid4().hex
         now = self._now()
+        owner = current_tenant_user_id()
         with self._connection() as connection:
             connection.execute(
-                "INSERT INTO task_records(task_id, request, intent, status, approved, created_at, updated_at) "
-                "VALUES (?, ?, ?, 'plan_only', 0, ?, ?)",
-                (task_id, request, intent.strip(), now, now),
+                "INSERT INTO task_records(task_id, request, intent, status, approved, created_at, updated_at, owner_user_id) "
+                "VALUES (?, ?, ?, 'plan_only', 0, ?, ?, ?)",
+                (task_id, request, intent.strip(), now, now, owner),
             )
             connection.executemany(
                 "INSERT INTO task_steps(task_id, step_index, title, status, updated_at) "
@@ -165,21 +177,40 @@ class TasksPlugin:
 
     def _list(self, payload: dict[str, Any]) -> dict[str, Any]:
         limit = self._limit(payload.get("limit"), default=50, maximum=100)
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            rows = connection.execute(
-                "SELECT t.task_id,t.request,t.intent,t.status,t.approved,t.created_at,t.updated_at,"
-                "COUNT(s.step_index) AS step_count,"
-                "SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS completed_steps "
-                "FROM task_records t LEFT JOIN task_steps s ON s.task_id=t.task_id "
-                "GROUP BY t.task_id ORDER BY t.updated_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+            if owner:
+                rows = connection.execute(
+                    "SELECT t.task_id,t.request,t.intent,t.status,t.approved,t.created_at,t.updated_at,"
+                    "COUNT(s.step_index) AS step_count,"
+                    "SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS completed_steps "
+                    "FROM task_records t LEFT JOIN task_steps s ON s.task_id=t.task_id "
+                    "WHERE t.owner_user_id=? "
+                    "GROUP BY t.task_id ORDER BY t.updated_at DESC LIMIT ?",
+                    (owner, limit),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT t.task_id,t.request,t.intent,t.status,t.approved,t.created_at,t.updated_at,"
+                    "COUNT(s.step_index) AS step_count,"
+                    "SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS completed_steps "
+                    "FROM task_records t LEFT JOIN task_steps s ON s.task_id=t.task_id "
+                    "GROUP BY t.task_id ORDER BY t.updated_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
         return {"tasks": [dict(row) for row in rows]}
 
     def _get(self, payload: dict[str, Any]) -> dict[str, Any]:
         task_id = self._task_id(payload.get("task_id"))
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            task = connection.execute("SELECT * FROM task_records WHERE task_id = ?", (task_id,)).fetchone()
+            if owner:
+                task = connection.execute(
+                    "SELECT * FROM task_records WHERE task_id = ? AND owner_user_id = ?",
+                    (task_id, owner),
+                ).fetchone()
+            else:
+                task = connection.execute("SELECT * FROM task_records WHERE task_id = ?", (task_id,)).fetchone()
             if task is None:
                 raise TaskNotFoundError("Task was not found.")
             steps = connection.execute(
@@ -203,8 +234,16 @@ class TasksPlugin:
             raise TaskApprovalRequired("Approving a task plan requires approved=true.")
         task_id = self._task_id(payload.get("task_id"))
         now = self._now()
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            task = connection.execute("SELECT status,approved FROM task_records WHERE task_id = ?", (task_id,)).fetchone()
+            task = (
+                connection.execute(
+                    "SELECT status,approved FROM task_records WHERE task_id = ? AND owner_user_id = ?",
+                    (task_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute("SELECT status,approved FROM task_records WHERE task_id = ?", (task_id,)).fetchone()
+            )
             if task is None:
                 raise TaskNotFoundError("Task was not found.")
             if task["status"] != "plan_only":
@@ -234,8 +273,16 @@ class TasksPlugin:
             raise ValueError(f"evidence is required when a step is {status}.")
 
         now = self._now()
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            task = connection.execute("SELECT approved,status FROM task_records WHERE task_id = ?", (task_id,)).fetchone()
+            task = (
+                connection.execute(
+                    "SELECT approved,status FROM task_records WHERE task_id = ? AND owner_user_id = ?",
+                    (task_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute("SELECT approved,status FROM task_records WHERE task_id = ?", (task_id,)).fetchone()
+            )
             if task is None:
                 raise TaskNotFoundError("Task was not found.")
             if not task["approved"]:

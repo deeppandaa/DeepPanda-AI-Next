@@ -8,11 +8,18 @@ inşa eder. Tüm dosya yolları, kod üretimi ve fiyat/plan alanları sıkı do�
 from __future__ import annotations
 
 import ast
+import asyncio
+import hashlib
+import importlib.util
 import json
 import logging
 import math
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import zipfile
@@ -40,23 +47,33 @@ class VentureApprovalRequired(Exception):
     pass
 
 
+class VentureBuildError(Exception):
+    pass
+
+
 class VentureFactoryPlugin:
     manifest = PluginManifest(
         plugin_id="venture_factory",
         display_name="Autonomous Venture Factory",
         description=(
             "Fikirden satılabilir ürüne: Kodlama, Ed25519 lisanslama, bağımsız yürütülebilir "
-            "paketleme ve e-ticaret (Shopier/Shopify) vitrinini tek tıkla kuran otonom girişim motoru."
+            "(.zip ve PyInstaller .exe) paketleme ve e-ticaret (Shopier/Shopify) vitrinini kuran otonom girişim motoru."
         ),
-        actions=("create_venture", "package_venture", "publish_venture", "list_ventures"),
+        actions=("create_venture", "package_venture", "build_venture_exe", "publish_venture", "list_ventures"),
     )
 
-    def __init__(self, gateway: PluginGateway | None = None, ventures_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        gateway: PluginGateway | None = None,
+        ventures_dir: Path | None = None,
+        exe_builder: Any = None,
+    ) -> None:
         self.gateway = gateway
         data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
         self.ventures_dir = (ventures_dir or data_dir / "ventures").resolve()
         self.ventures_dir.mkdir(parents=True, exist_ok=True)
         self._db_file = self.ventures_dir / "ventures_index.json"
+        self._exe_builder = exe_builder
         self._lock = threading.Lock()
 
     def _validate_venture_name(self, raw_name: Any) -> tuple[str, Path]:
@@ -92,6 +109,8 @@ class VentureFactoryPlugin:
             return await self._create_venture(payload)
         if action == "package_venture":
             return self._package_venture(payload)
+        if action == "build_venture_exe":
+            return await self._build_venture_exe(payload)
         if action == "publish_venture":
             return await self._publish_venture(payload)
         if action == "list_ventures":
@@ -276,6 +295,106 @@ def verify_license(key_str: str, machine_id: str) -> bool:
             "package_file": str(zip_path),
             "size_bytes": zip_path.stat().st_size,
         }
+
+    async def _build_venture_exe(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise VentureApprovalRequired("Bağımsız .exe derlemek için approved=true gereklidir.")
+        venture_name, _expected = self._validate_venture_name(payload.get("name", ""))
+        with self._lock:
+            index = self._read_index()
+            if venture_name not in index:
+                raise ValueError(f"Girişim bulunamadı: {venture_name}")
+            venture_info = dict(index[venture_name])
+
+        venture_path = Path(venture_info["path"]).resolve()
+        app_entry = venture_path / "app.py"
+        if not venture_path.is_relative_to(self.ventures_dir) or not app_entry.is_file():
+            raise ValueError(f"Girişim giriş dosyası (app.py) bulunamadı: {venture_name}")
+
+        dist_dir = (self.ventures_dir / "dist").resolve()
+        dist_dir.mkdir(parents=True, exist_ok=True)
+        exe_suffix = ".exe" if os.name == "nt" else ""
+        exe_path = (dist_dir / f"{venture_name}{exe_suffix}").resolve()
+        if not exe_path.is_relative_to(dist_dir):
+            raise ValueError("EXE çıktı yolu geçersiz.")
+
+        if self._exe_builder is not None:
+            await asyncio.to_thread(self._exe_builder, venture_path, exe_path)
+        else:
+            await asyncio.to_thread(self._run_pyinstaller, venture_name, venture_path, dist_dir)
+
+        if not exe_path.is_file():
+            raise VentureBuildError("PyInstaller tamamlandı ancak beklenen yürütülebilir dosya üretilemedi.")
+
+        digest = hashlib.sha256(exe_path.read_bytes()).hexdigest()
+        size_bytes = exe_path.stat().st_size
+        sha_file = dist_dir / f"{exe_path.name}.sha256"
+        sha_file.write_text(f"{digest}  {exe_path.name}\n", encoding="ascii")
+
+        with self._lock:
+            index = self._read_index()
+            current = index.get(venture_name, venture_info)
+            current["status"] = "exe_built"
+            current["exe_file"] = str(exe_path)
+            current["exe_sha256"] = digest
+            current["exe_size_bytes"] = size_bytes
+            index[venture_name] = current
+            self._write_index(index)
+
+        return {
+            "status": "exe_built",
+            "venture": venture_name,
+            "exe_file": str(exe_path),
+            "sha256_file": str(sha_file),
+            "sha256": digest,
+            "size_bytes": size_bytes,
+        }
+
+    @staticmethod
+    def _run_pyinstaller(venture_name: str, venture_path: Path, dist_dir: Path) -> None:
+        if importlib.util.find_spec("PyInstaller") is None and shutil.which("pyinstaller") is None:
+            raise VentureBuildError(
+                "PyInstaller kurulu değil; tek dosya .exe derlemesi için PyInstaller gereklidir."
+            )
+        with tempfile.TemporaryDirectory(prefix="venture-pyinstaller-") as tmp_build:
+            work_dir = Path(tmp_build) / "work"
+            spec_dir = Path(tmp_build) / "spec"
+            cmd = (
+                [sys.executable, "-m", "PyInstaller"]
+                if importlib.util.find_spec("PyInstaller") is not None
+                else [str(shutil.which("pyinstaller"))]
+            )
+            cmd.extend([
+                "--noconfirm",
+                "--clean",
+                "--onefile",
+                "--name",
+                venture_name,
+                "--distpath",
+                str(dist_dir),
+                "--workpath",
+                str(work_dir),
+                "--specpath",
+                str(spec_dir),
+                "--paths",
+                str(venture_path),
+                str(venture_path / "app.py"),
+            ])
+            proc = subprocess.run(
+                cmd,
+                cwd=venture_path,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+                check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode != 0:
+                tail = (proc.stderr or proc.stdout)[-500:]
+                raise VentureBuildError(f"PyInstaller hata kodu {proc.returncode}: {tail}")
 
     async def _publish_venture(self, payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("approved") is not True:

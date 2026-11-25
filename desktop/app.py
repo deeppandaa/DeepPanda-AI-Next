@@ -254,9 +254,16 @@ class MainWindow(QMainWindow):
         self.shopify_label.setToolTip("Shopify bağlantısı ve son webhook olayları için tıklayın.")
         self.shopify_label.clicked.connect(self.show_shopify_status)
         self.statusBar().addPermanentWidget(self.shopify_label)
+        self.alerts_label = QPushButton("Uyarılar: …")
+        self.alerts_label.setObjectName("ghost")
+        self.alerts_label.setFlat(True)
+        self.alerts_label.setToolTip("Okunmamış uyarılar ve onay bekleyen otonom eylemler için tıklayın.")
+        self.alerts_label.clicked.connect(self.show_alerts_summary)
+        self.statusBar().addPermanentWidget(self.alerts_label)
         self._startup_health_reported = False
         self._judge_report: dict[str, Any] = {}
         self._shopify_status: dict[str, Any] = {}
+        self._alerts_summary: dict[str, Any] = {}
         ctx.notify = self.notify
         ctx.navigate = self.navigate
         ctx.insert_into_chat = self._insert_into_chat
@@ -376,6 +383,7 @@ class MainWindow(QMainWindow):
         run_background(self.ctx.api.startup_health, done, failed)
         self.refresh_judge_report()
         self.refresh_shopify_status()
+        self.refresh_alerts_status()
 
     def refresh_judge_report(self) -> None:
         def done(result: Any) -> None:
@@ -482,6 +490,91 @@ class MainWindow(QMainWindow):
         dialog.setText("Dropshipping bağlantı özeti")
         dialog.setInformativeText("\n".join(details))
         dialog.exec()
+
+    def refresh_alerts_status(self) -> None:
+        def load() -> dict[str, Any]:
+            notif = self.ctx.api.action("notifications", "status", {})
+            alerts = (
+                self.ctx.api.action("notifications", "list_alerts", {"unread_only": True, "limit": 5})
+                if notif.get("unread_count", 0) > 0
+                else {"alerts": []}
+            )
+            core = self.ctx.api.action("agentic_core", "status", {})
+            triggers = (
+                self.ctx.api.action("agentic_core", "list_triggers", {})
+                if core.get("pending_approvals", 0) > 0
+                else {"pending_approvals": []}
+            )
+            return {
+                "notif": notif,
+                "unread_alerts": alerts.get("alerts", []),
+                "core": core,
+                "pending_approvals": triggers.get("pending_approvals", []),
+            }
+
+        def done(result: Any) -> None:
+            self._alerts_summary = result if isinstance(result, dict) else {}
+            notif = self._alerts_summary.get("notif", {})
+            core = self._alerts_summary.get("core", {})
+            unread = int(notif.get("unread_count", 0))
+            crit = int(notif.get("unread_critical", 0))
+            pending = int(core.get("pending_approvals", 0))
+            if unread == 0 and pending == 0:
+                self.alerts_label.setText("Uyarılar: temiz")
+                self.alerts_label.setStyleSheet("color: #4ade80; padding-right: 8px;")
+            else:
+                parts = []
+                if unread:
+                    parts.append(f"{unread} uyarı" + (f" ({crit} kritik)" if crit else ""))
+                if pending:
+                    parts.append(f"{pending} onay bekliyor")
+                self.alerts_label.setText("Uyarılar: " + " · ".join(parts))
+                color = "#f87171" if crit > 0 else "#fbbf24"
+                self.alerts_label.setStyleSheet(f"color: {color}; font-weight: 600; padding-right: 8px;")
+
+        def failed(_error: Exception) -> None:
+            self._alerts_summary = {}
+            self.alerts_label.setText("Uyarılar: -")
+            self.alerts_label.setStyleSheet("color: #64748b; padding-right: 8px;")
+
+        run_background(load, done, failed)
+
+    def show_alerts_summary(self) -> None:
+        if not self._alerts_summary:
+            self.refresh_alerts_status()
+            self.notify("Uyarı ve onay kuyruğu yenileniyor.", "info")
+            return
+        unread_list = self._alerts_summary.get("unread_alerts", [])
+        pending_list = self._alerts_summary.get("pending_approvals", [])
+        lines: list[str] = []
+        if unread_list:
+            lines.append("Okunmamış son uyarılar:")
+            for item in unread_list[:5]:
+                lines.append(f"• [{item.get('severity', '').upper()}] {item.get('title')} ({item.get('alert_id')})")
+        else:
+            lines.append("Okunmamış uyarı yok.")
+        lines.append("")
+        if pending_list:
+            lines.append("Onay bekleyen yüksek riskli eylemler:")
+            for q in pending_list[:5]:
+                lines.append(f"• {q.get('target')} (Kuyruk ID: {q.get('queue_id')})")
+        else:
+            lines.append("Onay kuyruğunda bekleyen eylem yok.")
+
+        dialog = QMessageBox(self)
+        dialog.setWindowTitle("Canlı Uyarılar & Otonom Onay Kuyruğu")
+        dialog.setIcon(QMessageBox.Icon.Information)
+        dialog.setText("Bildirim Merkezi ve Agentic Politika Özeti")
+        dialog.setInformativeText("\n".join(lines))
+        open_notif = dialog.addButton("Bildirimlere Git", QMessageBox.ButtonRole.ActionRole)
+        open_core = dialog.addButton("Onay Kuyruğuna Git", QMessageBox.ButtonRole.ActionRole)
+        dialog.addButton("Kapat", QMessageBox.ButtonRole.RejectRole)
+        dialog.exec()
+        clicked = dialog.clickedButton()
+        if clicked == open_notif:
+            self._open_plugin("notifications")
+        elif clicked == open_core:
+            self._open_plugin("agentic_core")
 
     def _settings_saved(self) -> None:
         self.check_health()

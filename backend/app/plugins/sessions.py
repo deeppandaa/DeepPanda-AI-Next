@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 from app.chat_context import MAX_CHAT_TEXT_CHARS
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
+from app.tenant_context import current_tenant_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +67,21 @@ class SessionsPlugin:
                 session_id TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
+        )
+        session_cols = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(chat_sessions)").fetchall()
+        }
+        if "owner_user_id" not in session_cols:
+            connection.execute(
+                "ALTER TABLE chat_sessions ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_chat_sessions_owner ON chat_sessions(owner_user_id, updated_at DESC)"
         )
         connection.execute(
             """
@@ -111,10 +124,11 @@ class SessionsPlugin:
         session_id = str(uuid.uuid4())
         title = self._text(payload.get("title", "Yeni sohbet"), "title", 200)
         now = self._now()
+        owner = current_tenant_user_id()
         with self._connection() as connection:
             connection.execute(
-                "INSERT INTO chat_sessions(session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
-                (session_id, title, now, now),
+                "INSERT INTO chat_sessions(session_id, title, created_at, updated_at, owner_user_id) VALUES (?, ?, ?, ?, ?)",
+                (session_id, title, now, now, owner),
             )
         return {"session_id": session_id, "title": title, "created_at": now}
 
@@ -132,14 +146,21 @@ class SessionsPlugin:
         if len(metadata_json.encode("utf-8")) > 16_384:
             raise ValueError("assistant_metadata must be at most 16384 bytes.")
         now = self._now()
+        owner = current_tenant_user_id()
         with self._connection() as connection:
+            if owner:
+                existing = connection.execute(
+                    "SELECT owner_user_id FROM chat_sessions WHERE session_id = ?", (session_id,)
+                ).fetchone()
+                if existing is not None and existing["owner_user_id"] != owner:
+                    raise ValueError("Session belongs to another tenant user.")
             connection.execute(
                 """
-                INSERT INTO chat_sessions(session_id, title, created_at, updated_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO chat_sessions(session_id, title, created_at, updated_at, owner_user_id)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(session_id) DO UPDATE SET updated_at = excluded.updated_at
                 """,
-                (session_id, title, now, now),
+                (session_id, title, now, now, owner),
             )
             connection.executemany(
                 "INSERT INTO chat_messages(session_id, role, content, created_at, metadata_json) "
@@ -153,21 +174,40 @@ class SessionsPlugin:
 
     def _list(self, payload: dict[str, Any]) -> dict[str, Any]:
         limit = self._limit(payload.get("limit"), default=20, maximum=100)
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            rows = connection.execute(
-                """
-                SELECT s.session_id, s.title, s.created_at, s.updated_at,
-                    (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.session_id) AS message_count
-                FROM chat_sessions s ORDER BY s.updated_at DESC LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
+            if owner:
+                rows = connection.execute(
+                    """
+                    SELECT s.session_id, s.title, s.created_at, s.updated_at,
+                        (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.session_id) AS message_count
+                    FROM chat_sessions s WHERE s.owner_user_id = ? ORDER BY s.updated_at DESC LIMIT ?
+                    """,
+                    (owner, limit),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT s.session_id, s.title, s.created_at, s.updated_at,
+                        (SELECT COUNT(*) FROM chat_messages m WHERE m.session_id = s.session_id) AS message_count
+                    FROM chat_sessions s ORDER BY s.updated_at DESC LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
         return {"sessions": [dict(row) for row in rows]}
 
     def _messages(self, payload: dict[str, Any]) -> dict[str, Any]:
         session_id = self._text(payload.get("session_id", ""), "session_id", 80)
         limit = self._limit(payload.get("limit"), default=100, maximum=200)
+        owner = current_tenant_user_id()
         with self._connection() as connection:
+            if owner:
+                owned = connection.execute(
+                    "SELECT 1 FROM chat_sessions WHERE session_id = ? AND owner_user_id = ?",
+                    (session_id, owner),
+                ).fetchone()
+                if owned is None:
+                    return {"session_id": session_id, "messages": []}
             rows = connection.execute(
                 """
                 SELECT message_id, session_id, role, content, created_at, metadata_json
@@ -191,7 +231,15 @@ class SessionsPlugin:
     def _context(self, payload: dict[str, Any]) -> dict[str, Any]:
         session_id = self._text(payload.get("session_id", ""), "session_id", 80)
         limit = self._limit(payload.get("limit"), default=self.default_context_messages, maximum=self.max_context_messages)
+        owner = current_tenant_user_id()
         with self._connection() as connection:
+            if owner:
+                owned = connection.execute(
+                    "SELECT 1 FROM chat_sessions WHERE session_id = ? AND owner_user_id = ?",
+                    (session_id, owner),
+                ).fetchone()
+                if owned is None:
+                    return {"session_id": session_id, "messages": []}
             rows = connection.execute(
                 """
                 SELECT role, content FROM chat_messages
@@ -206,8 +254,15 @@ class SessionsPlugin:
         if payload.get("approved") is not True:
             raise SessionDeleteApprovalRequired("Deleting a session requires approved=true.")
         session_id = self._text(payload.get("session_id", ""), "session_id", 80)
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            cursor = connection.execute("DELETE FROM chat_sessions WHERE session_id = ?", (session_id,))
+            if owner:
+                cursor = connection.execute(
+                    "DELETE FROM chat_sessions WHERE session_id = ? AND owner_user_id = ?",
+                    (session_id, owner),
+                )
+            else:
+                cursor = connection.execute("DELETE FROM chat_sessions WHERE session_id = ?", (session_id,))
         return {"session_id": session_id, "deleted": cursor.rowcount > 0}
 
     def _judge_report(self, payload: dict[str, Any]) -> dict[str, Any]:

@@ -70,10 +70,17 @@ try {
     Copy-Tree (Join-Path $root 'runtimes\python-3.12.10') `
         (Join-Path $payloadRoot 'runtimes\python-3.12.10') @('__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree $PSScriptRoot (Join-Path $payloadRoot 'packaging\windows') @('__pycache__') @('*.pyc', 'Build-DeepPandaSetup.ps1', 'DeepPandaSetup.cs')
+    if (Test-Path -LiteralPath (Join-Path $root 'docs')) {
+        Copy-Tree (Join-Path $root 'docs') (Join-Path $payloadRoot 'docs') @('__pycache__') @('*.pyc')
+    }
+    if (Test-Path -LiteralPath (Join-Path $root 'deploy')) {
+        Copy-Tree (Join-Path $root 'deploy') (Join-Path $payloadRoot 'deploy') @('__pycache__') @('.env.prod', '*.pem', '*.key')
+    }
 
     foreach ($relative in @(
         'run-desktop.ps1', 'setup-python.ps1', 'install-desktop.ps1',
-        'build-desktop-launcher.ps1', 'setup_freellmapi.ps1', 'README.md',
+        'build-desktop-launcher.ps1', 'setup_freellmapi.ps1', 'setup-tools.ps1',
+        'setup-cline.ps1', 'setup-gemini-cli.ps1', 'README.md',
         'switch-compose-profile.ps1',
         'ARCHITECTURE.md',
         'requirements-local-ai.txt'

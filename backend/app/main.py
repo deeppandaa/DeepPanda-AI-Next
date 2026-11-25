@@ -218,7 +218,11 @@ from app.plugins.task_assistant import (
     TaskAssistantProviderError,
 )
 from app.plugins.tasks import TaskApprovalRequired, TaskNotFoundError, TasksPlugin
-from app.plugins.venture_factory import VentureApprovalRequired, VentureFactoryPlugin
+from app.plugins.venture_factory import (
+    VentureApprovalRequired,
+    VentureBuildError,
+    VentureFactoryPlugin,
+)
 from app.plugins.windows_host import WindowsHostPlugin
 from app.plugins.windows_watchdog import WatchdogApprovalRequired, WindowsWatchdogPlugin
 from app.plugins.workflows import WorkflowNotFoundError, WorkflowsPlugin
@@ -228,6 +232,7 @@ from app.plugins.workspace import (
     WorkspaceWriteApprovalRequired,
 )
 from app.program_verification import apply_program_verification
+from app.tenant_context import tenant_scope
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
@@ -510,7 +515,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 content={"detail": "Aylık kullanıcı kotası doldu; Pro/Enterprise pakete yükseltin.", **quota_check},
             )
         request.state.saas_user_id = quota_check.get("user_id")
-        return await call_next(request)
+        with tenant_scope(str(quota_check.get("user_id") or "")):
+            return await call_next(request)
 
     @application.middleware("http")
     async def legacy_history_no_store(request: Request, call_next: Any) -> Response:
@@ -999,6 +1005,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             NotificationConfigError,
             SaasConfigError,
             ShopifyCjConfigError,
+            VentureBuildError,
         ) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except (
