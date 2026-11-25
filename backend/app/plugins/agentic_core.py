@@ -38,7 +38,7 @@ class AgenticNotFoundError(Exception):
 
 
 READ_ONLY_ACTIONS: frozenset[str] = frozenset({
-    "status", "list", "get", "search", "semantic_search", "timeline", "taxonomy",
+    "status", "list", "read", "get", "search", "semantic_search", "timeline", "taxonomy",
     "catalog", "models", "roles", "hybrid_status", "incidents", "list_ventures",
     "list_products", "list_orders", "events", "proposals", "list_playbooks",
     "match_playbook", "list_triggers", "event_log", "policy_matrix", "evaluate_policy",
@@ -79,7 +79,7 @@ def classify_action_risk(plugin_id: str, action: str, *, public_web_mode: bool =
 
     if public_web_mode and (
         p_id in PUBLIC_WEB_BLOCKED_PLUGINS
-        or (p_id == "workspace" and act not in {"list_files", "read_file", "search", "status"})
+        or (p_id == "workspace" and act not in {"list", "read", "list_files", "read_file", "search", "status"})
     ):
         return {
             "plugin_id": p_id,
@@ -691,7 +691,7 @@ class AgenticCorePlugin:
                     ("Çalışma alanı ve hata/test geçmişini salt okunur tara", "diagnostics", "scan"),
                     ("Benzer çözüm reçetelerini (playbook) ve semantik belleği ara", "memory", "semantic_search"),
                     ("Değişiklik ve test planını taslak olarak çıkar", "agentic_core", "critic_review"),
-                    ("Onaylı düzeltmeyi uygula ve birim testleriyle doğrula", "workspace", "write_file"),
+                    ("Onaylı düzeltmeyi uygula ve birim testleriyle doğrula", "workspace", "write"),
                 ]
             else:
                 parts = [p.strip() for p in re.split(r"[.;\n]+|\bve ardından\b|\bsonra\b", goal) if len(p.strip()) >= 4]
