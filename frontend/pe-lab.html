@@ -65,7 +65,14 @@
             <p id="sample-hash" class="mono-line"></p>
           </div>
           <div class="analysis-actions">
+            <button id="benchmark-similar-btn" class="button-secondary" type="button">Benzer Uygulamalar &amp; Sağlamlaştırma</button>
             <button id="reengineer-spec-btn" class="button-secondary" type="button">Clean-Room Spesifikasyon</button>
+            <select id="clone-variant-select" class="button-secondary" aria-label="Clean-Room mimari seçeneği">
+              <option value="auto">Mimari: Önerilen (Otomatik)</option>
+              <option value="cli_hardened">Seçenek A: Sağlamlaştırılmış CLI</option>
+              <option value="desktop_studio">Seçenek B: PySide6 Masaüstü Stüdyosu</option>
+              <option value="service_api">Seçenek C: HTTP Mikroservis API</option>
+            </select>
             <button id="clone-software-btn" class="button-primary" type="button">Clean-Room Klon Üret</button>
             <button id="export-report" class="button-secondary" type="button">JSON dışa aktar</button>
           </div>

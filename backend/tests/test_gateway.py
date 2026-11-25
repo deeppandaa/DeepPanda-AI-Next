@@ -25,7 +25,7 @@ class PluginGatewayTests(unittest.TestCase):
         self.assertEqual(set(plugin_actions), {
             "agentic_core", "analysis", "assets", "autonomous_runner", "binary_analysis", "browser", "byox", "chat_attachments", "cloud_providers", "codegraph",
             "database", "diagnostics", "documents", "evaluation", "freellmapi", "gemini_cli", "graphify", "instagram",
-            "intent_router", "jobs", "knowledge", "legacy_history", "licensing", "mcp", "media", "memory",
+            "intent_router", "jobs", "knowledge", "ktransformers", "legacy_history", "licensing", "mcp", "media", "memory",
             "multi_agent", "notifications", "ocr", "ollama", "prompt_library", "reports", "repo_watch", "research",
             "saas_platform", "self_evolution", "sessions",
             "shopier",

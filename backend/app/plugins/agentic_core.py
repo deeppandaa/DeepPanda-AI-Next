@@ -43,19 +43,21 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "status", "list", "read", "get", "search", "semantic_search", "timeline", "taxonomy",
     "catalog", "models", "roles", "hybrid_status", "incidents", "list_ventures",
     "list_products", "list_orders", "events", "proposals", "list_playbooks",
-    "match_playbook", "list_triggers", "list_schedules", "vector_status", "event_log",
-    "policy_matrix", "evaluate_policy", "list_alerts", "check_stock", "automation_report",
-    "hardware", "summary", "query", "neighbors", "shortest_path", "report", "scan",
+    "match_playbook", "list_triggers", "list_schedules", "vector_status", "hardware_plan",
+    "prefix_cache_benchmark", "event_log", "policy_matrix", "evaluate_policy", "list_alerts",
+    "check_stock", "automation_report", "hardware", "summary", "query", "neighbors",
+    "shortest_path", "report", "scan",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
     "plan_task", "decompose_goal", "replan_goal", "critic_review", "evaluate_pricing",
     "prepare_listing_draft", "preview_product", "preview_supplier_feed",
-    "supplier_order_preview", "preview_source", "propose", "onboarding", "reengineer_spec",
+    "supplier_order_preview", "preview_source", "propose", "onboarding",
+    "reengineer_spec", "benchmark_similar",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
-    "windows_host", "windows_watchdog", "self_evolution", "gemini_cli",
+    "windows_host", "windows_watchdog", "self_evolution", "gemini_cli", "ktransformers",
 })
 
 PUBLIC_WEB_BLOCKED_WORKSPACE_ACTIONS: frozenset[str] = frozenset({

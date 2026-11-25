@@ -302,9 +302,37 @@ document.querySelector('#next-page').addEventListener('click', () => {
 });
 document.querySelector('#export-report').addEventListener('click', exportReport);
 
+const benchmarkButton = document.querySelector('#benchmark-similar-btn');
+const variantSelect = document.querySelector('#clone-variant-select');
 const specButton = document.querySelector('#reengineer-spec-btn');
 const cloneButton = document.querySelector('#clone-software-btn');
 const reengOutput = document.querySelector('#reengineer-output');
+
+if (benchmarkButton) {
+  benchmarkButton.addEventListener('click', async () => {
+    if (!analysisResult) return;
+    benchmarkButton.disabled = true;
+    try {
+      const response = await fetch('/api/plugins/binary_analysis/actions/benchmark_similar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          payload: { approved: true, filename: analysisResult.filename, metadata: analysisResult.metadata },
+        }),
+      });
+      const res = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(res.detail || `Kıyaslama hatası (${response.status})`);
+      if (reengOutput) {
+        reengOutput.hidden = false;
+        reengOutput.textContent = `Benzer Uygulama Kıyaslama, Sağlamlaştırma & 3 Mimari Seçenek:\n${JSON.stringify(res, null, 2)}`;
+      }
+    } catch (error) {
+      if (reengOutput) { reengOutput.hidden = false; reengOutput.textContent = error.message; }
+    } finally {
+      benchmarkButton.disabled = false;
+    }
+  });
+}
 
 if (specButton) {
   specButton.addEventListener('click', async () => {
@@ -348,10 +376,11 @@ if (cloneButton) {
             payload: { approved: true, filename: analysisResult.filename, metadata: analysisResult.metadata },
           }),
         })).json();
+      const chosenVariant = variantSelect ? variantSelect.value : 'auto';
       const response = await fetch('/api/plugins/binary_analysis/actions/clone_software', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ payload: { approved: true, spec: specRes.spec } }),
+        body: JSON.stringify({ payload: { approved: true, spec: specRes.spec, variant: chosenVariant } }),
       });
       const cloned = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(cloned.detail || `Klonlama hatası (${response.status})`);

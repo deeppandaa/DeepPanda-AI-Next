@@ -122,6 +122,11 @@ from app.plugins.knowledge import (
     KnowledgePlugin,
     KnowledgeProviderError,
 )
+from app.plugins.ktransformers_bridge import (
+    KTransformersApprovalRequired,
+    KTransformersPlugin,
+    KTransformersUnavailableError,
+)
 from app.plugins.legacy_history import (
     MAX_ARCHIVE_BYTES,
     LegacyHistoryApprovalRequired,
@@ -385,6 +390,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(ShopifyCjPlugin(plugin_gateway))
         plugin_gateway.register(AgenticCorePlugin(plugin_gateway))
         plugin_gateway.register(SaasPlatformPlugin())
+        plugin_gateway.register(KTransformersPlugin())
 
     if not any(plugin["id"] == "chat_attachments" for plugin in plugin_gateway.list_plugins()):
         plugin_gateway.register(ChatAttachmentsPlugin(plugin_gateway))
@@ -1040,6 +1046,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             NotificationApprovalRequired,
             SaasApprovalRequired,
             ShopifyCjApprovalRequired,
+            KTransformersApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:
@@ -1061,6 +1068,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             SaasConfigError,
             ShopifyCjConfigError,
             VentureBuildError,
+            KTransformersUnavailableError,
         ) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except (

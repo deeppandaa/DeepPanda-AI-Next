@@ -101,6 +101,9 @@ services:
       DIAGNOSTICS_ROOT: /workspace
       AI_DATA_DIR: ${AI_DATA_DIR:-/data}
       REDIS_URL: redis://redis:6379/0
+      KTRANSFORMERS_BASE_URL: ${KTRANSFORMERS_BASE_URL:-http://host.docker.internal:10002/v1}
+      KT_GPU_VRAM_GB: ${KT_GPU_VRAM_GB:-8.0}
+      KT_HOST_RAM_GB: ${KT_HOST_RAM_GB:-63.7}
       DB_MANAGER_URL: http://127.0.0.1:${DB_MANAGER_HOST_PORT:-8789}
       MCP_SERVERS_CONFIG: /workspace/mcp-servers.json
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}

@@ -1810,7 +1810,7 @@ class ChatPage(QWidget):
                          "- **Ajan:** Gerekli araçları seçer, test eder ve hataları otonom onarır.\n"
                          "- **Sor:** Yalnızca eklenen dosyaları ve soruyu yanıtlar.\n"
                          "- **Planla:** Değişiklik yapmadan adım adım yol haritası çıkarır.\n\n"
-                         "<sub>`Ctrl+O` Dosya ekle · `Ctrl+Shift+O` Klasör ekle · `Ctrl+Enter` Gönder · `Esc` Durdur</sub>")
+                         "*Kısayollar:* `Ctrl+O` Dosya ekle · `Ctrl+Shift+O` Klasör ekle · `Ctrl+Enter` Gönder · `Esc` Durdur")
         self.transcript.setMarkdown("\n\n---\n\n".join(parts))
         bar = self.transcript.verticalScrollBar()
         bar.setValue(bar.maximum() if pending else bar.value())

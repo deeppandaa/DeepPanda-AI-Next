@@ -1579,6 +1579,21 @@
     "label": "Tersine Mühendislik",
     "forms": [
       {
+        "title": "Benzer uygulamalarla kıyasla & sağlamlaştırma seçenekleri",
+        "plugin": "binary_analysis",
+        "action": "benchmark_similar",
+        "approval": "İkili dosya parmak izi referans uygulamalarla kıyaslanıp 3 mimari seçenek çıkarılsın mı?",
+        "fields": [
+          {
+            "name": "file",
+            "label": "PE / ELF / Mach-O binary dosyası",
+            "type": "file",
+            "required": true,
+            "maxBytes": 10000000
+          }
+        ]
+      },
+      {
         "title": "Temiz klonlama spesifikasyonu çıkar",
         "plugin": "binary_analysis",
         "action": "reengineer_spec",
@@ -1594,10 +1609,10 @@
         ]
       },
       {
-        "title": "Temiz oda yazılım klonu üret",
+        "title": "Seçenekli sağlamlaştırılmış Clean-Room klon üret",
         "plugin": "binary_analysis",
         "action": "clone_software",
-        "approval": "Spesifikasyona göre temiz Python/Qt klon projesi oluşturulsun mu?",
+        "approval": "Seçilen mimariyle sağlamlaştırılmış Clean-Room klon projesi oluşturulsun mu?",
         "fields": [
           {
             "name": "file",
@@ -1605,6 +1620,117 @@
             "type": "file",
             "required": true,
             "maxBytes": 10000000
+          },
+          {
+            "name": "variant",
+            "label": "Mimari seçeneği",
+            "type": "select",
+            "options": [
+              "auto",
+              "cli_hardened",
+              "desktop_studio",
+              "service_api"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "ktransformers",
+    "label": "KTransformers Hibrit MoE",
+    "forms": [
+      {
+        "title": "KTransformers sunucu, donanım ve önbellek durumu",
+        "plugin": "ktransformers",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Donanım duyarlı MoE Offload & maliyet kâr planı",
+        "plugin": "ktransformers",
+        "action": "hardware_plan",
+        "fields": [
+          {
+            "name": "model_profile",
+            "label": "MoE Model Profili",
+            "type": "select",
+            "options": [
+              "qwen3-30b-a3b",
+              "smallthinker-21b-a3b",
+              "deepseek-v2-lite",
+              "glm-4.5-air-q4"
+            ]
+          },
+          {
+            "name": "vram_gb",
+            "label": "GPU VRAM (GB; boş = otomatik)",
+            "type": "number",
+            "value": "8.0",
+            "min": 1,
+            "max": 192,
+            "step": "any"
+          },
+          {
+            "name": "ram_gb",
+            "label": "Sistem RAM (GB; boş = otomatik)",
+            "type": "number",
+            "value": "64.0",
+            "min": 4,
+            "max": 1024,
+            "step": "any"
+          },
+          {
+            "name": "monthly_million_tokens",
+            "label": "Aylık hedef milyon token (kâr hesabı)",
+            "type": "number",
+            "value": "10",
+            "min": 0.1,
+            "max": 1000,
+            "step": "any"
+          }
+        ]
+      },
+      {
+        "title": "3 katmanlı (RAM + SQLite Disk) Prefix Cache hız testi",
+        "plugin": "ktransformers",
+        "action": "prefix_cache_benchmark",
+        "fields": [
+          {
+            "name": "turns",
+            "label": "Tur sayısı",
+            "type": "number",
+            "value": "6",
+            "min": 2,
+            "max": 30,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "KTransformers MoE modeline sor",
+        "plugin": "ktransformers",
+        "action": "chat",
+        "approval": "İstem yerel KTransformers sunucusuna gönderilsin mi?",
+        "fields": [
+          {
+            "name": "message",
+            "label": "İstem",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 24000
+          },
+          {
+            "name": "model",
+            "label": "Model kimliği",
+            "value": "qwen3-30b-a3b",
+            "maxLength": 120
+          },
+          {
+            "name": "system_prompt",
+            "label": "Sabit önek / sistem istemi (Prefix Cache)",
+            "type": "textarea",
+            "maxLength": 8000
           }
         ]
       }
