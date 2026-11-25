@@ -54,13 +54,12 @@ TOOLS = (
         source="https://github.com/Jakeschincariol/replica-skill", plugin="skills", page="tools",
     ),
     ToolEntry(
-        id="openjarvis", name="OpenJarvis", category="Yerel ajanlar",
-        summary="Yerel öncelikli kişisel ajan platformuna DeepPanda API köprüsü.",
-        capabilities=("Model listesi", "OpenAI uyumlu sohbet", "Yerel servis durumu"),
-        prerequisites="OpenJarvis servisi, yerel model ve OPENJARVIS_BASE_URL. Servis bağlantısı ayrıca doğrulanmalı.",
-        permissions="DeepPanda köprüsü sohbet/model erişimi sağlar; upstream ajan araçları otomatik devralınmaz. "
-                    "Bulut yönlendirmesi açık seçim gerektirir.",
-        source="https://github.com/open-jarvis/OpenJarvis", plugin="openjarvis", page="tools",
+        id="hybrid-council", name="Ortak Hibrit Konsey", category="Yerel ajanlar",
+        summary="Claude, GPT, Gemini ve yerel Qwen modellerini beş aşamalı ortak mühendislik akışında birleştirir.",
+        capabilities=("Hibrit rol ataması", "Bağımsız çapraz kod denetimi", "AST ve unittest doğrulamalı proje üretimi"),
+        prerequisites="En az bir yapılandırılmış bulut sağlayıcısı (Claude/GPT/Gemini) veya kurulu yerel Ollama modeli.",
+        permissions="hybrid_run açık onay (approved=true) gerektirir; proje kaydı AI_DATA_DIR/projects dizinine hapsedilir.",
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin="multi_agent", page="tools",
     ),
     ToolEntry(
         id="byox", name="Build Your Own X", category="Tasarım ve öğrenme",
@@ -155,5 +154,29 @@ TOOLS = (
         permissions="Sorgular salt okunur ve satır sınırlıdır; yedekleme onay gerektirir. "
                     "Eski SQLite MCP referansı arşivlendiği için mevcut eklenti tercih edilir.",
         source="https://github.com/modelcontextprotocol/servers#archived", plugin="database", page="database",
+    ),
+    ToolEntry(
+        id="gemini-cli", name="Gemini CLI (Yerel Paket / ACP)", category="Yerel ajanlar",
+        summary="Proje içindeki .tools/gemini-cli paketini hem Qt ACP sohbetinde hem PluginGateway üzerinde çalıştırır.",
+        capabilities=("ACP stdio sohbet ve tekil araç izni", "Salt okunur planlama", "Onaylı headless JSON çalıştırma"),
+        prerequisites="setup-gemini-cli.ps1 ile derlenmiş paket ve GEMINI_API_KEY veya etkileşimli CLI oturumu.",
+        permissions="Dış model çağrıları ve düzenlemeler açık onay gerektirir; çalışma alanı dışına çıkamaz.",
+        source="https://github.com/google-gemini/gemini-cli", plugin="gemini_cli", page="tools",
+    ),
+    ToolEntry(
+        id="agentic-core", name="Agentic AI Çekirdeği & Politika", category="Yerel ajanlar",
+        summary="Olay tetikli otonom döngü, üç katmanlı İzin Politikası Motoru, Denetçi (Critic) ve Playbook yeniden planlama.",
+        capabilities=("Event Bus ve tetikleyiciler", "Read / Draft / Write-External politika kapısı", "Döngü korumalı yeniden planlama"),
+        prerequisites="Yerleşik agentic_core ve memory eklentileri; haricî kurulum gerektirmez.",
+        permissions="Model kendi kendine onay veremez; write_or_external adımları onay kuyruğuna park edilir.",
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin="agentic_core", page="tools",
+    ),
+    ToolEntry(
+        id="shopify-cj", name="Shopify + CJDropshipping & Fiyat Koruma", category="Otomasyon ve ticaret",
+        summary="CJDropshipping stok kontrolü, deterministik kur/kâr marjı koruması ve 7/24 arka plan sipariş senkronizasyonu.",
+        capabilities=("Decimal kur ve minimum kâr marjı denetimi", "Tekil (idempotent) CJ sipariş gönderimi", "HMAC webhook ve jobs worker"),
+        prerequisites="Canlı API çağrıları için CJ Access Token; fiyat/marj denetimi ve dry-run çevrimdışı çalışır.",
+        permissions="Zararına satışlar kural katmanında engellenir; canlı sipariş gönderimi approved=true ister.",
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin="shopify_cj", page="tools",
     ),
 )

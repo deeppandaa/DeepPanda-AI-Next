@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import sqlite3
 import time
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -53,8 +55,10 @@ class MemoryPlugin:
         display_name="Local Memory",
         description="Onaylı notları yerel SQLite veritabanında saklar, arar ve öğrenme önerilerini onay kuyruğunda tutar.",
         actions=(
-            "remember", "search", "timeline", "taxonomy", "export", "import", "preview_source", "delete_source",
-            "propose", "proposals", "approve_proposal", "reject_proposal", "legacy_list", "legacy_get",
+            "remember", "search", "semantic_search", "timeline", "taxonomy", "export", "import", "preview_source", "delete_source",
+            "propose", "proposals", "approve_proposal", "reject_proposal",
+            "save_playbook", "list_playbooks", "match_playbook",
+            "legacy_list", "legacy_get",
         ),
     )
     max_portable_memories = 5_000
@@ -77,6 +81,7 @@ class MemoryPlugin:
         handlers: dict[str, Callable[[], dict[str, Any]]] = {
             "remember": partial(self._remember, payload),
             "search": partial(self._search, payload),
+            "semantic_search": partial(self._semantic_search, payload),
             "timeline": partial(self._timeline, payload),
             "taxonomy": self._taxonomy,
             "export": partial(self._export, payload),
@@ -87,6 +92,9 @@ class MemoryPlugin:
             "proposals": self._proposals,
             "approve_proposal": partial(self._approve_proposal, payload),
             "reject_proposal": partial(self._reject_proposal, payload),
+            "save_playbook": partial(self._save_playbook, payload),
+            "list_playbooks": partial(self._list_playbooks, payload),
+            "match_playbook": partial(self._match_playbook, payload),
         }
         handler = handlers.get(action)
         if handler is None:
@@ -129,6 +137,21 @@ class MemoryPlugin:
                 content TEXT NOT NULL,
                 source TEXT NOT NULL,
                 reason TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS memory_playbooks (
+                playbook_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                title TEXT NOT NULL,
+                trigger_pattern TEXT NOT NULL,
+                steps_json TEXT NOT NULL,
+                constraints_json TEXT NOT NULL,
+                success_count INTEGER NOT NULL DEFAULT 1
             )
             """
         )
@@ -398,6 +421,185 @@ class MemoryPlugin:
         if not deleted:
             raise MemoryProposalNotFoundError("Learning proposal was not found or has expired.")
         return {"status": "rejected", "proposal_id": proposal_id}
+
+    @staticmethod
+    def _feature_vector(text: str) -> Counter[str]:
+        cleaned = re.sub(r"[^\w\sçğıöşüÇĞİÖŞÜ]", " ", text.casefold())
+        words = [w for w in cleaned.split() if len(w) >= 2]
+        vec: Counter[str] = Counter()
+        for w in words:
+            vec[f"w:{w}"] += 2.0
+            if len(w) >= 4:
+                vec[f"p:{w[:4]}"] += 1.2
+        compact = " ".join(words)
+        for idx in range(max(0, len(compact) - 2)):
+            tri = compact[idx : idx + 3]
+            if not tri.isspace():
+                vec[f"g:{tri}"] += 0.5
+        return vec
+
+    @classmethod
+    def _cosine_similarity(cls, a_text: str, b_text: str) -> float:
+        va = cls._feature_vector(a_text)
+        vb = cls._feature_vector(b_text)
+        if not va or not vb:
+            return 0.0
+        dot = sum(va[k] * vb[k] for k in va.keys() & vb.keys())
+        if dot <= 0.0:
+            return 0.0
+        norm_a = math.sqrt(sum(v * v for v in va.values()))
+        norm_b = math.sqrt(sum(v * v for v in vb.values()))
+        if norm_a == 0.0 or norm_b == 0.0:
+            return 0.0
+        return round(min(1.0, dot / (norm_a * norm_b)), 4)
+
+    def _semantic_search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        query = self._required_text(payload, "query", 500)
+        project = self._optional_text(payload, "project", 200)
+        category = self._optional_text(payload, "category", 80)
+        limit = self._limit(payload.get("limit"), default=10, maximum=50)
+        min_score_raw = payload.get("min_score", 0.10)
+        if isinstance(min_score_raw, bool) or not isinstance(min_score_raw, (int, float)):
+            raise TypeError("min_score must be a number.")
+        min_score = max(0.0, min(float(min_score_raw), 1.0))
+
+        sql = "SELECT id, created_at, project, category, title, content, source FROM memories WHERE 1=1"
+        params: list[Any] = []
+        if project:
+            sql += " AND project = ?"
+            params.append(project)
+        if category:
+            sql += " AND category = ?"
+            params.append(category)
+        sql += " ORDER BY id DESC LIMIT 2000"
+        with self._connection() as connection:
+            rows = connection.execute(sql, params).fetchall()
+
+        scored: list[dict[str, Any]] = []
+        for row in rows:
+            doc = f"{row['title']} {row['title']} {row['category']} {row['content']}"
+            score = self._cosine_similarity(query, doc)
+            if score >= min_score:
+                scored.append({**dict(row), "similarity_score": score})
+        scored.sort(key=lambda item: (item["similarity_score"], item["id"]), reverse=True)
+        return {"query": query, "memories": scored[:limit]}
+
+    def _save_playbook(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise MemoryWriteApprovalRequired("Saving a playbook requires approved=true.")
+        title = self._required_text(payload, "title", 200)
+        trigger_pattern = self._required_text(payload, "trigger_pattern", 500)
+        domain = self._optional_text(payload, "domain", 80) or "general"
+        steps_raw = payload.get("steps")
+        if isinstance(steps_raw, str):
+            steps = [s.strip() for s in steps_raw.splitlines() if s.strip()]
+        elif isinstance(steps_raw, list):
+            steps = [str(s).strip() for s in steps_raw if isinstance(s, str) and s.strip()]
+        else:
+            steps = []
+        if not 1 <= len(steps) <= 20 or any(len(s) > 400 for s in steps):
+            raise ValueError("steps must contain 1 to 20 strings (max 400 chars each).")
+
+        constraints_raw = payload.get("constraints", [])
+        if isinstance(constraints_raw, str):
+            constraints = [c.strip() for c in constraints_raw.splitlines() if c.strip()]
+        elif isinstance(constraints_raw, list):
+            constraints = [str(c).strip() for c in constraints_raw if isinstance(c, str) and c.strip()]
+        else:
+            constraints = []
+        if len(constraints) > 20:
+            raise ValueError("constraints may have at most 20 items.")
+
+        combined_text = "\n".join([title, trigger_pattern, *steps, *constraints])
+        rejection = memory_rejection_reason(combined_text)
+        if rejection:
+            raise ValueError(f"Playbook rejected due to sensitive content ({rejection}).")
+
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._connection() as connection:
+            existing = connection.execute(
+                "SELECT playbook_id, success_count FROM memory_playbooks WHERE title=? AND domain=?",
+                (title, domain),
+            ).fetchone()
+            if existing is not None:
+                playbook_id = existing["playbook_id"]
+                new_count = int(existing["success_count"]) + 1
+                connection.execute(
+                    """
+                    UPDATE memory_playbooks
+                    SET updated_at=?, trigger_pattern=?, steps_json=?, constraints_json=?, success_count=?
+                    WHERE playbook_id=?
+                    """,
+                    (
+                        now,
+                        trigger_pattern,
+                        json.dumps(steps, ensure_ascii=False),
+                        json.dumps(constraints, ensure_ascii=False),
+                        new_count,
+                        playbook_id,
+                    ),
+                )
+                return {"status": "updated", "playbook_id": playbook_id, "success_count": new_count}
+
+            playbook_id = f"pbk-{uuid.uuid4().hex[:12]}"
+            connection.execute(
+                "INSERT INTO memory_playbooks VALUES(?,?,?,?,?,?,?,?,1)",
+                (
+                    playbook_id,
+                    now,
+                    now,
+                    domain,
+                    title,
+                    trigger_pattern,
+                    json.dumps(steps, ensure_ascii=False),
+                    json.dumps(constraints, ensure_ascii=False),
+                ),
+            )
+        return {"status": "saved", "playbook_id": playbook_id, "success_count": 1}
+
+    def _list_playbooks(self, payload: dict[str, Any]) -> dict[str, Any]:
+        domain = self._optional_text(payload, "domain", 80)
+        limit = self._limit(payload.get("limit"), default=25, maximum=100)
+        sql = "SELECT * FROM memory_playbooks"
+        params: list[Any] = []
+        if domain:
+            sql += " WHERE domain = ?"
+            params.append(domain)
+        sql += " ORDER BY success_count DESC, updated_at DESC LIMIT ?"
+        params.append(limit)
+        with self._connection() as connection:
+            rows = connection.execute(sql, params).fetchall()
+        return {
+            "playbooks": [
+                {
+                    "playbook_id": r["playbook_id"],
+                    "domain": r["domain"],
+                    "title": r["title"],
+                    "trigger_pattern": r["trigger_pattern"],
+                    "steps": json.loads(r["steps_json"]),
+                    "constraints": json.loads(r["constraints_json"]),
+                    "success_count": r["success_count"],
+                    "updated_at": r["updated_at"],
+                }
+                for r in rows
+            ]
+        }
+
+    def _match_playbook(self, payload: dict[str, Any]) -> dict[str, Any]:
+        scenario = self._required_text(payload, "scenario", 1_000)
+        domain = self._optional_text(payload, "domain", 80)
+        limit = self._limit(payload.get("limit"), default=5, maximum=20)
+        items = self._list_playbooks({"domain": domain, "limit": 100})["playbooks"]
+        matches: list[dict[str, Any]] = []
+        for pb in items:
+            doc = f"{pb['title']} {pb['trigger_pattern']} {' '.join(pb['steps'])}"
+            sim = self._cosine_similarity(scenario, doc)
+            bonus = min(0.08, math.log1p(pb["success_count"]) * 0.02) if sim > 0.08 else 0.0
+            score = round(min(1.0, sim + bonus), 4)
+            if score >= 0.08:
+                matches.append({**pb, "score": score})
+        matches.sort(key=lambda x: (x["score"], x["success_count"]), reverse=True)
+        return {"scenario": scenario, "matches": matches[:limit]}
 
     @staticmethod
     def _required_text(payload: dict[str, Any], key: str, max_length: int) -> str:

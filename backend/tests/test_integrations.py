@@ -29,7 +29,6 @@ from app.plugins.mcp_bridge import (
     server_transport,
     session_tools,
 )
-from app.plugins.openjarvis import OpenJarvisPlugin
 from app.plugins.skills import SkillsPlugin, parse_skill_file
 
 
@@ -313,31 +312,6 @@ class GraphifyTests(unittest.TestCase):
         self.assertFalse(missing.status({})["exists"])
         with self.assertRaises(IntegrationUnavailableError):
             missing.summary({})
-
-
-class OpenJarvisTests(unittest.TestCase):
-    def test_chat_uses_first_model_and_status_reports_unreachable(self) -> None:
-        def handler(request: httpx.Request) -> httpx.Response:
-            if request.url.path.endswith("/models"):
-                return httpx.Response(200, json={"data": [{"id": "qwen2.5-coder:7b"}]})
-            body = json.loads(request.content)
-            return httpx.Response(200, json={
-                "model": body["model"],
-                "choices": [{"message": {"role": "assistant", "content": "merhaba"}}],
-            })
-
-        plugin = OpenJarvisPlugin(base_url="http://jarvis.test/v1", api_key="", transport=httpx.MockTransport(handler))
-        result = asyncio.run(plugin.invoke("chat", {"message": "selam"}))
-        self.assertEqual(result, {"model": "qwen2.5-coder:7b", "answer": "merhaba", "provider": "openjarvis"})
-
-        def down(_request: httpx.Request) -> httpx.Response:
-            raise httpx.ConnectError("refused")
-
-        offline = OpenJarvisPlugin(base_url="http://jarvis.test/v1", api_key="", transport=httpx.MockTransport(down))
-        status = asyncio.run(offline.invoke("status", {}))
-        self.assertFalse(status["reachable"])
-        self.assertIn("run-openjarvis.ps1", status["hint"])
-        self.assertNotIn("0.0.0.0", status["hint"])
 
 
 if __name__ == "__main__":

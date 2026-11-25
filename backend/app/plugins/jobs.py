@@ -70,8 +70,12 @@ class JobsPlugin:
         result = await run_thread(partial(handler, payload), logger)
         if action == "retry" and self.gateway is not None:
             consumer = {
-                "media_video": "media", "evaluation": "evaluation",
-                "research": "research", "github_research": "research",
+                "media_video": "media",
+                "product_media_batch": "media",
+                "shopify_cj_sync": "shopify_cj",
+                "evaluation": "evaluation",
+                "research": "research",
+                "github_research": "research",
             }.get(result["kind"])
             if consumer is not None:
                 await self.gateway.invoke(consumer, "resume_job", {"approved": True, "job_id": result["job_id"]})

@@ -1,0 +1,70 @@
+# DeepPanda AI Next — Cloud / VPS Multi-Tenant Production Compose
+# Local 51 GB Ollama GPU weights are intentionally excluded; cloud providers & JWT quota enforce cost control.
+# Start with: docker compose -f deploy/docker-compose.prod.yml --env-file .env.prod up -d --build
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../.env.prod
+    environment:
+      AI_DATA_DIR: /data
+      DEEPPANDA_PUBLIC_WEB_MODE: "1"
+      DEEPPANDA_REQUIRE_JWT: "${DEEPPANDA_REQUIRE_JWT:-1}"
+      DEEPPANDA_SERVE_FRONTEND: "1"
+      LICENSE_ENFORCEMENT: "${LICENSE_ENFORCEMENT:-on}"
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_URL: http://qdrant:6333
+    volumes:
+      - deeppanda_prod_data:/data
+    expose:
+      - "8787"
+    depends_on:
+      - redis
+      - qdrant
+    security_opt:
+      - no-new-privileges:true
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    volumes:
+      - deeppanda_prod_redis:/data
+    security_opt:
+      - no-new-privileges:true
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    restart: unless-stopped
+    volumes:
+      - deeppanda_prod_qdrant:/qdrant/storage
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    environment:
+      DEEPPANDA_API_DOMAIN: "${DEEPPANDA_API_DOMAIN:-api.deeppanda.com.tr}"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - deeppanda_caddy_data:/data
+      - deeppanda_caddy_config:/config
+    depends_on:
+      - api
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  deeppanda_prod_data:
+  deeppanda_prod_redis:
+  deeppanda_prod_qdrant:
+  deeppanda_caddy_data:
+  deeppanda_caddy_config:

@@ -20,7 +20,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     ports:
-      # 11435: masaüstündeki yerel Ollama (11434) ile çakışmasın; Qt ve OpenJarvis buradan da erişebilir.
+      # 11435: masaüstündeki yerel Ollama (11434) ile çakışmasın; Qt buradan da erişebilir.
       - "127.0.0.1:${OLLAMA_HOST_PORT:-11435}:11434"
 
   freellmapi:
@@ -106,8 +106,6 @@ services:
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       SKILLS_DIRS: /data/skills:/workspace/skills
       GRAPHIFY_GRAPH: /workspace/graphify-out/graph.json
-      OPENJARVIS_BASE_URL: ${OPENJARVIS_BASE_URL:-http://host.docker.internal:8010/v1}
-      OPENJARVIS_MODEL: ${OPENJARVIS_MODEL:-}
       BYOX_SOURCE_URL: ${BYOX_SOURCE_URL:-https://raw.githubusercontent.com/codecrafters-io/build-your-own-x/master/README.md}
     extra_hosts:
       - "host.docker.internal:host-gateway"

@@ -123,6 +123,10 @@ def summarize_api_logs(text: str) -> dict[str, int]:
             totals["ERROR/CRITICAL"] += 1
         if _LOG_TRACEBACK.search(line):
             totals["Python traceback"] += 1
+        if "below_min_margin" in line or "loss_sale_detected" in line:
+            totals["Fiyat / kâr marjı ihlali"] += 1
+        if "HMAC" in line or "webhook_security" in line:
+            totals["Webhook imza hatası"] += 1
     return dict(totals)
 
 
@@ -141,6 +145,18 @@ def _failure_hint(test_name: str) -> str:
         return "Geçerli girdi yolunda beklenen çıktı biçimini ve dönüş kodunu test beklentisiyle karşılaştır."
     if "test_add" in name:
         return "Ekleme işleminin mevcut durumu güncellediğini ve toplamın beklenen şekilde biriktiğini doğrula."
+    if any(k in name for k in ("margin", "pricing", "fx_drift", "rounding")):
+        return (
+            "Fiyat ve kur hesaplarında float yerine Decimal(ROUND_HALF_UP) kullanıldığını, "
+            "komisyon + kargo dahil net marj sınırının korunduğunu doğrula."
+        )
+    if any(k in name for k in ("webhook", "hmac", "idempoten", "cj_order")):
+        return (
+            "Webhook doğrulamasında sabit zamanlı hmac.compare_digest ve sipariş tablosunda "
+            "tekil (idempotent) birincil anahtar kilidini kontrol et."
+        )
+    if any(k in name for k in ("quota", "license", "vana1")):
+        return "Ed25519 imzasını, saat geri alma korumasını ve aylık plan kota sayacını kontrol et."
     return "İlk başarısız testin beklenen/gerçek değerlerini karşılaştır; önce yalnız o testi, ardından tam paketi çalıştır."
 
 

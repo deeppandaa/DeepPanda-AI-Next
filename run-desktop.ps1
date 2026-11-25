@@ -54,7 +54,6 @@ if (-not $apiRunning) {
     if (-not $env:DEEPPANDA_RUNTIMES_DIR) { $env:DEEPPANDA_RUNTIMES_DIR = Join-Path $root 'runtimes' }
     if (-not $env:QDRANT_URL) { $env:QDRANT_URL = 'http://127.0.0.1:6333' }
     if (-not $env:FREELLMAPI_BASE_URL) { $env:FREELLMAPI_BASE_URL = 'http://127.0.0.1:3001/v1' }
-    if (-not $env:OPENJARVIS_BASE_URL) { $env:OPENJARVIS_BASE_URL = 'http://127.0.0.1:8010/v1' }
     $env:DEEPPANDA_SERVE_FRONTEND = '1'
 
     if (-not $env:OLLAMA_BASE_URL -or $env:OLLAMA_BASE_URL -match 'http://ollama:') {

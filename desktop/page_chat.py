@@ -58,12 +58,13 @@ from desktop.cline import CLINE, ClineClient
 from desktop.cline import login as cline_login
 from desktop.config import PROJECT_ROOT
 from desktop.context import AppContext, confirm, error_text
+from desktop.gemini_cli import GEMINI_CLI, GeminiCliClient
+from desktop.gemini_cli import login as gemini_cli_login
 from desktop.page_mcp import McpPage
 from desktop.page_tools import ToolsPage
 from desktop.tasks import run_background
 from desktop.widgets import StatusLabel
 
-OPENJARVIS = "__openjarvis__"
 EMBEDDING_HINTS = ("embed", "bge", "minilm", "nomic")
 
 
@@ -129,6 +130,7 @@ class ChatPage(QWidget):
         self.routing: dict[str, Any] = {}
         self.cline_workspace = Path(ctx.settings.cline_workspace)
         self._cline_model_refresh = False
+        self.gemini_cli_workspace = Path(ctx.settings.gemini_cli_workspace)
         self.cancelled: Event | None = None
         self._generation = 0
         self._session_load_id = 0
@@ -384,6 +386,52 @@ class ChatPage(QWidget):
         cline_layout.addWidget(self.cline_connection)
         self.cline_controls.hide()
         layout.addWidget(self.cline_controls)
+
+        # Gemini CLI controls card (only visible when Gemini CLI model is active)
+        self.gemini_cli_controls = QFrame()
+        self.gemini_cli_controls.setObjectName("card")
+        gcli_layout = QVBoxLayout(self.gemini_cli_controls)
+        gcli_layout.setContentsMargins(12, 10, 12, 10)
+        gcli_layout.setSpacing(6)
+        gcli_row = QHBoxLayout()
+        gcli_login_btn = QPushButton("Gemini CLI oturum aç")
+        gcli_login_btn.clicked.connect(self._gemini_cli_login)
+        gcli_folder_btn = QPushButton("Gemini CLI klasörü seç")
+        gcli_folder_btn.clicked.connect(self._gemini_cli_folder)
+        self.gemini_cli_path = QLabel(str(self.gemini_cli_workspace))
+        self.gemini_cli_path.setWordWrap(True)
+        self.gemini_cli_path.setObjectName("hint")
+        gcli_row.addWidget(gcli_login_btn)
+        gcli_row.addWidget(gcli_folder_btn)
+        gcli_row.addWidget(self.gemini_cli_path, 1)
+        gcli_layout.addLayout(gcli_row)
+        gcli_opts = QHBoxLayout()
+        gcli_check_btn = QPushButton("Gemini CLI ACP doğrula")
+        gcli_check_btn.clicked.connect(self._gemini_cli_check)
+        self.gemini_cli_model_box = QComboBox()
+        self.gemini_cli_model_box.addItem("Varsayılan Gemini CLI modeli", None)
+        for preset_model in ("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+            self.gemini_cli_model_box.addItem(preset_model, preset_model)
+        if self.ctx.settings.gemini_cli_model:
+            idx = self.gemini_cli_model_box.findData(self.ctx.settings.gemini_cli_model)
+            if idx < 0:
+                self.gemini_cli_model_box.addItem(
+                    self.ctx.settings.gemini_cli_model, self.ctx.settings.gemini_cli_model
+                )
+                idx = self.gemini_cli_model_box.count() - 1
+            self.gemini_cli_model_box.setCurrentIndex(idx)
+        self.gemini_cli_model_box.currentIndexChanged.connect(self._gemini_cli_model_changed)
+        gcli_opts.addWidget(gcli_check_btn)
+        gcli_opts.addWidget(self.gemini_cli_model_box, 1)
+        gcli_layout.addLayout(gcli_opts)
+        self.gemini_cli_connection = QLabel(
+            "Yerel .tools/gemini-cli paketi · Bulut Ayarları'ndaki GEMINI_API_KEY veya CLI oturumu kullanılır."
+        )
+        self.gemini_cli_connection.setWordWrap(True)
+        self.gemini_cli_connection.setObjectName("hint")
+        gcli_layout.addWidget(self.gemini_cli_connection)
+        self.gemini_cli_controls.hide()
+        layout.addWidget(self.gemini_cli_controls)
 
         self.rollback_button = QPushButton("Son dosya değişikliğini geri al")
         self.rollback_button.clicked.connect(self.rollback_last_change)
@@ -786,20 +834,24 @@ class ChatPage(QWidget):
     def _model_details(self) -> None:
         name = self.model_box.currentData()
         self.cline_controls.setVisible(name == CLINE)
+        self.gemini_cli_controls.setVisible(name == GEMINI_CLI)
         profile = self.model_profiles.get(name)
         if profile:
             description = str(profile.get("description", "Ölçüm açıklaması yok."))
             cold = profile.get("max_observed_load_seconds")
             suffix = f" · Ölçülen en uzun yükleme: {cold:g} sn" if isinstance(cold, (float, int)) else ""
             self.model_details.setText(f"{profile.get('status', 'untested')} · {description}{suffix}")
-        elif name == OPENJARVIS:
-            self.model_details.setText("OpenJarvis: sunucuda sohbet. Bu panelde yalnız Sor modu; ek/araç akışı desteklenmiyor.")
         elif name == CLINE:
             self.model_details.setText(
                 "Cline hesabı / ACP: model Cline girişinde seçilir. Bulut/kullanım ücreti olabilir; "
                 "İzin istekleri tek çağrılıktır; bazı okumalar ayrıca sorulmayabilir. "
                 "Sor/Plan düzenleme ve komut izinlerini reddeder. "
                 "Klasör/model tercihi yerelde saklanır; Cline sandbox değildir."
+            )
+        elif name == GEMINI_CLI:
+            self.model_details.setText(
+                "Gemini CLI (ACP / .tools/gemini-cli): GEMINI_API_KEY veya CLI oturumu kullanır. "
+                "İzin istekleri tek çağrılıktır; Sor/Plan yazma ve komut izinlerini reddeder."
             )
         elif name is None:
             areas = self.routing.get("available_priorities", {})
@@ -1018,8 +1070,8 @@ class ChatPage(QWidget):
                         self.model_box.count() - 1, json.dumps(profile, ensure_ascii=False, indent=2),
                         Qt.ItemDataRole.ToolTipRole,
                     )
-            self.model_box.addItem("OpenJarvis (yerel ajan)", OPENJARVIS)
             self.model_box.addItem("Cline (hesabım / ACP)", CLINE)
+            self.model_box.addItem("Gemini CLI (yerel paket / ACP)", GEMINI_CLI)
             self.model_box.addItem("FreeLLMAPI (otomatik)", "freellmapi:auto")
             for provider in data["cloud"]:
                 state = "" if provider.get("configured") else "  (oturum yok)"
@@ -1317,6 +1369,75 @@ class ChatPage(QWidget):
             run_background(cline_login, lambda result: self.status.set(result["message"], "info"),
                            lambda error: self.status.set(error_text(error), "error"))
 
+    def _gemini_cli_folder(self) -> None:
+        directory = QFileDialog.getExistingDirectory(self, "Gemini CLI çalışma klasörü", str(self.gemini_cli_workspace))
+        if not directory:
+            return
+        try:
+            validate_attachment_path(Path(directory))
+        except ValueError as exc:
+            self.status.set(str(exc), "error")
+            return
+        self.gemini_cli_workspace = Path(directory)
+        self.gemini_cli_path.setText(directory)
+        self.ctx.settings.gemini_cli_workspace = directory
+        self.ctx.settings.save()
+        self.gemini_cli_connection.setText("Çalışma klasörü güncellendi; Gemini CLI ACP bağlantısını doğrulayabilirsiniz.")
+
+    def _gemini_cli_model_changed(self) -> None:
+        self.ctx.settings.gemini_cli_model = self.gemini_cli_model_box.currentData() or ""
+        self.ctx.settings.save()
+
+    def _gemini_cli_check(self) -> None:
+        if self.busy or not confirm(
+            self,
+            "Yerel Gemini CLI ACP protokolü ve oturum başlatma kontrol edilsin mi?\n"
+            "Modele istem gönderilmez ve dosya/komut izinleri verilmez.",
+            details=str(self.gemini_cli_workspace),
+        ):
+            return
+        self.cancelled = Event()
+        self._set_busy(True)
+        client = GeminiCliClient(self.cancelled, lambda _event: None, lambda *_args: False, timeout=45)
+
+        def done(result: dict[str, Any]) -> None:
+            self.cancelled = None
+            self._set_busy(False)
+            if not result.get("session_ready"):
+                msg = "ACP başlatıldı; Gemini CLI oturumu hazır değil: " + str(result.get("error") or "")
+                self.gemini_cli_connection.setText(msg)
+                self.status.set(msg, "warn")
+                return
+            msg = (
+                f"Gemini CLI ACP hazır ({result.get('version') or 'kurulu'}). "
+                f"API anahtarı: {'mevcut' if result.get('api_key_present') else 'yok (CLI oturumu gerekir)'}."
+            )
+            self.gemini_cli_connection.setText(msg)
+            self.status.set(msg, "ok")
+
+        def failed(error: Exception) -> None:
+            self.cancelled = None
+            self._set_busy(False)
+            msg = "Gemini CLI doğrulaması tamamlanamadı: " + error_text(error)
+            self.gemini_cli_connection.setText(msg)
+            self.status.set(error_text(error), "warn" if isinstance(error, ChatCancelled) else "error")
+
+        workspace = self.gemini_cli_workspace
+        run_background(lambda: client.run(workspace, check_session=True), done, failed)
+
+    def _gemini_cli_login(self) -> None:
+        if confirm(
+            self,
+            "Gemini CLI etkileşimli terminali açılsın mı?\n"
+            "Google / Code Assist hesabınızı pencerede bağlayabilir veya Ayarlar > Bulut'tan GEMINI_API_KEY tanımlayabilirsiniz.",
+        ):
+            self.gemini_cli_connection.setText("Oturum açtıktan sonra 'Gemini CLI ACP doğrula' düğmesine basın.")
+            run_background(
+                gemini_cli_login,
+                lambda result: self.status.set(result["message"], "info"),
+                lambda error: self.status.set(error_text(error), "error"),
+            )
+
     def insert_text(self, text: str) -> None:
         self.input.setPlainText(text)
         self.input.moveCursor(QTextCursor.MoveOperation.End)
@@ -1334,9 +1455,6 @@ class ChatPage(QWidget):
             return
         model = self.model_box.currentData()
         workflow = self.workflow_box.currentData() or "standard"
-        if model == OPENJARVIS and (self.attachments or self.tool_context or self.agent_mode.currentData() != "ask"):
-            self.status.set("OpenJarvis için eksiz Sor modunu veya araç akışı için yerel bir model seçin.", "warn")
-            return
         has_context = bool(self.attachments or self.tool_context)
         if model == CLINE and has_context:
             self.status.set("Cline için ek/araç bağlamını kaldırıp Cline çalışma klasörünü seçin.", "warn")
@@ -1357,6 +1475,26 @@ class ChatPage(QWidget):
             details=str(self.cline_workspace),
         ):
             self.status.set("Cline veri aktarımı onaylanmadı; istek gönderilmedi.", "warn")
+            return
+        if model == GEMINI_CLI and has_context:
+            self.status.set("Gemini CLI için ek/araç bağlamını kaldırıp Gemini CLI klasörünü seçin.", "warn")
+            return
+        if model == GEMINI_CLI and (not self.gemini_cli_workspace.is_dir() or len(text) > 20000):
+            self.status.set("Gemini CLI için mevcut bir klasör ve en fazla 20.000 karakterlik mesaj gerekir.", "warn")
+            return
+        if model == GEMINI_CLI:
+            try:
+                validate_attachment_path(self.gemini_cli_workspace)
+            except ValueError as exc:
+                self.status.set(str(exc), "error")
+                return
+        if model == GEMINI_CLI and not confirm(
+            self,
+            "Mesajınız ve son sohbet bağlamı yerel Gemini CLI üzerinden Google Gemini servisine gönderilecek.\n"
+            "Seçilen çalışma klasörü okunabilir; yazma ve komut işlemleri ayrıca tekil onay ister. Devam edilsin mi?",
+            details=str(self.gemini_cli_workspace),
+        ):
+            self.status.set("Gemini CLI veri aktarımı onaylanmadı; istek gönderilmedi.", "warn")
             return
         cloud_approved = False
         if model and str(model).startswith(("cloud:", "freellmapi:")) and (has_context or self.agent_mode.currentData() == "agent"):
@@ -1379,9 +1517,7 @@ class ChatPage(QWidget):
         self.suggestion_row.hide()
         self._render(pending=True)
         self._set_busy(True)
-        if model == OPENJARVIS:
-            run_background(lambda: self._openjarvis_turn(text), self._answer, self._failed)
-        elif model == CLINE:
+        if model == CLINE:
             workspace, mode = self.cline_workspace, self.agent_mode.currentData()
             cline_model = self.cline_model_box.currentData()
             client = ClineClient(
@@ -1391,6 +1527,20 @@ class ChatPage(QWidget):
             )
             run_background(
                 lambda: self._cline_turn(text, workspace, mode, client, model=cline_model),
+                lambda result: self._answer(result) if generation == self._generation else None,
+                lambda error: self._failed(error) if generation == self._generation else None,
+            )
+        elif model == GEMINI_CLI:
+            workspace, mode = self.gemini_cli_workspace, self.agent_mode.currentData()
+            gcli_model = self.gemini_cli_model_box.currentData()
+            gcli_client = GeminiCliClient(
+                cancelled,
+                lambda event: self.turn_event.emit((generation, event)),
+                lambda title, arguments: self._request_approval(generation, cancelled, title, arguments),
+                timeout=self.ctx.settings.request_timeout,
+            )
+            run_background(
+                lambda: self._gemini_cli_turn(text, workspace, mode, gcli_client, model=gcli_model),
                 lambda result: self._answer(result) if generation == self._generation else None,
                 lambda error: self._failed(error) if generation == self._generation else None,
             )
@@ -1429,16 +1579,37 @@ class ChatPage(QWidget):
                 "session_id": session_id, "tools_used": result.get("tools_used", []),
                 "cline_verification": {"model_response_verified": result.get("model_response_verified") is True}}
 
-    def _openjarvis_turn(self, text: str) -> dict[str, Any]:
+    def _gemini_cli_turn(
+        self, text: str, workspace: Path, mode: str, client: GeminiCliClient, *, model: str | None = None,
+    ) -> dict[str, Any]:
         api = self.ctx.api
+        history = api.action("sessions", "context", {"session_id": self.session_id}).get("messages", []) if self.session_id else []
+        context = json.dumps(history[-10:], ensure_ascii=False)
+        if len(context) > 24000:
+            context = context[:24000] + "\n[Önceki sohbet bağlamı kesildi.]"
+        result = client.run(
+            workspace,
+            "Previous conversation:\n" + context + "\nCurrent request:\n" + text,
+            mode,
+            model=model,
+        )
         session_id = self.session_id or api.create_session(text[:80])["session_id"]
-        history = api.action("sessions", "context", {"session_id": session_id}).get("messages", [])
-        result = api.action("openjarvis", "chat", {"message": text, "messages": history})
-        api.action("sessions", "append_turn", {
-            "session_id": session_id, "title": text[:80], "user_message": text, "assistant_message": result["answer"],
-        })
-        return {"message": {"content": result["answer"]}, "model": f"OpenJarvis · {result.get('model', '')}",
-                "session_id": session_id}
+        api.action(
+            "sessions",
+            "append_turn",
+            {
+                "session_id": session_id,
+                "title": text[:80],
+                "user_message": text,
+                "assistant_message": result["answer"],
+            },
+        )
+        return {
+            "message": {"content": result["answer"]},
+            "model": "Gemini CLI / " + (result.get("model") or "varsayılan"),
+            "session_id": session_id,
+            "tools_used": result.get("tools_used", []),
+        }
 
     def _answer(self, result: dict[str, Any]) -> None:
         self._render_timer.stop()
@@ -1603,13 +1774,14 @@ class ChatPage(QWidget):
         self.busy = busy
         self.send_button.setEnabled(not busy)
         self.send_button.setText("Düşünüyor…" if busy else "Gönder")
-        self.stop_button.setEnabled(busy and self.cancelled is not None and self.model_box.currentData() != OPENJARVIS)
+        self.stop_button.setEnabled(busy and self.cancelled is not None)
         self.rollback_button.setEnabled(not busy and self._backup_id is not None)
         for control in (
             self.new_button, self.session_list, self.model_box, self.workflow_box,
             self.agent_mode, self.file_button, self.folder_button, self.remove_attachment_button,
             self.tool_panel, self.retry_button,
             self.cline_controls,
+            self.gemini_cli_controls,
             self.remember_paths,
             self.remember_tools,
             self.keep_mcp,

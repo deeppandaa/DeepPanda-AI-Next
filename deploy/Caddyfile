@@ -1,0 +1,26 @@
+# DeepPanda AI Next — Production HTTPS Reverse Proxy (Let's Encrypt automatic TLS)
+# Usage on VPS: caddy run --config deploy/Caddyfile
+
+{$DEEPPANDA_API_DOMAIN:api.deeppanda.com.tr} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    request_body {
+        max_size 25MB
+    }
+
+    # Real-time NDJSON / SSE token stream without proxy buffering
+    @stream path /api/chat/stream
+    reverse_proxy @stream api:8787 {
+        flush_interval -1
+    }
+
+    reverse_proxy api:8787
+}

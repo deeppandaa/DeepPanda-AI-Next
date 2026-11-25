@@ -110,6 +110,7 @@ class DeepPandaDoctor:
         web_url: str = "http://127.0.0.1:8788",
         db_manager_url: str = "http://127.0.0.1:8789",
         strict: bool = False,
+        profile: str = "local",
         command_runner: Callable[[list[str], Path, int], CommandResult] = _run_command,
         http_get: Callable[[str, int], tuple[int | None, bytes]] = _http_get,
         http_post: Callable[[str, dict[str, object], int], tuple[int | None, bytes]] = _http_post_json,
@@ -121,6 +122,7 @@ class DeepPandaDoctor:
         self.web_url = web_url.rstrip("/")
         self.db_manager_url = db_manager_url.rstrip("/")
         self.strict = strict
+        self.profile = profile
         self.command_runner = command_runner
         self.http_get = http_get
         self.http_post = http_post
@@ -138,6 +140,8 @@ class DeepPandaDoctor:
         self._check_python()
         self._check_docker()
         self._check_services()
+        if self.profile in {"staging", "production"}:
+            self._check_deployment_profile()
         return list(self.results)
 
     def _check_files(self) -> None:
@@ -515,6 +519,56 @@ class DeepPandaDoctor:
             optional=True,
         )
 
+    def _check_deployment_profile(self) -> None:
+        gitignore = self.root / ".gitignore"
+        gi_text = gitignore.read_text(encoding="utf-8", errors="replace") if gitignore.is_file() else ""
+        required_ignores = (".env", ".ai-next-cloud.env", ".freellmapi.env", "data/", ".tools/")
+        missing_ignores = [entry for entry in required_ignores if entry not in gi_text]
+        self._record(
+            "Sır hijyeni (.gitignore)",
+            not missing_ignores,
+            "Gizli ortam ve yerel veri dizinleri .gitignore altında."
+            if not missing_ignores
+            else "Eksik .gitignore kuralı: " + ", ".join(missing_ignores),
+        )
+
+        frontend_dir = self.root / "frontend"
+        leaked_files: list[str] = []
+        secret_regex = re.compile(r"(?:sk-ant-[A-Za-z0-9_-]{12,}|sk-proj-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{30,})")
+        if frontend_dir.is_dir():
+            for path in frontend_dir.rglob("*"):
+                if not path.is_file():
+                    continue
+                if path.name.startswith(".env") or path.suffix in {".pem", ".key"}:
+                    leaked_files.append(path.name)
+                    continue
+                if path.suffix in {".html", ".js", ".css", ".json"}:
+                    sample = path.read_text(encoding="utf-8", errors="replace")
+                    if secret_regex.search(sample):
+                        leaked_files.append(path.name)
+        self._record(
+            "Ön yüz (frontend) sır sızıntısı",
+            not leaked_files,
+            "Ön yüz dosyalarında gömülü API anahtarı veya .env bulunmadı."
+            if not leaked_files
+            else "Ön yüzde riskli dosya: " + ", ".join(sorted(set(leaked_files))),
+        )
+
+        if self.profile == "production":
+            freellm_env = self.root / ".freellmapi.env"
+            has_enc = False
+            if freellm_env.is_file():
+                raw = freellm_env.read_text(encoding="utf-8", errors="replace")
+                has_enc = "ENCRYPTION_KEY=" in raw and "ENCRYPTION_KEY=\n" not in raw
+            self._record(
+                "Üretim şifreleme anahtarı",
+                has_enc,
+                ".freellmapi.env ENCRYPTION_KEY tanımlı."
+                if has_enc
+                else ".freellmapi.env veya ENCRYPTION_KEY eksik (setup_freellmapi.ps1 çalıştırın).",
+                optional=True,
+            )
+
 
 def _format(results: list[CheckResult], *, as_json: bool) -> str:
     if as_json:
@@ -548,6 +602,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--api-url", default="http://127.0.0.1:8787")
     parser.add_argument("--web-url", default="http://127.0.0.1:8788")
     parser.add_argument("--db-manager-url", default="http://127.0.0.1:8789")
+    parser.add_argument(
+        "--profile",
+        choices=("local", "staging", "production"),
+        default="local",
+        help="Dağıtım ve sır hijyeni denetim profili.",
+    )
     parser.add_argument("--strict", action="store_true", help="Uyarıları da başarısız sonuç say.")
     parser.add_argument("--json", action="store_true", help="Sır içermeyen JSON raporu yazdır.")
     args = parser.parse_args(argv)
@@ -558,6 +618,7 @@ def main(argv: list[str] | None = None) -> int:
         web_url=args.web_url,
         db_manager_url=args.db_manager_url,
         strict=args.strict,
+        profile=args.profile,
     )
     results = doctor.run()
     print(_format(results, as_json=args.json))

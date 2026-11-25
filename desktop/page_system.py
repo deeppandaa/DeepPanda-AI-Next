@@ -24,7 +24,7 @@ from desktop.tasks import run_background
 from desktop.widgets import StatusLabel, mono_font
 
 PRIMARY_MODEL = "qwen2.5-coder:7b"
-CARDS = [("api", "API"), ("ollama", "Ollama / Qwen 2.5"), ("openjarvis", "OpenJarvis"),
+CARDS = [("api", "API"), ("ollama", "Ollama / Qwen 2.5"), ("cloud_providers", "Hibrit Bulut (Claude/GPT/Gemini)"),
          ("graphify", "graphify"), ("db_manager", "DB yöneticisi"), ("web", "Web arayüzü")]
 
 
@@ -96,7 +96,9 @@ class SystemPage(QWidget):
                 ("MCP araçlarını kur", self.install_local_tools),
                 ("MCP doğrula", self.verify_local_tools),
                 ("Cline kur / doğrula", self.install_cline),
+                ("Gemini CLI doğrula", self.verify_gemini_cli),
                 ("Kurulum denetimi (Doctor)", self.doctor),
+                ("Kurulum izleyici (Discover)", self.install_tracer),
                 ("Tanılama taraması", self.diagnostics),
                 ("Hata koçu", self.error_bot),
             ]),
@@ -148,7 +150,7 @@ class SystemPage(QWidget):
                 out["api"] = (True, "çalışıyor", api.base_url)
             except ApiError as exc:
                 out["api"] = (False, "ulaşılamıyor", exc.detail)
-                for key in ("ollama", "openjarvis", "graphify"):
+                for key in ("ollama", "cloud_providers", "graphify"):
                     out[key] = (None, "API kapalı", "")
             if out["api"][0]:
                 try:
@@ -161,11 +163,15 @@ class SystemPage(QWidget):
                 except ApiError as exc:
                     out["ollama"] = (False, "ulaşılamıyor", exc.detail)
                 try:
-                    jarvis = api.action("openjarvis", "status", {})
-                    out["openjarvis"] = (bool(jarvis.get("reachable")), "bağlı" if jarvis.get("reachable") else "kapalı",
-                                         ", ".join(jarvis.get("models", [])) or jarvis.get("hint", ""))
+                    cloud_cat = api.action("cloud_providers", "catalog", {})
+                    active_cloud = [p["name"] for p in cloud_cat.get("providers", []) if p.get("configured")]
+                    out["cloud_providers"] = (
+                        bool(active_cloud) or None,
+                        f"{len(active_cloud)} aktif" if active_cloud else "anahtar yok",
+                        ", ".join(active_cloud[:4]) if active_cloud else "Ayarlar › Ortak Hibrit Bulut Merkezi",
+                    )
                 except ApiError as exc:
-                    out["openjarvis"] = (False, "hata", exc.detail)
+                    out["cloud_providers"] = (False, "hata", exc.detail)
                 try:
                     graph = api.action("graphify", "status", {})
                     out["graphify"] = (bool(graph.get("exists")), "grafik hazır" if graph.get("exists") else "grafik yok",
@@ -207,6 +213,12 @@ class SystemPage(QWidget):
                 "powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(PROJECT_ROOT / "setup-cline.ps1"),
             ])
 
+    def verify_gemini_cli(self) -> None:
+        self._run("Gemini CLI doğrulaması", [
+            "powershell.exe", "-NoProfile", "-NonInteractive", "-File",
+            str(PROJECT_ROOT / "setup-gemini-cli.ps1"), "-VerifyOnly",
+        ])
+
     def doctor(self) -> None:
         python = Path(self.ctx.settings.project_dir) / ".venv" / "Scripts" / "python.exe"
         script = Path(self.ctx.settings.project_dir) / "tools" / "deeppanda_doctor.py"
@@ -216,6 +228,11 @@ class SystemPage(QWidget):
             "--web-url", self.ctx.settings.web_url,
             "--db-manager-url", self.ctx.settings.db_manager_url,
         ])
+
+    def install_tracer(self) -> None:
+        python = Path(self.ctx.settings.project_dir) / ".venv" / "Scripts" / "python.exe"
+        script = Path(self.ctx.settings.project_dir) / "tools" / "install_tracer.py"
+        self._run("Kurulum izleyici keşfi (salt okunur)", [str(python), str(script), "discover"])
 
     def error_bot(self) -> None:
         python = Path(self.ctx.settings.project_dir) / ".venv" / "Scripts" / "python.exe"

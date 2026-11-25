@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DeepPanda · Müşteri, Lisans ve Sistem Portalı</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/styles.css?v=2026-11-25-portal" />
+    <style>
+      .portal-shell {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 32px 20px 64px;
+      }
+      .portal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 28px;
+        flex-wrap: wrap;
+      }
+      .portal-nav {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .portal-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 18px;
+        margin-bottom: 22px;
+      }
+      .portal-card {
+        background: var(--surface, #ffffff);
+        border: 1px solid var(--border, #e2e8f0);
+        border-radius: 14px;
+        padding: 20px;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      }
+      .portal-card h2 {
+        font-size: 1.05rem;
+        margin: 0 0 8px;
+      }
+      .portal-meta {
+        font-size: 0.9rem;
+        color: var(--muted, #475569);
+        margin-bottom: 14px;
+      }
+      .portal-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        background: #eef2ff;
+        color: #1e40af;
+      }
+      .portal-badge.ok { background: #dcfce7; color: #166534; }
+      .portal-badge.warn { background: #fef3c7; color: #92400e; }
+      .portal-badge.err { background: #fee2e2; color: #991b1b; }
+      .portal-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 10px 12px;
+        border: 1px solid var(--border, #cbd5e1);
+        border-radius: 10px;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 0.88rem;
+        margin-bottom: 10px;
+      }
+      .portal-actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .portal-btn {
+        padding: 9px 15px;
+        border-radius: 10px;
+        border: 1px solid var(--border, #cbd5e1);
+        background: #0f172a;
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .portal-btn.secondary {
+        background: transparent;
+        color: inherit;
+      }
+      .portal-output {
+        margin-top: 12px;
+        padding: 12px;
+        border-radius: 10px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 0.82rem;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .quota-bar {
+        height: 8px;
+        border-radius: 999px;
+        background: #e2e8f0;
+        overflow: hidden;
+        margin: 10px 0 6px;
+      }
+      .quota-fill {
+        height: 100%;
+        background: #2563eb;
+        width: 0%;
+        transition: width 0.25s ease;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="portal-shell">
+      <header class="portal-header">
+        <a class="brand" href="/">
+          <span class="brand-mark" aria-hidden="true">dp</span>
+          <span>DeepPanda <b>Müşteri &amp; Lisans Portalı</b></span>
+        </a>
+        <nav class="portal-nav" aria-label="Hızlı bağlantılar">
+          <a class="pe-lab-link" href="/">Studio Sohbet</a>
+          <a class="pe-lab-link" href="/pe-lab.html">PE &amp; Clean-Room Lab</a>
+        </nav>
+      </header>
+
+      <div class="portal-grid">
+        <section class="portal-card" aria-labelledby="health-heading">
+          <h2 id="health-heading">Canlı API &amp; Altyapı Sağlığı</h2>
+          <p class="portal-meta">Hassas ortam değişkenleri veya API anahtarları tarayıcıya aktarılmaz.</p>
+          <span id="health-badge" class="portal-badge">Kontrol ediliyor…</span>
+          <div id="health-summary" class="portal-output">Yükleniyor…</div>
+        </section>
+
+        <section class="portal-card" aria-labelledby="license-state-heading">
+          <h2 id="license-state-heading">Aktif Lisans, Cihaz &amp; Kota Özeti</h2>
+          <p class="portal-meta">VANA1 Ed25519 çevrimdışı/hibrit imza ve aylık istek kotası.</p>
+          <span id="license-badge" class="portal-badge">Okunuyor…</span>
+          <div class="quota-bar"><div id="quota-fill" class="quota-fill"></div></div>
+          <div id="quota-summary" class="portal-output">Yükleniyor…</div>
+        </section>
+      </div>
+
+      <section class="portal-card" aria-labelledby="verify-heading">
+        <h2 id="verify-heading">Lisans Anahtarı (LICENSE_KEY) Doğrula veya Etkinleştir</h2>
+        <p class="portal-meta">
+          Anahtarınızı mevcut kurulumu değiştirmeden salt okunur test edebilir veya onaylayarak etkinleştirebilirsiniz.
+        </p>
+        <input
+          id="license-key-input"
+          class="portal-input"
+          type="text"
+          placeholder="VANA1.eyJ..."
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <div class="portal-actions">
+          <button id="verify-key-btn" class="portal-btn secondary" type="button">Salt Okunur Doğrula</button>
+          <button id="activate-key-btn" class="portal-btn" type="button">Onayla ve Etkinleştir</button>
+          <button id="refresh-portal-btn" class="portal-btn secondary" type="button">Durumu Yenile</button>
+        </div>
+        <div id="verify-output" class="portal-output" hidden></div>
+      </section>
+
+      <section class="portal-card" style="margin-top: 18px;" aria-labelledby="saas-heading">
+        <h2 id="saas-heading">Bulut SaaS Hesabı (JWT Giriş / Kayıt &amp; Abonelik Kotası)</h2>
+        <p class="portal-meta">
+          api.deeppanda.com.tr çok kullanıcılı mod için izole kullanıcı oturumu (PBKDF2 + HS256 JWT) ve Lemon Squeezy / Paddle / PayTR / İyzico abonelik kotası.
+        </p>
+        <input id="saas-email" class="portal-input" type="email" placeholder="ornek@alanadi.com" autocomplete="email" />
+        <input id="saas-password" class="portal-input" type="password" placeholder="En az 10 karakterli parola" autocomplete="current-password" />
+        <div class="portal-actions">
+          <button id="saas-login-btn" class="portal-btn" type="button">Giriş Yap</button>
+          <button id="saas-register-btn" class="portal-btn secondary" type="button">Yeni Hesap Oluştur</button>
+          <button id="saas-profile-btn" class="portal-btn secondary" type="button">Oturum &amp; Kotamı Göster</button>
+        </div>
+        <div id="saas-output" class="portal-output" hidden></div>
+      </section>
+    </div>
+    <script src="/portal.js"></script>
+  </body>
+</html>

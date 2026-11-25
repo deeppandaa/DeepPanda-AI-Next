@@ -37,8 +37,8 @@ class LicensingPlugin:
     manifest = PluginManifest(
         plugin_id="licensing",
         display_name="Offline License",
-        description="VANA1 Ed25519 imzalı lisans anahtarlarını çevrimdışı doğrular; 30 günlük deneme ve saat geri alma tespiti.",
-        actions=("status", "activate", "deactivate"),
+        description="VANA1 Ed25519 imzalı lisans anahtarlarını çevrimdışı doğrular; 30 günlük deneme, aylık kota/cihaz sınırı ve saat geri alma tespiti.",
+        actions=("status", "verify_only", "activate", "deactivate", "quota_status", "consume_quota"),
     )
 
     PUBLIC_KEY_B64: ClassVar[str] = "QxmwT3iyKal0VRlYPil0yVrizvSwm6EWVVd3YcOgSec="
@@ -49,6 +49,13 @@ class LicensingPlugin:
         "quarterly": 90 * 24 * 60 * 60,
         "annual": 365 * 24 * 60 * 60,
         "lifetime": 100 * 365 * 24 * 60 * 60,
+    }
+    PLAN_QUOTAS: ClassVar[dict[str, tuple[int, int]]] = {
+        "trial": (250, 1),
+        "monthly": (5_000, 2),
+        "quarterly": (20_000, 3),
+        "annual": (100_000, 5),
+        "lifetime": (1_000_000, 10),
     }
     max_key_chars: ClassVar[int] = 8_000
 
@@ -64,6 +71,7 @@ class LicensingPlugin:
         self.state_dir = Path(state_dir).expanduser().resolve()
         self.license_path = self.state_dir / "license.json"
         self.trial_path = self.state_dir / "trial_state.json"
+        self.quota_path = self.state_dir / "quota_state.json"
         self.machine_id = (machine_id or os.getenv("DEEPPANDA_MACHINE_ID", "") or self._persistent_machine_id()).strip().upper()
         self._public_key_b64 = public_key_b64 or os.getenv("LICENSE_PUBLIC_KEY_B64", "") or self.PUBLIC_KEY_B64
         self._public_key: Any = None
@@ -73,8 +81,17 @@ class LicensingPlugin:
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "status":
             return self.status()
+        if action == "verify_only":
+            key = payload.get("license_key")
+            if not isinstance(key, str) or not key.strip() or len(key) > self.max_key_chars:
+                raise ValueError(f"license_key must be a non-empty string up to {self.max_key_chars} characters.")
+            return {**self.verify_key(key.strip()), "installation_id": self.installation_id(), "mutated": False}
         if action == "activate":
             return self.activate(payload)
+        if action == "quota_status":
+            return self.quota_status()
+        if action == "consume_quota":
+            return self.consume_quota(payload)
         if action == "deactivate":
             if payload.get("approved") is not True:
                 raise LicenseApprovalRequired("Removing the license requires approved=true.")
@@ -258,6 +275,86 @@ class LicensingPlugin:
     @staticmethod
     def _b64_decode(value: str) -> bytes:
         return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+    def _current_month_bucket(self) -> str:
+        return time.strftime("%Y-%m", time.gmtime(float(self._clock())))
+
+    def _load_quota_state(self, bucket: str) -> dict[str, Any]:
+        if not self.quota_path.is_file():
+            return {"bucket": bucket, "used_requests": 0, "devices": [self.installation_id()]}
+        try:
+            data = json.loads(self.quota_path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or data.get("bucket") != bucket:
+                return {"bucket": bucket, "used_requests": 0, "devices": [self.installation_id()]}
+            used = int(data.get("used_requests", 0))
+            devices = [str(d)[:80] for d in data.get("devices", []) if isinstance(d, str) and d.strip()]
+            return {"bucket": bucket, "used_requests": max(0, used), "devices": devices or [self.installation_id()]}
+        except (OSError, ValueError, TypeError):
+            return {"bucket": bucket, "used_requests": 0, "devices": [self.installation_id()]}
+
+    def quota_status(self) -> dict[str, Any]:
+        st = self.status()
+        plan = str(st.get("plan") or "trial")
+        monthly_limit, max_devices = self.PLAN_QUOTAS.get(plan, self.PLAN_QUOTAS["trial"])
+        bucket = self._current_month_bucket()
+        with self._lock:
+            q = self._load_quota_state(bucket)
+        return {
+            "active": bool(st.get("active")),
+            "plan": plan,
+            "bucket": bucket,
+            "used_requests": q["used_requests"],
+            "monthly_limit": monthly_limit,
+            "remaining_requests": max(0, monthly_limit - q["used_requests"]),
+            "devices": q["devices"],
+            "max_devices": max_devices,
+        }
+
+    def consume_quota(self, payload: dict[str, Any]) -> dict[str, Any]:
+        units = payload.get("units", 1)
+        if isinstance(units, bool) or not isinstance(units, int) or not 1 <= units <= 1_000:
+            raise ValueError("units must be an integer between 1 and 1000.")
+        device_id = str(payload.get("device_id") or self.installation_id()).strip()[:80]
+        st = self.status()
+        if not st.get("active"):
+            return {"allowed": False, "reason": "license_inactive", **self.quota_status()}
+        plan = str(st.get("plan") or "trial")
+        monthly_limit, max_devices = self.PLAN_QUOTAS.get(plan, self.PLAN_QUOTAS["trial"])
+        bucket = self._current_month_bucket()
+        with self._lock:
+            q = self._load_quota_state(bucket)
+            devices = list(q["devices"])
+            if device_id not in devices:
+                if len(devices) >= max_devices:
+                    return {
+                        "allowed": False,
+                        "reason": "device_limit_exceeded",
+                        "plan": plan,
+                        "devices": devices,
+                        "max_devices": max_devices,
+                    }
+                devices.append(device_id)
+            if q["used_requests"] + units > monthly_limit:
+                return {
+                    "allowed": False,
+                    "reason": "monthly_quota_exceeded",
+                    "plan": plan,
+                    "used_requests": q["used_requests"],
+                    "monthly_limit": monthly_limit,
+                }
+            q["used_requests"] += units
+            q["devices"] = devices
+            self._atomic_write(self.quota_path, q)
+        return {
+            "allowed": True,
+            "plan": plan,
+            "bucket": bucket,
+            "used_requests": q["used_requests"],
+            "monthly_limit": monthly_limit,
+            "remaining_requests": monthly_limit - q["used_requests"],
+            "devices": devices,
+            "max_devices": max_devices,
+        }
 
     def _persistent_machine_id(self) -> str:
         """Pin the first computed fingerprint so container rebuilds keep the same installation id."""

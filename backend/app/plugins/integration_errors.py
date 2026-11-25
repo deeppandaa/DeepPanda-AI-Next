@@ -6,7 +6,7 @@ class IntegrationApprovalRequired(Exception):
 
 
 class IntegrationUnavailableError(Exception):
-    """A local integration (MCP server, OpenJarvis, graph file, ...) is not reachable or not configured."""
+    """A local integration (MCP server, graph file, ...) is not reachable or not configured."""
 
 
 class IntegrationNotFoundError(Exception):

@@ -1,0 +1,842 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import sqlite3
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Any, ClassVar
+
+from app.plugins.contracts import PluginManifest
+from app.plugins.gateway import (
+    PluginActionNotFoundError,
+    PluginGateway,
+    PluginNotFoundError,
+)
+from app.plugins.memory import memory_rejection_reason
+from app.plugins.worker_lifecycle import run_thread
+
+logger = logging.getLogger(__name__)
+
+
+class AgenticApprovalRequired(Exception):
+    pass
+
+
+class AgenticPolicyViolation(Exception):
+    pass
+
+
+class AgenticNotFoundError(Exception):
+    pass
+
+
+READ_ONLY_ACTIONS: frozenset[str] = frozenset({
+    "status", "list", "get", "search", "semantic_search", "timeline", "taxonomy",
+    "catalog", "models", "roles", "hybrid_status", "incidents", "list_ventures",
+    "list_products", "list_orders", "events", "proposals", "list_playbooks",
+    "match_playbook", "list_triggers", "event_log", "policy_matrix", "evaluate_policy",
+    "list_alerts", "check_stock", "automation_report", "hardware", "summary",
+    "query", "neighbors", "shortest_path", "report", "scan",
+})
+
+DRAFT_ACTIONS: frozenset[str] = frozenset({
+    "plan_task", "decompose_goal", "replan_goal", "critic_review", "evaluate_pricing",
+    "preview_product", "preview_supplier_feed", "supplier_order_preview", "preview_source",
+    "propose", "onboarding", "reengineer_spec",
+})
+
+PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
+    "windows_host", "windows_watchdog", "self_evolution", "gemini_cli",
+})
+
+PUBLIC_WEB_BLOCKED_WORKSPACE_ACTIONS: frozenset[str] = frozenset({
+    "write_file", "apply_patch", "run_command", "delete_file", "rollback",
+})
+
+SUPPORTED_EVENT_TYPES: frozenset[str] = frozenset({
+    "order_received",
+    "test_broken",
+    "stock_or_price_changed",
+    "job_failed",
+    "quota_low",
+    "webhook_invalid",
+    "custom_signal",
+})
+
+
+def classify_action_risk(plugin_id: str, action: str, *, public_web_mode: bool = False) -> dict[str, Any]:
+    p_id = str(plugin_id or "").strip()
+    act = str(action or "").strip()
+    if not p_id or not act:
+        raise ValueError("plugin_id ve action boş olamaz.")
+
+    if public_web_mode and (
+        p_id in PUBLIC_WEB_BLOCKED_PLUGINS
+        or (p_id == "workspace" and act not in {"list_files", "read_file", "search", "status"})
+    ):
+        return {
+            "plugin_id": p_id,
+            "action": act,
+            "risk_tier": "blocked_in_public_web",
+            "autonomous_allowed": False,
+            "requires_user_approval": True,
+            "blocked": True,
+            "reason": "Genel web (multi-tenant) modunda yerel sunucu/donanım erişimi kapatılmıştır.",
+        }
+
+    if act in READ_ONLY_ACTIONS or act.startswith(("list_", "get_", "check_")):
+        return {
+            "plugin_id": p_id,
+            "action": act,
+            "risk_tier": "read",
+            "autonomous_allowed": True,
+            "requires_user_approval": False,
+            "blocked": False,
+            "reason": "Salt okunur sorgu; yan etkisi yoktur.",
+        }
+
+    if act in DRAFT_ACTIONS or act.startswith("preview_"):
+        return {
+            "plugin_id": p_id,
+            "action": act,
+            "risk_tier": "draft",
+            "autonomous_allowed": True,
+            "requires_user_approval": False,
+            "blocked": False,
+            "reason": "Taslak/analiz/önizleme adımı; dış sistem veya dosya değiştirmez.",
+        }
+
+    return {
+        "plugin_id": p_id,
+        "action": act,
+        "risk_tier": "write_or_external",
+        "autonomous_allowed": False,
+        "requires_user_approval": True,
+        "blocked": False,
+        "reason": "Yazma, dış servis veya ticari etki içerir; açık kullanıcı onayı (approved=true) şarttır.",
+    }
+
+
+class AgenticCorePlugin:
+    """Event-driven autonomous loop, Policy Engine, Supervisor/Critic, and Goal Re-planning."""
+
+    manifest = PluginManifest(
+        plugin_id="agentic_core",
+        display_name="Agentic AI Çekirdeği",
+        description=(
+            "Olay tetikli otonom döngü, üç katmanlı İzin Politikası Motoru (read/draft/write_or_external), "
+            "Denetçi (Critic) doğrulaması ve Playbook destekli dinamik yeniden planlama."
+        ),
+        actions=(
+            "status",
+            "policy_matrix",
+            "evaluate_policy",
+            "critic_review",
+            "register_trigger",
+            "list_triggers",
+            "delete_trigger",
+            "emit_event",
+            "event_log",
+            "approve_queued_action",
+            "decompose_goal",
+            "replan_goal",
+        ),
+    )
+
+    max_replans: ClassVar[int] = 3
+    max_triggers: ClassVar[int] = 100
+
+    def __init__(
+        self,
+        gateway: PluginGateway,
+        database_path: str | Path | None = None,
+    ) -> None:
+        self.gateway = gateway
+        if database_path is None:
+            data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+            database_path = data_root / "agentic_core.db"
+        self.database_path = Path(database_path).expanduser().resolve()
+
+    def _public_web_mode(self) -> bool:
+        return os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+
+    def _connect(self) -> sqlite3.Connection:
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.database_path, timeout=5)
+        conn.row_factory = sqlite3.Row
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agentic_triggers (
+                trigger_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                target_plugin TEXT NOT NULL,
+                target_action TEXT NOT NULL,
+                static_payload_json TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agentic_events (
+                event_id TEXT PRIMARY KEY,
+                event_type TEXT NOT NULL,
+                source TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                dispatched_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agentic_approval_queue (
+                queue_id TEXT PRIMARY KEY,
+                event_id TEXT NOT NULL,
+                trigger_id TEXT NOT NULL,
+                target_plugin TEXT NOT NULL,
+                target_action TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                result_json TEXT NOT NULL DEFAULT 'null',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agentic_goals (
+                goal_id TEXT PRIMARY KEY,
+                goal_text TEXT NOT NULL,
+                steps_json TEXT NOT NULL,
+                replan_count INTEGER NOT NULL DEFAULT 0,
+                failure_signatures_json TEXT NOT NULL DEFAULT '[]',
+                playbook_used TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        return conn
+
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        conn = self._connect()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if action == "emit_event":
+            return await self._emit_event(payload)
+        if action == "approve_queued_action":
+            return await self._approve_queued_action(payload)
+        if action == "decompose_goal":
+            return await self._decompose_goal(payload)
+        if action == "replan_goal":
+            return await self._replan_goal(payload)
+
+        sync_handlers = {
+            "status": self._status,
+            "policy_matrix": self._policy_matrix,
+            "evaluate_policy": partial(self._evaluate_policy, payload),
+            "critic_review": partial(self._critic_review, payload),
+            "register_trigger": partial(self._register_trigger, payload),
+            "list_triggers": self._list_triggers,
+            "delete_trigger": partial(self._delete_trigger, payload),
+            "event_log": partial(self._event_log, payload),
+        }
+        handler = sync_handlers.get(action)
+        if handler is None:
+            raise ValueError(f"Unsupported agentic_core action: {action}")
+        return await run_thread(handler, logger)
+
+    def _status(self) -> dict[str, Any]:
+        with self._connection() as conn:
+            trigger_count = conn.execute("SELECT COUNT(*) FROM agentic_triggers WHERE enabled=1").fetchone()[0]
+            event_count = conn.execute("SELECT COUNT(*) FROM agentic_events").fetchone()[0]
+            pending_count = conn.execute(
+                "SELECT COUNT(*) FROM agentic_approval_queue WHERE status='pending'"
+            ).fetchone()[0]
+            goal_count = conn.execute("SELECT COUNT(*) FROM agentic_goals").fetchone()[0]
+        return {
+            "status": "ready",
+            "public_web_mode": self._public_web_mode(),
+            "active_triggers": trigger_count,
+            "recorded_events": event_count,
+            "pending_approvals": pending_count,
+            "tracked_goals": goal_count,
+            "supported_events": sorted(SUPPORTED_EVENT_TYPES),
+            "risk_tiers": ["read", "draft", "write_or_external"],
+        }
+
+    def _policy_matrix(self) -> dict[str, Any]:
+        pub = self._public_web_mode()
+        matrix: list[dict[str, Any]] = []
+        for plugin in self.gateway.list_plugins():
+            pid = plugin["id"]
+            tiers: dict[str, list[str]] = {"read": [], "draft": [], "write_or_external": [], "blocked": []}
+            for act in plugin.get("actions", []):
+                verdict = classify_action_risk(pid, act, public_web_mode=pub)
+                bucket = "blocked" if verdict["blocked"] else verdict["risk_tier"]
+                tiers[bucket].append(act)
+            matrix.append({"plugin_id": pid, "tiers": tiers})
+        return {"public_web_mode": pub, "plugins": matrix}
+
+    def _evaluate_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(payload.get("plugin_id") or "").strip()
+        action = str(payload.get("action") or "").strip()
+        pub_override = payload.get("public_web_mode")
+        pub = bool(pub_override) if isinstance(pub_override, bool) else self._public_web_mode()
+        return classify_action_risk(plugin_id, action, public_web_mode=pub)
+
+    def _critic_review(self, payload: dict[str, Any]) -> dict[str, Any]:
+        plugin_id = str(payload.get("plugin_id") or "").strip()
+        action = str(payload.get("action") or "").strip()
+        step_payload = payload.get("step_payload") if isinstance(payload.get("step_payload"), dict) else {}
+        replan_count = payload.get("replan_count", 0)
+        budget_limit = payload.get("budget_limit", 8)
+        step_index = payload.get("step_index", 0)
+
+        if any(isinstance(v, bool) or not isinstance(v, int) for v in (replan_count, budget_limit, step_index)):
+            raise ValueError("replan_count, budget_limit ve step_index tam sayı olmalıdır.")
+
+        policy = classify_action_risk(plugin_id, action, public_web_mode=self._public_web_mode())
+        reasons: list[str] = []
+        blocked = bool(policy["blocked"])
+
+        # Model self-approval guard: executor cannot inject approved=True on its own!
+        if step_payload.get("approved") is True and payload.get("human_confirmed") is not True:
+            blocked = True
+            reasons.append("Model kendi kendine approved=true yetkisi veremez (self-approval engellendi).")
+
+        serialized = json.dumps(step_payload, ensure_ascii=False)
+        leak = memory_rejection_reason(serialized)
+        if leak == "credential_like_content" and action not in {"save_key", "save_connection", "save_cj_config"}:
+            blocked = True
+            reasons.append("Adım verisinde ham parola/API anahtarı deseni tespit edildi.")
+
+        if replan_count > self.max_replans:
+            blocked = True
+            reasons.append(f"Maksimum yeniden planlama sınırı ({self.max_replans}) aşıldı.")
+
+        if step_index >= max(1, budget_limit):
+            blocked = True
+            reasons.append(f"Adım bütçesi ({budget_limit}) doldu.")
+
+        if blocked:
+            verdict = "blocked"
+        elif policy["requires_user_approval"]:
+            verdict = "requires_human_approval"
+            reasons.append(policy["reason"])
+        else:
+            verdict = "approved_for_auto"
+            reasons.append(policy["reason"])
+
+        return {
+            "verdict": verdict,
+            "risk_tier": policy["risk_tier"],
+            "autonomous_allowed": verdict == "approved_for_auto",
+            "requires_human_approval": verdict == "requires_human_approval",
+            "reasons": reasons,
+        }
+
+    def _register_trigger(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Olay tetikleyicisi kaydetmek için approved=true gereklidir.")
+        name = str(payload.get("name") or "").strip()
+        if not 1 <= len(name) <= 120:
+            raise ValueError("name 1-120 karakter arasında olmalıdır.")
+        event_type = str(payload.get("event_type") or "").strip()
+        if event_type not in SUPPORTED_EVENT_TYPES:
+            raise ValueError(f"Desteklenmeyen event_type. Seçenekler: {', '.join(sorted(SUPPORTED_EVENT_TYPES))}")
+        target_plugin = str(payload.get("target_plugin") or "").strip()
+        target_action = str(payload.get("target_action") or "").strip()
+        if target_plugin == "agentic_core" and target_action == "emit_event":
+            raise ValueError("Sonsuz döngüyü önlemek için emit_event doğrudan hedef olamaz.")
+        plugins = {p["id"]: p["actions"] for p in self.gateway.list_plugins()}
+        if target_plugin not in plugins or target_action not in plugins[target_plugin]:
+            raise ValueError(f"Hedef eklenti/eylem bulunamadı: {target_plugin}.{target_action}")
+
+        static_payload = payload.get("static_payload") or {}
+        if not isinstance(static_payload, dict):
+            raise TypeError("static_payload bir JSON nesnesi olmalıdır.")
+        # Never persist pre-baked approved=True inside an automated trigger
+        sanitized_payload = {k: v for k, v in static_payload.items() if k != "approved"}
+        policy = classify_action_risk(target_plugin, target_action, public_web_mode=self._public_web_mode())
+        trigger_id = f"trg-{uuid.uuid4().hex[:12]}"
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+
+        with self._connection() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM agentic_triggers").fetchone()[0]
+            if total >= self.max_triggers:
+                raise ValueError(f"En fazla {self.max_triggers} tetikleyici tanımlanabilir.")
+            conn.execute(
+                "INSERT INTO agentic_triggers VALUES(?,?,?,?,?,?,1,?)",
+                (
+                    trigger_id,
+                    name,
+                    event_type,
+                    target_plugin,
+                    target_action,
+                    json.dumps(sanitized_payload, ensure_ascii=False),
+                    now,
+                ),
+            )
+        return {
+            "status": "registered",
+            "trigger_id": trigger_id,
+            "event_type": event_type,
+            "target": f"{target_plugin}.{target_action}",
+            "risk_tier": policy["risk_tier"],
+            "will_require_approval_on_fire": policy["requires_user_approval"],
+        }
+
+    def _list_triggers(self) -> dict[str, Any]:
+        with self._connection() as conn:
+            rows = conn.execute("SELECT * FROM agentic_triggers ORDER BY created_at DESC").fetchall()
+            pending = conn.execute(
+                "SELECT * FROM agentic_approval_queue WHERE status='pending' ORDER BY created_at DESC LIMIT 50"
+            ).fetchall()
+        return {
+            "triggers": [
+                {
+                    "trigger_id": r["trigger_id"],
+                    "name": r["name"],
+                    "event_type": r["event_type"],
+                    "target_plugin": r["target_plugin"],
+                    "target_action": r["target_action"],
+                    "static_payload": json.loads(r["static_payload_json"]),
+                    "enabled": bool(r["enabled"]),
+                    "created_at": r["created_at"],
+                }
+                for r in rows
+            ],
+            "pending_approvals": [
+                {
+                    "queue_id": q["queue_id"],
+                    "event_id": q["event_id"],
+                    "trigger_id": q["trigger_id"],
+                    "target": f"{q['target_plugin']}.{q['target_action']}",
+                    "payload": json.loads(q["payload_json"]),
+                    "created_at": q["created_at"],
+                }
+                for q in pending
+            ],
+        }
+
+    def _delete_trigger(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Tetikleyici silmek için approved=true gereklidir.")
+        trigger_id = str(payload.get("trigger_id") or "").strip()
+        with self._connection() as conn:
+            deleted = conn.execute("DELETE FROM agentic_triggers WHERE trigger_id=?", (trigger_id,)).rowcount
+        if not deleted:
+            raise AgenticNotFoundError("Tetikleyici bulunamadı.")
+        return {"status": "deleted", "trigger_id": trigger_id}
+
+    async def _emit_event(self, payload: dict[str, Any]) -> dict[str, Any]:
+        event_type = str(payload.get("event_type") or "").strip()
+        if event_type not in SUPPORTED_EVENT_TYPES:
+            raise ValueError(f"Desteklenmeyen event_type: {event_type}")
+        source = str(payload.get("source") or "system").strip()[:120]
+        event_data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+        encoded_data = json.dumps(event_data, ensure_ascii=False)
+        if len(encoded_data) > 32_000:
+            raise ValueError("Olay verisi 32 KB sınırını aşıyor.")
+
+        def fetch_triggers() -> list[dict[str, Any]]:
+            with self._connection() as conn:
+                rows = conn.execute(
+                    "SELECT * FROM agentic_triggers WHERE event_type=? AND enabled=1",
+                    (event_type,),
+                ).fetchall()
+                return [dict(r) for r in rows]
+
+        matching = await run_thread(fetch_triggers, logger)
+        event_id = f"evt-{uuid.uuid4().hex[:12]}"
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        dispatched: list[dict[str, Any]] = []
+
+        for trig in matching:
+            target_plugin = trig["target_plugin"]
+            target_action = trig["target_action"]
+            merged_payload = {**event_data, **json.loads(trig["static_payload_json"])}
+            merged_payload.pop("approved", None)
+            policy = classify_action_risk(target_plugin, target_action, public_web_mode=self._public_web_mode())
+
+            job_id = ""
+            try:
+                job = await self.gateway.invoke(
+                    "jobs",
+                    "create",
+                    {
+                        "approved": True,
+                        "kind": "agentic_event",
+                        "input": {
+                            "event_id": event_id,
+                            "event_type": event_type,
+                            "trigger_id": trig["trigger_id"],
+                            "target": f"{target_plugin}.{target_action}",
+                            "risk_tier": policy["risk_tier"],
+                        },
+                    },
+                )
+                job_id = str(job.get("job_id") or "")
+            except (PluginNotFoundError, PluginActionNotFoundError, ValueError):
+                job_id = ""
+
+            if policy["blocked"]:
+                dispatched.append({
+                    "trigger_id": trig["trigger_id"],
+                    "target": f"{target_plugin}.{target_action}",
+                    "status": "blocked_by_policy",
+                    "job_id": job_id,
+                    "reason": policy["reason"],
+                })
+                continue
+
+            if policy["requires_user_approval"]:
+                queue_id = f"apq-{uuid.uuid4().hex[:12]}"
+
+                def enqueue_approval(
+                    qid: str = queue_id,
+                    tid: str = trig["trigger_id"],
+                    tp: str = target_plugin,
+                    ta: str = target_action,
+                    mp: dict[str, Any] = merged_payload,
+                ) -> None:
+                    with self._connection() as conn:
+                        conn.execute(
+                            "INSERT INTO agentic_approval_queue VALUES(?,?,?,?,?,?,'pending','null',?,?)",
+                            (qid, event_id, tid, tp, ta, json.dumps(mp, ensure_ascii=False), now, now),
+                        )
+
+                await run_thread(enqueue_approval, logger)
+                dispatched.append({
+                    "trigger_id": trig["trigger_id"],
+                    "target": f"{target_plugin}.{target_action}",
+                    "status": "queued_for_approval",
+                    "queue_id": queue_id,
+                    "job_id": job_id,
+                    "risk_tier": policy["risk_tier"],
+                })
+            else:
+                try:
+                    result = await self.gateway.invoke(target_plugin, target_action, merged_payload)
+                    if job_id:
+                        await self.gateway.invoke("jobs", "claim", {"job_id": job_id, "worker_id": "agentic_core"})
+                        await self.gateway.invoke(
+                            "jobs",
+                            "complete",
+                            {"job_id": job_id, "worker_id": "agentic_core", "result": {"summary": "auto_completed"}},
+                        )
+                    dispatched.append({
+                        "trigger_id": trig["trigger_id"],
+                        "target": f"{target_plugin}.{target_action}",
+                        "status": "executed_readonly",
+                        "job_id": job_id,
+                        "result_preview": str(result)[:400],
+                    })
+                except Exception as exc:  # noqa: BLE001
+                    if job_id:
+                        try:
+                            await self.gateway.invoke("jobs", "claim", {"job_id": job_id, "worker_id": "agentic_core"})
+                            await self.gateway.invoke(
+                                "jobs", "fail", {"job_id": job_id, "worker_id": "agentic_core", "error": str(exc)[:300]}
+                            )
+                        except Exception:  # noqa: BLE001
+                            logger.debug("Could not mark agentic event job failed: %s", job_id)
+                    dispatched.append({
+                        "trigger_id": trig["trigger_id"],
+                        "target": f"{target_plugin}.{target_action}",
+                        "status": "failed",
+                        "job_id": job_id,
+                        "error": str(exc)[:300],
+                    })
+
+        def save_event() -> None:
+            with self._connection() as conn:
+                conn.execute(
+                    "INSERT INTO agentic_events VALUES(?,?,?,?,?,?)",
+                    (
+                        event_id,
+                        event_type,
+                        source,
+                        encoded_data,
+                        json.dumps(dispatched, ensure_ascii=False),
+                        now,
+                    ),
+                )
+
+        await run_thread(save_event, logger)
+        return {
+            "event_id": event_id,
+            "event_type": event_type,
+            "matched_triggers": len(matching),
+            "dispatched": dispatched,
+        }
+
+    async def _approve_queued_action(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Kuyruktaki yüksek riskli eylemi çalıştırmak için approved=true gereklidir.")
+        queue_id = str(payload.get("queue_id") or "").strip()
+
+        def load_item() -> dict[str, Any]:
+            with self._connection() as conn:
+                row = conn.execute(
+                    "SELECT * FROM agentic_approval_queue WHERE queue_id=?", (queue_id,)
+                ).fetchone()
+                if row is None:
+                    raise AgenticNotFoundError("Onay kuyruğu kaydı bulunamadı.")
+                return dict(row)
+
+        item = await run_thread(load_item, logger)
+        if item["status"] != "pending":
+            return {"status": "already_processed", "queue_id": queue_id, "prior_status": item["status"]}
+
+        action_payload = json.loads(item["payload_json"])
+        action_payload["approved"] = True
+        result = await self.gateway.invoke(item["target_plugin"], item["target_action"], action_payload)
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+
+        def mark_done() -> None:
+            with self._connection() as conn:
+                conn.execute(
+                    "UPDATE agentic_approval_queue SET status='executed', result_json=?, updated_at=? WHERE queue_id=?",
+                    (json.dumps(result, ensure_ascii=False)[:20_000], now, queue_id),
+                )
+
+        await run_thread(mark_done, logger)
+        return {
+            "status": "executed",
+            "queue_id": queue_id,
+            "target": f"{item['target_plugin']}.{item['target_action']}",
+            "result": result,
+        }
+
+    def _event_log(self, payload: dict[str, Any]) -> dict[str, Any]:
+        limit = payload.get("limit", 25)
+        if isinstance(limit, bool) or not isinstance(limit, int):
+            limit = 25
+        limit = max(1, min(limit, 100))
+        with self._connection() as conn:
+            rows = conn.execute(
+                "SELECT * FROM agentic_events ORDER BY created_at DESC LIMIT ?", (limit,)
+            ).fetchall()
+        return {
+            "events": [
+                {
+                    "event_id": r["event_id"],
+                    "event_type": r["event_type"],
+                    "source": r["source"],
+                    "data": json.loads(r["payload_json"]),
+                    "dispatched": json.loads(r["dispatched_json"]),
+                    "created_at": r["created_at"],
+                }
+                for r in rows
+            ]
+        }
+
+    async def _decompose_goal(self, payload: dict[str, Any]) -> dict[str, Any]:
+        goal = str(payload.get("goal") or "").strip()
+        if not 5 <= len(goal) <= 4_000:
+            raise ValueError("goal 5 ile 4000 karakter arasında olmalıdır.")
+
+        matched_playbook: dict[str, Any] | None = None
+        try:
+            pb_res = await self.gateway.invoke("memory", "match_playbook", {"scenario": goal, "limit": 1})
+            matches = pb_res.get("matches", [])
+            if matches and matches[0].get("score", 0.0) >= 0.22:
+                matched_playbook = matches[0]
+        except (PluginNotFoundError, PluginActionNotFoundError, ValueError):
+            matched_playbook = None
+
+        steps: list[dict[str, Any]] = []
+        if matched_playbook:
+            for idx, pb_step in enumerate(matched_playbook.get("steps", [])[:10], start=1):
+                steps.append({
+                    "step_id": f"step-{idx}",
+                    "title": str(pb_step),
+                    "risk_tier": "read" if idx == 1 else ("draft" if idx < len(matched_playbook["steps"]) else "write_or_external"),
+                    "source": f"playbook:{matched_playbook['playbook_id']}",
+                })
+        else:
+            # Deterministic domain-aware decomposition so planning works even when local LLM is offline
+            lower = goal.casefold()
+            if any(k in lower for k in ("sipariş", "stok", "fiyat", "shopify", "cj", "kur", "marj")):
+                raw_steps = [
+                    ("Mevcut mağaza ve CJ stok/sipariş durumunu salt okunur sorgula", "shopify_cj", "check_stock"),
+                    ("Kur, maliyet ve minimum kâr marjı kurallarını deterministik hesapla", "shopify_cj", "evaluate_pricing"),
+                    ("Uyumsuzluk ve aksiyon taslağını Denetçi (Critic) kontrolünden geçir", "agentic_core", "critic_review"),
+                    ("Kullanıcı onayıyla sipariş/stok senkronizasyonunu uygula ve kanıt kaydet", "shopify_cj", "sync_orders"),
+                ]
+            elif any(k in lower for k in ("test", "hata", "onar", "kod", "klon", "proje")):
+                raw_steps = [
+                    ("Çalışma alanı ve hata/test geçmişini salt okunur tara", "diagnostics", "scan"),
+                    ("Benzer çözüm reçetelerini (playbook) ve semantik belleği ara", "memory", "semantic_search"),
+                    ("Değişiklik ve test planını taslak olarak çıkar", "agentic_core", "critic_review"),
+                    ("Onaylı düzeltmeyi uygula ve birim testleriyle doğrula", "workspace", "write_file"),
+                ]
+            else:
+                parts = [p.strip() for p in re.split(r"[.;\n]+|\bve ardından\b|\bsonra\b", goal) if len(p.strip()) >= 4]
+                if len(parts) >= 2:
+                    raw_steps = [
+                        (p[:180], "memory" if i == 0 else "tasks", "search" if i == 0 else "create")
+                        for i, p in enumerate(parts[:8])
+                    ]
+                else:
+                    raw_steps = [
+                        ("Mevcut sistem/veri bağlamını salt okunur topla", "system", "status"),
+                        (f"Hedef için taslak analiz oluştur: {goal[:120]}", "memory", "semantic_search"),
+                        ("Önerilen eylemi Denetçi (Critic) risk kontrolünden geçir", "agentic_core", "critic_review"),
+                        ("Gerekliyse açık kullanıcı onayıyla nihai işlemi yürüt", "tasks", "create"),
+                    ]
+            for idx, (title, p_hint, a_hint) in enumerate(raw_steps, start=1):
+                pol = classify_action_risk(p_hint, a_hint, public_web_mode=self._public_web_mode())
+                steps.append({
+                    "step_id": f"step-{idx}",
+                    "title": title,
+                    "plugin_hint": p_hint,
+                    "action_hint": a_hint,
+                    "risk_tier": pol["risk_tier"],
+                    "requires_approval": pol["requires_user_approval"],
+                })
+
+        goal_id = f"goal-{uuid.uuid4().hex[:12]}"
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        pb_id = str(matched_playbook["playbook_id"]) if matched_playbook else ""
+
+        def persist_goal() -> None:
+            with self._connection() as conn:
+                conn.execute(
+                    "INSERT INTO agentic_goals VALUES(?,?,?,0,'[]',?,?,?)",
+                    (goal_id, goal, json.dumps(steps, ensure_ascii=False), pb_id, now, now),
+                )
+
+        await run_thread(persist_goal, logger)
+        return {
+            "goal_id": goal_id,
+            "goal": goal,
+            "playbook_matched": matched_playbook["title"] if matched_playbook else None,
+            "replan_count": 0,
+            "max_replans": self.max_replans,
+            "steps": steps,
+        }
+
+    async def _replan_goal(self, payload: dict[str, Any]) -> dict[str, Any]:
+        goal_id = str(payload.get("goal_id") or "").strip()
+        failed_step_id = str(payload.get("failed_step_id") or "").strip()
+        failure_evidence = str(payload.get("failure_evidence") or "").strip()
+        if not goal_id or not failure_evidence or len(failure_evidence) > 4_000:
+            raise ValueError("goal_id ve failure_evidence (en fazla 4000 karakter) zorunludur.")
+
+        def load_goal() -> dict[str, Any]:
+            with self._connection() as conn:
+                row = conn.execute("SELECT * FROM agentic_goals WHERE goal_id=?", (goal_id,)).fetchone()
+                if row is None:
+                    raise AgenticNotFoundError("Hedef kaydı bulunamadı.")
+                return dict(row)
+
+        record = await run_thread(load_goal, logger)
+        replan_count = int(record["replan_count"])
+        if replan_count >= self.max_replans:
+            raise AgenticPolicyViolation(
+                f"Döngü koruması: Maksimum yeniden planlama sınırına ({self.max_replans}) ulaşıldı; insan müdahalesi gerekli."
+            )
+
+        prior_signatures: list[str] = json.loads(record["failure_signatures_json"])
+        normalized_sig = " ".join(failure_evidence.casefold().split())[:200]
+        if normalized_sig in prior_signatures:
+            raise AgenticPolicyViolation(
+                "Döngü koruması: Aynı hata imzası tekrarlandı; körü körüne aynı yaklaşıma dönülmesi engellendi."
+            )
+
+        playbook_hint = None
+        try:
+            pb = await self.gateway.invoke("memory", "match_playbook", {"scenario": failure_evidence, "limit": 1})
+            matches = pb.get("matches", [])
+            if matches and matches[0].get("score", 0.0) >= 0.18:
+                playbook_hint = matches[0]
+        except (PluginNotFoundError, PluginActionNotFoundError, ValueError):
+            playbook_hint = None
+
+        prior_steps: list[dict[str, Any]] = json.loads(record["steps_json"])
+        revised_steps: list[dict[str, Any]] = []
+        replan_num = replan_count + 1
+        inserted_recovery = False
+        for step in prior_steps:
+            if step.get("step_id") == failed_step_id and not inserted_recovery:
+                inserted_recovery = True
+                recovery_title = (
+                    f"Playbook telafi adımı ({playbook_hint['title']}): {playbook_hint['steps'][0]}"
+                    if playbook_hint and playbook_hint.get("steps")
+                    else f"Hata kanıtına göre ön koşul/veri doğrulaması ({failure_evidence[:90]})"
+                )
+                revised_steps.append({
+                    "step_id": f"{failed_step_id}-diag-{replan_num}",
+                    "title": recovery_title,
+                    "risk_tier": "read",
+                    "requires_approval": False,
+                    "revised": True,
+                })
+                revised_steps.append({
+                    **step,
+                    "step_id": f"{failed_step_id}-retry-{replan_num}",
+                    "title": f"[Revize #{replan_num}] {step.get('title', '')}",
+                    "revised": True,
+                })
+            else:
+                revised_steps.append(step)
+
+        if not inserted_recovery:
+            revised_steps.insert(
+                0,
+                {
+                    "step_id": f"replan-{replan_num}-diag",
+                    "title": f"Hata kanıtı analizi: {failure_evidence[:100]}",
+                    "risk_tier": "read",
+                    "requires_approval": False,
+                    "revised": True,
+                },
+            )
+
+        prior_signatures.append(normalized_sig)
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+
+        def update_goal() -> None:
+            with self._connection() as conn:
+                conn.execute(
+                    "UPDATE agentic_goals SET steps_json=?, replan_count=?, failure_signatures_json=?, updated_at=? WHERE goal_id=?",
+                    (
+                        json.dumps(revised_steps, ensure_ascii=False),
+                        replan_num,
+                        json.dumps(prior_signatures, ensure_ascii=False),
+                        now,
+                        goal_id,
+                    ),
+                )
+
+        await run_thread(update_goal, logger)
+        return {
+            "goal_id": goal_id,
+            "replan_count": replan_num,
+            "max_replans": self.max_replans,
+            "playbook_applied": playbook_hint["title"] if playbook_hint else None,
+            "steps": revised_steps,
+        }

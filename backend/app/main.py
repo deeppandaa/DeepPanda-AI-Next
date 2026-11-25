@@ -44,6 +44,13 @@ from app.llm import (
 from app.llm.comparator import LLMComparisonError
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
 from app.plugins.action_contracts import PluginPayloadError
+from app.plugins.agentic_core import (
+    AgenticApprovalRequired,
+    AgenticCorePlugin,
+    AgenticNotFoundError,
+    AgenticPolicyViolation,
+    classify_action_risk,
+)
 from app.plugins.analysis_workflow import (
     AnalysisWorkflowApprovalRequired,
     AnalysisWorkflowPlugin,
@@ -90,6 +97,12 @@ from app.plugins.gateway import (
     PluginNotFoundError,
     PluginShuttingDownError,
 )
+from app.plugins.gemini_cli import (
+    GeminiCliApprovalRequired,
+    GeminiCliExecutionError,
+    GeminiCliPlugin,
+    GeminiCliUnavailableError,
+)
 from app.plugins.graphify import GraphifyPlugin
 from app.plugins.instagram import (
     InstagramApiError,
@@ -132,9 +145,14 @@ from app.plugins.multi_agent import (
     MultiAgentPlugin,
     MultiAgentProviderError,
 )
+from app.plugins.notifications import (
+    NotificationApprovalRequired,
+    NotificationConfigError,
+    NotificationDeliveryError,
+    NotificationsPlugin,
+)
 from app.plugins.ocr import OcrPlugin, OcrUnavailableError
 from app.plugins.ollama import OllamaApprovalRequired, OllamaPlugin, OllamaProviderError
-from app.plugins.openjarvis import OpenJarvisPlugin
 from app.plugins.prompt_library import (
     PromptApprovalRequired,
     PromptLibraryError,
@@ -153,6 +171,13 @@ from app.plugins.reports import (
     ReportsPlugin,
 )
 from app.plugins.research import ResearchPlugin, ResearchProviderError
+from app.plugins.saas_platform import (
+    SaasApprovalRequired,
+    SaasAuthError,
+    SaasConfigError,
+    SaasPlatformPlugin,
+    SaasWebhookError,
+)
 from app.plugins.self_evolution import (
     SelfEvolutionApprovalRequired,
     SelfEvolutionPlugin,
@@ -172,6 +197,13 @@ from app.plugins.shopify import (
     ShopifyConfigurationError,
     ShopifyPlugin,
     ShopifyWebhookError,
+)
+from app.plugins.shopify_cj import (
+    ShopifyCjApiError,
+    ShopifyCjApprovalRequired,
+    ShopifyCjConfigError,
+    ShopifyCjPlugin,
+    ShopifyCjWebhookError,
 )
 from app.plugins.skills import SkillsPlugin
 from app.plugins.speech import (
@@ -217,6 +249,7 @@ class PluginActionRequest(BaseModel):
 class TaskDraftRequest(BaseModel):
     request: str = Field(min_length=1, max_length=4_000)
     model: str | None = Field(default=None, max_length=200)
+    cloud_planning_approved: bool = False
 
 
 class IntentRouteRequest(BaseModel):
@@ -336,12 +369,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(McpBridgePlugin())
         plugin_gateway.register(SkillsPlugin(plugin_gateway))
         plugin_gateway.register(MultiAgentPlugin(plugin_gateway))
-        plugin_gateway.register(OpenJarvisPlugin())
         plugin_gateway.register(BuildYourOwnXPlugin(plugin_gateway))
         plugin_gateway.register(GraphifyPlugin())
         plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
         plugin_gateway.register(VentureFactoryPlugin(plugin_gateway))
         plugin_gateway.register(WindowsWatchdogPlugin(plugin_gateway))
+        plugin_gateway.register(GeminiCliPlugin())
+        plugin_gateway.register(NotificationsPlugin())
+        plugin_gateway.register(ShopifyCjPlugin(plugin_gateway))
+        plugin_gateway.register(AgenticCorePlugin(plugin_gateway))
+        plugin_gateway.register(SaasPlatformPlugin())
 
     if not any(plugin["id"] == "chat_attachments" for plugin in plugin_gateway.list_plugins()):
         plugin_gateway.register(ChatAttachmentsPlugin(plugin_gateway))
@@ -435,6 +472,44 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 status_code=402,
                 content={"detail": "Geçerli lisans veya aktif deneme süresi gerekir.", "license_status": status.get("status")},
             )
+        return await call_next(request)
+
+    jwt_exempt_paths = frozenset({
+        "/api/health",
+        "/api/plugins/saas_platform/actions/status",
+        "/api/plugins/saas_platform/actions/register_user",
+        "/api/plugins/saas_platform/actions/login_user",
+    })
+    jwt_exempt_prefixes = ("/api/webhooks/", "/api/shopify/webhooks", "/api/plugins/licensing/", "/docs", "/openapi.json")
+
+    @application.middleware("http")
+    async def saas_jwt_enforcement(request: Request, call_next: Any) -> Response:
+        if (
+            os.getenv("DEEPPANDA_REQUIRE_JWT", "off").casefold() not in {"1", "true", "on", "yes"}
+            or not request.url.path.startswith("/api/")
+            or request.url.path in jwt_exempt_paths
+            or request.url.path.startswith(jwt_exempt_prefixes)
+        ):
+            return await call_next(request)
+        auth_header = request.headers.get("authorization", "")
+        if not auth_header.lower().startswith("bearer "):
+            return JSONResponse(status_code=401, content={"detail": "Oturum açmanız gerekir (Bearer JWT eksik)."})
+        try:
+            quota_check = await plugin_gateway.invoke(
+                "saas_platform",
+                "consume_user_quota",
+                {"access_token": auth_header, "units": 1},
+            )
+        except SaasAuthError as exc:
+            return JSONResponse(status_code=401, content={"detail": str(exc)})
+        except (SaasConfigError, PluginNotFoundError, PluginActionNotFoundError) as exc:
+            return JSONResponse(status_code=503, content={"detail": str(exc)})
+        if not quota_check.get("allowed"):
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Aylık kullanıcı kotası doldu; Pro/Enterprise pakete yükseltin.", **quota_check},
+            )
+        request.state.saas_user_id = quota_check.get("user_id")
         return await call_next(request)
 
     @application.middleware("http")
@@ -646,44 +721,84 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     @application.post("/api/tasks/draft")
     async def draft_task(request: TaskDraftRequest) -> dict[str, Any]:
         selected_model = request.model
-        if selected_model is None:
+        use_cloud_draft = False
+        if selected_model and selected_model.casefold().startswith("cloud:"):
+            if not request.cloud_planning_approved:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Bulut modeliyle görev taslağı için cloud_planning_approved=true gereklidir.",
+                )
+            use_cloud_draft = True
+        elif selected_model is None:
             try:
                 catalog = await plugin_gateway.invoke("ollama", "models", {})
             except (PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError):
                 catalog = None
-            selected_model = model_routing.choose("planning", None, catalog)
+            try:
+                selected_model = model_routing.choose("planning", None, catalog)
+            except ModelRoutingUnavailableError:
+                if not request.cloud_planning_approved:
+                    raise
+                cloud_cat = (await plugin_gateway.invoke("cloud_providers", "catalog", {})).get("providers", [])
+                conf = next((p for p in cloud_cat if p.get("configured")), None)
+                if conf is None:
+                    raise
+                selected_model = f"cloud:{conf['id']}"
+                use_cloud_draft = True
+
+        draft_system = (
+            "Create a concise, ordered coding task plan for the user's request. "
+            "Return only a JSON object with a 'steps' array of 1 to 20 short actionable strings. "
+            "Do not claim to execute code, edit files, or run tests."
+        )
         try:
-            response = await plugin_gateway.invoke(
-                "ollama",
-                "chat",
-                {
-                    "message": request.request,
-                    "model": selected_model,
-                    "format": "json",
-                    "response_schema": {
-                        "type": "object",
-                        "properties": {
-                            "steps": {
-                                "type": "array",
-                                "minItems": 1,
-                                "maxItems": 20,
-                                "items": {"type": "string", "minLength": 1, "maxLength": 300},
-                            },
-                        },
-                        "required": ["steps"],
-                        "additionalProperties": False,
+            if use_cloud_draft and selected_model is not None:
+                provider_id, _, cloud_model = selected_model.partition(":")[2].partition(":")
+                response = await plugin_gateway.invoke(
+                    "cloud_providers",
+                    "chat",
+                    {
+                        "provider": provider_id,
+                        "model": cloud_model or None,
+                        "format": "json",
+                        "max_tokens": 2_048,
+                        "system_prompt": draft_system + " Output raw JSON only (no markdown fences).",
+                        "message": request.request,
+                        "messages": [],
                     },
-                    "max_output_tokens": 2_048,
-                    "max_context_tokens": 8_192,
-                    "think": False,
-                    "system_prompt": (
-                        "Create a concise, ordered coding task plan for the user's request. "
-                        "Return only a JSON object with a 'steps' array of 1 to 20 short actionable strings. "
-                        "Do not claim to execute code, edit files, or run tests."
-                    ),
-                    "messages": [],
-                },
-            )
+                )
+            else:
+                response = await plugin_gateway.invoke(
+                    "ollama",
+                    "chat",
+                    {
+                        "message": request.request,
+                        "model": selected_model,
+                        "format": "json",
+                        "response_schema": {
+                            "type": "object",
+                            "properties": {
+                                "steps": {
+                                    "type": "array",
+                                    "minItems": 1,
+                                    "maxItems": 20,
+                                    "items": {"type": "string", "minLength": 1, "maxLength": 300},
+                                },
+                            },
+                            "required": ["steps"],
+                            "additionalProperties": False,
+                        },
+                        "max_output_tokens": 2_048,
+                        "max_context_tokens": 8_192,
+                        "think": False,
+                        "system_prompt": draft_system,
+                        "messages": [],
+                    },
+                )
+        except CloudProviderAuthRequired as exc:
+            return JSONResponse(status_code=401, content={"detail": str(exc), "auth": auth_prompt(exc.provider)})  # type: ignore[return-value]
+        except CloudProviderError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         except PluginNotFoundError as exc:
             raise HTTPException(status_code=503, detail="Yerel model servisi hazır değil.") from exc
         except PluginActionNotFoundError as exc:
@@ -695,6 +810,12 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=502, detail="Model görev taslağı token sınırında kesildi.")
         message = response.get("message") if isinstance(response, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(content, str) and use_cloud_draft:
+            fenced = content.strip()
+            if fenced.startswith("```"):
+                f_lines = fenced.splitlines()
+                if len(f_lines) >= 2 and f_lines[-1].strip() == "```":
+                    content = "\n".join(f_lines[1:-1]).strip()
         try:
             plan = json.loads(content) if isinstance(content, str) else None
         except json.JSONDecodeError as exc:
@@ -760,8 +881,65 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except ShopierWebhookError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
+    @application.post("/api/webhooks/shopify-cj")
+    async def shopify_cj_webhook(request: Request) -> dict[str, Any]:
+        raw = await request.body()
+        if len(raw) > 1_000_000:
+            raise HTTPException(status_code=413, detail="CJ webhook 1 MiB sınırını aşıyor.")
+        try:
+            return await plugin_gateway.invoke(
+                "shopify_cj",
+                "verify_webhook",
+                {
+                    "raw_body": raw.decode("utf-8", errors="replace"),
+                    "signature_sha256": (
+                        request.headers.get("x-cj-signature")
+                        or request.headers.get("x-webhook-signature")
+                        or ""
+                    ),
+                    "topic": request.headers.get("x-webhook-topic", "order_received"),
+                    "webhook_id": request.headers.get("x-webhook-id", ""),
+                },
+            )
+        except ShopifyCjWebhookError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except ShopifyCjConfigError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @application.post("/api/webhooks/payment/{provider}")
+    async def saas_payment_webhook(provider: str, request: Request) -> dict[str, Any]:
+        raw = await request.body()
+        if len(raw) > 1_000_000:
+            raise HTTPException(status_code=413, detail="Ödeme webhook gövdesi 1 MiB sınırını aşıyor.")
+        sig = (
+            request.headers.get("x-signature")
+            or request.headers.get("paddle-signature")
+            or request.headers.get("x-paytr-signature")
+            or request.headers.get("x-iyzico-signature")
+            or request.headers.get("x-webhook-signature")
+            or ""
+        )
+        try:
+            return await plugin_gateway.invoke(
+                "saas_platform",
+                "process_payment_webhook",
+                {
+                    "provider": provider,
+                    "raw_body": raw.decode("utf-8", errors="replace"),
+                    "signature": sig,
+                },
+            )
+        except SaasWebhookError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except SaasConfigError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     @application.post("/api/plugins/{plugin_id}/actions/{action}")
     async def plugin_action(plugin_id: str, action: str, request: PluginActionRequest) -> Any:
+        if os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}:
+            risk = classify_action_risk(plugin_id, action, public_web_mode=True)
+            if risk.get("blocked"):
+                raise HTTPException(status_code=403, detail=risk["reason"])
         try:
             return await plugin_gateway.invoke(plugin_id, action, request.payload)
         except PluginNotFoundError as exc:
@@ -795,10 +973,18 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             SelfEvolutionApprovalRequired,
             VentureApprovalRequired,
             WatchdogApprovalRequired,
+            AgenticApprovalRequired,
+            AgenticPolicyViolation,
+            GeminiCliApprovalRequired,
+            NotificationApprovalRequired,
+            SaasApprovalRequired,
+            ShopifyCjApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except AssetNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="Dosya bulunamadı.") from exc
+        except SaasAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except (AssetNotFoundError, AgenticNotFoundError) as exc:
+            raise HTTPException(status_code=404, detail=str(exc) if isinstance(exc, AgenticNotFoundError) else "Dosya bulunamadı.") from exc
         except (
             ReportDependencyError,
             SpeechUnavailableError,
@@ -809,15 +995,24 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             InstagramConfigurationError,
             ShopierConfigurationError,
             ShopifyConfigurationError,
+            GeminiCliUnavailableError,
+            NotificationConfigError,
+            SaasConfigError,
+            ShopifyCjConfigError,
         ) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
-        except InstagramApiError as exc:
+        except (
+            InstagramApiError,
+            GeminiCliExecutionError,
+            NotificationDeliveryError,
+            ShopifyCjApiError,
+        ) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except ShopifyApiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         except ShopierApiError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        except ShopifyWebhookError as exc:
+        except (ShopifyWebhookError, ShopifyCjWebhookError, SaasWebhookError) as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
         except ShopierWebhookError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
@@ -1023,11 +1218,39 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     @application.post("/api/chat/tool-plan")
     async def chat_tool_plan(request: ToolPlanRequest) -> Any:
         try:
+            if request.model and request.model.casefold().startswith("cloud:") and request.cloud_planning_approved:
+                return await propose_tool(plugin_gateway, request, request.model)
             catalog = None
             if request.model is None:
-                catalog = await plugin_gateway.invoke("ollama", "models", {})
-            selected = model_routing.choose("planning", request.model, catalog)
+                try:
+                    catalog = await plugin_gateway.invoke("ollama", "models", {})
+                except (PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError):
+                    if not request.cloud_planning_approved:
+                        raise
+                    catalog = None
+            try:
+                selected = model_routing.choose("planning", request.model, catalog)
+            except ModelRoutingUnavailableError:
+                if not request.cloud_planning_approved:
+                    raise
+                cloud_cat = (await plugin_gateway.invoke("cloud_providers", "catalog", {})).get("providers", [])
+                conf = next(
+                    (
+                        p
+                        for pid in ("gemini", "anthropic", "openai")
+                        for p in cloud_cat
+                        if p.get("configured") and p.get("id") == pid
+                    ),
+                    next((p for p in cloud_cat if p.get("configured")), None),
+                )
+                if conf is None:
+                    raise
+                selected = f"cloud:{conf['id']}"
             return await propose_tool(plugin_gateway, request, selected)
+        except CloudProviderAuthRequired as exc:
+            return JSONResponse(status_code=401, content={"detail": str(exc), "auth": auth_prompt(exc.provider)})
+        except CloudProviderError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
         except ModelRoutingUnavailableError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         except (PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError) as exc:
@@ -1240,18 +1463,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 "messages": context["messages"],
             }
             if use_cloud:
-                await progress("provider", "Waiting for cloud response (non-streaming provider).")
-                response = await plugin_gateway.invoke(
-                    "cloud_providers",
-                    "chat",
-                    {
-                        "provider": cloud_provider_id,
-                        "model": cloud_model,
-                        "message": request.message,
-                        "system_prompt": system_prompt,
-                        "messages": context["messages"],
-                    },
-                )
+                await progress("provider", "Streaming response from cloud provider.")
+                with completion_scope():
+                    response = await plugin_gateway.invoke(
+                        "cloud_providers",
+                        "chat",
+                        {
+                            "provider": cloud_provider_id,
+                            "model": cloud_model,
+                            "message": request.message,
+                            "system_prompt": system_prompt,
+                            "messages": context["messages"],
+                        },
+                    )
                 tools_used: list[dict[str, str]] = []
             elif use_freellmapi:
                 await progress("provider", "Waiting for FreeLLMAPI response (non-streaming provider).")

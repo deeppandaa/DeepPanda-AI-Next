@@ -47,9 +47,26 @@ class MediaPlugin:
     manifest = PluginManifest(
         plugin_id="media",
         display_name="Local Media",
-        description="Yerel görsel/video üretimi, onaylı düzenleme ve FFmpeg tabanlı medya analizi.",
-        actions=("status", "generate_image", "start_video", "edit_image", "edit_video", "analyze", "resume_job"),
+        description="Yerel görsel/video üretimi, ürün görseli e-ticaret hattı, onaylı düzenleme ve FFmpeg tabanlı medya analizi.",
+        actions=(
+            "status",
+            "generate_image",
+            "start_video",
+            "edit_image",
+            "process_product_image",
+            "start_product_batch",
+            "edit_video",
+            "analyze",
+            "resume_job",
+        ),
     )
+
+    PRODUCT_PRESETS: ClassVar[dict[str, tuple[int, int]]] = {
+        "square_1080": (1080, 1080),
+        "portrait_4x5": (1080, 1350),
+        "landscape_16x9": (1280, 720),
+        "thumbnail_512": (512, 512),
+    }
 
     image_suffixes: ClassVar[frozenset[str]] = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp"})
     video_suffixes: ClassVar[frozenset[str]] = frozenset({".mp4", ".mov", ".mkv", ".webm", ".avi"})
@@ -77,6 +94,8 @@ class MediaPlugin:
             "start_video": self._start_video,
             "resume_job": self._resume_job,
             "edit_image": self._edit_image,
+            "process_product_image": self._process_product_image,
+            "start_product_batch": self._start_product_batch,
             "edit_video": self._edit_video,
             "analyze": self._analyze,
         }
@@ -158,10 +177,27 @@ class MediaPlugin:
         return await self._resume_job({"approved": True, "job_id": job["job_id"]})
 
     async def _resume_job(self, payload: dict[str, Any]) -> dict[str, Any]:
-        self._require_approval(payload, "Resuming a video job")
+        self._require_approval(payload, "Resuming a media job")
         job = (await self.gateway.invoke("jobs", "get", {"job_id": payload.get("job_id")}))["job"]
-        if job["kind"] != "media_video" or job["status"] != "queued":
-            raise ValueError("Only queued video jobs can be resumed.")
+        if job["status"] != "queued":
+            raise ValueError("Only queued media jobs can be resumed.")
+        if job["kind"] == "product_media_batch":
+            items = job["input"].get("items") if isinstance(job["input"].get("items"), list) else []
+            preset = str(job["input"].get("preset") or "square_1080")
+            output_format = str(job["input"].get("output_format") or "webp")
+            worker = {"job_id": job["job_id"], "worker_id": self.worker_id}
+            await self.gateway.invoke("jobs", "claim", worker)
+            start_worker(
+                partial(self._product_batch_worker, job["job_id"], items, preset, output_format),
+                self._workers,
+                self.gateway,
+                worker,
+                logger,
+                f"media-product-{job['job_id']}",
+            )
+            return {"job_id": job["job_id"], "status": "running"}
+        if job["kind"] != "media_video":
+            raise ValueError("Only queued video or product batch jobs can be resumed.")
         prompt = self._prompt(job["input"])
         duration = self._int(job["input"].get("duration_seconds", 4), "duration_seconds", 1, 10)
         await self.gateway.invoke("jobs", "claim", {"job_id": job["job_id"], "worker_id": self.worker_id})
@@ -417,6 +453,151 @@ class MediaPlugin:
                 "metadata": metadata, "content_base64": base64.b64encode(data).decode("ascii"),
             },
         )
+
+    def _transform_product_image(
+        self,
+        raw: bytes,
+        preset: str,
+        fit_mode: str,
+        bg_hex: str,
+        output_format: str,
+        quality: int,
+    ) -> tuple[bytes, int, int]:
+        try:
+            from PIL import Image, ImageColor, ImageOps
+        except ImportError as exc:
+            raise MediaUnavailableError("Pillow is required for product image processing.") from exc
+
+        target_w, target_h = self.PRODUCT_PRESETS[preset]
+        rgb_bg = ImageColor.getrgb(bg_hex)
+        with Image.open(io.BytesIO(raw)) as source_img:
+            normalized = ImageOps.exif_transpose(source_img)
+            rgba = normalized.convert("RGBA")
+            canvas_rgba = Image.new("RGBA", rgba.size, (*rgb_bg[:3], 255))
+            flattened = Image.alpha_composite(canvas_rgba, rgba).convert("RGB")
+            if fit_mode == "crop":
+                result_img = ImageOps.fit(flattened, (target_w, target_h), method=Image.Resampling.LANCZOS)
+            else:
+                result_img = ImageOps.pad(
+                    flattened, (target_w, target_h), method=Image.Resampling.LANCZOS, color=rgb_bg[:3]
+                )
+            buf = io.BytesIO()
+            pil_fmt = {"webp": "WEBP", "png": "PNG", "jpeg": "JPEG"}[output_format]
+            save_kwargs: dict[str, Any] = {"optimize": True}
+            if pil_fmt in {"WEBP", "JPEG"}:
+                save_kwargs["quality"] = quality
+            result_img.save(buf, format=pil_fmt, **save_kwargs)
+            return buf.getvalue(), target_w, target_h
+
+    async def _process_product_image(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._require_approval(payload, "Processing a product image")
+        filename = str(payload.get("filename") or "product.png")
+        normalized_payload = {**payload, "filename": filename}
+        upload_suffix(normalized_payload, self.image_suffixes)
+        raw = decode_upload(normalized_payload, self.max_image_bytes)
+        preset = str(payload.get("preset") or "square_1080").strip()
+        if preset not in self.PRODUCT_PRESETS:
+            raise ValueError(f"preset must be one of {', '.join(sorted(self.PRODUCT_PRESETS))}.")
+        fit_mode = str(payload.get("fit_mode") or "pad").strip()
+        if fit_mode not in {"pad", "crop"}:
+            raise ValueError("fit_mode must be 'pad' or 'crop'.")
+        bg_color = str(payload.get("background_color") or "#FFFFFF").strip()
+        if len(bg_color) > 20:
+            raise ValueError("background_color is invalid.")
+        out_fmt = str(payload.get("output_format") or "webp").strip().lower()
+        if out_fmt == "jpg":
+            out_fmt = "jpeg"
+        if out_fmt not in {"webp", "png", "jpeg"}:
+            raise ValueError("output_format must be webp, png, or jpeg.")
+        quality = self._int(payload.get("quality", 85), "quality", 50, 98)
+
+        out_bytes, w, h = await run_thread(
+            partial(self._transform_product_image, raw, preset, fit_mode, bg_color, out_fmt, quality),
+            logger,
+        )
+        ext = "jpg" if out_fmt == "jpeg" else out_fmt
+        stem = Path(filename).stem[:80] or "product"
+        out_name = f"{stem}-{preset}.{ext}"
+        media_type = f"image/{out_fmt}"
+        asset = await self._store(
+            out_bytes,
+            "image",
+            out_name,
+            media_type,
+            {"preset": preset, "fit_mode": fit_mode, "width": w, "height": h, "output_format": out_fmt},
+        )
+        return {
+            "asset_id": asset["asset_id"],
+            "download_url": asset["download_url"],
+            "width": w,
+            "height": h,
+            "input_bytes": len(raw),
+            "output_bytes": len(out_bytes),
+            "output_format": out_fmt,
+            "preset": preset,
+        }
+
+    async def _start_product_batch(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._require_approval(payload, "Starting a product image batch")
+        items = payload.get("items")
+        if not isinstance(items, list) or not 1 <= len(items) <= 20:
+            raise ValueError("items must be a list of 1 to 20 image entries.")
+        preset = str(payload.get("preset") or "square_1080").strip()
+        if preset not in self.PRODUCT_PRESETS:
+            raise ValueError("Unsupported preset.")
+        out_fmt = str(payload.get("output_format") or "webp").strip().lower()
+        if out_fmt not in {"webp", "png", "jpeg"}:
+            raise ValueError("output_format must be webp, png, or jpeg.")
+        job = await self.gateway.invoke(
+            "jobs",
+            "create",
+            {
+                "approved": True,
+                "kind": "product_media_batch",
+                "input": {"items": items, "preset": preset, "output_format": out_fmt},
+            },
+        )
+        return await self._resume_job({"approved": True, "job_id": job["job_id"]})
+
+    async def _product_batch_worker(
+        self, job_id: str, items: list[Any], preset: str, output_format: str
+    ) -> None:
+        worker = {"job_id": job_id, "worker_id": self.worker_id}
+        processed: list[dict[str, Any]] = []
+        try:
+            total = max(1, len(items))
+            for idx, item in enumerate(items, start=1):
+                pct = min(95, int((idx - 1) / total * 90) + 5)
+                upd = await self.gateway.invoke(
+                    "jobs",
+                    "progress",
+                    {**worker, "progress": pct, "message": f"Ürün görseli işleniyor ({idx}/{total})."},
+                )
+                if upd.get("status") == "cancelled":
+                    return
+                if not isinstance(item, dict):
+                    continue
+                res = await self._process_product_image(
+                    {
+                        "approved": True,
+                        "filename": item.get("filename", f"item-{idx}.png"),
+                        "content_base64": item.get("content_base64", ""),
+                        "preset": preset,
+                        "fit_mode": item.get("fit_mode", "pad"),
+                        "background_color": item.get("background_color", "#FFFFFF"),
+                        "output_format": output_format,
+                    }
+                )
+                processed.append(res)
+            await self.gateway.invoke("jobs", "complete", {**worker, "result": {"processed": processed}})
+        except asyncio.CancelledError:
+            await persist_cancellation(self.gateway, worker, logger)
+            raise
+        except Exception as exc:  # noqa: BLE001
+            try:
+                await self.gateway.invoke("jobs", "fail", {**worker, "error": str(exc)[:1_000]})
+            except Exception:
+                logger.exception("Could not persist product batch failure for %s.", job_id)
 
     @staticmethod
     def _require_approval(payload: dict[str, Any], action: str) -> None:

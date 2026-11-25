@@ -62,6 +62,24 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "project", "label": "Proje"}, {"name": "category", "label": "Kategori"},
             {"name": "source", "label": "Kaynak"},
             {"name": "limit", "label": "Sınır", "type": "number", "value": "20", "min": 1, "max": 100}]},
+        {"title": "Anlamsal (semantik) bellek araması", "plugin": "memory", "action": "semantic_search", "fields": [
+            {"name": "query", "label": "Anlamsal sorgu / hata tanımı", "required": True, "maxLength": 500},
+            {"name": "project", "label": "Proje"},
+            {"name": "category", "label": "Kategori"},
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "10", "min": 1, "max": 50}]},
+        {"title": "Deneyim reçetesi (Playbook) kaydet", "plugin": "memory", "action": "save_playbook",
+         "approval": "Bu çözüm reçetesi (playbook) kalıcı hafızaya kaydedilsin mi?", "fields": [
+            {"name": "title", "label": "Reçete başlığı", "required": True, "maxLength": 200},
+            {"name": "domain", "label": "Alan (örn: ecommerce, testing)", "value": "general", "maxLength": 80},
+            {"name": "trigger_pattern", "label": "Tetikleyici hata / senaryo kalıbı", "required": True, "maxLength": 500},
+            {"name": "steps", "label": "Doğrulanmış adımlar (satır başına bir)", "type": "lines", "required": True, "maxLines": 20},
+            {"name": "constraints", "label": "Kısıtlar (satır başına bir)", "type": "lines", "maxLines": 20}]},
+        {"title": "Playbook reçetelerini listele", "plugin": "memory", "action": "list_playbooks", "fields": [
+            {"name": "domain", "label": "Alan filtresi"},
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "25", "min": 1, "max": 100}]},
+        {"title": "Senaryoya uygun Playbook eşleştir", "plugin": "memory", "action": "match_playbook", "fields": [
+            {"name": "scenario", "label": "Karşılaşılan hata veya hedef", "type": "textarea", "required": True, "maxLength": 1000},
+            {"name": "domain", "label": "Alan (opsiyonel)"}]},
         {"title": "Zaman çizelgesi", "plugin": "memory", "action": "timeline", "fields": [
             {"name": "project", "label": "Proje"},
             {"name": "limit", "label": "Sınır", "type": "number", "value": "20", "min": 1, "max": 100}]},
@@ -257,13 +275,6 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "skill", "label": "Beceri (paket:ad)", "required": True, "placeholder": "replica-skill:replica-architect"},
             {"name": "message", "label": "İstek", "type": "textarea", "required": True},
             {"name": "model", "label": "Model (boş = qwen2.5-coder:7b)"}]},
-    ]},
-    {"id": "openjarvis", "label": "OpenJarvis", "forms": [
-        {"title": "Durum", "plugin": "openjarvis", "action": "status", "fields": []},
-        {"title": "Modeller", "plugin": "openjarvis", "action": "models", "fields": []},
-        {"title": "Jarvis'e sor", "plugin": "openjarvis", "action": "chat", "fields": [
-            {"name": "message", "label": "Mesaj", "type": "textarea", "required": True},
-            {"name": "model", "label": "Model (boş = ilk model)"}]},
     ]},
     {"id": "byox", "label": "Build Your Own X", "forms": [
         {"title": "Kategoriler", "plugin": "byox", "action": "categories", "fields": []},
@@ -465,6 +476,13 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "incident_id", "label": "Olay kimliği (inc-...)", "required": True, "maxLength": 100}]},
         {"title": "Çökme geçmişini listele", "plugin": "windows_watchdog", "action": "incidents", "fields": [
             {"name": "limit", "label": "Sınır", "type": "number", "value": "20", "min": 1, "max": 100}]},
+        {"title": "Süreç tablosunu şimdi kontrol et (Poll)", "plugin": "windows_watchdog", "action": "poll_once", "fields": [
+            {"name": "auto_restart", "label": "Düşen süreci otomatik yeniden başlat (onay ister)", "type": "checkbox"}]},
+        {"title": "Aktif arka plan izleyiciyi (Daemon) yapılandır", "plugin": "windows_watchdog", "action": "configure_daemon",
+         "approval": "Arka plan Watchdog süreç izleyicisi ayarı güncellensin mi?", "fields": [
+            {"name": "enabled", "label": "Periyodik arka plan izleme etkin", "type": "checkbox"},
+            {"name": "interval_seconds", "label": "Tarama aralığı (sn)", "type": "number", "value": "30", "min": 10, "max": 3600},
+            {"name": "auto_restart", "label": "Düşen süreci otomatik başlat", "type": "checkbox"}]},
     ]},
 ]
 

@@ -8,6 +8,9 @@ ve AST-doğrulamalı koruyucu yama uygular.
 from __future__ import annotations
 
 import ast
+import asyncio
+import csv
+import io
 import json
 import logging
 import os
@@ -19,6 +22,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.plugins.contracts import PluginManifest
+from app.plugins.worker_lifecycle import drain_registered_workers
 
 if TYPE_CHECKING:
     from app.plugins.gateway import PluginGateway
@@ -46,7 +50,16 @@ class WindowsWatchdogPlugin:
             "Windows süreç çökme izleyicisi ve bağışıklık sistemi; çökme anında hata izini "
             "yakalar, kaynak kodunu otonom onarır ve servisi saniyeler içinde yeniden başlatır."
         ),
-        actions=("status", "watch_process", "unwatch_process", "report_incident", "heal_incident", "incidents"),
+        actions=(
+            "status",
+            "watch_process",
+            "unwatch_process",
+            "report_incident",
+            "heal_incident",
+            "incidents",
+            "poll_once",
+            "configure_daemon",
+        ),
     )
 
     def __init__(
@@ -54,6 +67,7 @@ class WindowsWatchdogPlugin:
         gateway: PluginGateway | None = None,
         state_dir: Path | None = None,
         spawner: Any = None,
+        process_lister: Any = None,
     ) -> None:
         self.gateway = gateway
         data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
@@ -61,7 +75,43 @@ class WindowsWatchdogPlugin:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self._db_file = self.state_dir / "watchdog_state.json"
         self._spawner = spawner or self._default_spawn
+        self._process_lister = process_lister or self._default_running_processes
         self._lock = threading.Lock()
+        self._workers: set[asyncio.Task[None]] = set()
+        self._daemon_enabled = False
+        self._daemon_interval = 30
+        self._daemon_auto_restart = False
+
+    async def drain_workers(self) -> None:
+        self._daemon_enabled = False
+        await drain_registered_workers(self._workers)
+
+    @staticmethod
+    def _default_running_processes() -> set[str]:
+        if os.name == "nt":
+            try:
+                proc = subprocess.run(
+                    ["tasklist", "/FO", "CSV", "/NH"],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=10,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                running: set[str] = set()
+                for row in csv.reader(io.StringIO(proc.stdout)):
+                    if row and row[0]:
+                        exe = row[0].strip().lower()
+                        running.add(exe)
+                        if exe.endswith(".exe"):
+                            running.add(exe[:-4])
+                return running
+            except (OSError, subprocess.SubprocessError):
+                return set()
+        return set()
 
     @staticmethod
     def _default_spawn(command: str, cwd: Path | None) -> None:
@@ -106,6 +156,10 @@ class WindowsWatchdogPlugin:
             return self._heal_incident(payload)
         if action == "incidents":
             return self._incidents(payload)
+        if action == "poll_once":
+            return await self._poll_once(payload)
+        if action == "configure_daemon":
+            return await self._configure_daemon(payload)
         raise ValueError(f"Desteklenmeyen eylem: {action}")
 
     def _status(self) -> dict[str, Any]:
@@ -119,6 +173,9 @@ class WindowsWatchdogPlugin:
             "total_incidents": len(incidents),
             "healed_count": sum(1 for inc in incidents if inc.get("status") == "healed"),
             "watched_processes": list(watched.keys()),
+            "daemon_enabled": self._daemon_enabled,
+            "daemon_interval_seconds": self._daemon_interval,
+            "daemon_auto_restart": self._daemon_auto_restart,
         }
 
     def _watch_process(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -314,3 +371,87 @@ class WindowsWatchdogPlugin:
             state = self._read_state()
         incidents = state.get("incidents", [])
         return {"incidents": incidents[-raw_limit:], "total": len(incidents)}
+
+    async def _poll_once(self, payload: dict[str, Any]) -> dict[str, Any]:
+        auto_restart = bool(payload.get("auto_restart", False))
+        if auto_restart and payload.get("approved") is not True:
+            raise WatchdogApprovalRequired("Otomatik süreç yeniden başlatma için approved=true gereklidir.")
+
+        running = await asyncio.to_thread(self._process_lister)
+        with self._lock:
+            state = self._read_state()
+            watched = dict(state.get("watched_processes", {}))
+
+        alive: list[str] = []
+        missing: list[dict[str, Any]] = []
+        for name, info in sorted(watched.items()):
+            candidates = {name.lower(), f"{name.lower()}.exe"}
+            if running & candidates:
+                alive.append(name)
+                continue
+            inc = self._report_incident({
+                "process_name": name,
+                "exit_code": -1,
+                "stderr": f"Watchdog poller: izlenen süreç ({name}) çalışan süreç tablosunda bulunamadı.",
+            })["incident"]
+            restarted = False
+            cmd = str(info.get("command") or "").strip() if isinstance(info, dict) else ""
+            src_root = str(info.get("source_root") or "").strip() if isinstance(info, dict) else ""
+            if auto_restart and cmd:
+                try:
+                    cwd = Path(src_root).resolve() if src_root and Path(src_root).is_dir() else None
+                    self._spawner(cmd, cwd)
+                    restarted = True
+                except (OSError, ValueError, RuntimeError) as exc:
+                    logger.warning("Poller süreci yeniden başlatamadı (%s): %s", name, exc)
+            if self.gateway is not None:
+                try:
+                    await self.gateway.invoke(
+                        "notifications",
+                        "send_alert",
+                        {
+                            "severity": "critical" if not restarted else "warning",
+                            "category": "windows_watchdog",
+                            "title": f"İzlenen Süreç Durdu: {name}",
+                            "message": f"{name} süreç tablosunda bulunamadı (yeniden_başlatıldı={restarted}).",
+                            "metadata": {"incident_id": inc["id"], "restarted": restarted},
+                        },
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.debug("Watchdog alert could not be recorded for %s.", name)
+            missing.append({"name": name, "incident_id": inc["id"], "restarted": restarted})
+
+        return {
+            "checked": len(watched),
+            "alive": alive,
+            "missing": missing,
+        }
+
+    async def _configure_daemon(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise WatchdogApprovalRequired("Arka plan Watchdog izleyicisini yapılandırmak için approved=true gereklidir.")
+        enabled = bool(payload.get("enabled", False))
+        interval = payload.get("interval_seconds", 30)
+        if isinstance(interval, bool) or not isinstance(interval, int) or not 10 <= interval <= 3_600:
+            raise ValueError("interval_seconds 10 ile 3600 arasında tam sayı olmalıdır.")
+        auto_restart = bool(payload.get("auto_restart", False))
+
+        await self.drain_workers()
+        self._daemon_interval = interval
+        self._daemon_auto_restart = auto_restart
+        self._daemon_enabled = enabled
+        if enabled:
+            task = asyncio.create_task(self._daemon_loop(interval, auto_restart), name="windows-watchdog-poller")
+            self._workers.add(task)
+            task.add_done_callback(self._workers.discard)
+        return self._status()
+
+    async def _daemon_loop(self, interval: int, auto_restart: bool) -> None:
+        while self._daemon_enabled:
+            try:
+                await self._poll_once({"approved": True, "auto_restart": auto_restart})
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Watchdog background poll iteration failed.")
+            await asyncio.sleep(interval)

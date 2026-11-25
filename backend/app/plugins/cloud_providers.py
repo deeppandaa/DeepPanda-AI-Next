@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from app.chat_streaming import completion_streaming, emit
 from app.plugins.contracts import PluginManifest
 
 
@@ -325,6 +326,10 @@ class CloudProvidersPlugin:
                 chat_messages.append({"role": item["role"], "content": item["content"]})
         chat_messages.append({"role": "user", "content": message})
 
+        want_stream = completion_streaming() and payload.get("format") != "json"
+        if want_stream:
+            return await self._stream_or_json_chat(provider, key, model, clean_system, chat_messages, payload)
+
         async with self._client(provider) as client:
             if provider.provider_id == "anthropic":
                 anthropic_body: dict[str, Any] = {
@@ -345,15 +350,23 @@ class CloudProvidersPlugin:
                     headers=self._headers(provider, key),
                     json={"model": model, "messages": chat_messages, "stream": False},
                 )
-        if response.status_code in {401, 403}:
+        return self._parse_json_chat_response(provider, model, response)
+
+    def _check_response_status(self, provider: CloudProvider, model: str, status_code: int) -> None:
+        if status_code in {401, 403}:
             raise CloudProviderError(f"{provider.name} API anahtarı reddedildi; oturumu yenileyin.")
-        if response.status_code == 429:
+        if status_code == 429:
             raise CloudProviderError(f"{provider.name} kota/limit aşıldı (429).")
-        if response.status_code >= 400:
+        if status_code >= 400:
             raise CloudProviderError(
-                f"{provider.name} isteği başarısız oldu (HTTP {response.status_code}); model adı '{model}' "
+                f"{provider.name} isteği başarısız oldu (HTTP {status_code}); model adı '{model}' "
                 "bu sağlayıcıda geçerli olmayabilir."
             )
+
+    def _parse_json_chat_response(
+        self, provider: CloudProvider, model: str, response: httpx.Response
+    ) -> dict[str, Any]:
+        self._check_response_status(provider, model, response.status_code)
         try:
             result = response.json()
         except ValueError as exc:
@@ -388,6 +401,100 @@ class CloudProvidersPlugin:
         if isinstance(result, dict) and isinstance(result.get("usage"), dict):
             normalized["usage"] = result["usage"]
         return normalized
+
+    async def _stream_or_json_chat(
+        self,
+        provider: CloudProvider,
+        key: str,
+        model: str,
+        clean_system: str,
+        chat_messages: list[dict[str, str]],
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        endpoint = "/messages" if provider.provider_id == "anthropic" else "/chat/completions"
+        if provider.provider_id == "anthropic":
+            req_body: dict[str, Any] = {
+                "model": model,
+                "max_tokens": int(payload.get("max_tokens") or 4096),
+                "messages": chat_messages,
+                "stream": True,
+            }
+            if clean_system:
+                req_body["system"] = clean_system
+        else:
+            req_body = {"model": model, "messages": chat_messages, "stream": True}
+
+        chunks: list[str] = []
+        actual_model = model
+        finish_reason: str | None = "stop"
+
+        async with self._client(provider) as client, client.stream(
+            "POST", endpoint, headers=self._headers(provider, key), json=req_body
+        ) as response:
+            self._check_response_status(provider, model, response.status_code)
+            content_type = response.headers.get("content-type", "").lower()
+            if "text/event-stream" not in content_type:
+                await response.aread()
+                parsed = self._parse_json_chat_response(provider, model, response)
+                text = parsed["message"]["content"]
+                if text:
+                    await emit({"type": "token", "content": text})
+                return parsed
+
+            async for raw_line in response.aiter_lines():
+                line = raw_line.strip()
+                if not line or not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    continue
+                try:
+                    evt = json.loads(data_str)
+                except ValueError:
+                    continue
+                if not isinstance(evt, dict):
+                    continue
+                if isinstance(evt.get("model"), str) and evt["model"]:
+                    actual_model = evt["model"]
+                if provider.provider_id == "anthropic":
+                    evt_type = evt.get("type")
+                    if evt_type == "message_start" and isinstance(evt.get("message"), dict):
+                        m_name = evt["message"].get("model")
+                        if isinstance(m_name, str) and m_name:
+                            actual_model = m_name
+                    elif evt_type == "content_block_delta":
+                        delta = evt.get("delta")
+                        if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                            piece = delta.get("text")
+                            if isinstance(piece, str) and piece:
+                                chunks.append(piece)
+                                await emit({"type": "token", "content": piece})
+                    elif evt_type == "message_delta" and isinstance(evt.get("delta"), dict):
+                        sr = evt["delta"].get("stop_reason")
+                        if sr:
+                            finish_reason = "stop" if sr in {"end_turn", "stop_sequence"} else str(sr)
+                else:
+                    choices = evt.get("choices")
+                    choice = choices[0] if isinstance(choices, list) and choices else None
+                    if isinstance(choice, dict):
+                        delta = choice.get("delta")
+                        piece = delta.get("content") if isinstance(delta, dict) else None
+                        if isinstance(piece, str) and piece:
+                            chunks.append(piece)
+                            await emit({"type": "token", "content": piece})
+                        if choice.get("finish_reason"):
+                            finish_reason = str(choice["finish_reason"])
+
+        full_text = "".join(chunks)
+        if not full_text.strip():
+            raise CloudProviderError(f"{provider.name} akışından metin yanıtı alınamadı.")
+        return {
+            "model": f"{provider.provider_id}:{actual_model}",
+            "message": {"role": "assistant", "content": full_text},
+            "done": True,
+            "done_reason": finish_reason,
+            "provider": provider.provider_id,
+        }
 
     async def _consult(self, payload: dict[str, Any]) -> dict[str, Any]:
         providers = payload.get("providers")

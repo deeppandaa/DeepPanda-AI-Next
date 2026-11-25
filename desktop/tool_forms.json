@@ -106,13 +106,33 @@
   },
   {
     "id": "licensing",
-    "label": "Lisans",
+    "label": "Lisans & Kota",
     "forms": [
       {
         "title": "Lisans durumu",
         "plugin": "licensing",
         "action": "status",
         "fields": []
+      },
+      {
+        "title": "Aylık kota ve cihaz durumu",
+        "plugin": "licensing",
+        "action": "quota_status",
+        "fields": []
+      },
+      {
+        "title": "Anahtarı salt okunur doğrula",
+        "plugin": "licensing",
+        "action": "verify_only",
+        "fields": [
+          {
+            "name": "license_key",
+            "label": "Lisans anahtarı (VANA1...)",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 8000
+          }
+        ]
       },
       {
         "title": "Lisans etkinleştir",
@@ -457,6 +477,67 @@
             "value": "0",
             "min": 0,
             "max": 4096,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "E-ticaret ürün görseli hazırla",
+        "plugin": "media",
+        "action": "process_product_image",
+        "approval": "Ürün görseli optimize edilip kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "file",
+            "label": "Ürün görseli",
+            "type": "file",
+            "accept": "image/*",
+            "required": true,
+            "maxBytes": 20000000
+          },
+          {
+            "name": "preset",
+            "label": "Boyut şablonu",
+            "type": "select",
+            "options": [
+              "square_1080",
+              "portrait_4x5",
+              "landscape_16x9",
+              "thumbnail_512"
+            ]
+          },
+          {
+            "name": "fit_mode",
+            "label": "Yerleşim",
+            "type": "select",
+            "options": [
+              "pad",
+              "crop"
+            ]
+          },
+          {
+            "name": "background_color",
+            "label": "Arka plan rengi (HEX)",
+            "value": "#FFFFFF",
+            "maxLength": 20
+          },
+          {
+            "name": "output_format",
+            "label": "Çıktı biçimi",
+            "type": "select",
+            "options": [
+              "webp",
+              "png",
+              "jpeg"
+            ]
+          },
+          {
+            "name": "quality",
+            "label": "Kalite (50-98)",
+            "type": "number",
+            "value": "85",
+            "min": 50,
+            "max": 98,
             "step": 1
           }
         ]
@@ -1616,6 +1697,828 @@
             "value": "20",
             "min": 1,
             "max": 100
+          }
+        ]
+      },
+      {
+        "title": "Süreç tablosunu şimdi kontrol et (Poll)",
+        "plugin": "windows_watchdog",
+        "action": "poll_once",
+        "fields": [
+          {
+            "name": "auto_restart",
+            "label": "Düşen süreci otomatik yeniden başlat (onay ister)",
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "title": "Aktif arka plan izleyiciyi (Daemon) yapılandır",
+        "plugin": "windows_watchdog",
+        "action": "configure_daemon",
+        "approval": "Arka plan Watchdog süreç izleyicisi ayarı güncellensin mi?",
+        "fields": [
+          {
+            "name": "enabled",
+            "label": "Periyodik arka plan izleme etkin",
+            "type": "checkbox"
+          },
+          {
+            "name": "interval_seconds",
+            "label": "Tarama aralığı (sn)",
+            "type": "number",
+            "value": "30",
+            "min": 10,
+            "max": 3600,
+            "step": 1
+          },
+          {
+            "name": "auto_restart",
+            "label": "Düşen süreci otomatik başlat",
+            "type": "checkbox"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "gemini_cli",
+    "label": "Gemini CLI",
+    "forms": [
+      {
+        "title": "Gemini CLI kurulum ve kimlik durumu",
+        "plugin": "gemini_cli",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Salt okunur görev planla (Gemini CLI)",
+        "plugin": "gemini_cli",
+        "action": "plan_task",
+        "approval": "İstek yerel Gemini CLI üzerinden Google Gemini servisine gönderilsin mi? (yalnız plan modu)",
+        "fields": [
+          {
+            "name": "prompt",
+            "label": "Görev / analiz istemi",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 24000
+          },
+          {
+            "name": "model",
+            "label": "Model (boş = varsayılan)",
+            "placeholder": "gemini-2.5-pro",
+            "maxLength": 120
+          },
+          {
+            "name": "subdir",
+            "label": "Çalışma alanı alt klasörü (opsiyonel)",
+            "placeholder": "backend",
+            "maxLength": 260
+          }
+        ]
+      },
+      {
+        "title": "Headless Gemini CLI istemi çalıştır",
+        "plugin": "gemini_cli",
+        "action": "run_prompt",
+        "approval": "Gemini CLI çalıştırılsın mı? Düzenleme kutusu işaretliyse çalışma alanında dosya değiştirebilir.",
+        "fields": [
+          {
+            "name": "prompt",
+            "label": "İstem",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 24000
+          },
+          {
+            "name": "model",
+            "label": "Model (opsiyonel)",
+            "placeholder": "gemini-2.5-flash",
+            "maxLength": 120
+          },
+          {
+            "name": "subdir",
+            "label": "Alt klasör (opsiyonel)",
+            "maxLength": 260
+          },
+          {
+            "name": "allow_edits",
+            "label": "Dosya düzenlemeye izin ver (auto_edit)",
+            "type": "checkbox"
+          },
+          {
+            "name": "timeout_seconds",
+            "label": "Zaman aşımı (sn)",
+            "type": "number",
+            "value": "120",
+            "min": 10,
+            "max": 300,
+            "step": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "agentic_core",
+    "label": "Agentic Çekirdek & Politika",
+    "forms": [
+      {
+        "title": "Otonom çekirdek durumu",
+        "plugin": "agentic_core",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "İzin politikası matrisi",
+        "plugin": "agentic_core",
+        "action": "policy_matrix",
+        "fields": []
+      },
+      {
+        "title": "Eylem risk seviyesini değerlendir",
+        "plugin": "agentic_core",
+        "action": "evaluate_policy",
+        "fields": [
+          {
+            "name": "plugin_id",
+            "label": "Eklenti ID",
+            "required": true,
+            "maxLength": 80,
+            "placeholder": "shopify_cj"
+          },
+          {
+            "name": "action",
+            "label": "Eylem",
+            "required": true,
+            "maxLength": 80,
+            "placeholder": "create_cj_order"
+          }
+        ]
+      },
+      {
+        "title": "Denetçi (Supervisor / Critic) kontrolü",
+        "plugin": "agentic_core",
+        "action": "critic_review",
+        "fields": [
+          {
+            "name": "plugin_id",
+            "label": "Eklenti ID",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "action",
+            "label": "Eylem",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "step_payload",
+            "label": "Adım verisi (JSON)",
+            "type": "json"
+          },
+          {
+            "name": "replan_count",
+            "label": "Yeniden planlama sayısı",
+            "type": "number",
+            "value": "0",
+            "min": 0,
+            "max": 10,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "Hedefi alt görevlere ayrıştır (Playbook destekli)",
+        "plugin": "agentic_core",
+        "action": "decompose_goal",
+        "fields": [
+          {
+            "name": "goal",
+            "label": "Üst hedef",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 4000
+          }
+        ]
+      },
+      {
+        "title": "Başarısız adımı dinamik yeniden planla",
+        "plugin": "agentic_core",
+        "action": "replan_goal",
+        "fields": [
+          {
+            "name": "goal_id",
+            "label": "Hedef ID (goal-...)",
+            "required": true,
+            "maxLength": 64
+          },
+          {
+            "name": "failed_step_id",
+            "label": "Başarısız adım ID (örn: step-2)",
+            "required": true,
+            "maxLength": 64
+          },
+          {
+            "name": "failure_evidence",
+            "label": "Hata kanıtı / çıktı",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 4000
+          }
+        ]
+      },
+      {
+        "title": "Olay tetikleyicisi kaydet",
+        "plugin": "agentic_core",
+        "action": "register_trigger",
+        "approval": "Bu olay tetikleyicisi kalıcı olarak kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Kural adı",
+            "required": true,
+            "maxLength": 120
+          },
+          {
+            "name": "event_type",
+            "label": "Olay tipi",
+            "type": "select",
+            "options": [
+              "order_received",
+              "test_broken",
+              "stock_or_price_changed",
+              "job_failed",
+              "quota_low",
+              "webhook_invalid",
+              "custom_signal"
+            ]
+          },
+          {
+            "name": "target_plugin",
+            "label": "Hedef eklenti",
+            "required": true,
+            "maxLength": 80,
+            "placeholder": "notifications"
+          },
+          {
+            "name": "target_action",
+            "label": "Hedef eylem",
+            "required": true,
+            "maxLength": 80,
+            "placeholder": "send_alert"
+          },
+          {
+            "name": "static_payload",
+            "label": "Sabit parametreler (JSON)",
+            "type": "json"
+          }
+        ]
+      },
+      {
+        "title": "Tetikleyiciler ve bekleyen onaylar",
+        "plugin": "agentic_core",
+        "action": "list_triggers",
+        "fields": []
+      },
+      {
+        "title": "Olay sinyali gönder (Event Bus)",
+        "plugin": "agentic_core",
+        "action": "emit_event",
+        "fields": [
+          {
+            "name": "event_type",
+            "label": "Olay tipi",
+            "type": "select",
+            "options": [
+              "order_received",
+              "test_broken",
+              "stock_or_price_changed",
+              "job_failed",
+              "quota_low",
+              "webhook_invalid",
+              "custom_signal"
+            ]
+          },
+          {
+            "name": "source",
+            "label": "Kaynak",
+            "value": "manual_test",
+            "maxLength": 120
+          },
+          {
+            "name": "data",
+            "label": "Olay verisi (JSON)",
+            "type": "json"
+          }
+        ]
+      },
+      {
+        "title": "Onay kuyruğundaki eylemi çalıştır",
+        "plugin": "agentic_core",
+        "action": "approve_queued_action",
+        "approval": "Kuyruktaki yüksek riskli eylem onaylanıp çalıştırılsın mı?",
+        "fields": [
+          {
+            "name": "queue_id",
+            "label": "Kuyruk ID (apq-...)",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Olay geçmişi",
+        "plugin": "agentic_core",
+        "action": "event_log",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": "25",
+            "min": 1,
+            "max": 100,
+            "step": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shopify_cj",
+    "label": "Shopify + CJ & Fiyat Koruma",
+    "forms": [
+      {
+        "title": "Köprü ve kâr kuralları durumu",
+        "plugin": "shopify_cj",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "CJ API ve kâr marjı kurallarını kaydet",
+        "plugin": "shopify_cj",
+        "action": "save_cj_config",
+        "approval": "CJDropshipping kimlik bilgisi ve minimum kâr marjı kuralları kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "cj_access_token",
+            "label": "CJ Access Token (opsiyonel)",
+            "type": "password",
+            "maxLength": 512
+          },
+          {
+            "name": "webhook_secret",
+            "label": "Webhook HMAC sırrı (opsiyonel)",
+            "type": "password",
+            "maxLength": 512
+          },
+          {
+            "name": "min_margin_pct",
+            "label": "Minimum net kâr marjı (%)",
+            "type": "number",
+            "value": "20",
+            "min": 0,
+            "max": 95,
+            "step": "any"
+          },
+          {
+            "name": "max_fx_drift_pct",
+            "label": "Maksimum kur sapması uyarısı (%)",
+            "type": "number",
+            "value": "5",
+            "min": 0,
+            "max": 100,
+            "step": "any"
+          },
+          {
+            "name": "gateway_fee_pct",
+            "label": "Ödeme altyapısı komisyonu (%)",
+            "type": "number",
+            "value": "3.5",
+            "min": 0,
+            "max": 50,
+            "step": "any"
+          },
+          {
+            "name": "baseline_fx_rate",
+            "label": "Baz döviz kuru",
+            "type": "number",
+            "value": "1.0",
+            "min": 0.0001,
+            "max": 100000,
+            "step": "any"
+          }
+        ]
+      },
+      {
+        "title": "Kural tabanlı fiyat / kur / kâr marjı denetle",
+        "plugin": "shopify_cj",
+        "action": "evaluate_pricing",
+        "fields": [
+          {
+            "name": "sku",
+            "label": "SKU / Varyant kodu",
+            "value": "SKU-001",
+            "maxLength": 80
+          },
+          {
+            "name": "supplier_cost",
+            "label": "Tedarikçi ürün maliyeti",
+            "type": "number",
+            "value": "8.50",
+            "min": 0,
+            "max": 1000000,
+            "step": "any"
+          },
+          {
+            "name": "shipping_cost",
+            "label": "Kargo maliyeti",
+            "type": "number",
+            "value": "3.50",
+            "min": 0,
+            "max": 1000000,
+            "step": "any"
+          },
+          {
+            "name": "sale_price",
+            "label": "Mağaza satış fiyatı",
+            "type": "number",
+            "value": "24.99",
+            "min": 0.01,
+            "max": 1000000,
+            "step": "any"
+          },
+          {
+            "name": "fx_rate",
+            "label": "Güncel kur çarpanı",
+            "type": "number",
+            "value": "1.0",
+            "min": 0.0001,
+            "max": 100000,
+            "step": "any"
+          },
+          {
+            "name": "emit_alert",
+            "label": "İhlal varsa bildirim merkezine uyarı düşür",
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "title": "CJ varyant stok sorgula",
+        "plugin": "shopify_cj",
+        "action": "check_stock",
+        "fields": [
+          {
+            "name": "variant_id",
+            "label": "CJ Variant ID / SKU",
+            "required": true,
+            "maxLength": 120
+          }
+        ]
+      },
+      {
+        "title": "Tekil (idempotent) CJ siparişi oluştur",
+        "plugin": "shopify_cj",
+        "action": "create_cj_order",
+        "approval": "Sipariş CJDropshipping tarafına iletilsin mi? (Marj ihlali varsa otomatik durdurulur)",
+        "fields": [
+          {
+            "name": "shopify_order_id",
+            "label": "Shopify Sipariş ID",
+            "required": true,
+            "maxLength": 120
+          },
+          {
+            "name": "sku",
+            "label": "CJ Variant ID / SKU",
+            "required": true,
+            "maxLength": 120
+          },
+          {
+            "name": "quantity",
+            "label": "Adet",
+            "type": "number",
+            "value": "1",
+            "min": 1,
+            "max": 500,
+            "step": 1
+          },
+          {
+            "name": "supplier_cost",
+            "label": "Birim maliyet",
+            "type": "number",
+            "value": "8.00",
+            "min": 0,
+            "max": 1000000,
+            "step": "any"
+          },
+          {
+            "name": "shipping_cost",
+            "label": "Kargo maliyeti",
+            "type": "number",
+            "value": "3.00",
+            "min": 0,
+            "max": 1000000,
+            "step": "any"
+          },
+          {
+            "name": "sale_price",
+            "label": "Satış tutarı",
+            "type": "number",
+            "value": "24.99",
+            "min": 0.01,
+            "max": 1000000,
+            "step": "any"
+          },
+          {
+            "name": "dry_run",
+            "label": "Dry-run (dış API çağırmadan prova)",
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "title": "Arka plan sipariş senkronizasyonu başlat (Jobs)",
+        "plugin": "shopify_cj",
+        "action": "start_sync_job",
+        "approval": "7/24 arka plan sipariş senkronizasyon işi başlatılsın mı?",
+        "fields": [
+          {
+            "name": "orders",
+            "label": "Test sipariş listesi (opsiyonel JSON dizi)",
+            "type": "json"
+          },
+          {
+            "name": "dry_run",
+            "label": "Dry-run prova modu",
+            "type": "checkbox"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "notifications",
+    "label": "Bildirim & Uyarılar",
+    "forms": [
+      {
+        "title": "Bildirim merkezi durumu",
+        "plugin": "notifications",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Uyarıları listele",
+        "plugin": "notifications",
+        "action": "list_alerts",
+        "fields": [
+          {
+            "name": "unread_only",
+            "label": "Yalnızca okunmamışlar",
+            "type": "checkbox"
+          },
+          {
+            "name": "severity",
+            "label": "Önem derecesi",
+            "type": "select",
+            "options": [
+              "",
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": "30",
+            "min": 1,
+            "max": 100,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "Uyarıyı okundu işaretle",
+        "plugin": "notifications",
+        "action": "acknowledge_alert",
+        "fields": [
+          {
+            "name": "alert_id",
+            "label": "Uyarı ID (alt-...)",
+            "required": true,
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Uyarı oluştur / gönder",
+        "plugin": "notifications",
+        "action": "send_alert",
+        "fields": [
+          {
+            "name": "severity",
+            "label": "Önem",
+            "type": "select",
+            "options": [
+              "warning",
+              "critical",
+              "info"
+            ]
+          },
+          {
+            "name": "category",
+            "label": "Kategori",
+            "value": "operations",
+            "maxLength": 80
+          },
+          {
+            "name": "title",
+            "label": "Başlık",
+            "required": true,
+            "maxLength": 200
+          },
+          {
+            "name": "message",
+            "label": "Mesaj",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 4000
+          }
+        ]
+      },
+      {
+        "title": "Dış webhook kanalı tanımla (Slack/Discord/HTTPS)",
+        "plugin": "notifications",
+        "action": "configure_channel",
+        "approval": "Bildirim webhook adresi bu cihazda kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Kanal adı",
+            "value": "default",
+            "required": true,
+            "maxLength": 64
+          },
+          {
+            "name": "kind",
+            "label": "Tür",
+            "type": "select",
+            "options": [
+              "generic_https",
+              "slack",
+              "discord"
+            ]
+          },
+          {
+            "name": "webhook_url",
+            "label": "HTTPS Webhook URL",
+            "type": "url",
+            "required": true,
+            "maxLength": 1024
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "saas_platform",
+    "label": "Bulut SaaS, JWT & Abonelik",
+    "forms": [
+      {
+        "title": "SaaS platform ve abonelik özeti",
+        "plugin": "saas_platform",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Yeni kullanıcı hesabı oluştur (JWT)",
+        "plugin": "saas_platform",
+        "action": "register_user",
+        "fields": [
+          {
+            "name": "email",
+            "label": "E-posta",
+            "required": true,
+            "maxLength": 200
+          },
+          {
+            "name": "password",
+            "label": "Parola (en az 10 karakter)",
+            "type": "password",
+            "required": true,
+            "maxLength": 256
+          },
+          {
+            "name": "display_name",
+            "label": "Görünen ad",
+            "maxLength": 120
+          }
+        ]
+      },
+      {
+        "title": "Kullanıcı girişi (JWT üret)",
+        "plugin": "saas_platform",
+        "action": "login_user",
+        "fields": [
+          {
+            "name": "email",
+            "label": "E-posta",
+            "required": true,
+            "maxLength": 200
+          },
+          {
+            "name": "password",
+            "label": "Parola",
+            "type": "password",
+            "required": true,
+            "maxLength": 256
+          }
+        ]
+      },
+      {
+        "title": "JWT oturum ve kota doğrula",
+        "plugin": "saas_platform",
+        "action": "verify_token",
+        "fields": [
+          {
+            "name": "access_token",
+            "label": "Bearer / JWT Token",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 2000
+          }
+        ]
+      },
+      {
+        "title": "İzole kiracı (user_id) notu kaydet",
+        "plugin": "saas_platform",
+        "action": "tenant_save_note",
+        "fields": [
+          {
+            "name": "access_token",
+            "label": "JWT Token",
+            "type": "password",
+            "required": true,
+            "maxLength": 2000
+          },
+          {
+            "name": "title",
+            "label": "Başlık",
+            "required": true,
+            "maxLength": 200
+          },
+          {
+            "name": "content",
+            "label": "İçerik",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 8000
+          }
+        ]
+      },
+      {
+        "title": "İzole kiracı notlarımı listele",
+        "plugin": "saas_platform",
+        "action": "tenant_list_notes",
+        "fields": [
+          {
+            "name": "access_token",
+            "label": "JWT Token",
+            "type": "password",
+            "required": true,
+            "maxLength": 2000
+          }
+        ]
+      },
+      {
+        "title": "Ödeme sağlayıcı webhook sırrı kaydet",
+        "plugin": "saas_platform",
+        "action": "configure_payment_provider",
+        "approval": "Abonelik ödeme webhook HMAC sırrı kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "provider",
+            "label": "Ödeme sağlayıcı",
+            "type": "select",
+            "options": [
+              "lemonsqueezy",
+              "paddle",
+              "paytr",
+              "iyzico"
+            ]
+          },
+          {
+            "name": "webhook_secret",
+            "label": "Webhook HMAC sırrı",
+            "type": "password",
+            "required": true,
+            "maxLength": 512
           }
         ]
       }

@@ -30,7 +30,7 @@ class CatalogTests(unittest.TestCase):
         self.addCleanup(self.page.deleteLater)
 
     def test_all_entries_have_sources_requirements_and_permission_notes(self) -> None:
-        self.assertEqual(len(TOOLS), 15)
+        self.assertEqual(len(TOOLS), 18)
         self.assertEqual(len({entry.id for entry in TOOLS}), len(TOOLS))
         for entry in TOOLS:
             with self.subTest(entry=entry.id):
@@ -43,7 +43,7 @@ class CatalogTests(unittest.TestCase):
                 self.assertIn(entry.page, {"tools", "mcp", "database"})
 
     def test_catalog_is_usable_offline_without_claiming_tools_are_connected(self) -> None:
-        self.assertEqual(self.page.table.rowCount(), 15)
+        self.assertEqual(self.page.table.rowCount(), 18)
         self.assertIsNone(self.page.plugin_ids)
         for entry in TOOLS:
             self.assertEqual(self.page._entry_status(entry), "Kontrol edilmedi" if entry.plugin else "MCP'de doğrula")
@@ -63,7 +63,7 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(self.page.source_button.isEnabled())
         self.assertIn("eşleşen araç yok", self.page.details.toPlainText())
         self.page.search.clear()
-        self.assertEqual(self.page.table.rowCount(), 15)
+        self.assertEqual(self.page.table.rowCount(), 18)
         self.assertTrue(self.page.open_button.isEnabled())
 
     def test_links_and_navigation_do_not_install_or_run_tools(self) -> None:
@@ -90,7 +90,7 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(self.page.refresh_button.isEnabled())
         self.assertIn("API'de kayıtlı", self.page.details.toPlainText())
         self.assertEqual(self.page.selected_entry().id, "graphify")
-        self.page.search.setText("OpenJarvis")
+        self.page.search.setText("Ortak Hibrit Konsey")
         self.assertIn("API'de bulunamadı", self.page.details.toPlainText())
         self.page.search.setText("GitHub")
         self.assertIn("MCP'de doğrula", self.page.details.toPlainText())
@@ -100,7 +100,7 @@ class CatalogTests(unittest.TestCase):
         with patch("desktop.page_catalog.run_background", side_effect=lambda _fn, _done, fail: fail(ApiError(0, "offline"))):
             self.page.refresh()
         self.assertIsNone(self.page.plugin_ids)
-        self.assertEqual(self.page.table.rowCount(), 15)
+        self.assertEqual(self.page.table.rowCount(), 18)
         self.assertIn("offline", self.page.status.text())
         self.assertEqual(self.page.status.property("kind"), "error")
         self.assertTrue(self.page.refresh_button.isEnabled())
@@ -127,7 +127,7 @@ class CatalogTests(unittest.TestCase):
         self.addCleanup(tools.deleteLater)
         specs = tools.form_specs()
         from desktop.windows_host import HOST_FORMS
-        self.assertEqual(len(specs), 160 + len(HOST_FORMS))
+        self.assertEqual(len(specs), 198 + len(HOST_FORMS))
         for spec in specs:
             with self.subTest(plugin=spec["plugin"], action=spec["action"]):
                 widget = FormWidget(self.ctx, spec)

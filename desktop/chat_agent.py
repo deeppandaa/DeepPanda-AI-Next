@@ -447,7 +447,9 @@ class ChatAgent:
                     )
         context = bounded_context(context_parts)
         if mode == "agent":
-            current_results = self._tools(message, model, context, files, results)
+            current_results = self._tools(
+                message, model, context, files, results, context_cloud_approved=context_cloud_approved
+            )
             results.extend(current_results)
         check_cancelled(self.cancelled)
         if len(results) > 8:
@@ -495,12 +497,21 @@ class ChatAgent:
     def _tools(
         self, message: str, model: str | None, context: str,
         files: list[dict[str, str]], previous_results: list[dict[str, Any]],
+        *, context_cloud_approved: bool = False,
     ) -> list[dict[str, Any]]:
         if self.mcp_runtime is not None:
             return self.mcp_runtime.run(
-                lambda state: self._tools_async(message, model, context, files, previous_results, state=state),
+                lambda state: self._tools_async(
+                    message, model, context, files, previous_results,
+                    state=state, context_cloud_approved=context_cloud_approved,
+                ),
             )
-        return asyncio.run(self._tools_async(message, model, context, files, previous_results))
+        return asyncio.run(
+            self._tools_async(
+                message, model, context, files, previous_results,
+                context_cloud_approved=context_cloud_approved,
+            )
+        )
 
     async def _blocking(self, call: Callable[..., Any], *args: Any) -> Any:
         check_cancelled(self.cancelled)
@@ -508,10 +519,39 @@ class ChatAgent:
         check_cancelled(self.cancelled)
         return result
 
+    async def _plan_call(
+        self,
+        message: str,
+        tools: list[dict[str, Any]],
+        context: str,
+        planner_model: str | None,
+        cloud_ok: bool,
+    ) -> dict[str, Any]:
+        if cloud_ok and planner_model and planner_model.casefold().startswith("cloud:"):
+            return await self._blocking(
+                partial(self.api.plan_tool, cloud_planning_approved=True),
+                message,
+                tools,
+                context,
+                planner_model,
+            )
+        try:
+            return await self._blocking(self.api.plan_tool, message, tools, context, planner_model)
+        except ApiError as exc:
+            if cloud_ok and planner_model is None and exc.status == 503:
+                return await self._blocking(
+                    partial(self.api.plan_tool, cloud_planning_approved=True),
+                    message,
+                    tools,
+                    context,
+                    None,
+                )
+            raise
+
     async def _tools_async(
         self, message: str, model: str | None, context: str,
         files: list[dict[str, str]], previous_results: list[dict[str, Any]],
-        *, state: McpState | None = None,
+        *, state: McpState | None = None, context_cloud_approved: bool = False,
     ) -> list[dict[str, Any]]:
         normalized = message.casefold()
         desktop_checks: list[str] = []
@@ -597,16 +637,19 @@ class ChatAgent:
         if len(groups) > 64:
             raise ValueError("Otomatik ajan en fazla 64 araç grubu destekler; MCP yapılandırmasını daraltın.")
         normalized_model = model.casefold() if model else ""
-        planner_model = model if model and not (
-            normalized_model.startswith(("cloud:", "freellmapi:", "__"))
-            or normalized_model.endswith((":cloud", "-cloud"))
-        ) else None
+        if normalized_model.startswith("cloud:") and context_cloud_approved:
+            planner_model = model
+        else:
+            planner_model = model if model and not (
+                normalized_model.startswith(("cloud:", "freellmapi:", "__"))
+                or normalized_model.endswith((":cloud", "-cloud"))
+            ) else None
         deferred_error: Exception | None = None
         completed: list[dict[str, Any]] = []
         if state is not None:
             completed = await self._tool_steps(
                 message, planner_model, context, files, previous_results, plugins, servers, groups, targets,
-                state.stack, mcp_sessions=state.sessions,
+                state.stack, mcp_sessions=state.sessions, cloud_ok=context_cloud_approved,
             )
             if any(item["name"].startswith("mcp:") and item["status"] == "failed" for item in completed):
                 await state.reset()
@@ -616,6 +659,7 @@ class ChatAgent:
             try:
                 completed = await self._tool_steps(
                     message, planner_model, context, files, previous_results, plugins, servers, groups, targets, stack,
+                    cloud_ok=context_cloud_approved,
                 )
             except (ChatCancelled, ApiError, IntegrationUnavailableError, ValueError, OSError) as exc:
                 deferred_error = exc
@@ -629,6 +673,7 @@ class ChatAgent:
         plugins: dict[str, dict[str, Any]], servers: dict[str, dict[str, Any]],
         groups: list[dict[str, Any]], targets: dict[str, tuple[str, str]], stack: AsyncExitStack,
         *, mcp_sessions: dict[str, tuple[Any, list[dict[str, Any]], dict[str, str]]] | None = None,
+        cloud_ok: bool = False,
     ) -> list[dict[str, Any]]:
         completed: list[dict[str, Any]] = []
         calls: set[str] = set()
@@ -692,7 +737,7 @@ class ChatAgent:
                 if explicit_project_tools and "api:windows_host" in targets:
                     selection = {"tool": "api:windows_host"}
                 else:
-                    selection = await self._blocking(self.api.plan_tool, message, groups, state, planner_model)
+                    selection = await self._plan_call(message, groups, state, planner_model, cloud_ok)
             except (ApiError, ValueError) as exc:
                 item = {"name": "planner / group", "status": "failed", "result": {"error": str(exc)}}
                 completed.append(item)
@@ -769,7 +814,7 @@ class ChatAgent:
                 if len(page_options) > 64 or len(json.dumps(page_options, allow_nan=False)) > 120_000:
                     raise ValueError(f"{group_name}: {len(definitions)} araç planlama sayfasına sığmıyor.")
                 self.progress(f"{group_name}: {len(definitions)} araç {len(pages)} sayfada inceleniyor.")
-                page_selection = await self._blocking(self.api.plan_tool, message, page_options, state, planner_model)
+                page_selection = await self._plan_call(message, page_options, state, planner_model, cloud_ok)
                 page_name = page_selection.get("tool")
                 if page_name is None:
                     break
@@ -885,9 +930,9 @@ class ChatAgent:
                 if validation_feedback is not None:
                     step_message += "\n" + validation_feedback
                 attempt_model = planner_model
-                if validation_retries >= 2 and planner_model is not None:
+                if validation_retries >= 2 and planner_model is not None and not planner_model.casefold().startswith("cloud:"):
                     attempt_model = consult_model(planner_model) or planner_model
-                proposed = await self._blocking(self.api.plan_tool, step_message, definitions, state, attempt_model)
+                proposed = await self._plan_call(step_message, definitions, state, attempt_model, cloud_ok)
                 validation_feedback = None
             except (ApiError, ValueError) as exc:
                 item = {"name": "planner / arguments", "status": "failed", "result": {"error": str(exc)}}

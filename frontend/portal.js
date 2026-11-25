@@ -1,0 +1,153 @@
+(function () {
+  const healthBadge = document.getElementById("health-badge");
+  const healthSummary = document.getElementById("health-summary");
+  const licenseBadge = document.getElementById("license-badge");
+  const quotaFill = document.getElementById("quota-fill");
+  const quotaSummary = document.getElementById("quota-summary");
+  const keyInput = document.getElementById("license-key-input");
+  const verifyOutput = document.getElementById("verify-output");
+
+  async function callPlugin(plugin, action, payload) {
+    const response = await fetch(`/api/plugins/${plugin}/actions/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payload: payload || {} }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body.detail || `HTTP ${response.status}`);
+    }
+    return body;
+  }
+
+  function setBadge(el, kind, text) {
+    el.className = `portal-badge ${kind}`;
+    el.textContent = text;
+  }
+
+  async function refreshPortal() {
+    try {
+      const hResp = await fetch("/api/health");
+      const h = await hResp.json();
+      const isOk = h.status === "ok";
+      setBadge(healthBadge, isOk ? "ok" : "warn", isOk ? "Tüm kontroller sağlıklı" : `Durum: ${h.status} (${h.healthy}/${h.total})`);
+      const lines = Object.entries(h.checks || {}).map(
+        ([name, info]) => `• ${name}: ${info.status} — ${info.detail || ""}`
+      );
+      healthSummary.textContent = lines.join("\n") || "Kontrol verisi yok.";
+    } catch (err) {
+      setBadge(healthBadge, "err", "API ulaşılamıyor");
+      healthSummary.textContent = String(err.message || err);
+    }
+
+    try {
+      const [status, quota] = await Promise.all([
+        callPlugin("licensing", "status", {}),
+        callPlugin("licensing", "quota_status", {}),
+      ]);
+      const active = Boolean(status.active);
+      setBadge(
+        licenseBadge,
+        active ? "ok" : "err",
+        active ? `Aktif · Plan: ${status.plan}` : `Pasif · ${status.status}`
+      );
+      const pct = quota.monthly_limit > 0 ? Math.min(100, Math.round((quota.used_requests / quota.monthly_limit) * 100)) : 0;
+      quotaFill.style.width = `${pct}%`;
+      quotaSummary.textContent = [
+        `Kurulum Kimliği : ${status.installation_id || "-"}`,
+        `Plan / Durum    : ${status.plan || "-"} (${status.message || ""})`,
+        `Kalan Süre      : ${status.remaining_days ?? "-"} gün`,
+        `Aylık Kota      : ${quota.used_requests} / ${quota.monthly_limit} istek (%${pct})`,
+        `Kayıtlı Cihaz   : ${(quota.devices || []).length} / ${quota.max_devices} cihaz`,
+      ].join("\n");
+    } catch (err) {
+      setBadge(licenseBadge, "err", "Lisans okunamadı");
+      quotaSummary.textContent = String(err.message || err);
+    }
+  }
+
+  document.getElementById("verify-key-btn").addEventListener("click", async () => {
+    const key = keyInput.value.trim();
+    verifyOutput.hidden = false;
+    if (!key) {
+      verifyOutput.textContent = "Lütfen doğrulanacak VANA1 lisans anahtarını girin.";
+      return;
+    }
+    try {
+      const res = await callPlugin("licensing", "verify_only", { license_key: key });
+      verifyOutput.textContent = JSON.stringify(res, null, 2);
+    } catch (err) {
+      verifyOutput.textContent = `Doğrulama hatası: ${err.message || err}`;
+    }
+  });
+
+  document.getElementById("activate-key-btn").addEventListener("click", async () => {
+    const key = keyInput.value.trim();
+    verifyOutput.hidden = false;
+    if (!key) {
+      verifyOutput.textContent = "Lütfen etkinleştirilecek VANA1 lisans anahtarını girin.";
+      return;
+    }
+    if (!window.confirm("Bu lisans anahtarı mevcut kurulumda etkinleştirilsin mi?")) {
+      return;
+    }
+    try {
+      const res = await callPlugin("licensing", "activate", { approved: true, license_key: key });
+      verifyOutput.textContent = JSON.stringify(res, null, 2);
+      await refreshPortal();
+    } catch (err) {
+      verifyOutput.textContent = `Etkinleştirme hatası: ${err.message || err}`;
+    }
+  });
+
+  document.getElementById("refresh-portal-btn").addEventListener("click", refreshPortal);
+
+  const saasEmail = document.getElementById("saas-email");
+  const saasPassword = document.getElementById("saas-password");
+  const saasOutput = document.getElementById("saas-output");
+  let activeJwt = "";
+
+  async function runSaasAuth(action) {
+    saasOutput.hidden = false;
+    try {
+      const res = await callPlugin("saas_platform", action, {
+        email: saasEmail.value.trim(),
+        password: saasPassword.value,
+      });
+      activeJwt = res.access_token || "";
+      saasPassword.value = "";
+      saasOutput.textContent = JSON.stringify(
+        {
+          status: res.status,
+          user_id: res.user_id,
+          email: res.email,
+          plan: res.plan,
+          monthly_quota: res.monthly_quota,
+          used_quota: res.used_quota,
+        },
+        null,
+        2
+      );
+    } catch (err) {
+      saasOutput.textContent = `SaaS işlem hatası: ${err.message || err}`;
+    }
+  }
+
+  document.getElementById("saas-login-btn").addEventListener("click", () => runSaasAuth("login_user"));
+  document.getElementById("saas-register-btn").addEventListener("click", () => runSaasAuth("register_user"));
+  document.getElementById("saas-profile-btn").addEventListener("click", async () => {
+    saasOutput.hidden = false;
+    if (!activeJwt) {
+      saasOutput.textContent = "Önce giriş yapın veya yeni hesap oluşturun.";
+      return;
+    }
+    try {
+      const profile = await callPlugin("saas_platform", "verify_token", { access_token: activeJwt });
+      saasOutput.textContent = JSON.stringify(profile, null, 2);
+    } catch (err) {
+      saasOutput.textContent = `Oturum doğrulama hatası: ${err.message || err}`;
+    }
+  });
+
+  refreshPortal();
+})();

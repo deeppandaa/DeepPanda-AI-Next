@@ -98,12 +98,18 @@ class ApiClient:
         )
 
     def plan_tool(
-        self, message: str, tools: list[dict[str, Any]], context: str, model: str | None,
+        self,
+        message: str,
+        tools: list[dict[str, Any]],
+        context: str,
+        model: str | None,
+        *,
+        cloud_planning_approved: bool = False,
     ) -> dict[str, Any]:
-        return self._request(
-            "POST", "/api/chat/tool-plan",
-            json_body={"message": message, "tools": tools, "context": context, "model": model},
-        )
+        body: dict[str, Any] = {"message": message, "tools": tools, "context": context, "model": model}
+        if cloud_planning_approved:
+            body["cloud_planning_approved"] = True
+        return self._request("POST", "/api/chat/tool-plan", json_body=body)
 
     def stream_chat(
         self, payload: dict[str, Any], cancelled: Event, on_event: Callable[[dict[str, Any]], None],
