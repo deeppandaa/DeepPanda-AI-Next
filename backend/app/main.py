@@ -232,6 +232,7 @@ from app.plugins.workspace import (
     WorkspaceWriteApprovalRequired,
 )
 from app.program_verification import apply_program_verification
+from app.rate_limiter import DistributedRateLimiter
 from app.tenant_context import tenant_scope
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -406,11 +407,18 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     except asyncio.CancelledError:
                         pass
             finally:
+                for daemon_pid in ("agentic_core", "windows_watchdog"):
+                    daemon_plugin = plugin_gateway._plugins.get(daemon_pid)
+                    stop_fn = getattr(daemon_plugin, "stop_daemon", None)
+                    if callable(stop_fn):
+                        await stop_fn()
                 await plugin_gateway.shutdown()
 
     application = FastAPI(title="DeepPanda AI", version="0.1.0", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
+    rate_limiter = DistributedRateLimiter()
+    application.state.rate_limiter = rate_limiter
     legacy_upload_lock = asyncio.Lock()
 
     async def route_intent(message: str, model: str | None) -> dict[str, Any]:
@@ -517,6 +525,53 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         request.state.saas_user_id = quota_check.get("user_id")
         with tenant_scope(str(quota_check.get("user_id") or "")):
             return await call_next(request)
+
+    @application.middleware("http")
+    async def distributed_rate_limit_middleware(request: Request, call_next: Any) -> Response:
+        path = request.url.path
+        if path in {"/api/health", "/api/health/startup"} or not path.startswith("/api/"):
+            return await call_next(request)
+        pub_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+        raw_api_rpm = os.getenv("DEEPPANDA_RATE_LIMIT_RPM", "").strip()
+        raw_wh_rpm = os.getenv("DEEPPANDA_WEBHOOK_RPM", "").strip()
+        is_webhook = path.startswith("/api/webhooks/")
+        limit = 0
+        if is_webhook:
+            limit = int(raw_wh_rpm) if raw_wh_rpm.isdigit() else 120
+        elif raw_api_rpm.isdigit():
+            limit = int(raw_api_rpm)
+        elif pub_web:
+            limit = 180
+        if limit <= 0:
+            return await call_next(request)
+
+        client_ip = (
+            request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            or (request.client.host if request.client else "local")
+        )
+        actor = str(getattr(request.state, "saas_user_id", "") or client_ip)[:80]
+        scope_prefix = "wh" if is_webhook else "api"
+        allowed, remaining, retry_after, backend_name = await rate_limiter.check(
+            f"{scope_prefix}:{actor}", limit=limit, window_seconds=60
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": "İstek hız sınırı aşıldı; lütfen kısa süre bekleyip tekrar deneyin.",
+                    "retry_after_seconds": retry_after,
+                    "rate_limit_backend": backend_name,
+                },
+                headers={
+                    "Retry-After": str(retry_after),
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Backend": backend_name,
+                },
+            )
+        response = await call_next(request)
+        response.headers["X-RateLimit-Remaining"] = str(remaining)
+        response.headers["X-RateLimit-Backend"] = backend_name
+        return response
 
     @application.middleware("http")
     async def legacy_history_no_store(request: Request, call_next: Any) -> Response:
@@ -1631,17 +1686,74 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         TypeError,
                         ValueError,
                     ) as exc:
-                        logger.warning("Judge review failed without blocking the primary answer: %s", exc)
-                        judge_review = {
-                            "status": "unavailable",
-                            "provider": judge_provider,
-                            "detail": str(exc) or type(exc).__name__,
-                        }
-                        judge_audit = JudgeAudit(
-                            status="unavailable",
-                            provider=judge_provider,
-                            error_type=type(exc).__name__,
-                        ).model_dump()
+                        fallback_done = False
+                        if judge_provider != "qwen" and ollama_plugin is not None:
+                            try:
+                                fb_model: str | None = os.getenv("JUDGE_FALLBACK_MODEL", "").strip() or None
+                                if fb_model is None:
+                                    m_res = await ollama_plugin.invoke("models", {})
+                                    installed_names = {
+                                        str(m.get("name") or m.get("model") or "")
+                                        for m in (m_res.get("models", []) if isinstance(m_res, dict) else [])
+                                        if isinstance(m, dict)
+                                    }
+                                    for preferred in ("qwen3.8:latest", "qwen2.5-coder:7b"):
+                                        if preferred in installed_names:
+                                            fb_model = preferred
+                                            break
+                                fb_comp = LLMComparator(candidate_adapter, OllamaQwenLLMProvider(ollama_plugin))
+                                comparison = await fb_comp.review(
+                                    LLMRequest(message=request.message, model=fb_model),
+                                    candidate,
+                                )
+                                judge_review = {
+                                    "status": "ok",
+                                    **comparison.model_dump()["review"],
+                                    "accepted": comparison.accepted,
+                                    "judge_model": comparison.judge.model,
+                                    "confidence": comparison.confidence,
+                                    "fallback_used": True,
+                                    "primary_provider": judge_provider,
+                                    "fallback_provider": "qwen",
+                                    "repair_suggested": (
+                                        not comparison.accepted
+                                        and bool(comparison.review.alternative.strip())
+                                    ),
+                                }
+                                judge_audit = JudgeAudit(
+                                    status="ok",
+                                    provider="qwen",
+                                    model=comparison.judge.model,
+                                    accepted=comparison.accepted,
+                                    risk_count=len(comparison.review.risks),
+                                    confidence=comparison.confidence,
+                                    repair_suggested=(
+                                        not comparison.accepted
+                                        and bool(comparison.review.alternative.strip())
+                                    ),
+                                ).model_dump()
+                                fallback_done = True
+                                logger.info(
+                                    "Primary judge (%s) failed (%s); local Qwen fallback (%s) succeeded.",
+                                    judge_provider,
+                                    exc,
+                                    comparison.judge.model,
+                                )
+                            except Exception as fb_exc:  # noqa: BLE001
+                                logger.debug("Fallback local judge also unavailable: %s", fb_exc)
+
+                        if not fallback_done:
+                            logger.warning("Judge review failed without blocking the primary answer: %s", exc)
+                            judge_review = {
+                                "status": "unavailable",
+                                "provider": judge_provider,
+                                "detail": str(exc) or type(exc).__name__,
+                            }
+                            judge_audit = JudgeAudit(
+                                status="unavailable",
+                                provider=judge_provider,
+                                error_type=type(exc).__name__,
+                            ).model_dump()
             await progress("persisting", "Saving the completed answer.")
             await plugin_gateway.invoke(
                 "sessions",

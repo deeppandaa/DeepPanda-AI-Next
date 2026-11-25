@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 import os
@@ -8,7 +10,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
@@ -41,15 +43,15 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "status", "list", "read", "get", "search", "semantic_search", "timeline", "taxonomy",
     "catalog", "models", "roles", "hybrid_status", "incidents", "list_ventures",
     "list_products", "list_orders", "events", "proposals", "list_playbooks",
-    "match_playbook", "list_triggers", "event_log", "policy_matrix", "evaluate_policy",
-    "list_alerts", "check_stock", "automation_report", "hardware", "summary",
-    "query", "neighbors", "shortest_path", "report", "scan",
+    "match_playbook", "list_triggers", "list_schedules", "vector_status", "event_log",
+    "policy_matrix", "evaluate_policy", "list_alerts", "check_stock", "automation_report",
+    "hardware", "summary", "query", "neighbors", "shortest_path", "report", "scan",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
     "plan_task", "decompose_goal", "replan_goal", "critic_review", "evaluate_pricing",
-    "preview_product", "preview_supplier_feed", "supplier_order_preview", "preview_source",
-    "propose", "onboarding", "reengineer_spec",
+    "prepare_listing_draft", "preview_product", "preview_supplier_feed",
+    "supplier_order_preview", "preview_source", "propose", "onboarding", "reengineer_spec",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
@@ -145,13 +147,21 @@ class AgenticCorePlugin:
             "emit_event",
             "event_log",
             "approve_queued_action",
+            "reject_queued_action",
             "decompose_goal",
             "replan_goal",
+            "register_schedule",
+            "list_schedules",
+            "toggle_schedule",
+            "delete_schedule",
+            "run_due_schedules",
+            "configure_scheduler_daemon",
         ),
     )
 
     max_replans: ClassVar[int] = 3
     max_triggers: ClassVar[int] = 100
+    max_schedules: ClassVar[int] = 100
 
     def __init__(
         self,
@@ -163,6 +173,8 @@ class AgenticCorePlugin:
             data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
             database_path = data_root / "agentic_core.db"
         self.database_path = Path(database_path).expanduser().resolve()
+        self._scheduler_task: asyncio.Task[None] | None = None
+        self._scheduler_tick_seconds: int = 30
 
     def _public_web_mode(self) -> bool:
         return os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
@@ -227,6 +239,24 @@ class AgenticCorePlugin:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS agentic_schedules (
+                schedule_id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                interval_seconds INTEGER NOT NULL,
+                target_plugin TEXT NOT NULL,
+                target_action TEXT NOT NULL,
+                static_payload_json TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                last_run_at TEXT NOT NULL DEFAULT '',
+                next_run_at TEXT NOT NULL,
+                run_count INTEGER NOT NULL DEFAULT 0,
+                last_status TEXT NOT NULL DEFAULT 'idle',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
         return conn
 
     @contextmanager
@@ -250,6 +280,10 @@ class AgenticCorePlugin:
             return await self._decompose_goal(payload)
         if action == "replan_goal":
             return await self._replan_goal(payload)
+        if action == "run_due_schedules":
+            return await self._run_due_schedules(payload)
+        if action == "configure_scheduler_daemon":
+            return await self._configure_scheduler_daemon(payload)
 
         sync_handlers = {
             "status": self._status,
@@ -260,6 +294,11 @@ class AgenticCorePlugin:
             "list_triggers": self._list_triggers,
             "delete_trigger": partial(self._delete_trigger, payload),
             "event_log": partial(self._event_log, payload),
+            "reject_queued_action": partial(self._reject_queued_action, payload),
+            "register_schedule": partial(self._register_schedule, payload),
+            "list_schedules": self._list_schedules,
+            "toggle_schedule": partial(self._toggle_schedule, payload),
+            "delete_schedule": partial(self._delete_schedule, payload),
         }
         handler = sync_handlers.get(action)
         if handler is None:
@@ -269,6 +308,7 @@ class AgenticCorePlugin:
     def _status(self) -> dict[str, Any]:
         with self._connection() as conn:
             trigger_count = conn.execute("SELECT COUNT(*) FROM agentic_triggers WHERE enabled=1").fetchone()[0]
+            schedule_count = conn.execute("SELECT COUNT(*) FROM agentic_schedules WHERE enabled=1").fetchone()[0]
             event_count = conn.execute("SELECT COUNT(*) FROM agentic_events").fetchone()[0]
             pending_count = conn.execute(
                 "SELECT COUNT(*) FROM agentic_approval_queue WHERE status='pending'"
@@ -278,6 +318,9 @@ class AgenticCorePlugin:
             "status": "ready",
             "public_web_mode": self._public_web_mode(),
             "active_triggers": trigger_count,
+            "active_schedules": schedule_count,
+            "scheduler_daemon_running": bool(self._scheduler_task and not self._scheduler_task.done()),
+            "scheduler_tick_seconds": self._scheduler_tick_seconds,
             "recorded_events": event_count,
             "pending_approvals": pending_count,
             "tracked_goals": goal_count,
@@ -840,3 +883,270 @@ class AgenticCorePlugin:
             "playbook_applied": playbook_hint["title"] if playbook_hint else None,
             "steps": revised_steps,
         }
+
+    def _reject_queued_action(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Kuyruktaki eylemi reddetmek için approved=true gereklidir.")
+        queue_id = str(payload.get("queue_id") or "").strip()
+        reason = str(payload.get("reason") or "Kullanıcı tarafından reddedildi.").strip()[:500]
+        if not queue_id:
+            raise ValueError("queue_id zorunludur.")
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT status, target_plugin, target_action FROM agentic_approval_queue WHERE queue_id=?",
+                (queue_id,),
+            ).fetchone()
+            if row is None:
+                raise AgenticNotFoundError("Onay kuyruğu kaydı bulunamadı.")
+            if row["status"] != "pending":
+                return {"status": "already_processed", "queue_id": queue_id, "prior_status": row["status"]}
+            conn.execute(
+                "UPDATE agentic_approval_queue SET status='rejected', result_json=?, updated_at=? WHERE queue_id=?",
+                (json.dumps({"rejected_reason": reason}, ensure_ascii=False), now, queue_id),
+            )
+        return {
+            "status": "rejected",
+            "queue_id": queue_id,
+            "target": f"{row['target_plugin']}.{row['target_action']}",
+            "reason": reason,
+        }
+
+    def _register_schedule(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Zamanlanmış otonom görev eklemek için approved=true gereklidir.")
+        name = str(payload.get("name") or "").strip()
+        if not 1 <= len(name) <= 120:
+            raise ValueError("name 1-120 karakter arasında olmalıdır.")
+        interval_raw = payload.get("interval_seconds", 1800)
+        if isinstance(interval_raw, bool) or not isinstance(interval_raw, int) or not 30 <= interval_raw <= 604_800:
+            raise ValueError("interval_seconds 30 ile 604800 saniye arasında bir tam sayı olmalıdır.")
+        target_plugin = str(payload.get("target_plugin") or "").strip()
+        target_action = str(payload.get("target_action") or "").strip()
+        if target_plugin == "agentic_core" and target_action in {"emit_event", "run_due_schedules"}:
+            raise ValueError("Özyinelemeli döngüyü önlemek için bu eylem doğrudan zamanlanamaz.")
+        plugins = {p["id"]: p["actions"] for p in self.gateway.list_plugins()}
+        if target_plugin not in plugins or target_action not in plugins[target_plugin]:
+            raise ValueError(f"Hedef eklenti/eylem bulunamadı: {target_plugin}.{target_action}")
+
+        static_payload = payload.get("static_payload") or {}
+        if not isinstance(static_payload, dict):
+            raise TypeError("static_payload bir JSON nesnesi olmalıdır.")
+        sanitized_payload = {k: v for k, v in static_payload.items() if k != "approved"}
+        policy = classify_action_risk(target_plugin, target_action, public_web_mode=self._public_web_mode())
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat(timespec="seconds")
+        run_immediately = bool(payload.get("run_immediately", False))
+        next_run = (now_dt if run_immediately else now_dt + timedelta(seconds=interval_raw)).isoformat(
+            timespec="seconds"
+        )
+        schedule_id = f"sch-{uuid.uuid4().hex[:12]}"
+
+        with self._connection() as conn:
+            total = conn.execute("SELECT COUNT(*) FROM agentic_schedules").fetchone()[0]
+            if total >= self.max_schedules:
+                raise ValueError(f"En fazla {self.max_schedules} zamanlanmış görev tanımlanabilir.")
+            conn.execute(
+                "INSERT INTO agentic_schedules VALUES(?,?,?,?,?,?,1,'',?,0,'idle',?)",
+                (
+                    schedule_id,
+                    name,
+                    interval_raw,
+                    target_plugin,
+                    target_action,
+                    json.dumps(sanitized_payload, ensure_ascii=False),
+                    next_run,
+                    now,
+                ),
+            )
+        return {
+            "status": "registered",
+            "schedule_id": schedule_id,
+            "name": name,
+            "interval_seconds": interval_raw,
+            "target": f"{target_plugin}.{target_action}",
+            "risk_tier": policy["risk_tier"],
+            "will_require_approval_on_fire": policy["requires_user_approval"],
+            "next_run_at": next_run,
+        }
+
+    def _list_schedules(self) -> dict[str, Any]:
+        with self._connection() as conn:
+            rows = conn.execute("SELECT * FROM agentic_schedules ORDER BY created_at DESC").fetchall()
+        return {
+            "schedules": [
+                {
+                    "schedule_id": r["schedule_id"],
+                    "name": r["name"],
+                    "interval_seconds": r["interval_seconds"],
+                    "target_plugin": r["target_plugin"],
+                    "target_action": r["target_action"],
+                    "static_payload": json.loads(r["static_payload_json"]),
+                    "enabled": bool(r["enabled"]),
+                    "last_run_at": r["last_run_at"],
+                    "next_run_at": r["next_run_at"],
+                    "run_count": r["run_count"],
+                    "last_status": r["last_status"],
+                    "created_at": r["created_at"],
+                }
+                for r in rows
+            ]
+        }
+
+    def _toggle_schedule(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Zamanlanmış görevi değiştirmek için approved=true gereklidir.")
+        schedule_id = str(payload.get("schedule_id") or "").strip()
+        enabled = bool(payload.get("enabled", True))
+        with self._connection() as conn:
+            updated = conn.execute(
+                "UPDATE agentic_schedules SET enabled=? WHERE schedule_id=?",
+                (1 if enabled else 0, schedule_id),
+            ).rowcount
+        if not updated:
+            raise AgenticNotFoundError("Zamanlanmış görev bulunamadı.")
+        return {"status": "updated", "schedule_id": schedule_id, "enabled": enabled}
+
+    def _delete_schedule(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Zamanlanmış görevi silmek için approved=true gereklidir.")
+        schedule_id = str(payload.get("schedule_id") or "").strip()
+        with self._connection() as conn:
+            deleted = conn.execute("DELETE FROM agentic_schedules WHERE schedule_id=?", (schedule_id,)).rowcount
+        if not deleted:
+            raise AgenticNotFoundError("Zamanlanmış görev bulunamadı.")
+        return {"status": "deleted", "schedule_id": schedule_id}
+
+    async def _run_due_schedules(self, payload: dict[str, Any]) -> dict[str, Any]:
+        force_id = str(payload.get("force_schedule_id") or "").strip()
+        if force_id and payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Belirli bir zamanlanmış görevi zorla çalıştırmak için approved=true gereklidir.")
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat(timespec="seconds")
+
+        def claim_due() -> list[dict[str, Any]]:
+            with self._connection() as conn:
+                if force_id:
+                    rows = conn.execute(
+                        "SELECT * FROM agentic_schedules WHERE schedule_id=?",
+                        (force_id,),
+                    ).fetchall()
+                    if not rows:
+                        raise AgenticNotFoundError("Zamanlanmış görev bulunamadı.")
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM agentic_schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at ASC LIMIT 25",
+                        (now,),
+                    ).fetchall()
+                claimed: list[dict[str, Any]] = []
+                for r in rows:
+                    nxt = (now_dt + timedelta(seconds=int(r["interval_seconds"]))).isoformat(timespec="seconds")
+                    conn.execute(
+                        "UPDATE agentic_schedules SET last_run_at=?, next_run_at=?, run_count=run_count+1, last_status='running' WHERE schedule_id=?",
+                        (now, nxt, r["schedule_id"]),
+                    )
+                    claimed.append({**dict(r), "next_run_at": nxt})
+                return claimed
+
+        due_items = await run_thread(claim_due, logger)
+        executed: list[dict[str, Any]] = []
+
+        for item in due_items:
+            sid = item["schedule_id"]
+            tp = item["target_plugin"]
+            ta = item["target_action"]
+            act_payload = json.loads(item["static_payload_json"])
+            act_payload.pop("approved", None)
+            policy = classify_action_risk(tp, ta, public_web_mode=self._public_web_mode())
+            status_label = "executed_auto"
+            queue_id = ""
+
+            if policy["blocked"]:
+                status_label = "blocked_by_policy"
+            elif policy["requires_user_approval"]:
+                status_label = "queued_for_approval"
+                queue_id = f"apq-{uuid.uuid4().hex[:12]}"
+
+                def enqueue_sched(
+                    qid: str = queue_id,
+                    sched_id: str = sid,
+                    p_id: str = tp,
+                    a_id: str = ta,
+                    pl: dict[str, Any] = act_payload,
+                ) -> None:
+                    with self._connection() as conn:
+                        conn.execute(
+                            "INSERT INTO agentic_approval_queue VALUES(?,?,?,?,?,?,'pending','null',?,?)",
+                            (
+                                qid,
+                                f"sched-{sched_id}",
+                                sched_id,
+                                p_id,
+                                a_id,
+                                json.dumps(pl, ensure_ascii=False),
+                                now,
+                                now,
+                            ),
+                        )
+
+                await run_thread(enqueue_sched, logger)
+            else:
+                try:
+                    await self.gateway.invoke(tp, ta, act_payload)
+                    status_label = "executed_auto"
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Scheduled autonomous action %s.%s failed: %s", tp, ta, exc)
+                    status_label = "failed"
+
+            def persist_sched_status(sched_id: str = sid, st: str = status_label) -> None:
+                with self._connection() as conn:
+                    conn.execute("UPDATE agentic_schedules SET last_status=? WHERE schedule_id=?", (st, sched_id))
+
+            await run_thread(persist_sched_status, logger)
+            entry: dict[str, Any] = {
+                "schedule_id": sid,
+                "name": item["name"],
+                "target": f"{tp}.{ta}",
+                "status": status_label,
+                "next_run_at": item["next_run_at"],
+            }
+            if queue_id:
+                entry["queue_id"] = queue_id
+            executed.append(entry)
+
+        return {"checked_at": now, "due_count": len(executed), "results": executed}
+
+    async def _scheduler_loop(self) -> None:
+        while True:
+            await asyncio.sleep(self._scheduler_tick_seconds)
+            try:
+                await self._run_due_schedules({})
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Agentic scheduler daemon tick error: %s", exc)
+
+    async def _configure_scheduler_daemon(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise AgenticApprovalRequired("Zamanlayıcı arka plan servisini değiştirmek için approved=true gereklidir.")
+        enabled = bool(payload.get("enabled", True))
+        tick_raw = payload.get("tick_seconds", 30)
+        if isinstance(tick_raw, bool) or not isinstance(tick_raw, int) or not 5 <= tick_raw <= 3600:
+            raise ValueError("tick_seconds 5 ile 3600 saniye arasında olmalıdır.")
+        self._scheduler_tick_seconds = tick_raw
+        await self.stop_daemon()
+        if enabled:
+            self._scheduler_task = asyncio.create_task(self._scheduler_loop(), name="agentic-scheduler-daemon")
+        return {
+            "status": "running" if enabled else "stopped",
+            "scheduler_daemon_running": bool(self._scheduler_task and not self._scheduler_task.done()),
+            "tick_seconds": self._scheduler_tick_seconds,
+        }
+
+    async def stop_daemon(self) -> None:
+        task = self._scheduler_task
+        self._scheduler_task = None
+        if task is not None and not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task

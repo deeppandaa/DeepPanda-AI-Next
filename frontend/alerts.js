@@ -41,9 +41,10 @@
   async function renderDrawer() {
     body.textContent = 'Yükleniyor…';
     try {
-      const [alertsRes, triggersRes] = await Promise.all([
+      const [alertsRes, triggersRes, schedRes] = await Promise.all([
         callPlugin('notifications', 'list_alerts', { unread_only: true, limit: 15 }),
         callPlugin('agentic_core', 'list_triggers', {}),
+        callPlugin('agentic_core', 'list_schedules', {}),
       ]);
       body.replaceChildren();
 
@@ -101,6 +102,8 @@
           const pre = document.createElement('pre');
           pre.className = 'tools-output';
           pre.textContent = JSON.stringify(q.payload || {}, null, 2);
+          const btnRow = document.createElement('div');
+          btnRow.style.cssText = 'display:flex;gap:8px;margin-top:6px;';
           const approveBtn = document.createElement('button');
           approveBtn.type = 'button';
           approveBtn.className = 'task-step-action';
@@ -112,10 +115,41 @@
             await refreshBadge();
             await renderDrawer();
           });
-          card.append(target, pre, approveBtn);
+          const rejectBtn = document.createElement('button');
+          rejectBtn.type = 'button';
+          rejectBtn.className = 'secondary-action';
+          rejectBtn.textContent = 'Reddet';
+          rejectBtn.addEventListener('click', async () => {
+            if (!window.confirm(`${q.target} kaydı onay kuyruğundan reddedilsin mi?`)) return;
+            rejectBtn.disabled = true;
+            await callPlugin('agentic_core', 'reject_queued_action', {
+              approved: true,
+              queue_id: q.queue_id,
+              reason: 'Web Studio üzerinden reddedildi.',
+            });
+            await refreshBadge();
+            await renderDrawer();
+          });
+          btnRow.append(approveBtn, rejectBtn);
+          card.append(target, pre, btnRow);
           body.append(card);
         }
       }
+
+      const hSched = document.createElement('h3');
+      hSched.style.marginTop = '16px';
+      hSched.textContent = `Zamanlanmış Görevler (${(schedRes.schedules || []).length})`;
+      const runDueBtn = document.createElement('button');
+      runDueBtn.type = 'button';
+      runDueBtn.className = 'secondary-action';
+      runDueBtn.textContent = 'Vadesi Gelenleri Çalıştır';
+      runDueBtn.addEventListener('click', async () => {
+        runDueBtn.disabled = true;
+        await callPlugin('agentic_core', 'run_due_schedules', {});
+        await refreshBadge();
+        await renderDrawer();
+      });
+      body.append(hSched, runDueBtn);
     } catch (err) {
       body.textContent = `Hata: ${err.message || err}`;
     }

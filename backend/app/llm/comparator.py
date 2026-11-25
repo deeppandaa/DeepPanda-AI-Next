@@ -30,7 +30,7 @@ class LLMComparator:
         )
         judge_response = await self.judge.complete(LLMRequest(
             message=review_prompt,
-            model=None,
+            model=request.model,
             system_prompt="Sıfır güven varsayımıyla çalışan bağımsız kod değerlendirme hakemisin.",
             response_schema=JudgeReview.model_json_schema(),
         ))

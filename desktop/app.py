@@ -24,6 +24,7 @@ from desktop.config import Settings
 from desktop.context import AppContext
 from desktop.page_catalog import CatalogPage
 from desktop.page_chat import ChatPage
+from desktop.page_command_center import CommandCenterPage
 from desktop.page_database import DatabasePage
 from desktop.page_jobs import JobsPage
 from desktop.page_mcp import McpPage
@@ -157,6 +158,7 @@ PAGES = [
     ("tools", "⊞  Araçlar"),
     ("catalog", "❖  Katalog"),
     ("jobs", "◷  İşler"),
+    ("command_center", "◎  Otonom Merkez"),
     ("database", "▤  Veritabanı"),
     ("mcp", "☍  MCP / Copilot"),
     ("system", "⬡  Sistem"),
@@ -189,6 +191,7 @@ class MainWindow(QMainWindow):
             "tools": ToolsPage(ctx),
             "catalog": CatalogPage(ctx, self._open_plugin),
             "jobs": JobsPage(ctx),
+            "command_center": CommandCenterPage(ctx),
             "database": DatabasePage(ctx),
             "mcp": McpPage(ctx),
             "system": SystemPage(ctx),
@@ -566,12 +569,15 @@ class MainWindow(QMainWindow):
         dialog.setIcon(QMessageBox.Icon.Information)
         dialog.setText("Bildirim Merkezi ve Agentic Politika Özeti")
         dialog.setInformativeText("\n".join(lines))
+        open_cc = dialog.addButton("Otonom Merkezi Aç", QMessageBox.ButtonRole.AcceptRole)
         open_notif = dialog.addButton("Bildirimlere Git", QMessageBox.ButtonRole.ActionRole)
         open_core = dialog.addButton("Onay Kuyruğuna Git", QMessageBox.ButtonRole.ActionRole)
         dialog.addButton("Kapat", QMessageBox.ButtonRole.RejectRole)
         dialog.exec()
         clicked = dialog.clickedButton()
-        if clicked == open_notif:
+        if clicked == open_cc:
+            self.navigate("command_center")
+        elif clicked == open_notif:
             self._open_plugin("notifications")
         elif clicked == open_core:
             self._open_plugin("agentic_core")

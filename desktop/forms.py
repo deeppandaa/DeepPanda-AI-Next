@@ -80,6 +80,10 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
         {"title": "Senaryoya uygun Playbook eşleştir", "plugin": "memory", "action": "match_playbook", "fields": [
             {"name": "scenario", "label": "Karşılaşılan hata veya hedef", "type": "textarea", "required": True, "maxLength": 1000},
             {"name": "domain", "label": "Alan (opsiyonel)"}]},
+        {"title": "Qdrant + nomic-embed vektör hafıza durumu", "plugin": "memory", "action": "vector_status", "fields": []},
+        {"title": "Mevcut hafızayı Qdrant vektör indeksine aktar", "plugin": "memory", "action": "vector_reindex",
+         "approval": "SQLite hafıza ve playbook kayıtları Qdrant vektör koleksiyonlarına yeniden indekslensin mi?", "fields": [
+            {"name": "limit", "label": "Maksimum kayıt", "type": "number", "value": "500", "min": 1, "max": 2000}]},
         {"title": "Zaman çizelgesi", "plugin": "memory", "action": "timeline", "fields": [
             {"name": "project", "label": "Proje"},
             {"name": "limit", "label": "Sınır", "type": "number", "value": "20", "min": 1, "max": 100}]},

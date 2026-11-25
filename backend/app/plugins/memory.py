@@ -16,9 +16,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import httpx
 from app.legacy_memory_browser import browse_legacy_memory
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
+from app.tenant_context import current_tenant_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -58,22 +60,41 @@ class MemoryPlugin:
             "remember", "search", "semantic_search", "timeline", "taxonomy", "export", "import", "preview_source", "delete_source",
             "propose", "proposals", "approve_proposal", "reject_proposal",
             "save_playbook", "list_playbooks", "match_playbook",
+            "vector_status", "vector_reindex",
             "legacy_list", "legacy_get",
         ),
     )
     max_portable_memories = 5_000
     max_portable_bytes = 10_000_000
     max_pending_proposals = 50
+    memories_collection = "deeppanda_memories"
+    playbooks_collection = "deeppanda_playbooks"
     proposal_categories = frozenset(
         {"preference", "project_fact", "procedure", "research", "task_history", "library_knowledge", "agent_workflow", "general"}
     )
 
-    def __init__(self, database_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        database_path: str | Path | None = None,
+        *,
+        qdrant_url: str | None = None,
+        ollama_base_url: str | None = None,
+        embed_model: str | None = None,
+        http_transport: httpx.BaseTransport | None = None,
+    ) -> None:
         if database_path is None:
             data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
             database_path = data_root / "memory.db"
         self.database_path = Path(database_path).expanduser().resolve()
         self.proposal_ttl_seconds = max(60, int(os.getenv("MEMORY_PROPOSAL_TTL_SECONDS", str(7 * 24 * 60 * 60))))
+        raw_qdrant = os.getenv("QDRANT_URL", "") if qdrant_url is None else qdrant_url
+        raw_ollama = os.getenv("OLLAMA_BASE_URL", "") if ollama_base_url is None else ollama_base_url
+        self.qdrant_url = raw_qdrant.strip().rstrip("/")
+        self.ollama_base_url = raw_ollama.strip().rstrip("/")
+        self.embed_model = (embed_model or os.getenv("MEMORY_EMBED_MODEL", "nomic-embed-text:latest")).strip()
+        self.http_transport = http_transport
+        self._ensured_collections: set[tuple[str, int]] = set()
+        self._vector_backoff_until: float = 0.0
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action in {"legacy_list", "legacy_get"}:
@@ -95,6 +116,8 @@ class MemoryPlugin:
             "save_playbook": partial(self._save_playbook, payload),
             "list_playbooks": partial(self._list_playbooks, payload),
             "match_playbook": partial(self._match_playbook, payload),
+            "vector_status": self._vector_status,
+            "vector_reindex": partial(self._vector_reindex, payload),
         }
         handler = handlers.get(action)
         if handler is None:
@@ -189,7 +212,21 @@ class MemoryPlugin:
                 (created_at, project, category, title, content, source),
             )
             memory_id = cursor.lastrowid
-        return {"status": "saved", "id": memory_id, "created_at": created_at}
+        indexed = False
+        if memory_id is not None and self._vector_available():
+            indexed = self._upsert_vector_point(
+                self.memories_collection,
+                int(memory_id),
+                f"{title}\n{category}\n{content}",
+                {
+                    "memory_id": int(memory_id),
+                    "project": project,
+                    "category": category,
+                    "source": source,
+                    "owner_user_id": current_tenant_user_id(),
+                },
+            )
+        return {"status": "saved", "id": memory_id, "created_at": created_at, "vector_indexed": indexed}
 
     def _search(self, payload: dict[str, Any]) -> dict[str, Any]:
         query = self._required_text(payload, "query", 500)
@@ -453,6 +490,272 @@ class MemoryPlugin:
             return 0.0
         return round(min(1.0, dot / (norm_a * norm_b)), 4)
 
+    def _vector_configured(self) -> bool:
+        return bool(self.qdrant_url and self.ollama_base_url and self.embed_model)
+
+    def _vector_available(self) -> bool:
+        return self._vector_configured() and time.monotonic() >= self._vector_backoff_until
+
+    def _http_client(self, timeout: float = 12.0) -> httpx.Client:
+        return httpx.Client(timeout=timeout, transport=self.http_transport)
+
+    def _embed_text(self, client: httpx.Client, text: str) -> list[float] | None:
+        snippet = text.strip()[:4_000]
+        if not snippet:
+            return None
+        resp = client.post(
+            f"{self.ollama_base_url}/api/embed",
+            json={"model": self.embed_model, "input": snippet},
+        )
+        if resp.status_code == 404:
+            resp = client.post(
+                f"{self.ollama_base_url}/api/embeddings",
+                json={"model": self.embed_model, "prompt": snippet},
+            )
+        if resp.status_code >= 400:
+            return None
+        body = resp.json()
+        vec = None
+        if isinstance(body, dict):
+            embeddings = body.get("embeddings")
+            if isinstance(embeddings, list) and embeddings and isinstance(embeddings[0], list):
+                vec = embeddings[0]
+            elif isinstance(body.get("embedding"), list):
+                vec = body["embedding"]
+        if not isinstance(vec, list) or len(vec) < 4:
+            return None
+        return [float(x) for x in vec]
+
+    def _ensure_collection(self, client: httpx.Client, collection: str, dim: int) -> bool:
+        key = (collection, dim)
+        if key in self._ensured_collections:
+            return True
+        chk = client.get(f"{self.qdrant_url}/collections/{collection}")
+        if chk.status_code == 404:
+            crt = client.put(
+                f"{self.qdrant_url}/collections/{collection}",
+                json={"vectors": {"size": dim, "distance": "Cosine"}},
+            )
+            if crt.status_code >= 400:
+                return False
+        elif chk.status_code >= 400:
+            return False
+        self._ensured_collections.add(key)
+        return True
+
+    def _upsert_vector_point(
+        self, collection: str, point_id: int | str, text: str, meta: dict[str, Any]
+    ) -> bool:
+        if not self._vector_available():
+            return False
+        try:
+            with self._http_client() as client:
+                vec = self._embed_text(client, text)
+                if not vec or not self._ensure_collection(client, collection, len(vec)):
+                    return False
+                up = client.put(
+                    f"{self.qdrant_url}/collections/{collection}/points",
+                    json={"points": [{"id": point_id, "vector": vec, "payload": meta}]},
+                )
+                return up.status_code < 400
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            self._vector_backoff_until = time.monotonic() + 15.0
+            logger.debug("Qdrant/Ollama vector upsert skipped (%s): %s", collection, exc)
+            return False
+
+    def _search_vector_points(
+        self,
+        collection: str,
+        query: str,
+        limit: int,
+        must_filters: dict[str, str] | None = None,
+    ) -> list[dict[str, Any]] | None:
+        if not self._vector_available():
+            return None
+        try:
+            with self._http_client() as client:
+                vec = self._embed_text(client, query)
+                if not vec:
+                    return None
+                chk = client.get(f"{self.qdrant_url}/collections/{collection}")
+                if chk.status_code != 200:
+                    return None
+                req_body: dict[str, Any] = {
+                    "vector": vec,
+                    "limit": limit,
+                    "with_payload": True,
+                }
+                if must_filters:
+                    must = [
+                        {"key": k, "match": {"value": v}}
+                        for k, v in must_filters.items()
+                        if v
+                    ]
+                    if must:
+                        req_body["filter"] = {"must": must}
+                sr = client.post(
+                    f"{self.qdrant_url}/collections/{collection}/points/search",
+                    json=req_body,
+                )
+                if sr.status_code >= 400:
+                    return None
+                data = sr.json()
+                result = data.get("result") if isinstance(data, dict) else None
+                return result if isinstance(result, list) else None
+        except (httpx.HTTPError, ValueError, TypeError) as exc:
+            self._vector_backoff_until = time.monotonic() + 15.0
+            logger.debug("Qdrant/Ollama vector search fallback (%s): %s", collection, exc)
+            return None
+
+    def _vector_status(self) -> dict[str, Any]:
+        configured = self._vector_configured()
+        if not configured:
+            return {
+                "configured": False,
+                "qdrant_url": self.qdrant_url,
+                "ollama_base_url": self.ollama_base_url,
+                "embed_model": self.embed_model,
+                "qdrant_reachable": False,
+                "embed_ready": False,
+                "embed_dimension": 0,
+                "memories_points": 0,
+                "playbooks_points": 0,
+            }
+        qdrant_ok = False
+        embed_dim = 0
+        mem_pts = 0
+        pbk_pts = 0
+        try:
+            with self._http_client(timeout=12.0) as client:
+                r_q = client.get(f"{self.qdrant_url}/collections")
+                qdrant_ok = r_q.status_code == 200
+                if qdrant_ok:
+                    for col, target in ((self.memories_collection, "mem"), (self.playbooks_collection, "pbk")):
+                        rc = client.get(f"{self.qdrant_url}/collections/{col}")
+                        if rc.status_code == 200:
+                            cnt = int(((rc.json().get("result") or {}).get("points_count")) or 0)
+                            if target == "mem":
+                                mem_pts = cnt
+                            else:
+                                pbk_pts = cnt
+                vec = self._embed_text(client, "deeppanda vector health probe")
+                if vec:
+                    embed_dim = len(vec)
+        except (httpx.HTTPError, ValueError, TypeError):
+            pass
+        return {
+            "configured": True,
+            "qdrant_url": self.qdrant_url,
+            "ollama_base_url": self.ollama_base_url,
+            "embed_model": self.embed_model,
+            "qdrant_reachable": qdrant_ok,
+            "embed_ready": embed_dim > 0,
+            "embed_dimension": embed_dim,
+            "memories_points": mem_pts,
+            "playbooks_points": pbk_pts,
+        }
+
+    def _vector_reindex(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise MemoryWriteApprovalRequired("Reindexing vector memory requires approved=true.")
+        if not self._vector_configured():
+            raise ValueError("QDRANT_URL ve OLLAMA_BASE_URL yapılandırılmamış.")
+        self._vector_backoff_until = 0.0
+        limit = self._limit(payload.get("limit"), default=500, maximum=2_000)
+        with self._connection() as connection:
+            mem_rows = connection.execute(
+                "SELECT id, project, category, title, content, source FROM memories ORDER BY id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            # Ensure memory_playbooks table exists before reading
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS memory_playbooks (
+                    playbook_id TEXT PRIMARY KEY,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    domain TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    trigger_pattern TEXT NOT NULL,
+                    steps_json TEXT NOT NULL,
+                    constraints_json TEXT NOT NULL,
+                    success_count INTEGER NOT NULL DEFAULT 1
+                )
+                """
+            )
+            pbk_rows = connection.execute(
+                "SELECT * FROM memory_playbooks ORDER BY updated_at DESC LIMIT ?",
+                (min(limit, 500),),
+            ).fetchall()
+
+        indexed_mem = 0
+        indexed_pbk = 0
+        dim = 0
+        with self._http_client(timeout=15.0) as client:
+            probe = self._embed_text(client, "deeppanda reindex probe")
+            if not probe:
+                raise ValueError(f"Embedding modeli ({self.embed_model}) vektör döndürmedi.")
+            dim = len(probe)
+            if not self._ensure_collection(client, self.memories_collection, dim):
+                raise ValueError("Qdrant deeppanda_memories koleksiyonu hazırlanamadı.")
+            if not self._ensure_collection(client, self.playbooks_collection, dim):
+                raise ValueError("Qdrant deeppanda_playbooks koleksiyonu hazırlanamadı.")
+
+            mem_points: list[dict[str, Any]] = []
+            for row in mem_rows:
+                vec = self._embed_text(client, f"{row['title']}\n{row['category']}\n{row['content']}")
+                if vec and len(vec) == dim:
+                    mem_points.append({
+                        "id": int(row["id"]),
+                        "vector": vec,
+                        "payload": {
+                            "memory_id": int(row["id"]),
+                            "project": row["project"],
+                            "category": row["category"],
+                            "source": row["source"],
+                        },
+                    })
+            if mem_points:
+                up = client.put(
+                    f"{self.qdrant_url}/collections/{self.memories_collection}/points",
+                    json={"points": mem_points},
+                )
+                if up.status_code < 400:
+                    indexed_mem = len(mem_points)
+
+            pbk_points: list[dict[str, Any]] = []
+            for row in pbk_rows:
+                steps = json.loads(row["steps_json"])
+                vec = self._embed_text(
+                    client,
+                    f"{row['title']}\n{row['domain']}\n{row['trigger_pattern']}\n{' '.join(steps)}",
+                )
+                if vec and len(vec) == dim:
+                    pt_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, row["playbook_id"]))
+                    pbk_points.append({
+                        "id": pt_uuid,
+                        "vector": vec,
+                        "payload": {
+                            "playbook_id": row["playbook_id"],
+                            "domain": row["domain"],
+                        },
+                    })
+            if pbk_points:
+                up2 = client.put(
+                    f"{self.qdrant_url}/collections/{self.playbooks_collection}/points",
+                    json={"points": pbk_points},
+                )
+                if up2.status_code < 400:
+                    indexed_pbk = len(pbk_points)
+
+        return {
+            "status": "reindexed",
+            "embed_model": self.embed_model,
+            "embed_dimension": dim,
+            "indexed_memories": indexed_mem,
+            "indexed_playbooks": indexed_pbk,
+        }
+
     def _semantic_search(self, payload: dict[str, Any]) -> dict[str, Any]:
         query = self._required_text(payload, "query", 500)
         project = self._optional_text(payload, "project", 200)
@@ -462,6 +765,24 @@ class MemoryPlugin:
         if isinstance(min_score_raw, bool) or not isinstance(min_score_raw, (int, float)):
             raise TypeError("min_score must be a number.")
         min_score = max(0.0, min(float(min_score_raw), 1.0))
+
+        dense_scores: dict[int, float] = {}
+        engine = "local_lexical"
+        hits = self._search_vector_points(
+            self.memories_collection,
+            query,
+            limit=max(limit * 3, 25),
+            must_filters={"project": project, "category": category},
+        )
+        if hits is not None:
+            engine = "qdrant_vector"
+            for h in hits:
+                if not isinstance(h, dict):
+                    continue
+                meta = h.get("payload") if isinstance(h.get("payload"), dict) else {}
+                mid = meta.get("memory_id", h.get("id"))
+                if isinstance(mid, int):
+                    dense_scores[mid] = max(0.0, min(1.0, float(h.get("score") or 0.0)))
 
         sql = "SELECT id, created_at, project, category, title, content, source FROM memories WHERE 1=1"
         params: list[Any] = []
@@ -478,11 +799,13 @@ class MemoryPlugin:
         scored: list[dict[str, Any]] = []
         for row in rows:
             doc = f"{row['title']} {row['title']} {row['category']} {row['content']}"
-            score = self._cosine_similarity(query, doc)
+            lex_score = self._cosine_similarity(query, doc)
+            d_score = dense_scores.get(int(row["id"]), 0.0)
+            score = round(max(lex_score, d_score), 4)
             if score >= min_score:
                 scored.append({**dict(row), "similarity_score": score})
         scored.sort(key=lambda item: (item["similarity_score"], item["id"]), reverse=True)
-        return {"query": query, "memories": scored[:limit]}
+        return {"query": query, "engine": engine, "memories": scored[:limit]}
 
     def _save_playbook(self, payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("approved") is not True:
@@ -539,7 +862,7 @@ class MemoryPlugin:
                         playbook_id,
                     ),
                 )
-                return {"status": "updated", "playbook_id": playbook_id, "success_count": new_count}
+                return self._upsert_playbook_and_return("updated", playbook_id, new_count, domain, title, trigger_pattern, steps)
 
             playbook_id = f"pbk-{uuid.uuid4().hex[:12]}"
             connection.execute(
@@ -555,7 +878,31 @@ class MemoryPlugin:
                     json.dumps(constraints, ensure_ascii=False),
                 ),
             )
-        return {"status": "saved", "playbook_id": playbook_id, "success_count": 1}
+        return self._upsert_playbook_and_return("saved", playbook_id, 1, domain, title, trigger_pattern, steps)
+
+    def _upsert_playbook_and_return(
+        self,
+        status_label: str,
+        playbook_id: str,
+        success_count: int,
+        domain: str,
+        title: str,
+        trigger_pattern: str,
+        steps: list[str],
+    ) -> dict[str, Any]:
+        pt_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, playbook_id))
+        indexed = self._upsert_vector_point(
+            self.playbooks_collection,
+            pt_uuid,
+            f"{title}\n{domain}\n{trigger_pattern}\n{' '.join(steps)}",
+            {"playbook_id": playbook_id, "domain": domain},
+        )
+        return {
+            "status": status_label,
+            "playbook_id": playbook_id,
+            "success_count": success_count,
+            "vector_indexed": indexed,
+        }
 
     def _list_playbooks(self, payload: dict[str, Any]) -> dict[str, Any]:
         domain = self._optional_text(payload, "domain", 80)
@@ -590,16 +937,32 @@ class MemoryPlugin:
         domain = self._optional_text(payload, "domain", 80)
         limit = self._limit(payload.get("limit"), default=5, maximum=20)
         items = self._list_playbooks({"domain": domain, "limit": 100})["playbooks"]
+        dense_by_id: dict[str, float] = {}
+        engine = "local_lexical"
+        hits = self._search_vector_points(
+            self.playbooks_collection,
+            scenario,
+            limit=max(limit * 3, 20),
+            must_filters={"domain": domain} if domain else None,
+        )
+        if hits is not None:
+            engine = "qdrant_vector"
+            for h in hits:
+                if isinstance(h, dict) and isinstance(h.get("payload"), dict):
+                    pid = h["payload"].get("playbook_id")
+                    if isinstance(pid, str):
+                        dense_by_id[pid] = max(0.0, min(1.0, float(h.get("score") or 0.0)))
         matches: list[dict[str, Any]] = []
         for pb in items:
             doc = f"{pb['title']} {pb['trigger_pattern']} {' '.join(pb['steps'])}"
-            sim = self._cosine_similarity(scenario, doc)
+            lex_sim = self._cosine_similarity(scenario, doc)
+            sim = max(lex_sim, dense_by_id.get(pb["playbook_id"], 0.0))
             bonus = min(0.08, math.log1p(pb["success_count"]) * 0.02) if sim > 0.08 else 0.0
             score = round(min(1.0, sim + bonus), 4)
             if score >= 0.08:
                 matches.append({**pb, "score": score})
         matches.sort(key=lambda x: (x["score"], x["success_count"]), reverse=True)
-        return {"scenario": scenario, "matches": matches[:limit]}
+        return {"scenario": scenario, "engine": engine, "matches": matches[:limit]}
 
     @staticmethod
     def _required_text(payload: dict[str, Any], key: str, max_length: int) -> str:

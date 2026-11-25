@@ -6,6 +6,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import sqlite3
 import tempfile
 import uuid
@@ -81,6 +82,7 @@ class ShopifyCjPlugin:
             "status",
             "save_cj_config",
             "evaluate_pricing",
+            "prepare_listing_draft",
             "check_stock",
             "sync_orders",
             "create_cj_order",
@@ -176,6 +178,7 @@ class ShopifyCjPlugin:
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         async_handlers = {
             "evaluate_pricing": self._evaluate_pricing,
+            "prepare_listing_draft": self._prepare_listing_draft,
             "check_stock": self._check_stock,
             "sync_orders": self._sync_orders,
             "create_cj_order": self._create_cj_order,
@@ -647,3 +650,145 @@ class ShopifyCjPlugin:
                 )
             except Exception:  # noqa: BLE001
                 logger.debug("Could not persist CJ sync worker failure for %s.", job_id)
+
+    async def _prepare_listing_draft(self, payload: dict[str, Any]) -> dict[str, Any]:
+        sku = str(payload.get("sku") or "SKU-001").strip()[:80]
+        if not sku:
+            raise ValueError("sku boş olamaz.")
+        product_hint = str(payload.get("product_hint") or sku).strip()[:300]
+        language = str(payload.get("language") or "tr").strip().lower()
+        if language not in {"tr", "en"}:
+            raise ValueError("language 'tr' veya 'en' olmalıdır.")
+
+        save_processed_image = bool(payload.get("save_processed_image", False))
+        if save_processed_image and payload.get("approved") is not True:
+            raise ShopifyCjApprovalRequired("İşlenmiş ürün görselini kaydetmek için approved=true gereklidir.")
+
+        raw_b64 = str(payload.get("content_base64") or "").strip()
+        if "," in raw_b64 and raw_b64.startswith("data:"):
+            raw_b64 = raw_b64.split(",", 1)[1].strip()
+        filename = str(payload.get("filename") or f"{sku}.png").strip()[:120]
+        preset = str(payload.get("preset") or "square_1080").strip()
+
+        processed_image: dict[str, Any] | None = None
+        if raw_b64 and save_processed_image and self.gateway is not None:
+            processed_image = await self.gateway.invoke(
+                "media",
+                "process_product_image",
+                {
+                    "approved": True,
+                    "filename": filename,
+                    "content_base64": raw_b64,
+                    "preset": preset,
+                    "output_format": "webp",
+                },
+            )
+
+        eval_req: dict[str, Any] = {
+            "sku": sku,
+            "supplier_cost": payload.get("supplier_cost", "10.00"),
+            "shipping_cost": payload.get("shipping_cost", "3.00"),
+            "sale_price": payload.get("sale_price") or "0.01",
+            "emit_alert": False,
+        }
+        if payload.get("fx_rate") not in (None, ""):
+            eval_req["fx_rate"] = payload["fx_rate"]
+        initial_pricing = await self._evaluate_pricing(eval_req)
+        if not payload.get("sale_price") or not initial_pricing["safe_to_sell"]:
+            rec_price = initial_pricing["recommended_min_price"]
+            if not payload.get("sale_price"):
+                eval_req["sale_price"] = rec_price
+                initial_pricing = await self._evaluate_pricing(eval_req)
+
+        vision_model = str(payload.get("vision_model") or os.getenv("VISION_MODEL", "qwen2.5vl:3b")).strip()
+        ollama_url = str(payload.get("ollama_base_url") or os.getenv("OLLAMA_BASE_URL", "")).strip().rstrip("/")
+        vision_used = False
+        seo_title = ""
+        bullets: list[str] = []
+        tags: list[str] = []
+        visual_notes = ""
+
+        if raw_b64 and ollama_url:
+            lang_label = "Türkçe" if language == "tr" else "English"
+            prompt = (
+                f"E-ticaret ürün görselini incele (İpucu: {product_hint}, SKU: {sku}). "
+                f"Yalnızca geçerli JSON döndür ({lang_label}): "
+                '{"seo_title": "...", "bullets": ["...", "...", "...", "..."], '
+                '"tags": ["...", "...", "..."], "visual_notes": "..."}'
+            )
+            try:
+                async with httpx.AsyncClient(timeout=25.0, transport=self.transport) as client:
+                    resp = await client.post(
+                        f"{ollama_url}/api/chat",
+                        json={
+                            "model": vision_model,
+                            "stream": False,
+                            "format": "json",
+                            "messages": [{"role": "user", "content": prompt, "images": [raw_b64]}],
+                        },
+                    )
+                if resp.status_code == 200:
+                    msg_content = ((resp.json().get("message") or {}).get("content") or "").strip()
+                    parsed = json.loads(msg_content) if msg_content else {}
+                    if isinstance(parsed, dict) and parsed.get("seo_title"):
+                        vision_used = True
+                        seo_title = str(parsed["seo_title"]).strip()[:140]
+                        raw_b = parsed.get("bullets")
+                        if isinstance(raw_b, list):
+                            bullets = [str(x).strip()[:240] for x in raw_b if str(x).strip()][:6]
+                        raw_t = parsed.get("tags")
+                        if isinstance(raw_t, list):
+                            tags = [str(x).strip()[:40] for x in raw_t if str(x).strip()][:10]
+                        visual_notes = str(parsed.get("visual_notes") or "").strip()[:300]
+            except (httpx.HTTPError, ValueError, TypeError) as exc:
+                logger.debug("Vision listing copy fallback for %s: %s", sku, exc)
+
+        if not seo_title:
+            if language == "tr":
+                seo_title = f"{product_hint} — Premium Kalite & Hızlı Gönderim ({sku})"[:140]
+                bullets = [
+                    f"{product_hint} günlük ve profesyonel kullanım için dayanıklı tasarım sunar.",
+                    "Kalite kontrolünden geçirilmiş malzeme ve özenli koruyucu paketleme.",
+                    "Pratik kurulum, ergonomik yapı ve uzun ömürlü performans.",
+                    "Müşteri memnuniyeti odaklı takip kodlu hızlı sevkiyat.",
+                ]
+                tags = [w.lower() for w in re.findall(r"[\wçğıöşüÇĞİÖŞÜ]{3,}", product_hint)[:5]] or ["urun", " firsat"]
+            else:
+                seo_title = f"{product_hint} — Premium Quality & Tracked Shipping ({sku})"[:140]
+                bullets = [
+                    f"{product_hint} engineered for reliable everyday performance.",
+                    "Quality-checked materials with protective retail packaging.",
+                    "Ergonomic design, easy setup, and durable finish.",
+                    "Fast tracked fulfillment with dedicated customer support.",
+                ]
+                tags = [w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", product_hint)[:5]] or ["featured", "shop"]
+
+        li_html = "".join(f"<li>{b}</li>" for b in bullets)
+        description_html = f"<p><strong>{seo_title}</strong></p><ul>{li_html}</ul>"
+        final_price = (
+            initial_pricing["sale_price"]
+            if initial_pricing["safe_to_sell"]
+            else initial_pricing["recommended_min_price"]
+        )
+        return {
+            "status": "draft_ready",
+            "sku": sku,
+            "language": language,
+            "vision_used": vision_used,
+            "vision_model": vision_model if raw_b64 else None,
+            "visual_notes": visual_notes,
+            "seo_title": seo_title,
+            "bullets": bullets,
+            "tags": tags,
+            "description_html": description_html,
+            "processed_image": processed_image,
+            "pricing": initial_pricing,
+            "recommended_listing_price": final_price,
+            "shopify_product_payload": {
+                "title": seo_title,
+                "body_html": description_html,
+                "tags": ", ".join(tags),
+                "status": "draft",
+                "variants": [{"sku": sku, "price": final_price}],
+            },
+        }

@@ -455,6 +455,22 @@
           approval: 'Kuyruktaki yüksek riskli eylem onaylanıp çalıştırılsın mı?', fields: [
             { name: 'queue_id', label: 'Kuyruk ID (apq-...)', required: true, maxLength: 64 },
           ] },
+        { title: 'Onay kuyruğundaki eylemi reddet', plugin: 'agentic_core', action: 'reject_queued_action',
+          approval: 'Seçili eylem onay kuyruğundan reddedilsin mi?', fields: [
+            { name: 'queue_id', label: 'Kuyruk ID (apq-...)', required: true, maxLength: 64 },
+            { name: 'reason', label: 'Reddetme nedeni', value: 'Kullanıcı tarafından reddedildi.', maxLength: 500 },
+          ] },
+        { title: 'Zamanlanmış otonom görev kaydet (Cron)', plugin: 'agentic_core', action: 'register_schedule',
+          approval: 'Bu periyodik otonom görev kaydedilsin mi? (Yüksek riskli hedefler yine onay kuyruğuna düşer)', fields: [
+            { name: 'name', label: 'Görev adı', required: true, maxLength: 120 },
+            { name: 'interval_seconds', label: 'Tekrar aralığı (saniye)', type: 'number', value: '1800', min: 30, max: 604800, step: 1 },
+            { name: 'target_plugin', label: 'Hedef eklenti', required: true, maxLength: 80, placeholder: 'shopify_cj' },
+            { name: 'target_action', label: 'Hedef eylem', required: true, maxLength: 80, placeholder: 'status' },
+            { name: 'static_payload', label: 'Sabit parametreler (JSON)', type: 'json' },
+            { name: 'run_immediately', label: 'Hemen vadesi gelmiş say', type: 'checkbox' },
+          ] },
+        { title: 'Zamanlanmış görevleri listele', plugin: 'agentic_core', action: 'list_schedules', fields: [] },
+        { title: 'Vadesi gelen zamanlanmış görevleri çalıştır', plugin: 'agentic_core', action: 'run_due_schedules', fields: [] },
         { title: 'Olay geçmişi', plugin: 'agentic_core', action: 'event_log', fields: [
           { name: 'limit', label: 'Sınır', type: 'number', value: '25', min: 1, max: 100, step: 1 },
         ] },
@@ -479,6 +495,15 @@
           { name: 'sale_price', label: 'Mağaza satış fiyatı', type: 'number', value: '24.99', min: 0.01, max: 1000000, step: 'any' },
           { name: 'fx_rate', label: 'Güncel kur çarpanı', type: 'number', value: '1.0', min: 0.0001, max: 100000, step: 'any' },
           { name: 'emit_alert', label: 'İhlal varsa bildirim merkezine uyarı düşür', type: 'checkbox' },
+        ] },
+        { title: 'Görsel zekâlı ürün listeleme taslağı üret (qwen2.5vl + Fiyat)', plugin: 'shopify_cj', action: 'prepare_listing_draft', fields: [
+          { name: 'sku', label: 'SKU / Varyant kodu', value: 'SKU-001', required: true, maxLength: 80 },
+          { name: 'product_hint', label: 'Ürün ipucu / kısa ad', required: true, maxLength: 300, placeholder: 'Ergonomik Alüminyum Laptop Standı' },
+          { name: 'language', label: 'Dil', type: 'select', options: ['tr', 'en'] },
+          { name: 'supplier_cost', label: 'Tedarikçi maliyeti', type: 'number', value: '10.00', min: 0, max: 1000000, step: 'any' },
+          { name: 'shipping_cost', label: 'Kargo maliyeti', type: 'number', value: '3.00', min: 0, max: 1000000, step: 'any' },
+          { name: 'sale_price', label: 'Hedef satış fiyatı (opsiyonel)', type: 'number', value: '29.90', min: 0.01, max: 1000000, step: 'any' },
+          { name: 'content_base64', label: 'Ürün fotoğrafı (opsiyonel Vision analizi)', type: 'file', accept: '.png,.jpg,.jpeg,.webp', filenameField: 'filename' },
         ] },
         { title: 'CJ varyant stok sorgula', plugin: 'shopify_cj', action: 'check_stock', fields: [
           { name: 'variant_id', label: 'CJ Variant ID / SKU', required: true, maxLength: 120 },
