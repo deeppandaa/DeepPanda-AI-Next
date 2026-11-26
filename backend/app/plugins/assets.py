@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import mimetypes
 import os
 import re
+import shutil
 import sqlite3
+import subprocess
 import uuid
+import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -31,8 +35,8 @@ class AssetsPlugin:
     manifest = PluginManifest(
         plugin_id="assets",
         display_name="Local Assets",
-        description="Üretilen rapor, ses, görsel ve video dosyalarının yerel kataloğu.",
-        actions=("store", "staging_dir", "list", "get", "asset", "delete"),
+        description="Üretilen rapor, ses, görsel ve video dosyalarının yerel kataloğu ve zengin önizlemesi.",
+        actions=("store", "staging_dir", "list", "get", "asset", "rich_preview", "delete"),
     )
 
     kinds: ClassVar[frozenset[str]] = frozenset({"report", "audio", "image", "video", "document", "other"})
@@ -52,6 +56,7 @@ class AssetsPlugin:
             "list": self._list,
             "get": self._get,
             "asset": self._asset,
+            "rich_preview": self._rich_preview,
             "delete": self._delete,
         }
         handler = handlers.get(action)
@@ -199,6 +204,65 @@ class AssetsPlugin:
         if not path.is_file():
             raise AssetNotFoundError("Asset file is missing.")
         return {"path": str(path), "filename": row["filename"], "media_type": row["media_type"]}
+
+    def _rich_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
+        row = self._row(payload.get("asset_id"))
+        path = self._stored_path(row["relative_path"])
+        if not path.is_file():
+            raise AssetNotFoundError("Asset file is missing.")
+
+        pub = self._public(row)
+        ext = Path(row["filename"]).suffix.casefold()
+        details: dict[str, Any] = {"extension": ext}
+
+        if row["kind"] == "image" or row["media_type"].startswith("image/"):
+            from PIL import Image
+
+            with Image.open(path) as img:
+                details["width"] = img.width
+                details["height"] = img.height
+                details["mode"] = img.mode
+                details["format"] = str(img.format or ext.lstrip(".").upper())
+                thumb = img.copy()
+                thumb.thumbnail((320, 320))
+                buf = io.BytesIO()
+                save_mode = "RGBA" if thumb.mode in {"RGBA", "LA", "P"} else "RGB"
+                thumb.convert(save_mode).save(buf, format="PNG", optimize=True)
+                details["thumbnail_data_url"] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+        elif ext == ".wav":
+            with wave.open(str(path), "rb") as wf:
+                frames = wf.getnframes()
+                rate = wf.getframerate() or 1
+                details["channels"] = wf.getnchannels()
+                details["sample_rate_hz"] = rate
+                details["sample_width_bytes"] = wf.getsampwidth()
+                details["duration_seconds"] = round(frames / float(rate), 3)
+        elif row["kind"] in {"audio", "video"}:
+            ffprobe = shutil.which("ffprobe")
+            if ffprobe:
+                try:
+                    proc = subprocess.run(
+                        [
+                            ffprobe, "-v", "error", "-show_entries",
+                            "format=duration:stream=codec_name,width,height,sample_rate",
+                            "-of", "json", str(path),
+                        ],
+                        capture_output=True, text=True, timeout=5, check=False, shell=False,
+                    )
+                    if proc.returncode == 0 and proc.stdout.strip():
+                        details["ffprobe"] = json.loads(proc.stdout)
+                except (OSError, subprocess.SubprocessError, ValueError):
+                    details["ffprobe_unavailable"] = True
+        elif ext == ".pdf":
+            from pypdf import PdfReader
+
+            reader = PdfReader(str(path))
+            details["page_count"] = len(reader.pages)
+            details["first_page_excerpt"] = (reader.pages[0].extract_text() or "").strip()[:2_000] if reader.pages else ""
+        elif ext in {".md", ".txt", ".json", ".csv"} and row["size_bytes"] <= 2_000_000:
+            details["text_excerpt"] = path.read_text(encoding="utf-8", errors="replace")[:4_000]
+
+        return {"asset": pub, "preview": details}
 
     def _delete(self, payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("approved") is not True:

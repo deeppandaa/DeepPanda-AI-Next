@@ -235,7 +235,7 @@ from app.plugins.speech import (
     SpeechPlugin,
     SpeechUnavailableError,
 )
-from app.plugins.system import SystemPlugin
+from app.plugins.system import SystemApprovalRequired, SystemPlugin
 from app.plugins.task_assistant import (
     TaskAssistantApprovalRequired,
     TaskAssistantPlugin,
@@ -1074,6 +1074,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             RedTeamApprovalRequired,
             LoraStudioApprovalRequired,
             ArcLanApprovalRequired,
+            SystemApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:

@@ -4,7 +4,9 @@ import json
 import logging
 import os
 import re
+import socket
 import sqlite3
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -12,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
+from urllib.parse import urlparse
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
@@ -29,12 +32,46 @@ class JobNotFoundError(Exception):
     pass
 
 
+def _encode_resp_cmd(parts: list[str]) -> bytes:
+    out = [f"*{len(parts)}\r\n".encode()]
+    for part in parts:
+        raw = part.encode("utf-8")
+        out.append(f"${len(raw)}\r\n".encode())
+        out.append(raw + b"\r\n")
+    return b"".join(out)
+
+
+def _read_resp_sync(sock_file: Any) -> int | str | None:
+    line = sock_file.readline()
+    if not line:
+        raise ConnectionError("Empty RESP response from Redis.")
+    prefix = line[:1]
+    body = line[1:].rstrip(b"\r\n").decode("utf-8", errors="replace")
+    if prefix == b":":
+        return int(body)
+    if prefix == b"+":
+        return body
+    if prefix == b"-":
+        raise RuntimeError(f"Redis error: {body}")
+    if prefix == b"$":
+        length = int(body)
+        if length < 0:
+            return None
+        data = sock_file.read(length + 2)
+        return data[:-2].decode("utf-8", errors="replace")
+    return body
+
+
 class JobsPlugin:
     manifest = PluginManifest(
         plugin_id="jobs",
         display_name="Background Jobs",
-        description="Kalıcı job state, progress events, cooperative cancel ve onaylı retry.",
-        actions=("create", "list", "get", "claim", "heartbeat", "progress", "complete", "fail", "cancel", "retry", "recovery_candidates", "recover_stale", "record_memory"),
+        description="Redis + SQLite çift katmanlı iş kuyruğu, işçi kalp atışı (lease), cooperative cancel ve kurtarma.",
+        actions=(
+            "create", "list", "get", "claim", "dequeue_next", "heartbeat", "progress",
+            "complete", "fail", "cancel", "retry", "queue_status",
+            "recovery_candidates", "recover_stale", "auto_recover_expired_leases", "record_memory",
+        ),
     )
 
     terminal_statuses: ClassVar[frozenset[str]] = frozenset({"cancelled", "succeeded", "failed"})
@@ -42,12 +79,65 @@ class JobsPlugin:
     max_result_bytes: ClassVar[int] = 50_000
     max_events: ClassVar[int] = 500
 
-    def __init__(self, database_path: str | Path | None = None, gateway: PluginGateway | None = None) -> None:
+    def __init__(
+        self,
+        database_path: str | Path | None = None,
+        gateway: PluginGateway | None = None,
+        *,
+        redis_url: str | None = None,
+        lease_ttl_seconds: int = 300,
+    ) -> None:
         self.gateway = gateway
         if database_path is None:
             data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
             database_path = data_root / "jobs.db"
         self.database_path = Path(database_path).expanduser().resolve()
+        raw_redis = os.getenv("REDIS_URL", "") if redis_url is None else redis_url
+        self.redis_url = raw_redis.strip()
+        self.lease_ttl_seconds = max(5, int(lease_ttl_seconds))
+        self._redis_backoff_until: float = 0.0
+
+    def _parsed_redis(self) -> tuple[str, int, str, int] | None:
+        if not self.redis_url:
+            return None
+        parsed = urlparse(self.redis_url)
+        if parsed.scheme != "redis" or not parsed.hostname:
+            return None
+        db_str = (parsed.path or "/0").lstrip("/") or "0"
+        return (
+            parsed.hostname,
+            parsed.port or 6379,
+            parsed.password or "",
+            int(db_str) if db_str.isdigit() else 0,
+        )
+
+    def _redis_pipeline(self, commands: list[list[str]], *, ignore_backoff: bool = False) -> list[int | str | None] | None:
+        if not ignore_backoff and time.monotonic() < self._redis_backoff_until:
+            return None
+        cfg = self._parsed_redis()
+        if cfg is None:
+            return None
+        host, port, password, db_idx = cfg
+        try:
+            with socket.create_connection((host, port), timeout=0.8) as sock:
+                sock.settimeout(0.8)
+                with sock.makefile("rwb") as sf:
+                    if password:
+                        sf.write(_encode_resp_cmd(["AUTH", password]))
+                        sf.flush()
+                        _read_resp_sync(sf)
+                    if db_idx > 0:
+                        sf.write(_encode_resp_cmd(["SELECT", str(db_idx)]))
+                        sf.flush()
+                        _read_resp_sync(sf)
+                    for cmd in commands:
+                        sf.write(_encode_resp_cmd(cmd))
+                    sf.flush()
+                    return [_read_resp_sync(sf) for _ in commands]
+        except (OSError, RuntimeError, ValueError) as exc:
+            self._redis_backoff_until = time.monotonic() + 10.0
+            logger.debug("Jobs Redis broker unavailable (falling back to SQLite): %s", exc)
+            return None
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         actions = {
@@ -55,14 +145,17 @@ class JobsPlugin:
             "list": self._list,
             "get": self._get,
             "claim": self._claim,
+            "dequeue_next": self._dequeue_next,
             "heartbeat": self._heartbeat,
             "progress": self._progress,
             "complete": self._complete,
             "fail": self._fail,
             "cancel": self._cancel,
             "retry": self._retry,
+            "queue_status": self._queue_status,
             "recovery_candidates": self._recovery_candidates,
             "recover_stale": self._recover_stale,
+            "auto_recover_expired_leases": self._auto_recover_expired_leases,
             "record_memory": self._record_memory,
         }
         handler = actions.get(action)
@@ -165,6 +258,10 @@ class JobsPlugin:
                 (job_id, kind, input_json, now, now, owner),
             )
             self._event(connection, job_id, "created", {"kind": kind}, now)
+        self._redis_pipeline([
+            ["LPUSH", f"dp:jobs:queue:{kind}", job_id],
+            ["LPUSH", "dp:jobs:queue:all", job_id],
+        ])
         return {"job_id": job_id, "kind": kind, "input": job_input, "status": "queued", "progress": 0, "created_at": now}
 
     def _list(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -226,7 +323,71 @@ class JobsPlugin:
                 (worker_id, now, job_id),
             )
             self._event(connection, job_id, "claimed", {"worker_id": worker_id}, now)
+        self._redis_pipeline([
+            ["SET", f"dp:jobs:lease:{job_id}", worker_id, "PX", str(self.lease_ttl_seconds * 1000)],
+        ])
         return {"job_id": job_id, "status": "running", "worker_id": worker_id, "updated_at": now}
+
+    def _dequeue_next(self, payload: dict[str, Any]) -> dict[str, Any]:
+        worker_id = self._text(payload.get("worker_id"), "worker_id", 100)
+        kind_filter = str(payload.get("kind") or "").strip()
+        if kind_filter and not re.fullmatch(r"[a-z][a-z0-9_-]{1,39}", kind_filter):
+            raise ValueError("kind must be a valid lowercase job type identifier.")
+        q_key = f"dp:jobs:queue:{kind_filter}" if kind_filter else "dp:jobs:queue:all"
+
+        candidate_ids: list[str] = []
+        for _ in range(5):
+            popped = self._redis_pipeline([["RPOP", q_key]])
+            if not popped or not isinstance(popped[0], str) or not re.fullmatch(r"[a-f0-9]{32}", popped[0]):
+                break
+            candidate_ids.append(popped[0])
+            break
+
+        claimed_row: dict[str, Any] | None = None
+        broker_source = "sqlite_fallback"
+        with self._connection(write=True) as connection:
+            now = self._now()
+            row: sqlite3.Row | None = None
+            for cid in candidate_ids:
+                sql = "SELECT * FROM jobs WHERE job_id=? AND status='queued'"
+                params: list[Any] = [cid]
+                if kind_filter:
+                    sql += " AND kind=?"
+                    params.append(kind_filter)
+                row = connection.execute(sql, params).fetchone()
+                if row is not None:
+                    broker_source = "redis_queue"
+                    break
+            if row is None:
+                sql = "SELECT * FROM jobs WHERE status='queued'"
+                params = []
+                if kind_filter:
+                    sql += " AND kind=?"
+                    params.append(kind_filter)
+                sql += " ORDER BY created_at ASC, rowid ASC LIMIT 1"
+                row = connection.execute(sql, params).fetchone()
+            if row is not None:
+                jid = row["job_id"]
+                connection.execute(
+                    "UPDATE jobs SET status='running',worker_id=?,updated_at=? WHERE job_id=?",
+                    (worker_id, now, jid),
+                )
+                self._event(connection, jid, "claimed", {"worker_id": worker_id, "source": broker_source}, now)
+                claimed_row = {
+                    "job_id": jid,
+                    "kind": row["kind"],
+                    "input": json.loads(row["input_json"]),
+                    "status": "running",
+                    "worker_id": worker_id,
+                    "broker_source": broker_source,
+                    "updated_at": now,
+                }
+        if claimed_row is None:
+            return {"claimed": False, "job": None}
+        self._redis_pipeline([
+            ["SET", f"dp:jobs:lease:{claimed_row['job_id']}", worker_id, "PX", str(self.lease_ttl_seconds * 1000)],
+        ])
+        return {"claimed": True, "job": claimed_row}
 
     def _heartbeat(self, payload: dict[str, Any]) -> dict[str, Any]:
         job_id = self._job_id(payload.get("job_id"))
@@ -243,7 +404,18 @@ class JobsPlugin:
                     (self._now(), job_id, worker_id),
                 )
             job = self._job(connection, job_id)
-        return {"job_id": job_id, "status": job["status"], "updated_at": job["updated_at"]}
+        lease_renewed = False
+        if job["status"] in {"running", "cancel_requested"}:
+            res = self._redis_pipeline([
+                ["SET", f"dp:jobs:lease:{job_id}", worker_id, "PX", str(self.lease_ttl_seconds * 1000)],
+            ])
+            lease_renewed = bool(res and res[0] == "OK")
+        return {
+            "job_id": job_id,
+            "status": job["status"],
+            "updated_at": job["updated_at"],
+            "redis_lease_renewed": lease_renewed,
+        }
 
     def _progress(self, payload: dict[str, Any]) -> dict[str, Any]:
         job_id = self._job_id(payload.get("job_id"))
@@ -263,11 +435,15 @@ class JobsPlugin:
                     (now, job_id),
                 )
                 self._event(connection, job_id, "cancelled", {"worker_id": worker_id, "observed_by_worker": True}, now)
+                self._redis_pipeline([["DEL", f"dp:jobs:lease:{job_id}"]])
                 return {"job_id": job_id, "status": "cancelled", "progress": job["progress"], "updated_at": now}
             if progress < job["progress"]:
                 raise ValueError("progress cannot move backwards.")
             connection.execute("UPDATE jobs SET progress=?,updated_at=? WHERE job_id=?", (progress, now, job_id))
             self._event(connection, job_id, "progress", {"progress": progress, "message": message}, now)
+        self._redis_pipeline([
+            ["SET", f"dp:jobs:lease:{job_id}", worker_id, "PX", str(self.lease_ttl_seconds * 1000)],
+        ])
         return {"job_id": job_id, "status": "running", "progress": progress, "updated_at": now}
 
     def _complete(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -281,12 +457,14 @@ class JobsPlugin:
             if job["status"] == "cancel_requested":
                 connection.execute("UPDATE jobs SET status='cancelled',updated_at=? WHERE job_id=?", (now, job_id))
                 self._event(connection, job_id, "cancelled", {"worker_id": worker_id, "observed_by_worker": True}, now)
+                self._redis_pipeline([["DEL", f"dp:jobs:lease:{job_id}"]])
                 return {"job_id": job_id, "status": "cancelled", "updated_at": now}
             connection.execute(
                 "UPDATE jobs SET status='succeeded',progress=100,result_json=?,updated_at=? WHERE job_id=?",
                 (result_json, now, job_id),
             )
             self._event(connection, job_id, "completed", {"result": json.loads(result_json)}, now)
+        self._redis_pipeline([["DEL", f"dp:jobs:lease:{job_id}"]])
         return {"job_id": job_id, "status": "succeeded", "progress": 100, "updated_at": now}
 
     def _fail(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -301,9 +479,11 @@ class JobsPlugin:
             if job["status"] == "cancel_requested":
                 connection.execute("UPDATE jobs SET status='cancelled',updated_at=? WHERE job_id=?", (now, job_id))
                 self._event(connection, job_id, "cancelled", {"worker_id": worker_id, "observed_by_worker": True}, now)
+                self._redis_pipeline([["DEL", f"dp:jobs:lease:{job_id}"]])
                 return {"job_id": job_id, "status": "cancelled", "updated_at": now}
             connection.execute("UPDATE jobs SET status='failed',error=?,updated_at=? WHERE job_id=?", (error, now, job_id))
             self._event(connection, job_id, "failed", {"error": error}, now)
+        self._redis_pipeline([["DEL", f"dp:jobs:lease:{job_id}"]])
         return {"job_id": job_id, "status": "failed", "error": error, "updated_at": now}
 
     def _cancel(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -324,6 +504,8 @@ class JobsPlugin:
                 raise ValueError("Terminal jobs cannot be cancelled.")
             connection.execute("UPDATE jobs SET status=?,updated_at=? WHERE job_id=?", (status, now, job_id))
             self._event(connection, job_id, status, {"approved": True}, now)
+        if status == "cancelled":
+            self._redis_pipeline([["DEL", f"dp:jobs:lease:{job_id}"]])
         return {"job_id": job_id, "status": status, "updated_at": now}
 
     def _retry(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -344,7 +526,111 @@ class JobsPlugin:
             )
             self._event(connection, job_id, "retry_created", {"parent_job_id": parent_id}, now)
             self._event(connection, parent_id, "retried_as", {"job_id": job_id}, now)
+        self._redis_pipeline([
+            ["LPUSH", f"dp:jobs:queue:{parent['kind']}", job_id],
+            ["LPUSH", "dp:jobs:queue:all", job_id],
+        ])
         return {"job_id": job_id, "parent_job_id": parent_id, "kind": parent["kind"], "status": "queued", "progress": 0, "created_at": now}
+
+    def _queue_status(self, _payload: dict[str, Any]) -> dict[str, Any]:
+        with self._connection() as connection:
+            counts = {
+                row["status"]: int(row["c"])
+                for row in connection.execute("SELECT status, COUNT(*) AS c FROM jobs GROUP BY status").fetchall()
+            }
+            running_rows = connection.execute(
+                "SELECT job_id, kind, worker_id, progress, updated_at FROM jobs "
+                "WHERE status IN ('running','cancel_requested') ORDER BY updated_at DESC LIMIT 30"
+            ).fetchall()
+
+        ping = self._redis_pipeline([["PING"], ["LLEN", "dp:jobs:queue:all"]], ignore_backoff=True)
+        redis_online = bool(ping and ping[0] == "PONG")
+        redis_queue_depth = int(ping[1]) if redis_online and isinstance(ping[1], int) else 0
+
+        active_leases: list[dict[str, Any]] = []
+        if running_rows:
+            pttl_cmds = [["PTTL", f"dp:jobs:lease:{r['job_id']}"] for r in running_rows]
+            pttl_res = self._redis_pipeline(pttl_cmds) if redis_online else None
+            for idx, r in enumerate(running_rows):
+                ttl_ms = int(pttl_res[idx]) if (pttl_res and isinstance(pttl_res[idx], int)) else None
+                active_leases.append({
+                    "job_id": r["job_id"],
+                    "kind": r["kind"],
+                    "worker_id": r["worker_id"],
+                    "progress": r["progress"],
+                    "updated_at": r["updated_at"],
+                    "redis_lease_pttl_ms": ttl_ms,
+                    "lease_alive": None if ttl_ms is None else ttl_ms > 0,
+                })
+
+        return {
+            "durable_store": "sqlite",
+            "database_path": str(self.database_path),
+            "redis_configured": bool(self._parsed_redis()),
+            "redis_online": redis_online,
+            "redis_queue_depth": redis_queue_depth,
+            "lease_ttl_seconds": self.lease_ttl_seconds,
+            "sqlite_counts": counts,
+            "active_workers": active_leases,
+        }
+
+    def _auto_recover_expired_leases(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise JobApprovalRequired("Auto-recovering expired worker leases requires approved=true.")
+        stale_seconds = max(5, min(int(payload.get("stale_after_seconds", self.lease_ttl_seconds)), 604_800))
+        now = datetime.now(UTC)
+        cutoff = (now - timedelta(seconds=stale_seconds)).isoformat(timespec="seconds")
+        now_text = now.isoformat(timespec="seconds")
+
+        with self._connection() as connection:
+            running = connection.execute(
+                "SELECT job_id, kind, status, worker_id, updated_at FROM jobs WHERE status IN ('running','cancel_requested')"
+            ).fetchall()
+
+        ping = self._redis_pipeline([["PING"]], ignore_backoff=True)
+        redis_online = bool(ping and ping[0] == "PONG")
+        expired_ids: set[str] = set()
+        if running and redis_online:
+            pttls = self._redis_pipeline([["PTTL", f"dp:jobs:lease:{r['job_id']}"] for r in running])
+            if pttls:
+                for idx, r in enumerate(running):
+                    if pttls[idx] == -2:
+                        expired_ids.add(r["job_id"])
+
+        for r in running:
+            if r["updated_at"] < cutoff:
+                expired_ids.add(r["job_id"])
+
+        recovered: list[dict[str, str]] = []
+        if expired_ids:
+            with self._connection(write=True) as connection:
+                for jid in sorted(expired_ids):
+                    row = connection.execute(
+                        "SELECT * FROM jobs WHERE job_id=? AND status IN ('running','cancel_requested')",
+                        (jid,),
+                    ).fetchone()
+                    if row is None:
+                        continue
+                    if row["status"] == "cancel_requested":
+                        connection.execute("UPDATE jobs SET status='cancelled',updated_at=? WHERE job_id=?", (now_text, jid))
+                        self._event(connection, jid, "cancelled", {"reason": "Lease expired during cancel."}, now_text)
+                        recovered.append({"job_id": jid, "status": "cancelled"})
+                    else:
+                        reason = "Worker heartbeat lease expired in Redis/SQLite monitor."
+                        connection.execute(
+                            "UPDATE jobs SET status='failed',error=?,updated_at=? WHERE job_id=?",
+                            (reason, now_text, jid),
+                        )
+                        self._event(connection, jid, "lease_expired", {"reason": reason, "worker_id": row["worker_id"]}, now_text)
+                        recovered.append({"job_id": jid, "status": "failed"})
+            self._redis_pipeline([["DEL", f"dp:jobs:lease:{item['job_id']}"] for item in recovered])
+
+        return {
+            "recovered_count": len(recovered),
+            "redis_lease_checked": redis_online,
+            "stale_after_seconds": stale_seconds,
+            "jobs": recovered,
+        }
 
     @staticmethod
     def _stale_window(payload: dict[str, Any]) -> tuple[int, str, str]:

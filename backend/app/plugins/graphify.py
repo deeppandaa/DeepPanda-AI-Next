@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import os
-from collections import Counter, deque
+import tempfile
+from collections import Counter, defaultdict, deque
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import (
+    IntegrationApprovalRequired,
     IntegrationNotFoundError,
     IntegrationUnavailableError,
 )
@@ -133,24 +136,36 @@ class KnowledgeGraph:
 
 
 class GraphifyPlugin:
-    """Queries a graphify knowledge graph (graphify-out/graph.json) without needing networkx."""
+    """Queries and builds a local AST knowledge graph (graphify-out/graph.json) without needing networkx."""
 
     manifest = PluginManifest(
         plugin_id="graphify",
         display_name="graphify bilgi grafiği",
-        description="graphify-out/graph.json bilgi grafiğinde özet, arama, komşular, en kısa yol ve GRAPH_REPORT.md okuma.",
-        actions=("status", "summary", "query", "neighbors", "path", "report"),
+        description="Yerel AST'den graphify-out/graph.json üretme, özet, arama, komşular, en kısa yol ve GRAPH_REPORT.md okuma.",
+        actions=("status", "build", "summary", "query", "neighbors", "path", "report"),
     )
 
-    def __init__(self, graph_path: str | Path | None = None) -> None:
+    excluded_dirs: ClassVar[frozenset[str]] = frozenset({
+        ".git", ".tools", ".venv", "__pycache__", "_tmp", "build", "data",
+        "dist", "graphify-out", "models", "node_modules", "runtimes", ".pytest_cache", ".ruff_cache",
+    })
+
+    def __init__(self, graph_path: str | Path | None = None, workspace_root: str | Path | None = None) -> None:
         self.graph_path = Path(
             graph_path or os.getenv("GRAPHIFY_GRAPH", "/workspace/graphify-out/graph.json")
         ).expanduser()
+        default_ws = (
+            self.graph_path.parent.parent
+            if self.graph_path.parent.name == "graphify-out"
+            else Path(os.getenv("WORKSPACE_ROOT", "/workspace"))
+        )
+        self.workspace_root = Path(workspace_root or default_ws).expanduser().resolve()
         self._cache: tuple[float, KnowledgeGraph] | None = None
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         handlers = {
             "status": self.status,
+            "build": self.build,
             "summary": self.summary,
             "query": self.query,
             "neighbors": self.neighbors,
@@ -255,6 +270,171 @@ class GraphifyPlugin:
         except OSError as exc:
             raise IntegrationUnavailableError(f"GRAPH_REPORT.md bulunamadı: {report}") from exc
         return {"path": str(report), "markdown": text[:60_000], "truncated": len(text) > 60_000}
+
+    def build(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise IntegrationApprovalRequired("Yerel AST grafiği üretmek için approved=true gereklidir.")
+        root = self.workspace_root.resolve()
+        if not root.is_dir():
+            raise IntegrationUnavailableError(f"Çalışma alanı kökü bulunamadı: {root}")
+
+        py_files: list[Path] = []
+        for cur, dirs, files in os.walk(root):
+            dirs[:] = sorted(d for d in dirs if d not in self.excluded_dirs and not d.startswith("."))
+            cur_p = Path(cur)
+            for fname in sorted(files):
+                if fname.endswith(".py"):
+                    fp = cur_p / fname
+                    if not fp.is_symlink():
+                        py_files.append(fp)
+                        if len(py_files) >= 5_000:
+                            break
+            if len(py_files) >= 5_000:
+                break
+
+        module_paths: dict[str, list[Path]] = defaultdict(list)
+        parsed: list[tuple[Path, ast.Module]] = []
+        skipped: list[dict[str, str]] = []
+
+        def _mod_names(rel: Path) -> set[str]:
+            parts = list(rel.with_suffix("").parts)
+            if parts and parts[-1] == "__init__":
+                parts.pop()
+            if not parts:
+                return set()
+            out = {".".join(parts)}
+            if parts[:2] == ["backend", "app"]:
+                out.add(".".join(parts[1:]))
+            return out
+
+        for fp in py_files:
+            rel = fp.relative_to(root)
+            try:
+                tree = ast.parse(fp.read_text(encoding="utf-8-sig"), filename=rel.as_posix())
+            except (OSError, UnicodeError, SyntaxError) as exc:
+                skipped.append({"path": rel.as_posix(), "reason": type(exc).__name__})
+                continue
+            parsed.append((fp, tree))
+            for m in _mod_names(rel):
+                module_paths[m].append(fp)
+
+        nodes: list[dict[str, Any]] = []
+        links: dict[tuple[str, str, str], dict[str, Any]] = {}
+        source_ids: dict[Path, str] = {}
+        symbol_count = 0
+
+        for fp, tree in parsed:
+            rel = fp.relative_to(root)
+            rel_posix = rel.as_posix()
+            community = "/".join(rel.parts[:2]) if len(rel.parts) >= 2 else rel.parts[0]
+            fid = f"file:{rel_posix}"
+            source_ids[fp] = fid
+            nodes.append({
+                "id": fid,
+                "label": rel_posix,
+                "source_file": rel_posix,
+                "source_location": "",
+                "community": community,
+                "kind": "file",
+            })
+            for item in ast.walk(tree):
+                if isinstance(item, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    kind = "class" if isinstance(item, ast.ClassDef) else "function"
+                    sid = f"symbol:{rel_posix}:{item.lineno}:{kind}:{item.name}"
+                    symbol_count += 1
+                    nodes.append({
+                        "id": sid,
+                        "label": item.name,
+                        "source_file": rel_posix,
+                        "source_location": f"line {item.lineno}",
+                        "community": community,
+                        "kind": kind,
+                    })
+                    links[(fid, sid, "defines")] = {
+                        "source": fid,
+                        "target": sid,
+                        "relation": "defines",
+                        "confidence": "exact",
+                    }
+
+        for fp, tree in parsed:
+            sid = source_ids[fp]
+            rel = fp.relative_to(root)
+            mod_names = sorted(_mod_names(rel))
+            src_mod = mod_names[0] if mod_names else ""
+            pkg = src_mod.split(".")
+            if rel.name != "__init__.py":
+                pkg = pkg[:-1]
+            for item in ast.walk(tree):
+                imp_pairs: list[tuple[str, str]] = []
+                if isinstance(item, ast.Import):
+                    imp_pairs.extend((al.name, "") for al in item.names)
+                elif isinstance(item, ast.ImportFrom):
+                    base_parts = pkg[: max(0, len(pkg) - item.level + 1)] if item.level else []
+                    if item.module:
+                        base_parts.extend(item.module.split("."))
+                    base = ".".join(base_parts) if item.level else (item.module or "")
+                    imp_pairs.extend((base, al.name) for al in item.names if al.name != "*")
+                for mod, alias in imp_pairs:
+                    cand = f"{mod}.{alias}" if alias else mod
+                    matches = module_paths.get(cand) or (module_paths.get(mod) if alias else None)
+                    if matches and len(matches) == 1 and matches[0] in source_ids and matches[0] != fp:
+                        tid = source_ids[matches[0]]
+                        links[(sid, tid, "imports")] = {
+                            "source": sid,
+                            "target": tid,
+                            "relation": "imports",
+                            "confidence": "exact",
+                        }
+
+        nodes.sort(key=lambda n: n["id"])
+        ordered_links = [links[k] for k in sorted(links)]
+        graph_payload = {
+            "metadata": {
+                "generator": "DeepPanda local AST graph",
+                "source_files": len(parsed),
+                "skipped_files": skipped,
+                "symbols": symbol_count,
+            },
+            "nodes": nodes,
+            "links": ordered_links,
+        }
+        report_md = (
+            "# DeepPanda Yerel Mimari Kaynak Grafiği\n\n"
+            "Hiçbir kaynak kodu buluta gönderilmeden yerel Python AST ağacından üretilmiştir.\n\n"
+            f"- İncelenen Python dosyası: **{len(parsed)}**\n"
+            f"- Atlanan dosya: **{len(skipped)}**\n"
+            f"- Sınıf / fonksiyon sembolü: **{symbol_count}**\n"
+            f"- Toplam düğüm (node): **{len(nodes)}**\n"
+            f"- Toplam bağıntı (edge): **{len(ordered_links)}**\n"
+        )
+
+        out_dir = self.graph_path.parent.resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        rep_path = self.graph_path.with_name("GRAPH_REPORT.md")
+        for dest, body in (
+            (self.graph_path.resolve(), json.dumps(graph_payload, ensure_ascii=False, indent=2) + "\n"),
+            (rep_path.resolve(), report_md),
+        ):
+            fd, tmp = tempfile.mkstemp(dir=str(out_dir), prefix=".graphify-")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(body)
+                os.replace(tmp, dest)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+
+        self._cache = None
+        return {
+            "status": "built",
+            "graph_path": str(self.graph_path),
+            "report_path": str(rep_path),
+            "source_files": len(parsed),
+            "symbols": symbol_count,
+            "nodes": len(nodes),
+            "edges": len(ordered_links),
+        }
 
 
 def _limit(value: Any, low: int, high: int) -> int:

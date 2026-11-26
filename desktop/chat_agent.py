@@ -100,6 +100,10 @@ READ_ONLY_ACTIONS = {
     ("arc_lan", "arc_primitives"), ("arc_lan", "arc_analyze_grid"),
     ("memory", "list_decision_cards"),
     ("ktransformers", "status"), ("ktransformers", "hardware_plan"),
+    ("system", "runtime_profiles"),
+    ("jobs", "queue_status"),
+    ("documents", "rich_preview"),
+    ("assets", "rich_preview"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8

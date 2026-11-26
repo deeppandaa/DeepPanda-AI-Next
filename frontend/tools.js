@@ -27,8 +27,13 @@
       ],
     },
     {
-      id: 'system', label: 'Sistem', forms: [
+      id: 'system', label: 'Sistem & Profiller', forms: [
         { title: 'Donanım', plugin: 'system', action: 'hardware', fields: [] },
+        { title: 'Donanım duyarlı çalışma zamanı profilleri (Eko / Hibrit / MoE / Bulut)', plugin: 'system', action: 'runtime_profiles', fields: [] },
+        { title: 'Çalışma zamanı profilini seç veya otomatiğe döndür', plugin: 'system', action: 'select_runtime_profile',
+          approval: 'Etkin çalışma zamanı profili güncellensin mi?', fields: [
+            { name: 'profile_id', label: 'Profil', type: 'select', options: ['auto', 'eco_8gb', 'balanced_hybrid', 'turbo_moe', 'cloud_burst'] },
+          ] },
         { title: 'Hazırlık durumu', plugin: 'system', action: 'readiness', fields: [] },
         { title: 'Model dosyaları', plugin: 'system', action: 'model_assets', fields: [] },
         { title: 'Ollama modeli indir', plugin: 'ollama', action: 'pull', approval: 'Model indirilsin mi? Bu işlem uzun sürebilir.', fields: [
@@ -50,10 +55,13 @@
       ],
     },
     {
-      id: 'assets', label: 'Dosyalar', forms: [
+      id: 'assets', label: 'Dosyalar & Önizleme', forms: [
         { title: 'Üretilen dosyalar', plugin: 'assets', action: 'list', fields: [
           { name: 'kind', label: 'Tür', type: 'select', options: ['', 'image', 'audio', 'video', 'report', 'document', 'other'] },
           { name: 'limit', label: 'Sınır', type: 'number', value: '50', min: 1, max: 200, step: 1 },
+        ] },
+        { title: 'Görsel küçük resim / ses-video süre & PDF zengin önizle', plugin: 'assets', action: 'rich_preview', fields: [
+          { name: 'asset_id', label: 'Dosya ID (32 hex)', required: true, maxLength: 32, pattern: '[a-f0-9]{32}' },
         ] },
         { title: 'Dosya sil', plugin: 'assets', action: 'delete', approval: 'Dosya kalıcı olarak silinsin mi?', fields: [
           { name: 'asset_id', label: 'Dosya ID', required: true, maxLength: 32, pattern: '[a-f0-9]{32}' },
@@ -736,6 +744,50 @@
           ] },
       ],
     },
+    {
+      id: 'documents', label: 'Belge Zengin Önizleme', forms: [
+        { title: 'Sayfa / slayt / tablo bazlı zengin belge önizle', plugin: 'documents', action: 'rich_preview', fields: [
+          { name: 'document_id', label: 'Belge ID (32 hex)', required: true, maxLength: 32, pattern: '[a-f0-9]{32}' },
+          { name: 'start_page', label: 'Başlangıç sayfası', type: 'number', value: '1', min: 1, max: 500, step: 1 },
+          { name: 'max_pages', label: 'Sayfa / slayt sınırı', type: 'number', value: '5', min: 1, max: 25, step: 1 },
+        ] },
+      ],
+    },
+    {
+      id: 'research', label: 'GitHub Kod & AST Analizi', forms: [
+        { title: 'GitHub deposu kaynak ağacı, AST, bağımlılık ve güvenlik analizi', plugin: 'research', action: 'analyze_github_code',
+          approval: 'Seçilen genel GitHub deposunun dosya ağacı ve kaynak kodları statik incelensin mi? (klonlanmaz)', fields: [
+            { name: 'repository', label: 'Depo (owner/repo veya https://github.com/owner/repo)', required: true, maxLength: 200, placeholder: 'deeppandaa/DeepPanda-AI-Next' },
+            { name: 'ref', label: 'Dal / etiket (boş = varsayılan dal)', maxLength: 120 },
+            { name: 'max_files', label: 'İncelenecek maksimum dosya', type: 'number', value: '6', min: 1, max: 10, step: 1 },
+            { name: 'focus_paths', label: 'Öncelikli dosya yolları (satır başına)', type: 'lines', maxLines: 10 },
+            { name: 'summarize_with_model', label: 'Yerel Qwen ile kaynaklı mimari özet de üret', type: 'checkbox' },
+          ] },
+      ],
+    },
+    {
+      id: 'graphify', label: 'Graphify Mimari Graf', forms: [
+        { title: 'Graphify durumu', plugin: 'graphify', action: 'status', fields: [] },
+        { title: 'Yerel Python AST ağacından graph.json üret / yenile', plugin: 'graphify', action: 'build',
+          approval: 'Çalışma alanı Python AST ağacı taranıp graphify-out/graph.json güncellensin mi?', fields: [] },
+        { title: 'Grafik özeti', plugin: 'graphify', action: 'summary', fields: [
+          { name: 'top', label: 'En bağlantılı düğüm sayısı', type: 'number', value: '15', min: 1, max: 100, step: 1 },
+        ] },
+        { title: 'Düğüm ara', plugin: 'graphify', action: 'query', fields: [
+          { name: 'query', label: 'Arama', required: true, maxLength: 500 },
+          { name: 'limit', label: 'Sınır', type: 'number', value: '20', min: 1, max: 100, step: 1 },
+        ] },
+      ],
+    },
+    {
+      id: 'jobs_queue', label: 'Redis + SQLite İş Kuyruğu', forms: [
+        { title: 'Redis + SQLite çift katmanlı iş kuyruğu ve kalp atışı durumu', plugin: 'jobs', action: 'queue_status', fields: [] },
+        { title: 'Süresi dolan işçi kiralarını (Redis/SQLite Lease) otomatik kurtar', plugin: 'jobs', action: 'auto_recover_expired_leases',
+          approval: 'Kalp atışı süresi dolan sahipsiz çalışan işler güvenli şekilde kapatılsın mı?', fields: [
+            { name: 'stale_after_seconds', label: 'Zaman aşımı eşiği (sn)', type: 'number', value: '300', min: 5, max: 604800, step: 1 },
+          ] },
+      ],
+    },
   ];
 
   const panel = document.querySelector('#tools-panel');
@@ -852,6 +904,13 @@
       }
       for (const prompt of entries) container.append(renderPrompt(prompt, spec.action === 'online_search'));
       return;
+    }
+    if (typeof result?.preview?.thumbnail_data_url === 'string' && result.preview.thumbnail_data_url.startsWith('data:image/png;base64,')) {
+      const thumb = document.createElement('img');
+      thumb.src = result.preview.thumbnail_data_url;
+      thumb.alt = result.asset?.filename || 'Önizleme';
+      thumb.style.cssText = 'max-width:240px;max-height:240px;border-radius:8px;border:1px solid #cbd5e1;display:block;margin-bottom:8px;';
+      container.append(thumb);
     }
     const { downloads, jobs } = collectLinks(result);
     for (const item of downloads) {

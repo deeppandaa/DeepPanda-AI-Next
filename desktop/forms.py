@@ -118,6 +118,10 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "limit", "label": "Sınır", "type": "number", "value": "10", "min": 1, "max": 10}]},
         {"title": "Belge önizle", "plugin": "documents", "action": "preview", "fields": [
             {"name": "document_id", "label": "Belge ID", "required": True}]},
+        {"title": "Sayfa / slayt / tablo bazlı zengin belge önizle", "plugin": "documents", "action": "rich_preview", "fields": [
+            {"name": "document_id", "label": "Belge ID (32 hex)", "required": True, "maxLength": 32, "pattern": "[a-f0-9]{32}"},
+            {"name": "start_page", "label": "Başlangıç sayfası", "type": "number", "value": "1", "min": 1, "max": 500},
+            {"name": "max_pages", "label": "Sayfa / slayt sınırı", "type": "number", "value": "5", "min": 1, "max": 25}]},
         {"title": "Belge sil", "plugin": "documents", "action": "delete", "approval": "Belge kalıcı olarak silinsin mi?",
          "fields": [{"name": "document_id", "label": "Belge ID", "required": True}]},
         {"title": "Belgeyi bilgi tabanına dizinle", "plugin": "knowledge", "action": "index",
@@ -221,6 +225,13 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "question", "label": "Soru", "type": "textarea", "required": True},
             {"name": "repositories", "label": "Depolar (owner/name)", "type": "lines", "required": True, "maxLines": 10},
             {"name": "model", "label": "Model (boş = otomatik)"}]},
+        {"title": "GitHub deposu kaynak ağacı, AST, bağımlılık ve güvenlik analizi", "plugin": "research", "action": "analyze_github_code",
+         "approval": "Seçilen genel GitHub deposunun dosya ağacı ve kaynak kodları statik incelensin mi? (klonlanmaz)", "fields": [
+            {"name": "repository", "label": "Depo (owner/repo veya https://github.com/owner/repo)", "required": True, "maxLength": 200},
+            {"name": "ref", "label": "Dal / etiket (boş = varsayılan dal)", "maxLength": 120},
+            {"name": "max_files", "label": "İncelenecek maksimum dosya", "type": "number", "value": "6", "min": 1, "max": 10},
+            {"name": "focus_paths", "label": "Öncelikli dosya yolları (satır başına)", "type": "lines", "maxLines": 10},
+            {"name": "summarize_with_model", "label": "Yerel Qwen ile kaynaklı mimari özet de üret", "type": "checkbox"}]},
         {"title": "Araştırmayı hafızaya kaydet", "plugin": "research", "action": "save_to_memory",
          "approval": "Araştırma sonucu hafızaya kaydedilsin mi?", "fields": [
             {"name": "job_id", "label": "İş ID", "required": True}]},
@@ -294,6 +305,8 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
     ]},
     {"id": "graphify", "label": "graphify", "forms": [
         {"title": "Durum", "plugin": "graphify", "action": "status", "fields": []},
+        {"title": "Yerel Python AST ağacından graph.json üret / yenile", "plugin": "graphify", "action": "build",
+         "approval": "Çalışma alanı Python AST ağacı taranıp graphify-out/graph.json güncellensin mi?", "fields": []},
         {"title": "Grafik özeti", "plugin": "graphify", "action": "summary", "fields": [
             {"name": "top", "label": "En bağlantılı düğüm sayısı", "type": "number", "value": "15", "min": 1, "max": 100}]},
         {"title": "Düğüm ara", "plugin": "graphify", "action": "query", "fields": [

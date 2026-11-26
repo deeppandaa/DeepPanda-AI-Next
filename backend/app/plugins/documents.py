@@ -33,8 +33,8 @@ class DocumentsPlugin:
     manifest = PluginManifest(
         plugin_id="documents",
         display_name="Local Documents",
-        description="Onaylı belge yükleme, yerel metin çıkarma ve kaynaklı chunk araması.",
-        actions=("ingest", "search", "list", "asset", "preview", "delete"),
+        description="Onaylı belge yükleme, sayfa/tablo/slayt zengin önizleme ve kaynaklı chunk araması.",
+        actions=("ingest", "search", "list", "asset", "preview", "rich_preview", "delete"),
     )
 
     supported_extensions: ClassVar[frozenset[str]] = frozenset(
@@ -69,6 +69,8 @@ class DocumentsPlugin:
             return self._asset(payload)
         if action == "preview":
             return self._preview(payload)
+        if action == "rich_preview":
+            return self._rich_preview(payload)
         if action == "delete":
             return self._delete(payload)
         raise ValueError(f"Unsupported documents action: {action}")
@@ -341,6 +343,131 @@ class DocumentsPlugin:
             "content": content,
             "indexed_characters": document["indexed_characters"],
             "truncated": document["indexed_characters"] > len(content),
+        }
+
+    def _rich_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
+        document_id = payload.get("document_id")
+        if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
+            raise DocumentNotFoundError("Document was not found.")
+        start_page = self._limit(payload.get("start_page"), default=1, maximum=500)
+        max_pages = self._limit(payload.get("max_pages"), default=5, maximum=25)
+
+        with self._connection() as connection:
+            doc = connection.execute(
+                "SELECT filename,relative_path,extension,sha256,extracted_characters,created_at FROM documents WHERE document_id=?",
+                (document_id,),
+            ).fetchone()
+        if doc is None:
+            raise DocumentNotFoundError("Document was not found.")
+        source = self._stored_path(doc["relative_path"])
+        if not source.is_file():
+            raise DocumentNotFoundError("Document was not found.")
+
+        ext = doc["extension"]
+        raw = source.read_bytes()
+        base_info: dict[str, Any] = {
+            "document_id": document_id,
+            "filename": doc["filename"],
+            "extension": ext,
+            "size_bytes": len(raw),
+            "sha256": doc["sha256"],
+            "download_url": f"/api/plugins/documents/assets/{document_id}",
+        }
+
+        if ext == ".pdf":
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(raw))
+            total_pages = len(reader.pages)
+            meta = reader.metadata or {}
+            pages_out: list[dict[str, Any]] = []
+            start_idx = min(max(0, start_page - 1), max(0, total_pages - 1))
+            for p_idx in range(start_idx, min(total_pages, start_idx + max_pages)):
+                pg = reader.pages[p_idx]
+                box = pg.mediabox
+                txt = (pg.extract_text() or "").strip()
+                pages_out.append({
+                    "page_number": p_idx + 1,
+                    "width_pt": round(float(box.width), 1),
+                    "height_pt": round(float(box.height), 1),
+                    "char_count": len(txt),
+                    "text": txt[:4_000],
+                })
+            return {
+                **base_info,
+                "kind": "pdf",
+                "total_pages": total_pages,
+                "start_page": start_idx + 1 if total_pages else 0,
+                "pdf_metadata": {
+                    "title": str(getattr(meta, "title", "") or "")[:200],
+                    "author": str(getattr(meta, "author", "") or "")[:200],
+                    "creator": str(getattr(meta, "creator", "") or "")[:200],
+                },
+                "pages": pages_out,
+            }
+
+        if ext == ".docx":
+            from docx import Document
+
+            d = Document(io.BytesIO(raw))
+            headings = [
+                p.text.strip()[:160]
+                for p in d.paragraphs
+                if p.text.strip() and getattr(p.style, "name", "").lower().startswith("heading")
+            ][:40]
+            paragraphs = [p.text.strip()[:600] for p in d.paragraphs if p.text.strip()][:30]
+            return {
+                **base_info,
+                "kind": "docx",
+                "paragraph_count": len(d.paragraphs),
+                "table_count": len(d.tables),
+                "headings": headings,
+                "sample_paragraphs": paragraphs,
+            }
+
+        if ext == ".pptx":
+            from pptx import Presentation
+
+            pres = Presentation(io.BytesIO(raw))
+            slides_out: list[dict[str, Any]] = []
+            for idx, slide in enumerate(pres.slides[:max_pages], start=1):
+                texts = [sh.text.strip() for sh in slide.shapes if hasattr(sh, "text") and sh.text.strip()]
+                slides_out.append({
+                    "slide_number": idx,
+                    "title": texts[0][:160] if texts else "",
+                    "text": "\n".join(texts)[:2_500],
+                })
+            return {
+                **base_info,
+                "kind": "pptx",
+                "total_slides": len(pres.slides),
+                "slides": slides_out,
+            }
+
+        if ext in {".xlsx", ".xlsm"}:
+            from openpyxl import load_workbook
+
+            wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+            try:
+                sheets: list[dict[str, Any]] = []
+                for ws in wb.worksheets[:10]:
+                    sample_rows = []
+                    for r_idx, row in enumerate(ws.iter_rows(values_only=True)):
+                        if r_idx >= 15:
+                            break
+                        sample_rows.append([str(c)[:80] if c is not None else "" for c in row[:12]])
+                    sheets.append({"sheet": ws.title, "sample_rows": sample_rows})
+                return {**base_info, "kind": "spreadsheet", "sheet_count": len(wb.worksheets), "sheets": sheets}
+            finally:
+                wb.close()
+
+        decoded = raw.decode("utf-8-sig", errors="replace")
+        lines = decoded.splitlines()
+        return {
+            **base_info,
+            "kind": "text",
+            "line_count": len(lines),
+            "preview_text": "\n".join(lines[:200])[:16_000],
         }
 
     def _delete(self, payload: dict[str, Any]) -> dict[str, Any]:

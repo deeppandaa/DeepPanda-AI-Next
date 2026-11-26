@@ -50,6 +50,7 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "list_yara_rules", "list_capsules", "verify_capsule",
     "list_eval_artifacts", "verify_artifact_provenance",
     "list_decision_cards", "arc_primitives", "arc_analyze_grid",
+    "runtime_profiles", "queue_status", "rich_preview",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({

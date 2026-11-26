@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import asyncio
 import base64
 import ipaddress
@@ -8,6 +9,7 @@ import logging
 import os
 import re
 import socket
+import tomllib
 import uuid
 from asyncio import Lock
 from collections.abc import Callable
@@ -113,8 +115,8 @@ class ResearchPlugin:
     manifest = PluginManifest(
         plugin_id="research",
         display_name="Public URL Research",
-        description="Onaylı public URL kaynaklarını shared jobs üzerinden alır ve kaynaklı özetler.",
-        actions=("search", "start", "start_github", "save_to_memory", "resume_job"),
+        description="Onaylı public URL kaynaklarını shared jobs üzerinden alır, GitHub depo kod/AST analizini yapar ve kaynaklı özetler.",
+        actions=("search", "start", "start_github", "analyze_github_code", "save_to_memory", "resume_job"),
     )
 
     max_urls = 5
@@ -124,6 +126,8 @@ class ResearchPlugin:
     max_source_chars = 4_000
     max_total_source_chars = 20_000
     max_redirects = 3
+    max_code_files = 10
+    max_code_file_bytes = 64_000
 
     def __init__(
         self,
@@ -154,6 +158,8 @@ class ResearchPlugin:
             return await self._search(payload)
         if action == "start_github":
             return await self._start_github(payload)
+        if action == "analyze_github_code":
+            return await self._analyze_github_code(payload)
         if action == "save_to_memory":
             return await self._save_to_memory(payload)
         if action == "resume_job":
@@ -789,3 +795,316 @@ class ResearchPlugin:
             parts.append(part)
             remaining -= len(part)
         return "\n\n".join(parts)
+
+    async def _github_get_json(self, client: Any, api_url: str) -> Any:
+        await self._validate_public_url(api_url)
+        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+        gh_token = os.getenv("GITHUB_TOKEN", "").strip()
+        if gh_token:
+            headers["Authorization"] = f"Bearer {gh_token}"
+        try:
+            async with client.stream("GET", api_url, headers=headers) as response:
+                if response.status_code == 404:
+                    raise ResearchProviderError(
+                        "GitHub deposu veya dal bulunamadı (özel depolar için GITHUB_TOKEN gerekir).",
+                        404,
+                    )
+                if response.status_code in {401, 403, 429}:
+                    raise ResearchProviderError(
+                        f"GitHub API erişim veya hız sınırı hatası (HTTP {response.status_code}).",
+                        502,
+                    )
+                response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    remaining = self.max_response_bytes - len(body)
+                    if len(chunk) > remaining:
+                        body.extend(chunk[:remaining])
+                        break
+                    body.extend(chunk)
+        except ResearchProviderError:
+            raise
+        except httpx.HTTPError as exc:
+            raise ResearchProviderError(f"GitHub API bağlantısı başarısız: {type(exc).__name__}", 502) from exc
+        return json.loads(body.decode("utf-8", errors="replace"))
+
+    @staticmethod
+    def _parse_manifest_dependencies(path: str, text: str) -> list[str]:
+        base = path.rsplit("/", 1)[-1].lower()
+        deps: list[str] = []
+        if base.startswith("requirements") and base.endswith(".txt"):
+            for raw in text.splitlines():
+                line = raw.split("#", 1)[0].strip()
+                if line and not line.startswith("-"):
+                    pkg = re.split(r"[<>=!~;\[\s]", line, maxsplit=1)[0].strip()
+                    if pkg:
+                        deps.append(pkg)
+        elif base == "pyproject.toml":
+            try:
+                parsed = tomllib.loads(text)
+                proj = parsed.get("project") if isinstance(parsed, dict) else None
+                if isinstance(proj, dict) and isinstance(proj.get("dependencies"), list):
+                    for item in proj["dependencies"]:
+                        if isinstance(item, str):
+                            pkg = re.split(r"[<>=!~;\[\s]", item.strip(), maxsplit=1)[0].strip()
+                            if pkg:
+                                deps.append(pkg)
+            except ValueError:
+                pass
+        elif base == "package.json":
+            try:
+                pkg_json = json.loads(text)
+                if isinstance(pkg_json, dict):
+                    for section in ("dependencies", "devDependencies"):
+                        sec = pkg_json.get(section)
+                        if isinstance(sec, dict):
+                            deps.extend(str(k) for k in list(sec.keys())[:60])
+            except ValueError:
+                pass
+        return sorted(set(deps))[:80]
+
+    @staticmethod
+    def _inspect_source_code(path: str, text: str) -> dict[str, Any]:
+        ext = ("." + path.rsplit(".", 1)[-1].lower()) if "." in path.rsplit("/", 1)[-1] else ""
+        classes: list[str] = []
+        functions: list[str] = []
+        imports: list[str] = []
+        security_notes: list[str] = []
+
+        if ext == ".py":
+            try:
+                tree = ast.parse(text, filename=path)
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.ClassDef):
+                        classes.append(node.name)
+                    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        functions.append(node.name)
+                    elif isinstance(node, ast.Import):
+                        imports.extend(alias.name.split(".")[0] for alias in node.names)
+                    elif isinstance(node, ast.ImportFrom) and node.module:
+                        imports.append(node.module.split(".")[0])
+                    elif isinstance(node, ast.Call):
+                        fn_name = ""
+                        if isinstance(node.func, ast.Name):
+                            fn_name = node.func.id
+                        elif isinstance(node.func, ast.Attribute):
+                            fn_name = f"{getattr(node.func.value, 'id', '')}.{node.func.attr}".strip(".")
+                        if fn_name in {"eval", "exec", "pickle.loads", "marshal.loads"}:
+                            security_notes.append(f"line {node.lineno}: dynamic execution/deserialization ({fn_name})")
+                        elif fn_name.startswith("subprocess.") and any(
+                            kw.arg == "shell" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                            for kw in node.keywords
+                        ):
+                            security_notes.append(f"line {node.lineno}: subprocess call with shell=True")
+            except SyntaxError as exc:
+                security_notes.append(f"syntax_parse_error: line {exc.lineno}")
+        elif ext in {".js", ".jsx", ".ts", ".tsx", ".mjs"}:
+            classes.extend(re.findall(r"\bclass\s+([A-Za-z_]\w*)", text)[:40])
+            functions.extend(re.findall(r"\b(?:async\s+)?function\s+([A-Za-z_]\w*)", text)[:60])
+            imports.extend(re.findall(r"""from\s+['"]([^'"]+)['"]""", text)[:60])
+            for pat, label in (
+                (r"\beval\s*\(", "eval() call"),
+                (r"child_process\.exec\s*\(", "child_process.exec shell invocation"),
+                (r"dangerouslySetInnerHTML", "dangerouslySetInnerHTML sink"),
+            ):
+                if re.search(pat, text):
+                    security_notes.append(label)
+
+        return {
+            "path": path,
+            "lines": text.count("\n") + 1,
+            "classes": sorted(set(classes))[:40],
+            "functions": sorted(set(functions))[:60],
+            "imports": sorted(set(imports))[:50],
+            "security_notes": security_notes[:20],
+        }
+
+    async def _analyze_github_code(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise JobApprovalRequired("GitHub repository code analysis sends external requests and requires approved=true.")
+        raw_repo = str(payload.get("repository") or "").strip()
+        if re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", raw_repo):
+            raw_repo = f"https://github.com/{raw_repo}"
+        repo_url = self._validate_github_repository_url(raw_repo)
+        owner, repo = urlsplit(repo_url).path.strip("/").split("/")
+
+        max_files_raw = payload.get("max_files", 6)
+        if isinstance(max_files_raw, bool) or not isinstance(max_files_raw, int):
+            raise TypeError("max_files must be an integer.")
+        max_files = max(1, min(max_files_raw, self.max_code_files))
+
+        focus_raw = payload.get("focus_paths") or []
+        if not isinstance(focus_raw, list):
+            raise TypeError("focus_paths must be a list of relative file paths.")
+        focus_paths = [
+            str(p).strip().strip("/")
+            for p in focus_raw[: self.max_code_files]
+            if isinstance(p, str) and str(p).strip()
+        ]
+
+        allowed_exts = {
+            ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".json", ".toml", ".txt", ".yml", ".yaml", ".rs", ".go", ".md",
+        }
+        blocked_names = {".env", ".npmrc", "id_rsa", "id_ed25519"}
+        priority_names = {
+            "pyproject.toml": 0,
+            "requirements.txt": 1,
+            "package.json": 2,
+            "cargo.toml": 3,
+            "go.mod": 4,
+            "dockerfile": 5,
+            "main.py": 6,
+            "app.py": 7,
+            "index.ts": 8,
+            "index.js": 9,
+        }
+
+        async with self.client_factory(
+            timeout=httpx.Timeout(20.0, connect=5.0),
+            follow_redirects=False,
+            trust_env=False,
+            headers={"User-Agent": "DeepPandaAI-LocalResearch/1.0"},
+        ) as client:
+            meta = await self._github_get_json(client, f"https://api.github.com/repos/{owner}/{repo}")
+            if not isinstance(meta, dict):
+                raise TypeError("GitHub repository metadata is invalid.")
+            branch = str(payload.get("ref") or meta.get("default_branch") or "main").strip()
+            if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch):
+                raise ValueError("Invalid repository branch/ref.")
+
+            tree_resp = await self._github_get_json(
+                client, f"https://api.github.com/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
+            )
+            raw_tree = tree_resp.get("tree") if isinstance(tree_resp, dict) else []
+            if not isinstance(raw_tree, list):
+                raise TypeError("GitHub repository file tree could not be read.")
+
+            blobs: list[dict[str, Any]] = []
+            ext_counts: dict[str, int] = {}
+            layout_signals: set[str] = set()
+            for entry in raw_tree[:5_000]:
+                if not isinstance(entry, dict) or entry.get("type") != "blob":
+                    continue
+                p = str(entry.get("path") or "")
+                size = int(entry.get("size") or 0)
+                lower_p = p.lower()
+                fname = lower_p.rsplit("/", 1)[-1]
+                if fname in blocked_names or fname.startswith(".env.") or fname.endswith((".pem", ".key", ".pfx")):
+                    continue
+                if lower_p.startswith(".github/workflows/"):
+                    layout_signals.add("github_actions_ci")
+                elif lower_p.startswith(("tests/", "test/", "backend/tests/")) or "/test_" in lower_p or lower_p.endswith(".test.ts"):
+                    layout_signals.add("automated_tests")
+                elif fname in {"dockerfile", "docker-compose.yml", "compose.yml"}:
+                    layout_signals.add("containerized")
+                ext = ("." + fname.rsplit(".", 1)[-1]) if "." in fname else fname
+                ext_counts[ext] = ext_counts.get(ext, 0) + 1
+                blobs.append({"path": p, "size": size, "fname": fname, "ext": ext})
+
+            by_path = {b["path"]: b for b in blobs}
+            selected: list[str] = []
+            for fp in focus_paths:
+                b = by_path.get(fp)
+                if b and 0 < b["size"] <= self.max_code_file_bytes and fp not in selected:
+                    selected.append(fp)
+
+            def _rank(blob: dict[str, Any]) -> tuple[int, int, str]:
+                fn = blob["fname"]
+                depth = blob["path"].count("/")
+                if fn in priority_names:
+                    return (0, priority_names[fn] + depth * 2, blob["path"])
+                low_p = blob["path"].lower()
+                if (
+                    blob["ext"] in {".py", ".ts", ".tsx", ".js", ".rs", ".go"}
+                    and not low_p.startswith(("test/", "tests/"))
+                    and "/test" not in low_p
+                ):
+                    return (1, depth, blob["path"])
+                return (2, depth, blob["path"])
+
+            for b in sorted(blobs, key=_rank):
+                if len(selected) >= max_files:
+                    break
+                if (
+                    b["path"] not in selected
+                    and 0 < b["size"] <= self.max_code_file_bytes
+                    and (b["ext"] in allowed_exts or b["fname"] == "dockerfile")
+                ):
+                    selected.append(b["path"])
+
+            analyzed_files: list[dict[str, Any]] = []
+            dependencies: set[str] = set()
+            file_errors: list[str] = []
+            evidence_snippets: list[dict[str, str]] = []
+
+            for rel_path in selected:
+                try:
+                    c_json = await self._github_get_json(
+                        client,
+                        f"https://api.github.com/repos/{owner}/{repo}/contents/{rel_path}?ref={branch}",
+                    )
+                    if not isinstance(c_json, dict) or c_json.get("encoding") != "base64":
+                        continue
+                    decoded = base64.b64decode(str(c_json.get("content") or ""), validate=False).decode(
+                        "utf-8", errors="replace"
+                    )
+                    dependencies.update(self._parse_manifest_dependencies(rel_path, decoded))
+                    info = self._inspect_source_code(rel_path, decoded)
+                    analyzed_files.append(info)
+                    evidence_snippets.append({
+                        "url": f"{repo_url}/blob/{branch}/{rel_path}",
+                        "title": rel_path,
+                        "excerpt": decoded[:1_800],
+                    })
+                except (httpx.HTTPError, OSError, ValueError) as exc:
+                    file_errors.append(f"{rel_path}: {str(exc)[:200]}")
+
+        model_summary = ""
+        if bool(payload.get("summarize_with_model", False)) and evidence_snippets:
+            question = str(
+                payload.get("question")
+                or "Mimari giriş noktalarını, ana modülleri, bağımlılıkları ve güvenlik sınırlarını özetle."
+            )[: self.max_question_chars]
+            resolved_model = await self.model_routing.resolve(self.gateway, "source_grounded", payload.get("model"))
+            resp = await self.gateway.invoke(
+                "ollama",
+                "chat",
+                {
+                    "message": question,
+                    "model": resolved_model,
+                    "system_prompt": (
+                        "Yalnızca verilen kaynak dosya kesitlerine ve AST bulgularına dayanarak Türkçe mimari analiz üret. "
+                        "Dosyaları [1], [2] biçiminde kaynak göster; depoyu klonladığını veya çalıştırdığını asla iddia etme."
+                    ),
+                    "messages": [{"role": "user", "content": self._evidence_text(evidence_snippets)}],
+                },
+            )
+            msg = resp.get("message") if isinstance(resp, dict) else None
+            model_summary = str(msg.get("content") or "").strip()[:12_000] if isinstance(msg, dict) else ""
+
+        lic = meta.get("license")
+        license_id = str(lic.get("spdx_id") or lic.get("name") or "UNKNOWN") if isinstance(lic, dict) else "NONE"
+        all_security = [
+            f"{item['path']} -> {note}"
+            for item in analyzed_files
+            for note in item["security_notes"]
+        ]
+        return {
+            "status": "analyzed",
+            "static_only": True,
+            "repository": f"{owner}/{repo}",
+            "url": repo_url,
+            "branch": branch,
+            "license": license_id,
+            "primary_language": str(meta.get("language") or ""),
+            "stars": int(meta.get("stargazers_count") or 0),
+            "archived": bool(meta.get("archived", False)),
+            "total_blobs": len(blobs),
+            "extension_breakdown": dict(sorted(ext_counts.items(), key=lambda kv: -kv[1])[:15]),
+            "architecture_signals": sorted(layout_signals),
+            "dependencies": sorted(dependencies)[:80],
+            "files_analyzed": analyzed_files,
+            "security_findings": all_security,
+            "file_errors": file_errors,
+            "model_summary": model_summary,
+        }

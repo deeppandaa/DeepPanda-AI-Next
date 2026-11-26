@@ -9,7 +9,9 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import uuid
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
@@ -33,12 +35,96 @@ from app.plugins.worker_lifecycle import run_thread
 logger = logging.getLogger(__name__)
 
 
+class SystemApprovalRequired(Exception):
+    pass
+
+
+RUNTIME_PROFILE_CATALOG: dict[str, dict[str, Any]] = {
+    "eco_8gb": {
+        "id": "eco_8gb",
+        "title": "Yerel Eko (8 GB VRAM · Tekil Model · Tam Gizlilik)",
+        "min_ram_gb": 12,
+        "min_vram_gb": 4,
+        "context_window": 8_192,
+        "privacy_strict": True,
+        "cloud_escalation": False,
+        "ktransformers_offload": False,
+        "role_models": {
+            "intent": "qwen2.5-coder:7b",
+            "answer": "qwen2.5-coder:7b",
+            "code_change": "qwen2.5-coder:7b",
+            "vision": "qwen2.5vl:3b",
+            "judge": "qwen2.5-coder:7b",
+            "embedding": "nomic-embed-text:latest",
+        },
+        "summary": "Tek yüklü model politikasıyla VRAM taşmasını önler; buluta hiçbir istek göndermez.",
+    },
+    "balanced_hybrid": {
+        "id": "balanced_hybrid",
+        "title": "Dengeli Hibrit (8 GB GPU + 32+ GB RAM · Çoklu Qwen + Hakem)",
+        "min_ram_gb": 24,
+        "min_vram_gb": 6,
+        "context_window": 12_288,
+        "privacy_strict": True,
+        "cloud_escalation": True,
+        "ktransformers_offload": False,
+        "role_models": {
+            "intent": "qwen2.5-coder:7b",
+            "answer": "qwen2.5-coder:7b",
+            "code_change": "qwen3.6:latest",
+            "vision": "qwen2.5vl:3b",
+            "judge": "qwen3.8:latest",
+            "embedding": "nomic-embed-text:latest",
+        },
+        "summary": "Hızlı niyet/sohbet için Qwen 2.5, kod için Qwen 3.6 ve yerel hakem denetimi için Qwen 3.8 kullanır.",
+    },
+    "turbo_moe": {
+        "id": "turbo_moe",
+        "title": "KTransformers Hibrit MoE (GPU Attention + 48+ GB RAM AVX2 Uzmanlar)",
+        "min_ram_gb": 48,
+        "min_vram_gb": 8,
+        "context_window": 16_384,
+        "privacy_strict": True,
+        "cloud_escalation": False,
+        "ktransformers_offload": True,
+        "role_models": {
+            "intent": "qwen2.5-coder:7b",
+            "answer": "ktransformers:qwen3-30b-a3b",
+            "code_change": "ktransformers:qwen3-30b-a3b",
+            "vision": "qwen2.5vl:3b",
+            "judge": "qwen3.8:latest",
+            "embedding": "nomic-embed-text:latest",
+        },
+        "summary": "30B MoE uzmanlarını sistem RAM/CPU üzerinde, Attention/KV önbelleğini GPU VRAM üzerinde çalıştırır.",
+    },
+    "cloud_burst": {
+        "id": "cloud_burst",
+        "title": "Ortak Hibrit Konsey (Yerel Bağlam Korumalı + Bulut Sıçrama)",
+        "min_ram_gb": 8,
+        "min_vram_gb": 0,
+        "context_window": 16_384,
+        "privacy_strict": False,
+        "cloud_escalation": True,
+        "ktransformers_offload": False,
+        "role_models": {
+            "intent": "qwen2.5-coder:7b",
+            "answer": "cloud:auto",
+            "code_change": "multi_agent:hybrid_council",
+            "vision": "qwen2.5vl:3b",
+            "judge": "cloud:gemini",
+            "embedding": "nomic-embed-text:latest",
+        },
+        "summary": "Onaysız yerel dosya bağlamını yerelde tutarak karmaşık mühendislik görevlerini Claude+GPT+Gemini konseyine taşır.",
+    },
+}
+
+
 class SystemPlugin:
     manifest = PluginManifest(
         plugin_id="system",
         display_name="System Readiness",
-        description="Donanım, yerel model kataloğu, isteğe bağlı bağımlılıklar ve kurulum hazırlığını salt okunur raporlar.",
-        actions=("hardware", "model_assets", "readiness"),
+        description="Donanım, yerel model kataloğu, çalışma zamanı profilleri ve kurulum hazırlığını yönetir.",
+        actions=("hardware", "model_assets", "readiness", "runtime_profiles", "select_runtime_profile"),
     )
 
     optional_modules: ClassVar[dict[str, str]] = {
@@ -55,8 +141,10 @@ class SystemPlugin:
     min_gguf_bytes: ClassVar[int] = 100 * 1024 * 1024
     max_catalog_entries: ClassVar[int] = 200
 
-    def __init__(self, gateway: PluginGateway) -> None:
+    def __init__(self, gateway: PluginGateway, data_dir: str | Path | None = None) -> None:
         self.gateway = gateway
+        self.data_dir = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        self.profile_path = self.data_dir / "runtime_profile.json"
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "hardware":
@@ -65,6 +153,10 @@ class SystemPlugin:
             return await run_thread(partial(self.model_assets), logger)
         if action == "readiness":
             return await self.readiness()
+        if action == "runtime_profiles":
+            return await self.runtime_profiles(payload)
+        if action == "select_runtime_profile":
+            return await self.select_runtime_profile(payload)
         raise ValueError(f"Unsupported system action: {action}")
 
     def hardware(self) -> dict[str, Any]:
@@ -261,3 +353,167 @@ class SystemPlugin:
             "licensing": modules["cryptography"],
         }
         return modules, binaries, features
+
+    def _read_saved_profile(self) -> dict[str, Any] | None:
+        if not self.profile_path.is_file():
+            return None
+        try:
+            loaded = json.loads(self.profile_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if isinstance(loaded, dict) and loaded.get("profile_id") in RUNTIME_PROFILE_CATALOG:
+            return loaded
+        return None
+
+    async def runtime_profiles(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        payload = payload or {}
+        hw = await run_thread(partial(self.hardware), logger)
+        ram_gb = round(float(payload.get("override_ram_gb") or (hw["ram_total_mb"] / 1024.0)), 1)
+        vram_gb = round(
+            float(
+                payload.get("override_vram_gb")
+                if payload.get("override_vram_gb") is not None
+                else ((hw["gpu"].get("memory_mb") or 0) / 1024.0)
+            ),
+            1,
+        )
+
+        installed_models: set[str] = set()
+        try:
+            cat = await self.gateway.invoke("ollama", "models", {})
+            installed_models = {
+                str(item.get("name") or "")
+                for item in (cat.get("models", []) if isinstance(cat, dict) else [])
+                if isinstance(item, dict)
+            }
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Ollama catalog unavailable during runtime profile probe: %s", exc)
+
+        kt_reachable = False
+        try:
+            kt = await self.gateway.invoke("ktransformers", "status", {})
+            kt_reachable = bool(isinstance(kt, dict) and kt.get("server_reachable"))
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("KTransformers status unavailable during runtime profile probe: %s", exc)
+
+        cloud_configured: list[str] = []
+        try:
+            cl = await self.gateway.invoke("cloud_providers", "catalog", {})
+            providers_list = cl.get("providers", []) if isinstance(cl, dict) else []
+            cloud_configured = [
+                str(p["id"]) for p in providers_list if isinstance(p, dict) and p.get("configured")
+            ]
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Cloud catalog unavailable during runtime profile probe: %s", exc)
+
+        evaluations: list[dict[str, Any]] = []
+        for pid, spec in RUNTIME_PROFILE_CATALOG.items():
+            hw_fit = ram_gb >= spec["min_ram_gb"] and vram_gb >= spec["min_vram_gb"]
+            score = 60 if hw_fit else 25
+            reasons: list[str] = []
+
+            if pid == "eco_8gb":
+                if "qwen2.5-coder:7b" in installed_models:
+                    score += 25
+                if ram_gb < 24 or vram_gb < 6:
+                    score += 15
+                    reasons.append("Kısıtlı VRAM/RAM bütçesi için en güvenli tek-model profili.")
+            elif pid == "balanced_hybrid":
+                matched = sum(
+                    1
+                    for m in ("qwen2.5-coder:7b", "qwen3.6:latest", "qwen3.8:latest")
+                    if m in installed_models
+                )
+                score += matched * 8
+                if ram_gb >= 32 and vram_gb >= 7.5:
+                    score += 10
+                    reasons.append("8 GB GPU + yüksek sistem RAM ile yerel çoklu Qwen + Hakem dengesi ideal.")
+            elif pid == "turbo_moe":
+                if ram_gb >= 48 and vram_gb >= 7.5:
+                    score += 20
+                    reasons.append("48+ GB RAM ve 8 GB GPU, 30B MoE hibrit CPU+GPU paylaşımına uygun.")
+                if kt_reachable:
+                    score += 20
+                    reasons.append("Canlı KTransformers sunucusu erişilebilir.")
+                else:
+                    score -= 15
+                    reasons.append("KTransformers sunucusu şu an çevrimdışı (başlatıldığında tam kapasite çalışır).")
+            elif pid == "cloud_burst":
+                if cloud_configured:
+                    score += min(35, 15 + len(cloud_configured) * 8)
+                    reasons.append(f"Yapılandırılmış bulut sağlayıcıları mevcut: {', '.join(cloud_configured)}.")
+                else:
+                    score -= 20
+                    reasons.append("Henüz yapılandırılmış bulut sağlayıcı anahtarı yok.")
+
+            # Resolve fallback concrete models based on actually installed Ollama models
+            resolved_roles: dict[str, str] = {}
+            fallback_local = (
+                "qwen2.5-coder:7b"
+                if "qwen2.5-coder:7b" in installed_models
+                else (next(iter(sorted(installed_models)), "qwen2.5-coder:7b"))
+            )
+            for role, target_model in spec["role_models"].items():
+                if target_model.startswith(("ktransformers:", "cloud:", "multi_agent:")) or target_model in installed_models:
+                    resolved_roles[role] = target_model
+                else:
+                    resolved_roles[role] = fallback_local
+
+            evaluations.append({
+                **spec,
+                "hardware_compatible": hw_fit,
+                "fit_score": max(0, min(100, score)),
+                "resolved_role_models": resolved_roles,
+                "notes": reasons,
+            })
+
+        evaluations.sort(key=lambda item: (-item["fit_score"], item["id"]))
+        recommended_id = evaluations[0]["id"]
+        saved = self._read_saved_profile()
+        active_id = saved["profile_id"] if saved else recommended_id
+        active_spec = next((e for e in evaluations if e["id"] == active_id), evaluations[0])
+
+        return {
+            "active_profile": active_id,
+            "selection_mode": "manual_pinned" if saved else "auto_recommended",
+            "recommended_profile": recommended_id,
+            "active_configuration": active_spec,
+            "telemetry": {
+                "ram_gb": ram_gb,
+                "vram_gb": vram_gb,
+                "cpu_count": hw["cpu_count"],
+                "installed_ollama_models": sorted(installed_models),
+                "ktransformers_online": kt_reachable,
+                "configured_cloud_providers": cloud_configured,
+            },
+            "profiles": evaluations,
+        }
+
+    async def select_runtime_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise SystemApprovalRequired("Changing the runtime profile requires approved=true.")
+        raw_id = str(payload.get("profile_id") or "").strip().lower()
+        if raw_id == "auto":
+            self.profile_path.unlink(missing_ok=True)
+            report = await self.runtime_profiles({})
+            return {"status": "auto_restored", **report}
+        if raw_id not in RUNTIME_PROFILE_CATALOG:
+            raise ValueError(
+                f"Geçersiz çalışma profili: '{raw_id}'. Seçenekler: auto, {', '.join(RUNTIME_PROFILE_CATALOG)}"
+            )
+        record = {
+            "profile_id": raw_id,
+            "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=str(self.data_dir), prefix=".rt-prof-")
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(json.dumps(record, indent=2).encode("utf-8"))
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, self.profile_path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+        report = await self.runtime_profiles({})
+        return {"status": "selected", **report}
