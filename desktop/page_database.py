@@ -44,19 +44,31 @@ class DatabasePage(QWidget):
         layout.addWidget(title)
         bar_frame = QFrame()
         bar_frame.setObjectName("toolbarCard")
-        bar = QHBoxLayout(bar_frame)
-        bar.setContentsMargins(10, 8, 10, 8)
-        bar.addWidget(QLabel("Veritabanı"))
+        bar_outer = QVBoxLayout(bar_frame)
+        bar_outer.setContentsMargins(10, 8, 10, 8)
+        bar_outer.setSpacing(6)
+        db_row = QHBoxLayout()
+        db_row.setSpacing(8)
+        db_row.addWidget(QLabel("Veritabanı"))
         self.db_box = QComboBox()
-        self.db_box.setMinimumWidth(220)
+        self.db_box.setMinimumWidth(180)
         self.db_box.currentIndexChanged.connect(lambda _index: self.load_tables())
-        bar.addWidget(self.db_box)
-        for text, slot in (("Yenile", self.refresh), ("Bütünlük kontrolü", self.check), ("Yedek al", self.backup),
-                           ("Yöneticiyi aç (sqlite-web)", self.open_manager)):
+        db_row.addWidget(self.db_box, 1)
+        refresh_btn = QPushButton("Yenile")
+        refresh_btn.setObjectName("primary")
+        refresh_btn.clicked.connect(self.refresh)
+        db_row.addWidget(refresh_btn)
+        bar_outer.addLayout(db_row)
+
+        bar = QHBoxLayout()
+        bar.setSpacing(6)
+        for text, slot in (("Bütünlük kontrolü", self.check), ("Yedek al", self.backup),
+                           ("sqlite-web aç", self.open_manager)):
             button = QPushButton(text)
             button.clicked.connect(slot)
             bar.addWidget(button)
         bar.addStretch(1)
+        bar_outer.addLayout(bar)
         layout.addWidget(bar_frame)
 
         self.tables = QTreeWidget()

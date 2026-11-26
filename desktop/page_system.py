@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -12,6 +13,8 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -35,8 +38,10 @@ class StatusCard(QFrame):
         layout = QVBoxLayout(self)
         heading = QLabel(title)
         heading.setObjectName("cardTitle")
+        heading.setWordWrap(True)
         self.state = QLabel("…")
         self.state.setObjectName("cardState")
+        self.state.setWordWrap(True)
         self.detail = QLabel("")
         self.detail.setWordWrap(True)
         self.detail.setObjectName("hint")
@@ -56,8 +61,20 @@ class SystemPage(QWidget):
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
         self.ctx = ctx
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.setChildrenCollapsible(False)
+
+        top_scroll = QScrollArea()
+        top_scroll.setWidgetResizable(True)
+        top_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        top_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        top_widget = QWidget()
+        layout = QVBoxLayout(top_widget)
+        layout.setContentsMargins(18, 16, 18, 10)
         layout.setSpacing(12)
 
         header = QHBoxLayout()
@@ -112,23 +129,34 @@ class SystemPage(QWidget):
             lbl = QLabel(group_title)
             lbl.setObjectName("groupLabel")
             actions_layout.addWidget(lbl)
-            row = QHBoxLayout()
-            row.setSpacing(6)
-            for text, slot in buttons:
+            btn_grid = QGridLayout()
+            btn_grid.setSpacing(6)
+            for idx, (text, slot) in enumerate(buttons):
                 button = QPushButton(text)
                 button.clicked.connect(slot)
-                row.addWidget(button)
-            row.addStretch(1)
-            actions_layout.addLayout(row)
+                btn_grid.addWidget(button, idx // 3, idx % 3)
+            actions_layout.addLayout(btn_grid)
         layout.addWidget(actions_card)
+        layout.addStretch(1)
+        top_scroll.setWidget(top_widget)
 
+        bottom_widget = QWidget()
+        bottom_layout = QVBoxLayout(bottom_widget)
+        bottom_layout.setContentsMargins(18, 6, 18, 14)
+        bottom_layout.setSpacing(6)
         self.status = StatusLabel()
-        layout.addWidget(self.status)
+        bottom_layout.addWidget(self.status)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setFont(mono_font())
+        self.log.setMinimumHeight(140)
         self.log.setPlaceholderText("Sistem, Docker ve tanılama çıktıları burada görünür.")
-        layout.addWidget(self.log, 1)
+        bottom_layout.addWidget(self.log, 1)
+
+        splitter.addWidget(top_scroll)
+        splitter.addWidget(bottom_widget)
+        splitter.setSizes([565, 255])
+        outer.addWidget(splitter)
 
     def activate(self) -> None:
         self.refresh()

@@ -115,6 +115,10 @@ QPushButton#ghost {
 }
 QPushButton#ghost:hover { background: #181f2b; color: #f1f5f9; }
 QPushButton#ghost:checked { background: #1e293b; border-color: #334155; color: #f8fafc; }
+QPushButton#iconGhost {
+  background: transparent; border: 1px solid transparent; color: #94a3b8; padding: 4px 4px; border-radius: 6px;
+}
+QPushButton#iconGhost:hover { background: #181f2b; color: #f1f5f9; }
 QPushButton#link {
   background: rgba(37, 99, 235, 0.12); border: 1px solid rgba(59, 130, 246, 0.35); color: #93c5fd;
   padding: 4px 10px; border-radius: 6px; font-size: 9pt;
@@ -144,8 +148,10 @@ QScrollBar::handle:horizontal { background: #262f40; min-width: 28px; border-rad
 QScrollBar::handle:horizontal:hover { background: #38455c; }
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
 
-QStatusBar { background: #0b0e14; border-top: 1px solid #1c222e; font-size: 9pt; }
+QStatusBar { background: #0b0e14; border-top: 1px solid #1c222e; font-size: 8.5pt; }
 QStatusBar::item { border: none; }
+QStatusBar QLabel { font-size: 8.5pt; padding: 0 4px; }
+QStatusBar QPushButton#ghost { font-size: 8.5pt; padding: 2px 6px; }
 QSplitter::handle { background: #171c26; }
 QSplitter::handle:horizontal { width: 1px; }
 QSplitter::handle:vertical { height: 1px; }
@@ -301,11 +307,24 @@ class MainWindow(QMainWindow):
         geometry = state.value("main/geometry")
         if geometry:
             self.restoreGeometry(geometry)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            if avail.width() >= 800 and avail.height() >= 540:
+                clamped_w = min(self.width(), avail.width())
+                clamped_h = min(self.height(), avail.height())
+                if clamped_w != self.width() or clamped_h != self.height():
+                    self.resize(clamped_w, clamped_h)
+                new_x = min(max(self.x(), avail.left()), max(avail.left(), avail.right() - self.width()))
+                new_y = min(max(self.y(), avail.top()), max(avail.top(), avail.bottom() - self.height()))
+                if new_x != self.x() or new_y != self.y():
+                    self.move(new_x, new_y)
         sizes = state.value("main/root_splitter_sizes")
         if isinstance(sizes, (list, tuple)) and len(sizes) == 2:
             parsed = [int(value) for value in sizes]
             if all(value >= 0 for value in parsed):
-                self.root_splitter.setSizes(parsed)
+                side_w = min(max(parsed[0], 168), 320) if parsed[0] > 0 else 210
+                self.root_splitter.setSizes([side_w, max(600, self.width() - side_w)])
 
     def _save_ui_state(self) -> None:
         state = self.ctx.ui_settings

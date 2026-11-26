@@ -6,13 +6,16 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -24,7 +27,7 @@ from desktop.api import ApiClient
 from desktop.config import SETTINGS_FILE, Settings
 from desktop.context import AppContext, confirm, error_text
 from desktop.tasks import run_background
-from desktop.widgets import StatusLabel
+from desktop.widgets import StatusLabel, mono_font
 
 HYBRID_PROVIDER_PRESETS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     (
@@ -107,6 +110,76 @@ class SettingsPage(QWidget):
         title.setObjectName("formTitle")
         layout.addWidget(title)
 
+        # VANA1 Offline License, Installation ID & Monthly Quota Card
+        license_card = QFrame()
+        license_card.setObjectName("card")
+        license_layout = QVBoxLayout(license_card)
+        license_layout.setContentsMargins(16, 14, 16, 14)
+        license_layout.setSpacing(10)
+        license_heading = QLabel("LİSANS, KOTA VE KURULUM KİMLİĞİ (VANA1)")
+        license_heading.setObjectName("groupLabel")
+        license_layout.addWidget(license_heading)
+        license_hint = QLabel(
+            "Ed25519 (VANA1) çevrimdışı lisans anahtarınızı buradan doğrulayıp etkinleştirebilirsiniz. "
+            "Lisans üretimi için aşağıdaki Kurulum Kimliğini (Installation ID) kopyalayın."
+        )
+        license_hint.setObjectName("hint")
+        license_hint.setWordWrap(True)
+        license_layout.addWidget(license_hint)
+
+        license_form = QFormLayout()
+        license_form.setVerticalSpacing(9)
+        license_form.setHorizontalSpacing(16)
+
+        install_id_wrap = QWidget()
+        install_id_row = QHBoxLayout(install_id_wrap)
+        install_id_row.setContentsMargins(0, 0, 0, 0)
+        install_id_row.setSpacing(6)
+        self.installation_id_edit = QLineEdit()
+        self.installation_id_edit.setReadOnly(True)
+        self.installation_id_edit.setFont(mono_font())
+        self.installation_id_edit.setPlaceholderText("Kurulum kimliği yükleniyor veya 'Durumu sorgula' ile alınır…")
+        self.copy_install_id_btn = QPushButton("Kimliği kopyala")
+        self.copy_install_id_btn.clicked.connect(self.copy_installation_id)
+        install_id_row.addWidget(self.installation_id_edit, 1)
+        install_id_row.addWidget(self.copy_install_id_btn)
+
+        self.license_plan_summary = QLabel("Henüz sorgulanmadı — sekme açılışında veya 'Durumu sorgula' ile güncellenir.")
+        self.license_plan_summary.setWordWrap(True)
+        self.license_plan_summary.setObjectName("hint")
+
+        self.license_key_input = QPlainTextEdit()
+        self.license_key_input.setFont(mono_font())
+        self.license_key_input.setFixedHeight(68)
+        self.license_key_input.setPlaceholderText("VANA1.<payload>.<imza> biçimindeki lisans anahtarınızı buraya yapıştırın…")
+
+        license_form.addRow("Kurulum kimliği", install_id_wrap)
+        license_form.addRow("Plan ve kota", self.license_plan_summary)
+        license_form.addRow("Lisans anahtarı", self.license_key_input)
+        license_layout.addLayout(license_form)
+
+        self._license_busy = False
+        self._license_buttons: list[QPushButton] = []
+        license_grid = QGridLayout()
+        license_grid.setSpacing(8)
+        for idx, (label, callback) in enumerate((
+            ("Lisansı etkinleştir", self.activate_license_key),
+            ("Salt okunur doğrula", self.verify_license_key),
+            ("Durumu sorgula", lambda: self.refresh_license_status(quiet=False)),
+            ("Lisansı kaldır", self.deactivate_license_key),
+            ("Web Lisans Portalı", self.open_license_portal),
+        )):
+            lbtn = QPushButton(label)
+            if label == "Lisansı etkinleştir":
+                lbtn.setObjectName("primary")
+            lbtn.clicked.connect(callback)
+            self._license_buttons.append(lbtn)
+            license_grid.addWidget(lbtn, idx // 2, idx % 2)
+        license_layout.addLayout(license_grid)
+        self.license_status = StatusLabel("Çevrimdışı VANA1 doğrulayıcı hazır.")
+        license_layout.addWidget(self.license_status)
+        layout.addWidget(license_card)
+
         general_card = QFrame()
         general_card.setObjectName("card")
         general_layout = QVBoxLayout(general_card)
@@ -125,7 +198,7 @@ class SettingsPage(QWidget):
         self.project_dir = QLineEdit()
         self.extra_mcp = QLineEdit()
         self.extra_mcp.setPlaceholderText("Ek mcp.json yolları (; ile ayır)")
-        self.include_vscode = QCheckBox("VS Code / GitHub Copilot mcp.json sunucularını da kullan")
+        self.include_vscode = QCheckBox("VS Code / Copilot mcp.json sunucularını da kullan")
         self.timeout = QSpinBox()
         self.timeout.setRange(30, 7200)
         self.timeout.setSuffix(" sn")
@@ -145,11 +218,11 @@ class SettingsPage(QWidget):
         form.addRow("DB yöneticisi adresi", self.db_manager_url)
         form.addRow("Proje klasörü", self.project_dir)
         form.addRow("Ek MCP yapılandırmaları", self.extra_mcp)
-        form.addRow("", self.include_vscode)
         form.addRow("İstek zaman aşımı", self.timeout)
         form.addRow("İkinci denetçi model", self.program_review_model)
         form.addRow("Otonom onarım sınırı", self.max_repair_attempts)
         general_layout.addLayout(form)
+        general_layout.addWidget(self.include_vscode)
 
         row = QHBoxLayout()
         save = QPushButton("Ayarları kaydet")
@@ -171,6 +244,7 @@ class SettingsPage(QWidget):
         hybrid_layout.setSpacing(10)
         hybrid_heading = QLabel("ORTAK HİBRİT BULUT MERKEZİ · CLAUDE · GPT · GEMINI")
         hybrid_heading.setObjectName("groupLabel")
+        hybrid_heading.setWordWrap(True)
         hybrid_layout.addWidget(hybrid_heading)
         hybrid_hint = QLabel(
             "Claude, GPT, Gemini ve diğer bulut sağlayıcılarını tek noktadan yapılandırın. "
@@ -191,31 +265,47 @@ class SettingsPage(QWidget):
         self.cloud_key = QLineEdit()
         self.cloud_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.cloud_key.setPlaceholderText("API anahtarı (kaydedilince alan temizlenir)")
+        cloud_key_wrap = QWidget()
+        cloud_key_row = QHBoxLayout(cloud_key_wrap)
+        cloud_key_row.setContentsMargins(0, 0, 0, 0)
+        cloud_key_row.setSpacing(6)
+        self.cloud_key_toggle = QPushButton("Göster")
+        self.cloud_key_toggle.setObjectName("ghost")
+        self.cloud_key_toggle.setCheckable(True)
+        self.cloud_key_toggle.toggled.connect(
+            lambda shown: (
+                self.cloud_key.setEchoMode(QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password),
+                self.cloud_key_toggle.setText("Gizle" if shown else "Göster"),
+            )
+        )
+        cloud_key_row.addWidget(self.cloud_key, 1)
+        cloud_key_row.addWidget(self.cloud_key_toggle)
+
         self.cloud_model = QComboBox()
         self.cloud_model.setEditable(True)
         hybrid_form.addRow("Sağlayıcı", self.cloud_provider_box)
-        hybrid_form.addRow("API anahtarı", self.cloud_key)
+        hybrid_form.addRow("API anahtarı", cloud_key_wrap)
         hybrid_form.addRow("Varsayılan Model", self.cloud_model)
         hybrid_layout.addLayout(hybrid_form)
 
         self._cloud_busy = False
         self._cloud_buttons: list[QPushButton] = []
-        hybrid_row = QHBoxLayout()
-        for label, callback in (
-            ("Anahtar portalı", self.open_cloud_portal),
+        hybrid_grid = QGridLayout()
+        hybrid_grid.setSpacing(8)
+        for idx, (label, callback) in enumerate((
             ("Anahtar + modeli kaydet", self.save_cloud_provider),
             ("Modelleri getir", self.load_cloud_models),
             ("Kısa yanıt testi", self.test_cloud_provider),
+            ("Anahtar portalı", self.open_cloud_portal),
             ("Anahtarı kaldır", self.remove_cloud_provider),
-        ):
+        )):
             btn = QPushButton(label)
             if label == "Anahtar + modeli kaydet":
                 btn.setObjectName("primary")
             btn.clicked.connect(callback)
             self._cloud_buttons.append(btn)
-            hybrid_row.addWidget(btn)
-        hybrid_row.addStretch(1)
-        hybrid_layout.addLayout(hybrid_row)
+            hybrid_grid.addWidget(btn, idx // 2, idx % 2)
+        hybrid_layout.addLayout(hybrid_grid)
         self.cloud_status = StatusLabel("Claude, GPT veya Gemini seçip API anahtarınızı kaydedebilirsiniz.")
         hybrid_layout.addWidget(self.cloud_status)
         layout.addWidget(hybrid_card)
@@ -243,35 +333,204 @@ class SettingsPage(QWidget):
         self.nvidia_key = QLineEdit()
         self.nvidia_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.nvidia_key.setPlaceholderText("NVIDIA API anahtarı (kaydedilince alan temizlenir)")
+        nvidia_key_wrap = QWidget()
+        nvidia_key_row = QHBoxLayout(nvidia_key_wrap)
+        nvidia_key_row.setContentsMargins(0, 0, 0, 0)
+        nvidia_key_row.setSpacing(6)
+        self.nvidia_key_toggle = QPushButton("Göster")
+        self.nvidia_key_toggle.setObjectName("ghost")
+        self.nvidia_key_toggle.setCheckable(True)
+        self.nvidia_key_toggle.toggled.connect(
+            lambda shown: (
+                self.nvidia_key.setEchoMode(QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password),
+                self.nvidia_key_toggle.setText("Gizle" if shown else "Göster"),
+            )
+        )
+        nvidia_key_row.addWidget(self.nvidia_key, 1)
+        nvidia_key_row.addWidget(self.nvidia_key_toggle)
+
         self.nvidia_model = QComboBox()
         self.nvidia_model.setEditable(True)
         self.nvidia_model.addItem("meta/llama-3.1-8b-instruct")
-        nvidia_form.addRow("API anahtarı", self.nvidia_key)
+        nvidia_form.addRow("API anahtarı", nvidia_key_wrap)
         nvidia_form.addRow("Model ID", self.nvidia_model)
         nvidia_layout.addLayout(nvidia_form)
-        nvidia_row = QHBoxLayout()
+        nvidia_grid = QGridLayout()
+        nvidia_grid.setSpacing(8)
         self._nvidia_busy = False
         self._nvidia_buttons: list[QPushButton] = []
-        for label, callback in (
-            ("NVIDIA API portalı", lambda: self.ctx.open_url("https://build.nvidia.com/")),
+        for idx, (label, callback) in enumerate((
             ("Anahtar + modeli kaydet", self.save_nvidia),
             ("Modelleri getir", self.nvidia_models),
             ("Kısa yanıt testi", self.test_nvidia),
-        ):
+            ("NVIDIA API portalı", lambda: self.ctx.open_url("https://build.nvidia.com/")),
+        )):
             button = QPushButton(label)
+            if label == "Anahtar + modeli kaydet":
+                button.setObjectName("primary")
             button.clicked.connect(callback)
             self._nvidia_buttons.append(button)
-            nvidia_row.addWidget(button)
-        nvidia_row.addStretch(1)
-        nvidia_layout.addLayout(nvidia_row)
+            nvidia_grid.addWidget(button, idx // 2, idx % 2)
+        nvidia_layout.addLayout(nvidia_grid)
         self.nvidia_status = StatusLabel("Henüz NVIDIA bağlantısı doğrulanmadı.")
         nvidia_layout.addWidget(self.nvidia_status)
         layout.addWidget(nvidia_card)
 
-        self.status = StatusLabel(f"Yapılandırma dosyası: {SETTINGS_FILE}")
+        self.status = StatusLabel(f"Yapılandırma dosyası: {SETTINGS_FILE.name}")
+        self.status.setToolTip(str(SETTINGS_FILE))
         layout.addWidget(self.status)
         layout.addStretch(1)
         self.load(ctx.settings)
+
+    def activate(self) -> None:
+        self.refresh_license_status(quiet=True)
+
+    def open_license_portal(self) -> None:
+        base = self.current().web_url.rstrip("/")
+        self.ctx.open_url(f"{base}/portal.html")
+
+    def copy_installation_id(self) -> None:
+        text = self.installation_id_edit.text().strip()
+        if not text:
+            self.license_status.set("Önce 'Durumu sorgula' ile kurulum kimliğini alın.", "warn")
+            return
+        QApplication.clipboard().setText(text)
+        self.license_status.set("Kurulum kimliği panoya kopyalandı.", "ok")
+
+    def _apply_license_view(self, status_data: dict[str, Any], quota_data: dict[str, Any] | None = None) -> None:
+        install_id = str(status_data.get("installation_id") or "").strip()
+        if install_id:
+            self.installation_id_edit.setText(install_id)
+        plan_tr = {
+            "trial": "30 Günlük Deneme",
+            "monthly": "Aylık Lisans",
+            "quarterly": "3 Aylık Lisans",
+            "annual": "Yıllık Lisans",
+            "lifetime": "Ömür Boyu Lisans",
+        }
+        plan_code = str(status_data.get("plan") or "trial")
+        plan_label = plan_tr.get(plan_code, plan_code)
+        active = bool(status_data.get("active"))
+        rem_days = status_data.get("remaining_days")
+        customer = str(status_data.get("customer") or "").strip()
+        parts = [f"Plan: {plan_label}", "Durum: Aktif" if active else "Durum: Etkin değil"]
+        if isinstance(rem_days, int):
+            parts.append(f"Kalan gün: {rem_days}")
+        if customer:
+            parts.append(f"Müşteri: {customer}")
+        if isinstance(quota_data, dict) and "monthly_limit" in quota_data:
+            used = quota_data.get("used_requests", 0)
+            limit = quota_data.get("monthly_limit", 0)
+            devs = len(quota_data.get("devices") or [])
+            max_devs = quota_data.get("max_devices", 1)
+            parts.append(f"Aylık kota: {used}/{limit} istek · Cihaz: {devs}/{max_devs}")
+        self.license_plan_summary.setText("  ·  ".join(parts))
+
+    def _license_call(self, action: str, payload: dict[str, Any], on_done: Callable[[Any], None]) -> None:
+        widgets = [*self._license_buttons, self.license_key_input]
+
+        def finish() -> None:
+            self._license_busy = False
+            for w in widgets:
+                w.setEnabled(True)
+
+        def done(result: Any) -> None:
+            finish()
+            on_done(result)
+
+        def failed(error: Exception) -> None:
+            finish()
+            self.license_status.set(error_text(error), "error")
+
+        self._license_busy = True
+        for w in widgets:
+            w.setEnabled(False)
+        self.license_status.set("Lisans işlemi yürütülüyor…", "busy")
+        self.ctx.call_action(self, "licensing", action, payload, on_done=done, on_error=failed)
+
+    def refresh_license_status(self, quiet: bool = False) -> None:
+        if self._license_busy:
+            return
+        api_url = self.current().api_url
+
+        def fetch() -> tuple[dict[str, Any], dict[str, Any]]:
+            client = ApiClient(api_url, 8)
+            st = client.action("licensing", "status", {})
+            qt = client.action("licensing", "quota_status", {})
+            return st, qt
+
+        def done(pair: tuple[dict[str, Any], dict[str, Any]]) -> None:
+            st, qt = pair
+            self._apply_license_view(st, qt)
+            msg = str(st.get("message") or "Lisans durumu güncellendi.")
+            self.license_status.set(msg, "ok" if st.get("active") else "warn")
+
+        def failed(error: Exception) -> None:
+            if not quiet:
+                self.license_status.set(error_text(error), "error")
+
+        if not quiet:
+            self.license_status.set("Lisans ve kota durumu sorgulanıyor…", "busy")
+        run_background(fetch, done, failed)
+
+    def verify_license_key(self) -> None:
+        if self._license_busy:
+            return
+        key = self.license_key_input.toPlainText().strip()
+        if not key:
+            self.license_status.set("Doğrulamak için VANA1 lisans anahtarını kutuya yapıştırın.", "warn")
+            return
+
+        def verified(res: dict[str, Any]) -> None:
+            valid = bool(res.get("active")) and res.get("status") == "valid"
+            msg = str(res.get("message") or ("Lisans geçerli." if valid else "Lisans geçersiz."))
+            if valid:
+                msg += f" (Plan: {res.get('plan')}, Kalan gün: {res.get('remaining_days')}) — Kalıcı kayıt için 'Lisansı etkinleştir' seçin."
+            self.license_status.set(msg, "ok" if valid else "error")
+
+        self._license_call("verify_only", {"license_key": key}, verified)
+
+    def activate_license_key(self) -> None:
+        if self._license_busy:
+            return
+        key = self.license_key_input.toPlainText().strip()
+        if not key:
+            self.license_status.set("Etkinleştirmek için VANA1 lisans anahtarını kutuya yapıştırın.", "warn")
+            return
+        if not confirm(
+            self,
+            "Bu VANA1 lisans anahtarı bu kurulumda etkinleştirilsin mi?",
+            details="Anahtar Ed25519 açık anahtarıyla çevrimdışı doğrulanır ve yalnızca geçerliyse sunucu veri dizinine kaydedilir.",
+        ):
+            return
+
+        def activated(res: dict[str, Any]) -> None:
+            ok = bool(res.get("active"))
+            self._apply_license_view(res)
+            msg = str(res.get("message") or ("Lisans etkinleştirildi." if ok else "Lisans etkinleştirilemedi."))
+            if ok:
+                self.license_key_input.clear()
+                self.refresh_license_status(quiet=True)
+            self.license_status.set(msg, "ok" if ok else "error")
+
+        self._license_call("activate", {"license_key": key, "approved": True}, activated)
+
+    def deactivate_license_key(self) -> None:
+        if self._license_busy:
+            return
+        if not confirm(
+            self,
+            "Kayıtlı lisans anahtarı bu kurulumdan kaldırılsın mı?",
+            details="Kayıtlı lisans dosyası silinir ve deneme/kota durumuna dönülür.",
+        ):
+            return
+
+        def deactivated(res: dict[str, Any]) -> None:
+            self._apply_license_view(res)
+            self.license_status.set("Kayıtlı lisans kaldırıldı.", "info")
+            self.refresh_license_status(quiet=True)
+
+        self._license_call("deactivate", {"approved": True}, deactivated)
 
     def _selected_preset(self) -> tuple[str, str, str, tuple[str, ...]]:
         idx = self.cloud_provider_box.currentIndex()

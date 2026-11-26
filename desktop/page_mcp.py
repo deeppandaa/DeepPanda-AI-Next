@@ -93,7 +93,8 @@ class McpPage(QWidget):
         self.server_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.server_list.currentItemChanged.connect(lambda item, _prev: self._server_selected(item))
         left_layout.addWidget(self.server_list, 1)
-        refresh = QPushButton("Yapılandırmayı yeniden oku")
+        refresh = QPushButton("Yeniden oku")
+        refresh.setToolTip("MCP yapılandırmasını yeniden oku")
         refresh.clicked.connect(self.load_servers)
         left_layout.addWidget(refresh)
         hint = QLabel("Kaynak: VS Code/Copilot + proje + .tools yerel kurulum kaydı.\nAraçlar bu bilgisayarda çalışır.")
@@ -126,6 +127,7 @@ class McpPage(QWidget):
         right_layout.setSpacing(10)
         self.tool_title = QLabel("Bir sunucu ve araç seç")
         self.tool_title.setObjectName("formTitle")
+        self.tool_title.setWordWrap(True)
         right_layout.addWidget(self.tool_title)
         self.tool_description = QLabel()
         self.tool_description.setWordWrap(True)
@@ -150,6 +152,7 @@ class McpPage(QWidget):
         right_layout.addWidget(self.result, 1)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(True)
         for widget in (left, middle, right):
             splitter.addWidget(widget)
         splitter.setSizes([260, 300, 700])
@@ -192,9 +195,11 @@ class McpPage(QWidget):
                 item.setToolTip(f"{info['target']}\n{info['source']}\n{info['reason']}".strip())
                 self.server_list.addItem(item)
             if problems:
-                self.status.set(f"{len(servers)} MCP sunucusu bulundu. Atlanan: {' · '.join(problems)}", "warn")
+                self.status.set(f"{len(servers)} MCP sunucusu bulundu ({len(problems)} kaynak atlandı).", "warn")
+                self.status.setToolTip("\n".join(problems))
             else:
-                self.status.set(f"{len(servers)} MCP sunucusu bulundu ({', '.join(str(path) for path in paths)}).", "ok")
+                self.status.set(f"{len(servers)} MCP sunucusu yüklendi ({len(paths)} yapılandırma kaynağı).", "ok")
+                self.status.setToolTip("\n".join(str(path) for path in paths))
 
         run_background(work, done, lambda error: self.status.set(error_text(error), "error"))
 

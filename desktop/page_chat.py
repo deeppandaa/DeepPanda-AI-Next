@@ -182,16 +182,20 @@ class ChatPage(QWidget):
     def _build_sessions(self) -> QWidget:
         panel = QWidget()
         self.session_panel = panel
-        panel.setMinimumWidth(46)
+        panel.setMinimumWidth(190)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(12, 14, 10, 12)
+        self.session_layout = layout
+        layout.setContentsMargins(10, 14, 8, 12)
         layout.setSpacing(8)
         heading = QHBoxLayout()
+        heading.setContentsMargins(0, 0, 0, 0)
+        heading.setSpacing(4)
         title = QLabel("Sohbetler")
         title.setObjectName("sectionTitle")
+        self.session_title = title
         heading.addWidget(title, 1)
         self.session_toggle = QPushButton("◀")
-        self.session_toggle.setObjectName("ghost")
+        self.session_toggle.setObjectName("iconGhost")
         self.session_toggle.setFixedWidth(30)
         self.session_toggle.setToolTip("Sohbet geçmişini daralt / aç")
         self.session_toggle.clicked.connect(self.toggle_sessions)
@@ -199,6 +203,7 @@ class ChatPage(QWidget):
         layout.addLayout(heading)
         self.new_button = QPushButton("+ Yeni sohbet")
         self.new_button.setObjectName("primary")
+        self.new_button.setStyleSheet("padding: 6px 10px;")
         self.new_button.clicked.connect(self.new_chat)
         layout.addWidget(self.new_button)
         self.session_search = QLineEdit()
@@ -210,7 +215,11 @@ class ChatPage(QWidget):
         self.session_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.session_list.itemClicked.connect(self._open_session)
         layout.addWidget(self.session_list, 1)
-        row = QHBoxLayout()
+        footer = QWidget()
+        self.session_footer = footer
+        row = QHBoxLayout(footer)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
         refresh = QPushButton("Yenile")
         refresh.setObjectName("ghost")
         refresh.clicked.connect(self.refresh_sessions)
@@ -219,17 +228,36 @@ class ChatPage(QWidget):
         delete.clicked.connect(self.delete_session)
         row.addWidget(refresh)
         row.addWidget(delete)
-        layout.addLayout(row)
+        layout.addWidget(footer)
         return panel
+
+    def _apply_sessions_collapsed(self, collapsed: bool) -> None:
+        for widget in (
+            self.session_title,
+            self.new_button,
+            self.session_search,
+            self.session_list,
+            self.session_footer,
+        ):
+            widget.setVisible(not collapsed)
+        if collapsed:
+            self.session_layout.setContentsMargins(8, 14, 8, 12)
+            self.session_toggle.setText("▶")
+            self.session_panel.setMinimumWidth(46)
+            self.session_panel.setMaximumWidth(46)
+        else:
+            self.session_layout.setContentsMargins(10, 14, 8, 12)
+            self.session_toggle.setText("◀")
+            self.session_panel.setMinimumWidth(190)
+            self.session_panel.setMaximumWidth(600)
 
     def toggle_sessions(self) -> None:
         sizes = self.splitter.sizes()
-        collapsed = sizes and sizes[0] > 80
+        collapsed = bool(sizes and sizes[0] > 80)
         target = 46 if collapsed else 240
         conversation_width = max(420, sum(sizes[0:2]) - target)
         remaining = sizes[2] if len(sizes) > 2 else 0
-        self.session_toggle.setText("▶" if collapsed else "◀")
-        self.session_panel.setMaximumWidth(target if collapsed else 600)
+        self._apply_sessions_collapsed(collapsed)
         self.splitter.setSizes([target, conversation_width, remaining])
         self._save_layout()
 
@@ -239,48 +267,66 @@ class ChatPage(QWidget):
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(8)
 
-        # Unified Studio Header Toolbar
+        # Unified Studio Header Toolbar (2-row responsive layout so model names are never truncated)
         header_card = QFrame()
         header_card.setObjectName("toolbarCard")
-        header_layout = QHBoxLayout(header_card)
-        header_layout.setContentsMargins(10, 7, 10, 7)
-        header_layout.setSpacing(8)
+        header_outer = QVBoxLayout(header_card)
+        header_outer.setContentsMargins(10, 7, 10, 7)
+        header_outer.setSpacing(6)
 
+        header_top = QHBoxLayout()
+        header_top.setSpacing(8)
         self.model_box = QComboBox()
-        self.model_box.setMinimumWidth(220)
+        self.model_box.setMinimumWidth(160)
+        self.model_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.model_box.setMinimumContentsLength(14)
         self.model_box.setToolTip("Aktif yapay zekâ modeli")
         self.model_box.currentIndexChanged.connect(self._model_details)
-        header_layout.addWidget(self.model_box, 1)
+        header_top.addWidget(self.model_box, 1)
 
         reload_models = QPushButton("↻")
-        reload_models.setObjectName("ghost")
+        reload_models.setObjectName("iconGhost")
         reload_models.setToolTip("Model listesini yenile")
         reload_models.setFixedWidth(32)
         reload_models.clicked.connect(self.refresh_models)
-        header_layout.addWidget(reload_models)
-
-        self.agent_mode = QComboBox()
-        self.agent_mode.addItem("Ajan · araçları otomatik seç", "agent")
-        self.agent_mode.addItem("Sor · ekleri oku, araç çağırma", "ask")
-        self.agent_mode.addItem("Planla · çalıştırmadan planla", "plan")
-        header_layout.addWidget(self.agent_mode)
-
-        self.workflow_box = QComboBox()
-        self.workflow_box.addItem("Standart", "standard")
-        self.workflow_box.setToolTip("İş akışı profili")
-        header_layout.addWidget(self.workflow_box)
+        header_top.addWidget(reload_models)
 
         tools_button = QPushButton("Araçlar / MCP")
         tools_button.setObjectName("ghost")
         tools_button.clicked.connect(self.toggle_tools)
-        header_layout.addWidget(tools_button)
+        header_top.addWidget(tools_button)
 
         self.options_toggle = QPushButton("⚙ Seçenekler")
         self.options_toggle.setObjectName("ghost")
         self.options_toggle.setCheckable(True)
         self.options_toggle.setChecked(False)
         self.options_toggle.setToolTip("Sohbet sürekliliği, dışa aktarma ve model ayrıntıları")
-        header_layout.addWidget(self.options_toggle)
+        header_top.addWidget(self.options_toggle)
+        header_outer.addLayout(header_top)
+
+        header_bottom = QHBoxLayout()
+        header_bottom.setSpacing(8)
+        mode_lbl = QLabel("Çalışma modu")
+        mode_lbl.setObjectName("hint")
+        header_bottom.addWidget(mode_lbl)
+        self.agent_mode = QComboBox()
+        self.agent_mode.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.agent_mode.setMinimumContentsLength(14)
+        self.agent_mode.addItem("Ajan · araçları otomatik seç", "agent")
+        self.agent_mode.addItem("Sor · ekleri oku, araç çağırma", "ask")
+        self.agent_mode.addItem("Planla · çalıştırmadan planla", "plan")
+        header_bottom.addWidget(self.agent_mode, 1)
+
+        wf_lbl = QLabel("Akış")
+        wf_lbl.setObjectName("hint")
+        header_bottom.addWidget(wf_lbl)
+        self.workflow_box = QComboBox()
+        self.workflow_box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.workflow_box.setMinimumContentsLength(10)
+        self.workflow_box.addItem("Standart", "standard")
+        self.workflow_box.setToolTip("İş akışı profili")
+        header_bottom.addWidget(self.workflow_box, 1)
+        header_outer.addLayout(header_bottom)
         layout.addWidget(header_card)
 
         # Collapsible Options & Continuity Drawer (clean by default)
@@ -533,8 +579,7 @@ class ChatPage(QWidget):
         self.context_label = QLabel("Ek yok")
         self.context_label.setObjectName("hint")
         bottom.addWidget(self.context_label)
-        self.status = StatusLabel()
-        bottom.addWidget(self.status, 1)
+        bottom.addStretch(1)
         self.stop_button = QPushButton("Durdur")
         self.stop_button.clicked.connect(self.stop)
         self.stop_button.setEnabled(False)
@@ -544,6 +589,8 @@ class ChatPage(QWidget):
         bottom.addWidget(self.stop_button)
         bottom.addWidget(self.send_button)
         composer_layout.addLayout(bottom)
+        self.status = StatusLabel()
+        composer_layout.addWidget(self.status)
         layout.addWidget(composer)
         return panel
 
@@ -772,6 +819,7 @@ class ChatPage(QWidget):
         if isinstance(session_sizes, (list, tuple)) and len(session_sizes) == 3:
             parsed = [int(value) for value in session_sizes]
             if all(value >= 0 for value in parsed):
+                self._apply_sessions_collapsed(parsed[0] <= 72)
                 self.splitter.setSizes(parsed)
         output_sizes = state.value("chat/output_splitter_sizes")
         if isinstance(output_sizes, (list, tuple)) and len(output_sizes) == 3:

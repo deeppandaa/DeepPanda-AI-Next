@@ -6,6 +6,7 @@ from typing import Any
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -50,18 +51,19 @@ class CommandCenterPage(QWidget):
         header.addWidget(self.refresh_btn)
         root.addLayout(header)
 
-        kpi_row = QHBoxLayout()
-        kpi_row.setSpacing(10)
-        self.kpi_pending = self._make_kpi_card(kpi_row, "Onay Kuyruğu")
-        self.kpi_alerts = self._make_kpi_card(kpi_row, "Okunmamış Uyarı")
-        self.kpi_schedules = self._make_kpi_card(kpi_row, "Zamanlanmış Görev")
-        self.kpi_vector = self._make_kpi_card(kpi_row, "Qdrant Vektör Hafıza")
-        root.addLayout(kpi_row)
+        kpi_grid = QGridLayout()
+        kpi_grid.setSpacing(10)
+        self.kpi_pending = self._make_kpi_card(kpi_grid, 0, 0, "Onay Kuyruğu")
+        self.kpi_alerts = self._make_kpi_card(kpi_grid, 0, 1, "Okunmamış Uyarı")
+        self.kpi_schedules = self._make_kpi_card(kpi_grid, 1, 0, "Zamanlanmış Görev")
+        self.kpi_vector = self._make_kpi_card(kpi_grid, 1, 1, "Qdrant Vektör Hafıza")
+        root.addLayout(kpi_grid)
 
         self.status = StatusLabel()
         root.addWidget(self.status)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(True)
 
         # Left column: Pending Approvals + Action Preview + Approve/Reject
         left = QWidget()
@@ -69,6 +71,7 @@ class CommandCenterPage(QWidget):
         left_lay.setContentsMargins(0, 0, 6, 0)
         lbl_q = QLabel("Onay Bekleyen Yüksek Riskli Eylemler")
         lbl_q.setObjectName("sectionTitle")
+        lbl_q.setWordWrap(True)
         self.queue_list = QListWidget()
         self.queue_list.currentRowChanged.connect(self._on_queue_selected)
         self.queue_preview = QPlainTextEdit()
@@ -107,6 +110,7 @@ class CommandCenterPage(QWidget):
 
         lbl_s = QLabel("Zamanlanmış Görevler & Son Olay Akışı")
         lbl_s.setObjectName("sectionTitle")
+        lbl_s.setWordWrap(True)
         self.events_box = QPlainTextEdit()
         self.events_box.setReadOnly(True)
 
@@ -122,19 +126,21 @@ class CommandCenterPage(QWidget):
         root.addWidget(splitter, 1)
 
     @staticmethod
-    def _make_kpi_card(layout: QHBoxLayout, title_text: str) -> QLabel:
+    def _make_kpi_card(grid: QGridLayout, row: int, col: int, title_text: str) -> QLabel:
         card = QFrame()
         card.setObjectName("card")
         box = QVBoxLayout(card)
-        box.setContentsMargins(12, 10, 12, 10)
+        box.setContentsMargins(12, 8, 12, 8)
         box.setSpacing(2)
         t = QLabel(title_text)
         t.setObjectName("cardTitle")
+        t.setWordWrap(True)
         v = QLabel("…")
         v.setObjectName("cardState")
+        v.setWordWrap(True)
         box.addWidget(t)
         box.addWidget(v)
-        layout.addWidget(card, 1)
+        grid.addWidget(card, row, col)
         return v
 
     def activate(self) -> None:

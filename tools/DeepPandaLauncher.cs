@@ -15,7 +15,7 @@ internal static class DeepPandaLauncher
         if (root == null)
         {
             MessageBox.Show(
-                "DeepPanda depo klasoru bulunamadi. DeepPanda.exe dosyasini depo icindeki dist klasorunde tutun.",
+                "DeepPanda depo klasoru bulunamadi. DeepPanda.exe dosyasini proje ana dizininde veya dist klasorunde tutun.",
                 "DeepPanda",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);

@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -143,6 +144,7 @@ class ToolsPage(QWidget):
         self.stack = QStackedWidget()
         placeholder = QLabel("Soldan bir araç seç.\n\nOnay gerektiren işlemlerde yalnızca bir kez sorulur.")
         placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        placeholder.setWordWrap(True)
         placeholder.setObjectName("hint")
         self.stack.addWidget(placeholder)
 
@@ -228,6 +230,8 @@ class ToolsPage(QWidget):
             inner.result_ready.connect(self.result_ready.emit)
             widget = QScrollArea()
             widget.setWidgetResizable(True)
+            widget.setFrameShape(QFrame.Shape.NoFrame)
+            widget.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             widget.setWidget(inner)
             self.forms[key] = widget
             self.stack.addWidget(widget)

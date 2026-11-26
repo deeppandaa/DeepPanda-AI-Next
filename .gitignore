@@ -17,6 +17,8 @@ desktop/settings.ini
 graphify-out/
 .tools/
 dist/
+/*.exe
+/*.sha256
 tools/node_modules/
 agent_sandbox/
 tools/license_admin/
