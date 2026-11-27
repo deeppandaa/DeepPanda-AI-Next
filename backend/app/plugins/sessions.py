@@ -285,21 +285,41 @@ class SessionsPlugin:
             if isinstance(since_hours, int)
             else None
         )
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            rows = connection.execute(
-                """
-                SELECT metadata_json, created_at
-                FROM chat_messages
-                WHERE role = 'assistant' AND metadata_json <> '{}'
-                  AND (? IS NULL OR created_at >= ?)
-                ORDER BY message_id DESC LIMIT ?
-                """,
-                (
-                    since.isoformat(timespec="seconds") if since else None,
-                    since.isoformat(timespec="seconds") if since else None,
-                    limit,
-                ),
-            ).fetchall()
+            if owner:
+                rows = connection.execute(
+                    """
+                    SELECT m.metadata_json, m.created_at
+                    FROM chat_messages m
+                    JOIN chat_sessions s ON s.session_id = m.session_id
+                    WHERE m.role = 'assistant' AND m.metadata_json <> '{}'
+                      AND s.owner_user_id = ?
+                      AND (? IS NULL OR m.created_at >= ?)
+                    ORDER BY m.message_id DESC LIMIT ?
+                    """,
+                    (
+                        owner,
+                        since.isoformat(timespec="seconds") if since else None,
+                        since.isoformat(timespec="seconds") if since else None,
+                        limit,
+                    ),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT metadata_json, created_at
+                    FROM chat_messages
+                    WHERE role = 'assistant' AND metadata_json <> '{}'
+                      AND (? IS NULL OR created_at >= ?)
+                    ORDER BY message_id DESC LIMIT ?
+                    """,
+                    (
+                        since.isoformat(timespec="seconds") if since else None,
+                        since.isoformat(timespec="seconds") if since else None,
+                        limit,
+                    ),
+                ).fetchall()
 
         audits: list[dict[str, Any]] = []
         for row in rows:

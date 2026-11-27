@@ -25,6 +25,7 @@ for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
 
 from app.plugins import mcp_bridge
 from app.plugins.integration_errors import IntegrationUnavailableError
+
 from desktop.config import Settings
 from desktop.page_mcp import ensure_github_token, prepare_server
 
@@ -587,6 +588,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if head in {"clean", "temizle"}:
         return _cmd_clean(tail)
+
+    if head in {"tracer", "recovery"}:
+        from tools.install_tracer import main as tracer_main
+
+        forwarded = ["--mode", "recovery", "recovery", *tail] if head == "recovery" else tail
+        return tracer_main(forwarded)
 
     print(f"Bilinmeyen alt komut: '{head}'. Mevcut komutları görmek için '--help' veya 'list' kullanın.", file=sys.stderr)
     return 2

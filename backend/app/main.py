@@ -535,6 +535,26 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     })
     jwt_exempt_prefixes = ("/api/webhooks/", "/api/shopify/webhooks", "/api/plugins/licensing/", "/docs", "/openapi.json")
 
+    admin_only_plugins = frozenset({
+        "database",
+        "cleanup",
+        "self_evolution",
+        "windows_host",
+        "windows_watchdog",
+        "repair_capsules",
+        "docker_volume_manager",
+    })
+    admin_only_actions = frozenset({
+        ("saas_platform", "configure_payment_provider"),
+        ("saas_platform", "set_user_role"),
+        ("jobs", "recover_stale"),
+        ("jobs", "auto_recover_expired_leases"),
+        ("workspace", "write"),
+        ("workspace", "run"),
+        ("workspace", "rollback"),
+        ("cloud_providers", "save_key"),
+    })
+
     @application.middleware("http")
     async def saas_jwt_enforcement(request: Request, call_next: Any) -> Response:
         if (
@@ -562,8 +582,21 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 status_code=429,
                 content={"detail": "Aylık kullanıcı kotası doldu; Pro/Enterprise pakete yükseltin.", **quota_check},
             )
+        user_role = str(quota_check.get("role") or "member").lower()
+        if user_role != "admin" and request.url.path.startswith("/api/plugins/"):
+            segments = [seg for seg in request.url.path.split("/") if seg]
+            # Expected: ['api', 'plugins', '<plugin_id>', 'actions', '<action>']
+            if len(segments) >= 3:
+                target_plugin = segments[2]
+                target_action = segments[4] if len(segments) >= 5 and segments[3] == "actions" else ""
+                if target_plugin in admin_only_plugins or (target_plugin, target_action) in admin_only_actions:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Bu işlem yönetici (admin) yetkisi gerektirir (Server-Side RBAC)."},
+                    )
         request.state.saas_user_id = quota_check.get("user_id")
-        with tenant_scope(str(quota_check.get("user_id") or "")):
+        request.state.saas_user_role = user_role
+        with tenant_scope(str(quota_check.get("user_id") or ""), role=user_role):
             return await call_next(request)
 
     @application.middleware("http")

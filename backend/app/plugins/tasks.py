@@ -335,8 +335,16 @@ class TasksPlugin:
         backup_id = self._backup_id(payload.get("backup_id"))
         path = self._text(payload.get("path"), "path", 500)
         now = self._now()
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            task = connection.execute("SELECT approved FROM task_records WHERE task_id=?", (task_id,)).fetchone()
+            task = (
+                connection.execute(
+                    "SELECT approved FROM task_records WHERE task_id=? AND owner_user_id=?",
+                    (task_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute("SELECT approved FROM task_records WHERE task_id=?", (task_id,)).fetchone()
+            )
             if task is None:
                 raise TaskNotFoundError("Task was not found.")
             if not task["approved"]:
@@ -366,8 +374,16 @@ class TasksPlugin:
         task_id = self._task_id(payload.get("task_id"))
         backup_id = self._backup_id(payload.get("backup_id"))
         now = self._now()
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            task = connection.execute("SELECT approved FROM task_records WHERE task_id=?", (task_id,)).fetchone()
+            task = (
+                connection.execute(
+                    "SELECT approved FROM task_records WHERE task_id=? AND owner_user_id=?",
+                    (task_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute("SELECT approved FROM task_records WHERE task_id=?", (task_id,)).fetchone()
+            )
             if task is None:
                 raise TaskNotFoundError("Task was not found.")
             if not task["approved"]:
@@ -427,8 +443,16 @@ class TasksPlugin:
             raise ValueError("output must be a string up to 4000 characters.")
         now = self._now()
         detail = {"command": command, "passed": passed, "returncode": returncode, "output": output}
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            task = connection.execute("SELECT approved FROM task_records WHERE task_id=?", (task_id,)).fetchone()
+            task = (
+                connection.execute(
+                    "SELECT approved FROM task_records WHERE task_id=? AND owner_user_id=?",
+                    (task_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute("SELECT approved FROM task_records WHERE task_id=?", (task_id,)).fetchone()
+            )
             if task is None:
                 raise TaskNotFoundError("Task was not found.")
             if not task["approved"]:

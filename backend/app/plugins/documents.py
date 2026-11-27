@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
+from app.tenant_context import current_tenant_user_id
 
 
 class DocumentUploadApprovalRequired(Exception):
@@ -89,9 +90,21 @@ class DocumentsPlugin:
                 extension TEXT NOT NULL,
                 extracted_characters INTEGER NOT NULL,
                 indexed_characters INTEGER NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
+        )
+        doc_cols = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(documents)").fetchall()
+        }
+        if "owner_user_id" not in doc_cols:
+            connection.execute(
+                "ALTER TABLE documents ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''"
+            )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents(owner_user_id, created_at DESC)"
         )
         connection.execute(
             """
@@ -152,15 +165,16 @@ class DocumentsPlugin:
         digest = hashlib.sha256(raw).hexdigest()
         created_at = datetime.now(UTC).isoformat(timespec="seconds")
         chunks = self._chunk_text(text)
+        owner = current_tenant_user_id()
         try:
             with self._connection() as connection:
                 connection.execute(
                     """
                     INSERT INTO documents(document_id, filename, relative_path, sha256, extension,
-                        extracted_characters, indexed_characters, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        extracted_characters, indexed_characters, created_at, owner_user_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (document_id, safe_name, f"documents/{stored_name}", digest, extension, len(text), len(text), created_at),
+                    (document_id, safe_name, f"documents/{stored_name}", digest, extension, len(text), len(text), created_at, owner),
                 )
                 connection.executemany(
                     "INSERT INTO document_chunks(document_id, chunk_index, start_char, end_char, content) VALUES (?, ?, ?, ?, ?)",
@@ -232,12 +246,16 @@ class DocumentsPlugin:
         if not terms:
             return {"query": query, "count": 0, "results": []}
         clauses = " OR ".join("c.content LIKE ? ESCAPE '!'" for _ in terms)
-        patterns = [f"%{self._escape_like(term)}%" for term in terms]
+        patterns: list[Any] = [f"%{self._escape_like(term)}%" for term in terms]
+        owner = current_tenant_user_id()
+        owner_sql = " AND d.owner_user_id = ?" if owner else ""
+        if owner:
+            patterns.append(owner)
         with self._connection() as connection:
             rows = connection.execute(
                 "SELECT d.document_id,d.filename,c.chunk_index,c.start_char,c.end_char,c.content "
                 "FROM document_chunks c JOIN documents d ON d.document_id=c.document_id "
-                f"WHERE {clauses} LIMIT 500",
+                f"WHERE ({clauses}){owner_sql} LIMIT 500",
                 patterns,
             ).fetchall()
         ranked = sorted(
@@ -261,12 +279,20 @@ class DocumentsPlugin:
 
     def _list(self, payload: dict[str, Any]) -> dict[str, Any]:
         limit = self._limit(payload.get("limit"), default=100, maximum=500)
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            rows = connection.execute(
-                "SELECT document_id,filename,sha256,extension,extracted_characters,indexed_characters,created_at "
-                "FROM documents ORDER BY created_at DESC LIMIT ?",
-                (limit,),
-            ).fetchall()
+            if owner:
+                rows = connection.execute(
+                    "SELECT document_id,filename,sha256,extension,extracted_characters,indexed_characters,created_at "
+                    "FROM documents WHERE owner_user_id=? ORDER BY created_at DESC LIMIT ?",
+                    (owner, limit),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT document_id,filename,sha256,extension,extracted_characters,indexed_characters,created_at "
+                    "FROM documents ORDER BY created_at DESC LIMIT ?",
+                    (limit,),
+                ).fetchall()
         return {"documents": [dict(row) for row in rows]}
 
     @staticmethod
@@ -291,11 +317,19 @@ class DocumentsPlugin:
         document_id = payload.get("document_id")
         if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
             raise DocumentNotFoundError("Document was not found.")
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            row = connection.execute(
-                "SELECT filename, relative_path, extension FROM documents WHERE document_id = ?",
-                (document_id,),
-            ).fetchone()
+            row = (
+                connection.execute(
+                    "SELECT filename, relative_path, extension FROM documents WHERE document_id = ? AND owner_user_id = ?",
+                    (document_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute(
+                    "SELECT filename, relative_path, extension FROM documents WHERE document_id = ?",
+                    (document_id,),
+                ).fetchone()
+            )
         if row is None:
             raise DocumentNotFoundError("Document was not found.")
         target = self._stored_path(row["relative_path"])
@@ -308,11 +342,19 @@ class DocumentsPlugin:
         document_id = payload.get("document_id")
         if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
             raise DocumentNotFoundError("Document was not found.")
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            document = connection.execute(
-                "SELECT filename,relative_path,extension,indexed_characters FROM documents WHERE document_id=?",
-                (document_id,),
-            ).fetchone()
+            document = (
+                connection.execute(
+                    "SELECT filename,relative_path,extension,indexed_characters FROM documents WHERE document_id=? AND owner_user_id=?",
+                    (document_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute(
+                    "SELECT filename,relative_path,extension,indexed_characters FROM documents WHERE document_id=?",
+                    (document_id,),
+                ).fetchone()
+            )
             if document is None:
                 raise DocumentNotFoundError("Document was not found.")
             source = self._stored_path(document["relative_path"])
@@ -352,11 +394,19 @@ class DocumentsPlugin:
         start_page = self._limit(payload.get("start_page"), default=1, maximum=500)
         max_pages = self._limit(payload.get("max_pages"), default=5, maximum=25)
 
+        owner = current_tenant_user_id()
         with self._connection() as connection:
-            doc = connection.execute(
-                "SELECT filename,relative_path,extension,sha256,extracted_characters,created_at FROM documents WHERE document_id=?",
-                (document_id,),
-            ).fetchone()
+            doc = (
+                connection.execute(
+                    "SELECT filename,relative_path,extension,sha256,extracted_characters,created_at FROM documents WHERE document_id=? AND owner_user_id=?",
+                    (document_id, owner),
+                ).fetchone()
+                if owner
+                else connection.execute(
+                    "SELECT filename,relative_path,extension,sha256,extracted_characters,created_at FROM documents WHERE document_id=?",
+                    (document_id,),
+                ).fetchone()
+            )
         if doc is None:
             raise DocumentNotFoundError("Document was not found.")
         source = self._stored_path(doc["relative_path"])
@@ -477,14 +527,22 @@ class DocumentsPlugin:
         if not isinstance(document_id, str) or not re.fullmatch(r"[a-f0-9]{32}", document_id):
             raise DocumentNotFoundError("Document was not found.")
 
+        owner = current_tenant_user_id()
         tombstone: Path | None = None
         target: Path | None = None
         try:
             with self._connection() as connection:
-                row = connection.execute(
-                    "SELECT filename,relative_path FROM documents WHERE document_id=?",
-                    (document_id,),
-                ).fetchone()
+                row = (
+                    connection.execute(
+                        "SELECT filename,relative_path FROM documents WHERE document_id=? AND owner_user_id=?",
+                        (document_id, owner),
+                    ).fetchone()
+                    if owner
+                    else connection.execute(
+                        "SELECT filename,relative_path FROM documents WHERE document_id=?",
+                        (document_id,),
+                    ).fetchone()
+                )
                 if row is None:
                     raise DocumentNotFoundError("Document was not found.")
                 target = self._stored_path(row["relative_path"])
@@ -493,7 +551,14 @@ class DocumentsPlugin:
                         raise DocumentNotFoundError("Document was not found.")
                     tombstone = target.with_name(f".{target.name}.{uuid.uuid4().hex}.deleting")
                     os.replace(target, tombstone)
-                cursor = connection.execute("DELETE FROM documents WHERE document_id=?", (document_id,))
+                cursor = (
+                    connection.execute(
+                        "DELETE FROM documents WHERE document_id=? AND owner_user_id=?",
+                        (document_id, owner),
+                    )
+                    if owner
+                    else connection.execute("DELETE FROM documents WHERE document_id=?", (document_id,))
+                )
                 if cursor.rowcount != 1:
                     raise DocumentNotFoundError("Document was not found.")
         except Exception:

@@ -16,11 +16,14 @@ Güvenlik ilkeleri:
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
+import subprocess
 import sys
 import time
 import uuid
@@ -95,6 +98,19 @@ def _atomic_write_json(target: Path, payload: dict[str, Any]) -> None:
     finally:
         if tmp.exists():
             tmp.unlink(missing_ok=True)
+
+
+def _append_audit_jsonl(state_dir: Path, event: dict[str, Any]) -> Path:
+    audit_log = Path(state_dir).resolve() / "audit.jsonl"
+    audit_log.parent.mkdir(parents=True, exist_ok=True)
+    canonical = json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    record = {
+        **event,
+        "event_sha256": hashlib.sha256(canonical.encode("utf-8")).hexdigest(),
+    }
+    with audit_log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return audit_log
 
 
 def _system_protected_roots() -> list[Path]:
@@ -339,6 +355,7 @@ def cmd_snapshot(
     registry_keys: list[str] | None = None,
     state_dir: Path = DEFAULT_STATE_DIR,
     max_files: int = DEFAULT_MAX_FILES,
+    out_path: Path | None = None,
 ) -> dict[str, Any]:
     clean_label = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in label.strip())[:48] or "snap"
     if not roots:
@@ -422,10 +439,12 @@ def cmd_snapshot(
         "registry": reg_snapshot,
     }
     _atomic_write_json(snapshot_path, record)
+    if out_path is not None:
+        _atomic_write_json(Path(out_path).expanduser().resolve(), record)
     return {
         "command": "snapshot",
         "snapshot_id": snapshot_id,
-        "snapshot_path": str(snapshot_path),
+        "snapshot_path": str(Path(out_path).expanduser().resolve()) if out_path is not None else str(snapshot_path),
         "label": clean_label,
         "roots": record["roots"],
         "file_count": record["file_count"],
@@ -457,6 +476,7 @@ def cmd_diff(
     before: str,
     after: str,
     state_dir: Path = DEFAULT_STATE_DIR,
+    out_path: Path | None = None,
 ) -> dict[str, Any]:
     snap_before = _load_record(before, "snapshots", state_dir)
     snap_after = _load_record(after, "snapshots", state_dir)
@@ -542,6 +562,10 @@ def cmd_diff(
         },
     }
     _atomic_write_json(diff_path, diff_record)
+    if out_path is not None:
+        resolved_out = Path(out_path).expanduser().resolve()
+        diff_record["out_path"] = str(resolved_out)
+        _atomic_write_json(resolved_out, diff_record)
     return diff_record
 
 
@@ -593,6 +617,7 @@ def cmd_preview_clean(
     include_registry: bool = False,
     ttl_seconds: int = DEFAULT_PLAN_TTL_SECONDS,
     state_dir: Path = DEFAULT_STATE_DIR,
+    out_path: Path | None = None,
 ) -> dict[str, Any]:
     if bool(diff_ref) == bool(explicit_paths):
         raise TracerUsageError("Tam olarak biri verilmelidir: --diff veya --paths.")
@@ -742,6 +767,10 @@ def cmd_preview_clean(
         "missing_targets": missing,
     }
     _atomic_write_json(plan_path, plan_body)
+    if out_path is not None:
+        resolved_out = Path(out_path).expanduser().resolve()
+        plan_body["out_path"] = str(resolved_out)
+        _atomic_write_json(resolved_out, plan_body)
     return plan_body
 
 
@@ -911,7 +940,296 @@ def cmd_clean(
         "errors": errors,
     }
     _atomic_write_json(audit_path, result)
+    audit_jsonl_path = _append_audit_jsonl(
+        state_dir,
+        {
+            "timestamp": time.time(),
+            "command": "clean",
+            "plan_id": plan["plan_id"],
+            "summary": result["summary"],
+            "audit_path": str(audit_path),
+        },
+    )
+    result["audit_jsonl_path"] = str(audit_jsonl_path)
     return result
+
+
+RECOVERY_MOUNT_RE = re.compile(r"^(?:HKLM|HKU)\\DP_RECOVERY_[A-Z0-9_-]{1,48}$", re.IGNORECASE)
+KNOWN_SYSTEM_HIVES = ("SOFTWARE", "SYSTEM", "SAM", "SECURITY", "DEFAULT")
+
+
+def _resolve_offline_path(path: Path) -> Path:
+    expanded = path.expanduser()
+    if os.name == "nt" and expanded.drive and len(expanded.drive) == 2:
+        import ctypes
+
+        buf = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.kernel32.QueryDosDeviceW(expanded.drive, buf, 1024):
+            raw_target = buf.value
+            if raw_target.startswith("\\??\\"):
+                real_base = Path(raw_target[4:])
+                rel = expanded.as_posix()[len(expanded.drive) :].lstrip("/")
+                return (real_base / rel).resolve()
+    return expanded.resolve()
+
+
+def _validate_offline_windows_root(windows_root: Path) -> Path:
+    if _is_reparse_or_link(windows_root):
+        raise TracerUsageError(f"Çevrimdışı Windows kökü sembolik bağlantı / junction olamaz: {windows_root}")
+    resolved = _resolve_offline_path(windows_root)
+    if not resolved.is_dir():
+        raise TracerUsageError(f"Çevrimdışı Windows dizini bulunamadı: {resolved}")
+    live_sysroot = os.getenv("SystemRoot") or os.getenv("WINDIR")
+    if live_sysroot and resolved == Path(live_sysroot).resolve():
+        raise TracerUsageError(
+            f"Canlı çalışan Windows dizini ({resolved}) çevrimdışı kurtarma hedefi olarak bağlanamaz!"
+        )
+    return resolved
+
+
+def _validate_offline_hive_file(hive_path: Path, windows_root: Path | None = None) -> Path:
+    if _is_reparse_or_link(hive_path):
+        raise TracerUsageError(f"Hive dosyası sembolik bağlantı / junction olamaz: {hive_path}")
+    resolved = _resolve_offline_path(hive_path)
+    if not resolved.is_file():
+        raise TracerUsageError(f"Çevrimdışı kayıt kovuğu (hive) dosyası bulunamadı: {resolved}")
+    live_sysroot = os.getenv("SystemRoot") or os.getenv("WINDIR")
+    if live_sysroot:
+        live_root = Path(live_sysroot).resolve()
+        if resolved == live_root or live_root in resolved.parents:
+            raise TracerUsageError("Canlı sistem C:\\Windows altındaki aktif hive dosyalarına doğrudan müdahale engellendi.")
+    if windows_root is not None:
+        w_root = _validate_offline_windows_root(windows_root)
+        allowed_bases = {w_root, w_root.parent}
+        if not any(base in resolved.parents for base in allowed_bases):
+            raise TracerUsageError(f"Hive dosyası hedef kurtarma diski kapsamı dışında: {resolved}")
+    return resolved
+
+
+def _reg_exe() -> str:
+    sys_root = Path(os.getenv("SystemRoot") or r"C:\Windows")
+    cand = sys_root / "System32" / "reg.exe"
+    return str(cand if cand.is_file() else "reg.exe")
+
+
+def cmd_recovery(
+    *,
+    action: str,
+    windows_root: Path | None = None,
+    hive_path: Path | None = None,
+    mount_key: str = "",
+    backup_id: str = "",
+    approved: bool = False,
+    state_dir: Path = DEFAULT_STATE_DIR,
+) -> dict[str, Any]:
+    """Offline secondary Windows disk & registry hive recovery (`--mode recovery`)."""
+    state_root = Path(state_dir).resolve()
+    backups_dir = state_root / "recovery-backups"
+
+    if action == "probe":
+        if windows_root is None:
+            raise TracerUsageError("probe için --windows-root (örn: D:\\Windows) zorunludur.")
+        w_root = _validate_offline_windows_root(windows_root)
+        cfg_dir = w_root / "System32" / "config"
+        discovered_hives: list[dict[str, Any]] = []
+        if cfg_dir.is_dir() and not _is_reparse_or_link(cfg_dir):
+            for h_name in KNOWN_SYSTEM_HIVES:
+                cand = cfg_dir / h_name
+                if cand.is_file() and not _is_reparse_or_link(cand):
+                    sha, sz = _sha256_file(cand, max_bytes=256 * 1024 * 1024)
+                    discovered_hives.append({"kind": "system_hive", "name": h_name, "path": str(cand), "size_bytes": sz, "sha256": sha})
+        users_dir = w_root.parent / "Users"
+        if users_dir.is_dir() and not _is_reparse_or_link(users_dir):
+            for user_sub in sorted(users_dir.iterdir()):
+                if not user_sub.is_dir() or _is_reparse_or_link(user_sub):
+                    continue
+                ntuser = user_sub / "NTUSER.DAT"
+                if ntuser.is_file() and not _is_reparse_or_link(ntuser):
+                    sha, sz = _sha256_file(ntuser, max_bytes=256 * 1024 * 1024)
+                    discovered_hives.append({
+                        "kind": "user_hive",
+                        "name": f"{user_sub.name}/NTUSER.DAT",
+                        "path": str(ntuser),
+                        "size_bytes": sz,
+                        "sha256": sha,
+                    })
+        return {
+            "command": "recovery",
+            "action": "probe",
+            "mode": "recovery",
+            "read_only": True,
+            "mutated": False,
+            "windows_root": str(w_root),
+            "hive_count": len(discovered_hives),
+            "hives": discovered_hives,
+        }
+
+    if action == "hive-backup":
+        if hive_path is None:
+            raise TracerUsageError("hive-backup için --hive-path zorunludur.")
+        src = _validate_offline_hive_file(hive_path, windows_root)
+        sha_src, sz_src = _sha256_file(src, max_bytes=512 * 1024 * 1024)
+        if sha_src is None:
+            raise TracerUsageError("Hive dosyası 512 MiB yedekleme sınırını aşıyor.")
+        backups_dir.mkdir(parents=True, exist_ok=True)
+        b_id = f"hivbak-{int(time.time())}-{uuid.uuid4().hex[:8]}"
+        dst_hiv = backups_dir / f"{b_id}.hiv"
+        shutil.copy2(src, dst_hiv)
+        sha_dst, sz_dst = _sha256_file(dst_hiv, max_bytes=512 * 1024 * 1024)
+        if sha_dst != sha_src or sz_dst != sz_src:
+            dst_hiv.unlink(missing_ok=True)
+            raise TracerUsageError("Yedeklenen hive dosyasının SHA-256 doğrulaması başarısız oldu!")
+        preexisting_companions = sorted(
+            p.name for p in src.parent.glob(f"{src.name}*") if p.is_file() and p.name != src.name
+        )
+        manifest = {
+            "backup_id": b_id,
+            "created_at": time.time(),
+            "source_hive": str(src),
+            "backup_file": str(dst_hiv),
+            "size_bytes": sz_dst,
+            "sha256": sha_dst,
+            "preexisting_companions": preexisting_companions,
+        }
+        _atomic_write_json(backups_dir / f"{b_id}.json", manifest)
+        audit_jsonl = _append_audit_jsonl(state_root, {"timestamp": time.time(), "command": "recovery.hive-backup", **manifest})
+        return {
+            "command": "recovery",
+            "action": "hive-backup",
+            "mode": "recovery",
+            "target_disk_mutated": False,
+            "audit_jsonl_path": str(audit_jsonl),
+            **manifest,
+        }
+
+    if action == "hive-mount":
+        if approved is not True:
+            raise TracerUsageError("Çevrimdışı hive bağlamak (reg load) için --approved bayrağı zorunludur.")
+        if hive_path is None:
+            raise TracerUsageError("hive-mount için --hive-path zorunludur.")
+        norm_key = mount_key.strip().replace("/", "\\").upper()
+        if not RECOVERY_MOUNT_RE.fullmatch(norm_key):
+            raise TracerUsageError(
+                "mount-key yalnızca izole 'HKLM\\DP_RECOVERY_<AD>' veya 'HKU\\DP_RECOVERY_<AD>' biçiminde olabilir."
+            )
+        src = _validate_offline_hive_file(hive_path, windows_root)
+        proc = subprocess.run(
+            [_reg_exe(), "load", norm_key, str(src)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise TracerUsageError(f"reg load başarısız (kod={proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
+        audit_jsonl = _append_audit_jsonl(
+            state_root,
+            {"timestamp": time.time(), "command": "recovery.hive-mount", "mount_key": norm_key, "hive_path": str(src)},
+        )
+        return {
+            "command": "recovery",
+            "action": "hive-mount",
+            "mode": "recovery",
+            "mounted": True,
+            "mount_key": norm_key,
+            "hive_path": str(src),
+            "audit_jsonl_path": str(audit_jsonl),
+        }
+
+    if action == "hive-unmount":
+        if approved is not True:
+            raise TracerUsageError("Çevrimdışı hive ayırmak (reg unload) için --approved bayrağı zorunludur.")
+        norm_key = mount_key.strip().replace("/", "\\").upper()
+        if not RECOVERY_MOUNT_RE.fullmatch(norm_key):
+            raise TracerUsageError(
+                "mount-key yalnızca izole 'HKLM\\DP_RECOVERY_<AD>' veya 'HKU\\DP_RECOVERY_<AD>' biçiminde olabilir."
+            )
+        gc.collect()
+        proc = subprocess.run(
+            [_reg_exe(), "unload", norm_key],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            raise TracerUsageError(f"reg unload başarısız (kod={proc.returncode}): {(proc.stderr or proc.stdout).strip()}")
+        audit_jsonl = _append_audit_jsonl(
+            state_root,
+            {"timestamp": time.time(), "command": "recovery.hive-unmount", "mount_key": norm_key},
+        )
+        return {
+            "command": "recovery",
+            "action": "hive-unmount",
+            "mode": "recovery",
+            "unmounted": True,
+            "mount_key": norm_key,
+            "audit_jsonl_path": str(audit_jsonl),
+        }
+
+    if action == "hive-restore":
+        if approved is not True:
+            raise TracerUsageError("Hive yedeğini geri yüklemek için --approved bayrağı zorunludur.")
+        if not backup_id.strip():
+            raise TracerUsageError("hive-restore için --backup-id zorunludur.")
+        meta_path = backups_dir / f"{backup_id.strip()}.json"
+        if not meta_path.is_file():
+            raise TracerUsageError(f"Kurtarma yedeği bulunamadı: {backup_id}")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        bak_file = Path(str(meta["backup_file"])).resolve()
+        if not bak_file.is_file():
+            raise TracerUsageError("Kurtarma yedek (.hiv) dosyası eksik.")
+        live_bak_sha, _ = _sha256_file(bak_file, max_bytes=512 * 1024 * 1024)
+        if live_bak_sha != meta.get("sha256"):
+            raise TracerUsageError("Kurtarma yedeğinin SHA-256 bütünlüğü bozulmuş; geri yükleme iptal edildi!")
+        dst = _validate_offline_hive_file(hive_path or Path(str(meta["source_hive"])), windows_root)
+        # Pre-restore safety snapshot inside state_dir (zero residual files on target disk!)
+        pre_safety = backups_dir / f"pre-restore-{int(time.time())}-{uuid.uuid4().hex[:6]}.hiv"
+        shutil.copy2(dst, pre_safety)
+        shutil.copy2(bak_file, dst)
+        # Clean transient kernel NtLoadKey transaction log artifacts (.LOG1/.LOG2/.blf/.regtrans-ms) not present at backup time
+        preexisting = set(meta.get("preexisting_companions") or [])
+        transient_suffixes = {".LOG", ".LOG1", ".LOG2", ".BLF", ".REGTRANS-MS"}
+        for comp in dst.parent.glob(f"{dst.name}*"):
+            if (
+                comp.is_file()
+                and comp.name != dst.name
+                and comp.name not in preexisting
+                and comp.suffix.upper() in transient_suffixes
+            ):
+                comp.unlink(missing_ok=True)
+        restored_sha, restored_sz = _sha256_file(dst, max_bytes=512 * 1024 * 1024)
+        if restored_sha != meta.get("sha256"):
+            raise TracerUsageError("Geri yüklenen hive dosyasının SHA-256 doğrulaması başarısız oldu!")
+        audit_jsonl = _append_audit_jsonl(
+            state_root,
+            {
+                "timestamp": time.time(),
+                "command": "recovery.hive-restore",
+                "backup_id": backup_id,
+                "restored_hive": str(dst),
+                "sha256": restored_sha,
+                "safety_copy": str(pre_safety),
+            },
+        )
+        return {
+            "command": "recovery",
+            "action": "hive-restore",
+            "mode": "recovery",
+            "restored": True,
+            "backup_id": backup_id,
+            "restored_hive": str(dst),
+            "size_bytes": restored_sz,
+            "sha256": restored_sha,
+            "safety_copy": str(pre_safety),
+            "audit_jsonl_path": str(audit_jsonl),
+        }
+
+    raise TracerUsageError(f"Bilinmeyen recovery eylemi: {action}")
 
 
 def _format_human(result: dict[str, Any]) -> str:
@@ -963,9 +1281,20 @@ def _format_human(result: dict[str, Any]) -> str:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="install_tracer.py",
-        description="DeepPanda CLI-first kurulum izleyici ve iki aşamalı güvenli kalıntı temizleyici.",
+        description="DeepPanda CLI-first kurulum izleyici, kalıntı temizleyici ve çevrimdışı kurtarma (--mode recovery) aracı.",
     )
-    sub = parser.add_subparsers(dest="subcommand", required=True)
+    parser.add_argument(
+        "--mode",
+        choices=["normal", "recovery"],
+        default="normal",
+        help="Çalışma kipi: normal (varsayılan) veya recovery (çevrimdışı Windows diski & hive kurtarma).",
+    )
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="Bağımsız tek dosya (.exe) doğrulaması için sonlu kendi-kendini sınama kipini çalıştırır.",
+    )
+    sub = parser.add_subparsers(dest="subcommand", required=False)
 
     p_disc = sub.add_parser("discover", help="Kurulu programları ve izlenen klasör ayak izlerini salt-okunur listeler.")
     p_disc.add_argument("--query", default="", help="Ad/yayımcı/yol filtresi.")
@@ -975,7 +1304,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_snap = sub.add_parser("snapshot", help="Seçili kök klasörlerin ve isteğe bağlı kayıt anahtarlarının SHA-256 görüntüsünü alır.")
     p_snap.add_argument("--label", default="state", help="Snapshot etiketi (örn: before, after).")
-    p_snap.add_argument("--roots", nargs="+", type=Path, required=True, help="İzlenecek kök klasörler.")
+    p_snap.add_argument("--roots", nargs="+", type=Path, help="İzlenecek kök klasörler.")
+    p_snap.add_argument("--target", nargs="+", type=Path, dest="target_roots", help="--roots için uyumluluk takma adı.")
+    p_snap.add_argument("--out", type=Path, default=None, help="Snapshot JSON çıktısının kaydedileceği ek dosya yolu.")
     p_snap.add_argument("--registry-keys", nargs="*", default=[], help="İsteğe bağlı HKCU\\Software\\... anahtarları.")
     p_snap.add_argument("--max-files", type=int, default=DEFAULT_MAX_FILES, help="Maksimum dosya sınırı.")
     p_snap.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR, help="Snapshot kayıt dizini.")
@@ -984,6 +1315,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_diff = sub.add_parser("diff", help="İki snapshot arasındaki dosya, klasör ve registry farklarını hesaplar.")
     p_diff.add_argument("--before", required=True, help="Önceki snapshot kimliği veya JSON yolu.")
     p_diff.add_argument("--after", required=True, help="Sonraki snapshot kimliği veya JSON yolu.")
+    p_diff.add_argument("--out", type=Path, default=None, help="Diff JSON çıktısının kaydedileceği ek dosya yolu.")
     p_diff.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR, help="Durum dizini.")
     p_diff.add_argument("--json", action="store_true", help="Yapılandırılmış JSON çıktısı üret.")
 
@@ -994,15 +1326,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_prev.add_argument("--allow-modified", action="store_true", help="Snapshot sonrası değişen ekli dosyaları da plana dahil et.")
     p_prev.add_argument("--include-registry", action="store_true", help="Diff içindeki güvenli HKCU\\Software kayıt eklemelerini de (.reg yedekli) plana dahil et.")
     p_prev.add_argument("--ttl-seconds", type=int, default=DEFAULT_PLAN_TTL_SECONDS, help="Plan geçerlilik süresi (sn).")
+    p_prev.add_argument("--out", type=Path, default=None, help="Plan JSON çıktısının kaydedileceği ek dosya yolu.")
     p_prev.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR, help="Durum dizini.")
     p_prev.add_argument("--json", action="store_true", help="Yapılandırılmış JSON çıktısı üret.")
 
     p_clean = sub.add_parser("clean", help="Önizlenmiş planı TOCTOU SHA-256 kontrolü ve açık onayla yürütür.")
-    p_clean.add_argument("--plan-id", required=True, help="preview-clean tarafından üretilen plan kimliği veya yolu.")
+    p_clean.add_argument("--plan-id", default="", help="preview-clean tarafından üretilen plan kimliği veya yolu.")
+    p_clean.add_argument("--diff", dest="diff_ref", default=None, help="Doğrudan diff dosyasından tek kullanımlık plan üretip temizler.")
+    p_clean.add_argument("--allowed-roots", nargs="+", type=Path, default=None, help="Silmeye izin verilen üst kök dizinler.")
     p_clean.add_argument("--approved", action="store_true", help="Gerçek silme onayı (zorunlu).")
     p_clean.add_argument("--backup", action="store_true", help="Silmeden önce yedek kopya al.")
     p_clean.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR, help="Durum dizini.")
     p_clean.add_argument("--json", action="store_true", help="Yapılandırılmış JSON çıktısı üret.")
+
+    p_rec = sub.add_parser(
+        "recovery",
+        help="Çevrimdışı ikincil Windows diski (örn: D:\\Windows) ve kayıt kovuğu (reg load/unload) kurtarma işlemleri.",
+    )
+    p_rec.add_argument(
+        "recovery_action",
+        choices=["probe", "hive-backup", "hive-mount", "hive-unmount", "hive-restore"],
+        help="Çevrimdışı kurtarma eylemi.",
+    )
+    p_rec.add_argument("--windows-root", type=Path, default=None, help="Çevrimdışı Windows dizini (örn: D:\\Windows).")
+    p_rec.add_argument("--hive-path", type=Path, default=None, help="Hedef çevrimdışı hive dosyası yolu.")
+    p_rec.add_argument("--mount-key", default="HKU\\DP_RECOVERY_HIVE", help="Geçici reg load anahtarı (HKU\\DP_RECOVERY_*).")
+    p_rec.add_argument("--backup-id", default="", help="Geri yüklenecek hive yedek kimliği (hivbak-...).")
+    p_rec.add_argument("--approved", action="store_true", help="Bağlama/ayırma/geri yükleme için zorunlu onay.")
+    p_rec.add_argument("--state-dir", type=Path, default=DEFAULT_STATE_DIR, help="Yedek ve denetim kayıt dizini.")
+    p_rec.add_argument("--json", action="store_true", help="Yapılandırılmış JSON çıktısı üret.")
 
     return parser
 
@@ -1010,20 +1362,39 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "self_test", False):
+        verdict = _check_target_safety(Path("C:/Windows/System32"), [Path("C:/Windows")])
+        payload = {
+            "ok": not verdict.allowed,
+            "tool": "DeepPanda-InstallTracer-Recovery",
+            "mode": args.mode,
+            "system_root_guard_active": not verdict.allowed,
+        }
+        print(json.dumps(payload, ensure_ascii=False))
+        return 0 if payload["ok"] else 1
+    if not args.subcommand:
+        parser.error("Bir alt komut belirtilmelidir (discover, snapshot, diff, preview-clean, clean, recovery) veya --self-test kullanılmalıdır.")
     as_json = bool(getattr(args, "json", False))
     try:
         if args.subcommand == "discover":
             result = cmd_discover(query=args.query, roots=args.roots, limit=args.limit)
         elif args.subcommand == "snapshot":
+            merged_roots = [*(args.roots or []), *(args.target_roots or [])]
             result = cmd_snapshot(
                 label=args.label,
-                roots=args.roots,
+                roots=merged_roots,
                 registry_keys=args.registry_keys,
                 state_dir=args.state_dir,
                 max_files=args.max_files,
+                out_path=args.out,
             )
         elif args.subcommand == "diff":
-            result = cmd_diff(before=args.before, after=args.after, state_dir=args.state_dir)
+            result = cmd_diff(
+                before=args.before,
+                after=args.after,
+                state_dir=args.state_dir,
+                out_path=args.out,
+            )
         elif args.subcommand == "preview-clean":
             result = cmd_preview_clean(
                 diff_ref=args.diff_ref,
@@ -1033,12 +1404,37 @@ def main(argv: list[str] | None = None) -> int:
                 include_registry=args.include_registry,
                 ttl_seconds=args.ttl_seconds,
                 state_dir=args.state_dir,
+                out_path=args.out,
             )
         elif args.subcommand == "clean":
+            target_plan_id = args.plan_id
+            if not target_plan_id and args.diff_ref:
+                auto_plan = cmd_preview_clean(
+                    diff_ref=args.diff_ref,
+                    explicit_paths=None,
+                    allowed_roots=args.allowed_roots,
+                    allow_modified=False,
+                    include_registry=False,
+                    ttl_seconds=DEFAULT_PLAN_TTL_SECONDS,
+                    state_dir=args.state_dir,
+                )
+                target_plan_id = str(auto_plan["plan_id"])
+            if not target_plan_id:
+                raise TracerUsageError("clean komutu için --plan-id veya --diff belirtilmelidir.")
             result = cmd_clean(
-                plan_id=args.plan_id,
+                plan_id=target_plan_id,
                 approved=args.approved,
                 backup=args.backup,
+                state_dir=args.state_dir,
+            )
+        elif args.subcommand == "recovery":
+            result = cmd_recovery(
+                action=args.recovery_action,
+                windows_root=args.windows_root,
+                hive_path=args.hive_path,
+                mount_key=args.mount_key,
+                backup_id=args.backup_id,
+                approved=args.approved,
                 state_dir=args.state_dir,
             )
         else:  # pragma: no cover

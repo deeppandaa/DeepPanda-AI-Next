@@ -68,6 +68,7 @@ class SaasPlatformPlugin:
             "login_user",
             "verify_token",
             "consume_user_quota",
+            "set_user_role",
             "tenant_save_note",
             "tenant_list_notes",
             "configure_payment_provider",
@@ -140,10 +141,19 @@ class SaasPlatformPlugin:
                 used_quota INTEGER NOT NULL DEFAULT 0,
                 quota_month TEXT NOT NULL,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'member'
             )
             """
         )
+        user_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(saas_users)").fetchall()
+        }
+        if "role" not in user_cols:
+            conn.execute(
+                "ALTER TABLE saas_users ADD COLUMN role TEXT NOT NULL DEFAULT 'member'"
+            )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS saas_tenant_notes (
@@ -208,8 +218,9 @@ class SaasPlatformPlugin:
         dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 210_000)
         return dk.hex()
 
-    def _issue_jwt(self, user_id: str, email: str, plan: str) -> str:
+    def _issue_jwt(self, user_id: str, email: str, plan: str, role: str = "member") -> str:
         now = int(float(self._clock()))
+        norm_role = "admin" if str(role).strip().lower() == "admin" else "member"
         header = _b64url_encode(json.dumps({"alg": "HS256", "typ": "JWT"}, separators=(",", ":")).encode("utf-8"))
         claims = _b64url_encode(
             json.dumps(
@@ -217,6 +228,7 @@ class SaasPlatformPlugin:
                     "sub": user_id,
                     "email": email,
                     "plan": plan,
+                    "role": norm_role,
                     "iat": now,
                     "exp": now + self.TOKEN_TTL_SECONDS,
                 },
@@ -262,6 +274,7 @@ class SaasPlatformPlugin:
             "login_user": partial(self._login_user, payload),
             "verify_token": partial(self._verify_token, payload),
             "consume_user_quota": partial(self._consume_user_quota, payload),
+            "set_user_role": partial(self._set_user_role, payload),
             "tenant_save_note": partial(self._tenant_save_note, payload),
             "tenant_list_notes": partial(self._tenant_list_notes, payload),
             "configure_payment_provider": partial(self._configure_payment_provider, payload),
@@ -289,7 +302,14 @@ class SaasPlatformPlugin:
             "plans": self.PLAN_QUOTAS,
         }
 
+    _REGISTER_ALLOWED_FIELDS: ClassVar[frozenset[str]] = frozenset({"email", "password", "display_name"})
+
     def _register_user(self, payload: dict[str, Any]) -> dict[str, Any]:
+        unexpected = sorted(set(payload.keys()) - self._REGISTER_ALLOWED_FIELDS)
+        if unexpected:
+            raise ValueError(
+                f"Yetkisiz alan ataması (mass assignment) reddedildi: {', '.join(unexpected)}"
+            )
         email = str(payload.get("email") or "").strip().lower()
         if not _EMAIL_RE.fullmatch(email):
             raise ValueError("Geçerli bir e-posta adresi girin.")
@@ -310,16 +330,19 @@ class SaasPlatformPlugin:
             if existing is not None:
                 raise ValueError("Bu e-posta adresiyle kayıtlı bir hesap zaten mevcut.")
             conn.execute(
-                "INSERT INTO saas_users VALUES(?,?,?,?,?,'free',?,0,?,?,?)",
+                "INSERT INTO saas_users(user_id, email, display_name, password_salt, password_hash, "
+                "plan, monthly_quota, used_quota, quota_month, created_at, updated_at, role) "
+                "VALUES(?,?,?,?,?,'free',?,0,?,?,?,'member')",
                 (user_id, email, display_name, salt_hex, pw_hash, quota, bucket, now, now),
             )
-        token = self._issue_jwt(user_id, email, "free")
+        token = self._issue_jwt(user_id, email, "free", "member")
         return {
             "status": "registered",
             "user_id": user_id,
             "email": email,
             "display_name": display_name,
             "plan": "free",
+            "role": "member",
             "monthly_quota": quota,
             "used_quota": 0,
             "access_token": token,
@@ -347,13 +370,15 @@ class SaasPlatformPlugin:
                     "UPDATE saas_users SET used_quota=0, quota_month=? WHERE user_id=?",
                     (bucket, row["user_id"]),
                 )
-        token = self._issue_jwt(row["user_id"], row["email"], row["plan"])
+            role = str(row["role"] or "member")
+        token = self._issue_jwt(row["user_id"], row["email"], row["plan"], role)
         return {
             "status": "authenticated",
             "user_id": row["user_id"],
             "email": row["email"],
             "display_name": row["display_name"],
             "plan": row["plan"],
+            "role": role,
             "monthly_quota": row["monthly_quota"],
             "used_quota": used,
             "access_token": token,
@@ -369,12 +394,14 @@ class SaasPlatformPlugin:
             if row is None:
                 raise SaasAuthError("Kullanıcı kaydı bulunamadı.")
             used = int(row["used_quota"]) if row["quota_month"] == bucket else 0
+            role = str(row["role"] or "member")
         return {
             "valid": True,
             "user_id": row["user_id"],
             "email": row["email"],
             "display_name": row["display_name"],
             "plan": row["plan"],
+            "role": role,
             "monthly_quota": int(row["monthly_quota"]),
             "used_quota": used,
             "remaining_quota": max(0, int(row["monthly_quota"]) - used),
@@ -388,34 +415,78 @@ class SaasPlatformPlugin:
             raise ValueError("units 1-1000 arası tam sayı olmalıdır.")
         bucket = self._month_bucket()
         now = datetime.now(UTC).isoformat(timespec="seconds")
-        with self._connection() as conn:
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            cursor = conn.execute(
+                """
+                UPDATE saas_users
+                SET used_quota = CASE WHEN quota_month = ? THEN used_quota + ? ELSE ? END,
+                    quota_month = ?,
+                    updated_at = ?
+                WHERE user_id = ?
+                  AND (CASE WHEN quota_month = ? THEN used_quota ELSE 0 END) + ? <= monthly_quota
+                """,
+                (bucket, units, units, bucket, now, user_id, bucket, units),
+            )
             row = conn.execute("SELECT * FROM saas_users WHERE user_id=?", (user_id,)).fetchone()
             if row is None:
+                conn.rollback()
                 raise SaasAuthError("Kullanıcı bulunamadı.")
-            used = int(row["used_quota"]) if row["quota_month"] == bucket else 0
-            limit = int(row["monthly_quota"])
-            if used + units > limit:
-                return {
-                    "allowed": False,
-                    "reason": "user_quota_exceeded",
-                    "user_id": user_id,
-                    "plan": row["plan"],
-                    "used_quota": used,
-                    "monthly_quota": limit,
-                }
-            new_used = used + units
-            conn.execute(
-                "UPDATE saas_users SET used_quota=?, quota_month=?, updated_at=? WHERE user_id=?",
-                (new_used, bucket, now, user_id),
-            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+        role = str(row["role"] or "member")
+        limit = int(row["monthly_quota"])
+        used_now = int(row["used_quota"]) if row["quota_month"] == bucket else 0
+        if cursor.rowcount != 1:
+            return {
+                "allowed": False,
+                "reason": "user_quota_exceeded",
+                "user_id": user_id,
+                "role": role,
+                "plan": row["plan"],
+                "used_quota": used_now,
+                "monthly_quota": limit,
+            }
         return {
             "allowed": True,
             "user_id": user_id,
+            "role": role,
             "plan": row["plan"],
-            "used_quota": new_used,
+            "used_quota": used_now,
             "monthly_quota": limit,
-            "remaining_quota": limit - new_used,
+            "remaining_quota": max(0, limit - used_now),
         }
+
+    def _set_user_role(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise SaasApprovalRequired("Kullanıcı rolü değiştirmek için approved=true gereklidir.")
+        role = str(payload.get("role") or "").strip().lower()
+        if role not in {"admin", "member"}:
+            raise ValueError("role 'admin' veya 'member' olmalıdır.")
+        target_uid = str(payload.get("target_user_id") or "").strip()
+        target_email = str(payload.get("email") or "").strip().lower()
+        if not target_uid and not target_email:
+            raise ValueError("target_user_id veya email zorunludur.")
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        with self._connection() as conn:
+            row = (
+                conn.execute("SELECT user_id, email FROM saas_users WHERE user_id=?", (target_uid,)).fetchone()
+                if target_uid
+                else conn.execute("SELECT user_id, email FROM saas_users WHERE email=?", (target_email,)).fetchone()
+            )
+            if row is None:
+                raise SaasAuthError("Hedef kullanıcı bulunamadı.")
+            conn.execute(
+                "UPDATE saas_users SET role=?, updated_at=? WHERE user_id=?",
+                (role, now, row["user_id"]),
+            )
+        return {"status": "role_updated", "user_id": row["user_id"], "email": row["email"], "role": role}
 
     def _tenant_save_note(self, payload: dict[str, Any]) -> dict[str, Any]:
         claims = self.decode_jwt(str(payload.get("access_token") or ""))
