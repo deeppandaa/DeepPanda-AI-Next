@@ -206,7 +206,7 @@ class KeygenWindow(QMainWindow):
         self.tabs.addTab(self._build_batch_tab(), "⊞  Toplu Üretim (CSV)")
         self.tabs.addTab(self._build_inspector_tab(), "🔍  Anahtar Çözümleyici")
         self.tabs.addTab(self._build_ledger_tab(), "▤  Lisans Defteri")
-        self.tabs.addTab(self._build_keypair_tab(), "🔐  Ed25519 Anahtar & Sunucu")
+        self.tabs.addTab(self._build_keypair_tab(), "🔐  Ed25519 Anahtar ve Sunucu")
         outer.addWidget(self.tabs, 1)
 
         self.footer_status = QLabel("Hazır.")
