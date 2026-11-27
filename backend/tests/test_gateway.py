@@ -27,7 +27,7 @@ class PluginGatewayTests(unittest.TestCase):
             "database", "diagnostics", "documents", "evaluation", "freellmapi", "gemini_cli", "graphify", "instagram",
             "intent_router", "jobs", "knowledge", "ktransformers", "legacy_history", "licensing", "lora_studio", "mcp", "media", "memory",
             "multi_agent", "notifications", "ocr", "ollama", "poc_lab", "prompt_library", "redteam_eval", "repair_capsules", "reports", "repo_watch", "research",
-            "saas_platform", "self_evolution", "sessions",
+            "saas_platform", "scada_studio", "self_evolution", "sessions",
             "shopier",
             "shopify",
             "shopify_cj",

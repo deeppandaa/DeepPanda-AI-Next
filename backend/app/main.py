@@ -215,6 +215,12 @@ from app.plugins.saas_platform import (
     SaasPlatformPlugin,
     SaasWebhookError,
 )
+from app.plugins.scada_studio import (
+    ScadaApprovalRequired,
+    ScadaNotFoundError,
+    ScadaSafetyViolationError,
+    ScadaStudioPlugin,
+)
 from app.plugins.self_evolution import (
     SelfEvolutionApprovalRequired,
     SelfEvolutionPlugin,
@@ -433,6 +439,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(agent_harness_plugin)
         plugin_gateway.set_trace_observer(agent_harness_plugin.record_gateway_span_sync)
         plugin_gateway.register(PocLabPlugin(plugin_gateway))
+        plugin_gateway.register(ScadaStudioPlugin())
         try:
             harden_all_databases(
                 os.getenv("AI_DATA_DIR", "/data"),
@@ -1180,6 +1187,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             RuntimeGuardrailBlockedError,
             PocApprovalRequired,
             PocSafetyViolationError,
+            ScadaApprovalRequired,
+            ScadaSafetyViolationError,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:
@@ -1190,6 +1199,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             RepairCapsuleNotFoundError,
             AgentHarnessNotFoundError,
             PocNotFoundError,
+            ScadaNotFoundError,
         ) as exc:
             raise HTTPException(
                 status_code=404,

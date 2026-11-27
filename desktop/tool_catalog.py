@@ -179,4 +179,12 @@ TOOLS = (
         permissions="Zararına satışlar kural katmanında engellenir; canlı sipariş gönderimi approved=true ister.",
         source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin="shopify_cj", page="tools",
     ),
+    ToolEntry(
+        id="scada-studio", name="SCADA & Endüstriyel Kart Programlama", category="Donanım ve otomasyon",
+        summary="STM32, ESP32, Arduino Opta, RP2040 ve OpenPLC kartları için IEC 61131-3 ST + C++ Modbus RTU üretimi ve Dijital İkiz simülatörü.",
+        capabilities=("IEC 61131-3 ST ve C++ Modbus RTU üretimi", "NAMUR NE43 4-20mA ve E-Stop Dijital İkiz simülatörü", "CRC-16 çerçeve ve güvenli COM port yükleme"),
+        prerequisites="Kod üretimi ve simülasyon çevrimdışı çalışır; fiziksel kart yükleme için PlatformIO (pio) ve seri port gerekir.",
+        permissions="Acil durdurma (E-Stop) ve pin çakışma testi geçmeden kart yüklenemez; fiziksel flash approved=true ister.",
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin="scada_studio", page="tools",
+    ),
 )

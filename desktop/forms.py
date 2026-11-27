@@ -523,6 +523,54 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "interval_seconds", "label": "Tarama aralığı (sn)", "type": "number", "value": "30", "min": 10, "max": 3600},
             {"name": "auto_restart", "label": "Düşen süreci otomatik başlat", "type": "checkbox"}]},
     ]},
+    {"id": "scada_studio", "label": "SCADA & Endüstriyel Kart Programlama", "forms": [
+        {"title": "Desteklenen endüstriyel SCADA kartları ve hazır şablonlar", "plugin": "scada_studio", "action": "board_profiles", "fields": []},
+        {"title": "Pin ataması, 4-20mA ölçeklendirme ve Modbus register doğrulama", "plugin": "scada_studio", "action": "validate_io_map", "fields": [
+            {"name": "board_id", "label": "Hedef SCADA kartı", "type": "select", "options": [
+                "stm32_rs485_rtu", "esp32_eth_modbus_rtu", "arduino_opta_plc", "rp2040_can_rs485_io", "openplc_iec61131_softplc"]},
+            {"name": "preset", "label": "Endüstriyel şablon", "type": "select", "options": [
+                "pump_pressure_station", "thermal_oven_zone", "conveyor_reversing_drive"]},
+            {"name": "slave_id", "label": "Modbus Slave ID (1..247)", "type": "number", "value": "1", "min": 1, "max": 247},
+            {"name": "baudrate", "label": "RS-485 Baudrate", "type": "number", "value": "19200", "min": 4800, "max": 115200}]},
+        {"title": "IEC 61131-3 ST + C++ Modbus RTU kart yazılımı üret", "plugin": "scada_studio", "action": "generate_firmware", "fields": [
+            {"name": "board_id", "label": "Hedef SCADA kartı", "type": "select", "options": [
+                "stm32_rs485_rtu", "esp32_eth_modbus_rtu", "arduino_opta_plc", "rp2040_can_rs485_io", "openplc_iec61131_softplc"]},
+            {"name": "preset", "label": "Endüstriyel şablon", "type": "select", "options": [
+                "pump_pressure_station", "thermal_oven_zone", "conveyor_reversing_drive"]},
+            {"name": "title", "label": "Proje başlığı", "maxLength": 160},
+            {"name": "slave_id", "label": "Modbus Slave ID", "type": "number", "value": "1", "min": 1, "max": 247},
+            {"name": "baudrate", "label": "RS-485 Baudrate", "type": "number", "value": "19200", "min": 4800, "max": 115200},
+            {"name": "scan_ms", "label": "Tarama döngüsü (ms)", "type": "number", "value": "20", "min": 2, "max": 5000},
+            {"name": "watchdog_ms", "label": "Donanım Watchdog süresi (ms)", "type": "number", "value": "250", "min": 20, "max": 10000}]},
+        {"title": "Dijital İkiz tarama döngüsü, 4-20mA kopma ve E-Stop simülasyonu", "plugin": "scada_studio", "action": "simulate_scan_cycle", "fields": [
+            {"name": "board_id", "label": "Hedef SCADA kartı", "type": "select", "options": [
+                "stm32_rs485_rtu", "esp32_eth_modbus_rtu", "arduino_opta_plc", "rp2040_can_rs485_io", "openplc_iec61131_softplc"]},
+            {"name": "preset", "label": "Endüstriyel şablon", "type": "select", "options": [
+                "pump_pressure_station", "thermal_oven_zone", "conveyor_reversing_drive"]},
+            {"name": "steps", "label": "Özel senaryo adımları (isteğe bağlı JSON dizisi)", "type": "json"}]},
+        {"title": "Modbus RTU CRC-16 ve TCP MBAP çerçeve üret / doğrula", "plugin": "scada_studio", "action": "modbus_frame", "fields": [
+            {"name": "mode", "label": "İşlem kipi", "type": "select", "options": ["build_rtu", "verify_rtu"]},
+            {"name": "slave_id", "label": "Slave ID", "type": "number", "value": "1", "min": 1, "max": 247},
+            {"name": "function_code", "label": "Fonksiyon kodu (1,2,3,4,5,6,16)", "type": "number", "value": "3", "min": 1, "max": 16},
+            {"name": "address", "label": "Başlangıç adresi", "type": "number", "value": "0", "min": 0, "max": 65535},
+            {"name": "count", "label": "Okunacak register/coil sayısı", "type": "number", "value": "2", "min": 1, "max": 125},
+            {"name": "hex_frame", "label": "Doğrulanacak ham hex çerçeve (verify_rtu için)", "placeholder": "01 03 00 00 00 02 C4 0B", "maxLength": 512}]},
+        {"title": "Yerel COM / Seri portları ve gömülü derleyicileri algıla", "plugin": "scada_studio", "action": "detect_hardware", "fields": []},
+        {"title": "Emniyet sertifikalı SCADA kart projesini diske hazırla", "plugin": "scada_studio", "action": "stage_project",
+         "approval": "Dijital İkiz emniyet doğrulaması çalıştırılıp derlenebilir SCADA kart projesi diske yazılsın mı?", "fields": [
+            {"name": "board_id", "label": "Hedef SCADA kartı", "type": "select", "options": [
+                "stm32_rs485_rtu", "esp32_eth_modbus_rtu", "arduino_opta_plc", "rp2040_can_rs485_io", "openplc_iec61131_softplc"]},
+            {"name": "preset", "label": "Endüstriyel şablon", "type": "select", "options": [
+                "pump_pressure_station", "thermal_oven_zone", "conveyor_reversing_drive"]},
+            {"name": "title", "label": "Proje başlığı", "maxLength": 160}]},
+        {"title": "Hazırlanmış SCADA kart projelerini listele", "plugin": "scada_studio", "action": "list_projects", "fields": [
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "25", "min": 1, "max": 100}]},
+        {"title": "SCADA kartına yazılım yükle (Önizleme / Onaylı Flash)", "plugin": "scada_studio", "action": "flash_card",
+         "approval": "Emniyet sertifikası doğrulanmış yazılım seçilen seri porttaki SCADA kartına yüklensin mi?", "fields": [
+            {"name": "project_id", "label": "SCADA proje kimliği (scada-...)", "required": True, "maxLength": 80},
+            {"name": "port", "label": "Seri Port (örn: COM3 veya /dev/ttyUSB0)", "value": "COM3", "required": True, "maxLength": 40},
+            {"name": "dry_run", "label": "Yalnızca komut önizlemesi yap (fiziksel karta yazma)", "type": "checkbox"}]},
+    ]},
 ]
 
 

@@ -243,6 +243,13 @@ def _cli_catalog() -> list[dict[str, Any]]:
             "ready": (BACKEND_DIR / "app" / "sql_join_guard.py").is_file(),
             "summary": "SQL JOIN tip/yetim kayıt denetçisi, sayısal olmayan liste yakalayıcı ve geri alınabilir onarım",
         },
+        {
+            "mcp_server": "scada_studio",
+            "cli_command": "scada",
+            "mode": "Native SCADA Studio CLI",
+            "ready": (BACKEND_DIR / "app" / "plugins" / "scada_studio.py").is_file(),
+            "summary": "SCADA/RTU/PLC kart programlama (IEC 61131-3 ST + C++ Modbus RTU), Dijital İkiz simülatörü ve COM flash",
+        },
     ]
 
 
@@ -737,6 +744,113 @@ def _cmd_sql_audit(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_scada(argv: list[str]) -> int:
+    import asyncio
+
+    import httpx
+
+    if str(BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(BACKEND_DIR))
+    from app.plugins.scada_studio import ScadaStudioPlugin
+
+    from desktop.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="dp-cli scada",
+        description="Endüstriyel SCADA, RTU ve PLC Kart Programlama Aracı",
+    )
+    sub = parser.add_subparsers(dest="sub", required=True)
+    sub.add_parser("boards", help="Desteklenen SCADA kart profillerini ve hazır şablonları listeler")
+
+    p_gen = sub.add_parser("generate", help="IEC 61131-3 ST + C++ Modbus RTU firmware ve register haritası üretir")
+    p_gen.add_argument("--board", default="stm32_rs485_rtu")
+    p_gen.add_argument("--preset", default="pump_pressure_station")
+    p_gen.add_argument("--slave-id", type=int, default=1)
+    p_gen.add_argument("--baudrate", type=int, default=19200)
+
+    p_sim = sub.add_parser("simulate", help="Dijital İkiz tarama döngüsü, 4-20mA kopma ve E-Stop simülasyonu")
+    p_sim.add_argument("--board", default="stm32_rs485_rtu")
+    p_sim.add_argument("--preset", default="pump_pressure_station")
+
+    p_mb = sub.add_parser("modbus", help="Modbus RTU CRC-16 ve TCP MBAP çerçeve üretir veya doğrular")
+    p_mb.add_argument("--verify-hex", default=None, help="Doğrulanacak ham hex çerçeve (ör. '01 03 00 00 00 02 C4 0B')")
+    p_mb.add_argument("--slave-id", type=int, default=1)
+    p_mb.add_argument("--fc", type=int, default=3)
+    p_mb.add_argument("--address", type=int, default=0)
+    p_mb.add_argument("--count", type=int, default=2)
+
+    sub.add_parser("ports", help="Yerel COM / Seri portları ve derleyici araç zincirini algılar")
+
+    p_stage = sub.add_parser("stage", help="Emniyet sertifikalı derlenebilir SCADA projesini diske hazırlar")
+    p_stage.add_argument("--board", default="stm32_rs485_rtu")
+    p_stage.add_argument("--preset", default="pump_pressure_station")
+    p_stage.add_argument("--title", default="")
+
+    sub.add_parser("projects", help="Hazırlanmış SCADA kart projelerini listeler")
+
+    p_flash = sub.add_parser("flash", help="SCADA kartına seri porttan yazılım yükler (varsayılan: dry-run önizleme)")
+    p_flash.add_argument("project_id")
+    p_flash.add_argument("--port", default="COM3")
+    p_flash.add_argument("--apply", action="store_true", help="Gerçek yükleme uygular (approved=true)")
+
+    args = parser.parse_args(argv)
+    if args.sub == "boards":
+        act, pl = "board_profiles", {}
+    elif args.sub == "generate":
+        act, pl = "generate_firmware", {
+            "board_id": args.board,
+            "preset": args.preset,
+            "slave_id": args.slave_id,
+            "baudrate": args.baudrate,
+        }
+    elif args.sub == "simulate":
+        act, pl = "simulate_scan_cycle", {"board_id": args.board, "preset": args.preset}
+    elif args.sub == "modbus":
+        if args.verify_hex:
+            act, pl = "modbus_frame", {"mode": "verify_rtu", "hex_frame": args.verify_hex}
+        else:
+            act, pl = "modbus_frame", {
+                "mode": "build_rtu",
+                "slave_id": args.slave_id,
+                "function_code": args.fc,
+                "address": args.address,
+                "count": args.count,
+            }
+    elif args.sub == "ports":
+        act, pl = "detect_hardware", {}
+    elif args.sub == "stage":
+        act, pl = "stage_project", {
+            "approved": True,
+            "board_id": args.board,
+            "preset": args.preset,
+            **({"title": args.title} if args.title else {}),
+        }
+    elif args.sub == "projects":
+        act, pl = "list_projects", {}
+    else:
+        act, pl = "flash_card", {
+            "project_id": args.project_id,
+            "port": args.port,
+            "dry_run": not args.apply,
+            "approved": bool(args.apply),
+        }
+
+    if args.sub != "ports":
+        api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
+        try:
+            resp = httpx.post(f"{api_url}/api/plugins/scada_studio/actions/{act}", json={"payload": pl}, timeout=15.0)
+            if resp.status_code == 200:
+                print(json.dumps(resp.json(), ensure_ascii=False, indent=2))
+                return 0
+        except httpx.HTTPError:
+            pass
+
+    plugin = ScadaStudioPlugin(data_dir=ROOT_DIR / "data")
+    out = asyncio.run(plugin.invoke(act, pl))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
@@ -840,6 +954,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head in {"sql-audit", "sql-guard"}:
         return _cmd_sql_audit(tail)
+
+    if head in {"scada", "plc"}:
+        return _cmd_scada(tail)
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main

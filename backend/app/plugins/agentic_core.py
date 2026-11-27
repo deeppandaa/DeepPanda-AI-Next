@@ -53,6 +53,7 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "list_decision_cards", "arc_primitives", "arc_analyze_grid",
     "runtime_profiles", "queue_status", "rich_preview",
     "agent_card", "export_tool_schemas",
+    "board_profiles", "validate_list", "audit_joins", "list_join_repairs",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
@@ -64,6 +65,7 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "arc_transform", "arc_solve",
     "compile_context", "evaluate_trajectory", "evaluate_guardrails",
     "decide_poc_strategy",
+    "validate_io_map", "generate_firmware", "simulate_scan_cycle", "modbus_frame",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
@@ -95,6 +97,7 @@ def classify_action_risk(plugin_id: str, action: str, *, public_web_mode: bool =
     if public_web_mode and (
         p_id in PUBLIC_WEB_BLOCKED_PLUGINS
         or (p_id == "workspace" and act not in {"list", "read", "list_files", "read_file", "search", "status"})
+        or (p_id == "scada_studio" and act in {"detect_hardware", "stage_project", "flash_card"})
     ):
         return {
             "plugin_id": p_id,
