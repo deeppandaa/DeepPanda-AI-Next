@@ -1286,6 +1286,76 @@ class ProgrammingAgentTests(unittest.TestCase):
         self.api.models.assert_not_called()
         self.assertFalse(result["program_verification"]["tests_passed"])
 
+    def test_natural_turkish_desktop_exe_request_drives_full_onefile_desktop_pipeline(self) -> None:
+        from desktop.chat_agent import is_desktop_delivery_requested, is_natural_exe_request
+
+        prompt = "finansal tablo için masa üstüne exe oluşturur musun"
+        self.assertTrue(is_natural_exe_request(prompt))
+        self.assertTrue(is_desktop_delivery_requested(prompt))
+        self.assertFalse(is_natural_exe_request("bu exe dosyasını yara ile tara ve analiz et"))
+
+        self.api.plan_tool.side_effect = [
+            {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "finansal_tablo",
+                    "files": [
+                        {"path": "main.py", "content": "print('ok')\n"},
+                        {"path": "test_main.py", "content": "import unittest\n"},
+                        {"path": "README.md", "content": "Finansal Tablo\n"},
+                    ],
+                    "criteria": "- Masaustune finansal tablo EXE olustur",
+                },
+            },
+            {
+                "tool": "windows_host.project_environment",
+                "arguments": {"project": "finansal_tablo", "packages": ["pyinstaller==6.16.0"]},
+            },
+            {
+                "tool": "windows_host.project_test",
+                "arguments": {"project": "finansal_tablo"},
+            },
+            {
+                "tool": "windows_host.project_package",
+                "arguments": {
+                    "project": "finansal_tablo",
+                    "entrypoint": "main.py",
+                    "smoke_arguments": ["--self-test"],
+                },
+            },
+        ]
+        with patch.object(
+            self.agent,
+            "_api_action",
+            side_effect=[
+                {"written_files": ["main.py", "test_main.py", "README.md"]},
+                {"environment_ready": True},
+                {"passed": True, "tests": {"tests": 1}},
+                {
+                    "packaged": True,
+                    "onefile": True,
+                    "executable": r"F:\out\finansal_tablo.exe",
+                    "desktop_executable": r"C:\Users\demo\Desktop\finansal_tablo.exe",
+                },
+            ],
+        ) as actions:
+            result = self.agent.run(
+                message=prompt,
+                model="local",
+                workflow="standard",
+                session_id=None,
+                paths=[],
+                mode="agent",
+                tool_results=[],
+                context_cloud_approved=False,
+            )
+        self.assertEqual(actions.call_count, 4)
+        pkg_args = actions.call_args_list[3].args[2]
+        self.assertTrue(pkg_args["onefile"])
+        self.assertTrue(pkg_args["deliver_to_desktop"])
+        self.assertTrue(result["package_verification"]["verified"])
+        self.assertIn("Masaüstü EXE teslimi", result["message"]["content"])
+
 
 if __name__ == "__main__":
     unittest.main()

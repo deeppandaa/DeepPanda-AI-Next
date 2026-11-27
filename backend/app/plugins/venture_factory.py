@@ -340,6 +340,15 @@ def verify_license(key_str: str, machine_id: str) -> bool:
         sha_file = dist_dir / f"{exe_path.name}.sha256"
         sha_file.write_text(f"{digest}  {exe_path.name}\n", encoding="ascii")
 
+        desktop_exe_str: str | None = None
+        if payload.get("deliver_to_desktop") is True and os.name == "nt":
+            desktop_dir = Path.home() / "Desktop"
+            if desktop_dir.is_dir() and not desktop_dir.is_symlink():
+                desktop_target = desktop_dir / exe_path.name
+                if not desktop_target.is_dir() and not desktop_target.is_symlink():
+                    shutil.copy2(exe_path, desktop_target)
+                    desktop_exe_str = str(desktop_target)
+
         with self._lock:
             index = self._read_index()
             current = index.get(venture_name, venture_info)
@@ -347,10 +356,12 @@ def verify_license(key_str: str, machine_id: str) -> bool:
             current["exe_file"] = str(exe_path)
             current["exe_sha256"] = digest
             current["exe_size_bytes"] = size_bytes
+            if desktop_exe_str:
+                current["desktop_exe_file"] = desktop_exe_str
             index[venture_name] = current
             self._write_index(index)
 
-        return {
+        out: dict[str, Any] = {
             "status": "exe_built",
             "venture": venture_name,
             "exe_file": str(exe_path),
@@ -358,6 +369,9 @@ def verify_license(key_str: str, machine_id: str) -> bool:
             "sha256": digest,
             "size_bytes": size_bytes,
         }
+        if desktop_exe_str:
+            out["desktop_executable"] = desktop_exe_str
+        return out
 
     @staticmethod
     def _run_pyinstaller(venture_name: str, venture_path: Path, dist_dir: Path) -> None:

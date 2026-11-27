@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -34,9 +35,17 @@ class CommandCenterPage(QWidget):
         self._alerts: list[dict[str, Any]] = []
         self._schedules: list[dict[str, Any]] = []
 
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        container = QWidget()
+        root = QVBoxLayout(container)
         root.setContentsMargins(18, 16, 18, 16)
         root.setSpacing(12)
+        scroll.setWidget(container)
+        outer.addWidget(scroll)
 
         header = QHBoxLayout()
         title = QLabel("Otonom Komuta Merkezi")

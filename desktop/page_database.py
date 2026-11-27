@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
@@ -60,14 +61,19 @@ class DatabasePage(QWidget):
         db_row.addWidget(refresh_btn)
         bar_outer.addLayout(db_row)
 
-        bar = QHBoxLayout()
-        bar.setSpacing(6)
-        for text, slot in (("Bütünlük kontrolü", self.check), ("Yedek al", self.backup),
-                           ("sqlite-web aç", self.open_manager)):
+        bar = QGridLayout()
+        bar.setHorizontalSpacing(6)
+        bar.setVerticalSpacing(6)
+        for idx, (text, slot) in enumerate((
+            ("Bütünlük kontrolü", self.check),
+            ("WAL Sağlamlaştır", self.harden_all),
+            ("Tekil Yedek", self.backup),
+            ("Tam Yedek (SHA-256)", self.backup_all),
+            ("sqlite-web aç", self.open_manager),
+        )):
             button = QPushButton(text)
             button.clicked.connect(slot)
-            bar.addWidget(button)
-        bar.addStretch(1)
+            bar.addWidget(button, idx // 3, idx % 3)
         bar_outer.addLayout(bar)
         layout.addWidget(bar_frame)
 
@@ -121,7 +127,11 @@ class DatabasePage(QWidget):
             self.db_box.clear()
             for database in result.get("databases", []):
                 size_kb = int(database.get("size_bytes", 0)) // 1024
-                self.db_box.addItem(f"{database['name']}  ({database.get('tables', '?')} tablo, {size_kb} KB)", database["name"])
+                jmode = str(database.get("journal_mode") or "?").upper()
+                self.db_box.addItem(
+                    f"{database['name']}  ({database.get('tables', '?')} tablo, {size_kb} KB, {jmode})",
+                    database["name"],
+                )
             index = self.db_box.findData(current)
             self.db_box.setCurrentIndex(max(index, 0))
             self.db_box.blockSignals(False)
@@ -196,6 +206,39 @@ class DatabasePage(QWidget):
                 approval=f"{database} için /data/db-backups altına yedek alınsın mı?",
                 on_done=lambda result: self.status.set(f"Yedek alındı: {result.get('backup')}", "ok"),
             )
+
+    def harden_all(self) -> None:
+        def done(result: dict[str, Any]) -> None:
+            healthy = result.get("healthy", 0)
+            total = result.get("total", 0)
+            self.status.set(f"WAL sağlamlaştırma tamamlandı: {healthy}/{total} veritabanı sağlıklı (WAL + Optimize).", "ok")
+            self.refresh()
+
+        self.ctx.call_action(
+            self,
+            "database",
+            "harden_all",
+            {},
+            approval="Tüm SQLite veritabanları WAL kipine geçirilip bütünlük ve indeks optimizasyonu çalıştırılsın mı?",
+            on_done=done,
+        )
+
+    def backup_all(self) -> None:
+        def done(result: dict[str, Any]) -> None:
+            kb = int(result.get("total_bytes", 0)) // 1024
+            self.status.set(
+                f"Tam yedek alındı: {result.get('snapshot_id')} ({result.get('database_count', 0)} DB · {kb} KB · SHA-256 doğrulandı)",
+                "ok",
+            )
+
+        self.ctx.call_action(
+            self,
+            "database",
+            "backup_all",
+            {"label": "qt-studio", "keep_snapshots": 10},
+            approval="Tüm SQLite veritabanlarının SHA-256 manifestli tam çevrimiçi yedeği alınsın mı?",
+            on_done=done,
+        )
 
     def open_manager(self) -> None:
         url = self.ctx.settings.db_manager_url or self.manager_url

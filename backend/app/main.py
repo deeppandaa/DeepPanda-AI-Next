@@ -257,6 +257,7 @@ from app.plugins.workspace import (
 )
 from app.program_verification import apply_program_verification
 from app.rate_limiter import DistributedRateLimiter
+from app.sqlite_hardening import harden_all_databases
 from app.tenant_context import tenant_scope
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -414,6 +415,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(RedTeamEvalPlugin())
         plugin_gateway.register(LoraStudioPlugin(plugin_gateway))
         plugin_gateway.register(ArcLanPlugin())
+        try:
+            harden_all_databases(
+                os.getenv("AI_DATA_DIR", "/data"),
+                run_quick_check=False,
+                run_optimize=False,
+            )
+        except OSError as exc:
+            logger.warning("Startup SQLite WAL hardening skipped: %s", exc)
 
     if not any(plugin["id"] == "chat_attachments" for plugin in plugin_gateway.list_plugins()):
         plugin_gateway.register(ChatAttachmentsPlugin(plugin_gateway))
@@ -1442,8 +1451,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     cloud_model = fallback_provider.get("default_model") or fallback_provider.get("model")
                     use_cloud = True
             if use_cloud:
+                cloud_action_hint = bool(
+                    re.search(
+                        r"(?<!\w)\.?exe\b.*\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|yap\w*|build|create|package)\b"
+                        r"|\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|build|create|package)\b.*(?<!\w)\.?exe\b",
+                        request.message,
+                        re.IGNORECASE | re.DOTALL,
+                    )
+                )
                 intent_route = {
-                    "intent": "answer",
+                    "intent": "action_request" if cloud_action_hint else "answer",
                     "confidence": 1.0,
                     "rationale": "Bulut sağlayıcı seçildi veya yerel model kapalıyken otomatik yönlendirildi.",
                     "next_step": "",
@@ -1478,14 +1495,22 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 "learn": "No memory was saved. Treat any learning note as a proposal requiring user approval.",
                 "action_request": (
                     "The DeepPanda Qt/Web agent can use registered tools for approved file, command, Windows host, "
+                    "Python-to-EXE packaging (including standalone .exe delivery to the Windows Desktop), "
                     "browser research, Shopify, and installation workflows. This completion must not grant approval, "
-                    "but it must not claim that the overall application lacks these capabilities. If no tool result "
-                    "was supplied, identify the exact missing input or approval and propose the next bounded action; "
-                    "do not tell the user to perform work the registered tools could perform. Never call a vague "
-                    "request such as 'install everything' complete; ask for or propose an explicit inventory. "
-                    "On Windows, never recommend Unix/Linux commands such as sudo, apt, apt-get, netstat -tuln, "
-                    "lsof, or macOS package commands. If no fixed Windows tool is available, state exactly which "
-                    "read-only check or explicit user approval is missing."
+                    "but it must not claim that the overall application lacks these capabilities or say 'I cannot "
+                    "create .exe files on your Desktop'. Specifically: in DeepPanda.exe (Qt Desktop Studio, Agent "
+                    "mode), approved windows_host tools (project_create -> project_environment with pyinstaller -> "
+                    "project_test -> project_package with onefile=true and deliver_to_desktop=true) build, test, and "
+                    "copy a real Windows .exe directly to the user's Desktop; in Web Studio running inside a Linux "
+                    "Docker container, explain clearly that DeepPanda.exe (Qt Masaüstü Stüdyosu · Ajan modu) builds "
+                    "and delivers native Windows .exe files directly to Desktop with user approval, while also "
+                    "offering ready source code or Otonom Yazılım Fabrikası (venture_factory) packaging here. "
+                    "If no tool result was supplied, identify the exact missing input or approval and propose the "
+                    "next bounded action; do not tell the user to perform work the registered tools could perform. "
+                    "Never call a vague request such as 'install everything' complete; ask for or propose an explicit "
+                    "inventory. On Windows, never recommend Unix/Linux commands such as sudo, apt, apt-get, "
+                    "netstat -tuln, lsof, or macOS package commands. If no fixed Windows tool is available, state "
+                    "exactly which read-only check or explicit user approval is missing."
                 ),
             }.get(intent_route["intent"], "")
             if request.mode == "agent" and request.tool_results and intent_route["intent"] == "action_request":

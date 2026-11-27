@@ -27,6 +27,7 @@ except ImportError:
     sys.exit(1)
 
 PREFIX = "VANA1"
+UNIVERSAL_MACHINE_ID = "0" * 64
 PLAN_DURATIONS: dict[str, int] = {
     "monthly": 30 * 24 * 60 * 60,
     "quarterly": 90 * 24 * 60 * 60,
@@ -47,7 +48,10 @@ def b64url_decode(value: str) -> bytes:
 
 
 def normalize_machine_id(identifier: str) -> str:
-    cleaned = identifier.replace("-", "").strip().upper()
+    raw = str(identifier or "").strip()
+    if raw.lower() in {"universal", "evrensel", "*"}:
+        return UNIVERSAL_MACHINE_ID
+    cleaned = raw.replace("-", "").replace(" ", "").strip().upper()
     if len(cleaned) != 64 or any(c not in "0123456789ABCDEF" for c in cleaned):
         raise ValueError(f"Geçersiz Machine ID / Kurulum Kimliği: '{identifier}'. 64 karakterli onaltılık (HEX) olmalıdır.")
     return cleaned

@@ -57,6 +57,19 @@ class LicensingPluginTests(unittest.TestCase):
         self.assertFalse(res["active"])
         self.assertEqual(res["status"], "wrong_machine")
 
+    def test_universal_enterprise_key_activates_across_docker_and_standalone_machines(self) -> None:
+        private_key = load_private_key()
+        universal_key = issue_license(
+            machine_id="universal",
+            customer="Universal Enterprise",
+            plan="lifetime",
+            private_key=private_key,
+        )
+        res = self.plugin.verify_key(universal_key)
+        self.assertTrue(res["active"])
+        self.assertEqual(res["status"], "valid")
+        self.assertTrue(res["universal"])
+
 
 if __name__ == "__main__":
     unittest.main()

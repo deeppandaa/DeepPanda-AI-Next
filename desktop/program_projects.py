@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import difflib
 import hashlib
 import json
+import os
 import re
 import tempfile
 import time
@@ -141,8 +143,11 @@ dependencies = sorted([{
     'notice': 'Metadata inventory only, not a license compatibility or redistribution approval.',
 }, ensure_ascii=False, indent=2), encoding='utf-8')
 subprocess.run([sys.executable, '-B', '-c', config['test_source']], check=True)
-subprocess.run([sys.executable, '-I', '-m', 'PyInstaller', '--onedir', '--console',
-    '--noupx', '--noconfirm', '--name', config['name'], '--distpath', str(output / 'dist'),
+bundle_flag = '--onefile' if config.get('onefile') else '--onedir'
+console_flag = '--noconsole' if config.get('windowed') else '--console'
+dist_target = str(output / 'dist' / config['name']) if config.get('onefile') else str(output / 'dist')
+subprocess.run([sys.executable, '-I', '-m', 'PyInstaller', bundle_flag, console_flag,
+    '--noupx', '--noconfirm', '--name', config['name'], '--distpath', dist_target,
     '--workpath', str(output / 'work'), '--specpath', str(output),
     config['entrypoint']], check=True)
 exe = output / 'dist' / config['name'] / (config['name'] + '.exe')
@@ -154,9 +159,50 @@ raise SystemExit(smoke.returncode)
 """
 
 
+def resolve_desktop_directory() -> Path:
+    """Resolve the current user's Windows Desktop directory safely without following links."""
+    candidate: Path | None = None
+    if os.name == "nt":
+        try:
+            class _GUID(ctypes.Structure):
+                _fields_ = [
+                    ("Data1", ctypes.c_ulong),
+                    ("Data2", ctypes.c_ushort),
+                    ("Data3", ctypes.c_ushort),
+                    ("Data4", ctypes.c_ubyte * 8),
+                ]
+
+            folder_id = _GUID(
+                0xB4BFCC3A,
+                0xDB2C,
+                0x424C,
+                (ctypes.c_ubyte * 8)(0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41),
+            )
+            ptr = ctypes.c_wchar_p()
+            hr = ctypes.windll.shell32.SHGetKnownFolderPath(
+                ctypes.byref(folder_id), 0, None, ctypes.byref(ptr),
+            )
+            if hr == 0 and ptr.value:
+                try:
+                    candidate = Path(ptr.value)
+                finally:
+                    ctypes.windll.ole32.CoTaskMemFree(ptr)
+        except (OSError, AttributeError, ValueError):
+            candidate = None
+    if candidate is None:
+        candidate = Path.home() / "Desktop"
+    validate_attachment_path(candidate)
+    if not candidate.is_dir():
+        raise ValueError(f"Masaüstü klasörü bulunamadı: {candidate}")
+    return candidate
+
+
 class ProgramProjects:
     def __init__(self, root: Path, atomic: Any) -> None:
         self.root, self.atomic = root, atomic
+
+    def desktop_directory(self) -> Path:
+        return resolve_desktop_directory()
 
     def target(self, name: str) -> Path:
         if not re.fullmatch(r"[a-z][a-z0-9_-]{0,59}", name):
@@ -339,6 +385,11 @@ class ProgramProjects:
             for path in (output_parent, *output_parent.parents):
                 if path.is_symlink() or path.is_junction():
                     raise ValueError("Paket çıktı yolunda bağlantı/junction kabul edilmez.")
+            if data.get("deliver_to_desktop"):
+                desktop_dir = self.desktop_directory()
+                desktop_target = desktop_dir / (name + ".exe")
+                if desktop_target.is_symlink() or desktop_target.is_junction() or desktop_target.is_dir():
+                    raise ValueError("Masaüstü hedef yolu klasör veya bağlantı/junction olamaz.")
         state = {"tree": self.tree(target), "interpreter": self.interpreter(),
                  "environment": self.environment_state(name),
                  "marker": hashlib.sha256(self.marker(name).read_bytes()).hexdigest()}
@@ -382,21 +433,30 @@ class ProgramProjects:
                 "işlem içinde değiştirilip geri alınan kaynakları veya Python dışı dosyaları kapsamaz."
             )
         if action == "project_package":
+            onefile = bool(data.get("onefile") or data.get("deliver_to_desktop"))
+            desktop_target = (
+                str(self.desktop_directory() / (data["project"] + ".exe"))
+                if data.get("deliver_to_desktop") else None
+            )
             extra.update(
                 required_package=f"pyinstaller=={PACKAGER}",
                 network_access=False, entrypoint=data["entrypoint"],
                 output_parent=str(self.root / "data" / "program-builds" / data["project"]),
                 smoke_arguments=data.get("smoke_arguments", []),
+                onefile=onefile,
+                windowed=bool(data.get("windowed")),
+                deliver_to_desktop=bool(data.get("deliver_to_desktop")),
+                desktop_target=desktop_target,
                 package_warning=(
                     "Önce project_environment ile belirtilen PyInstaller sürümünü ayrıca onaylayıp kurun. "
-                    "Paketleme indirme/kurulum yapmaz; unittest tekrar çalışır, sonra konsol/onedir EXE "
+                    "Paketleme indirme/kurulum yapmaz; unittest tekrar çalışır, sonra EXE "
                     "yeni benzersiz klasöre yazılır ve belirtilen argümanlarla çalıştırılır. "
-                    "Sonlu CLI açılış testi gerekir; açık kalan GUI zaman aşımı sayılır. "
+                    "Sonlu CLI açılış testi gerekir; açık kalan GUI zaman aşımı sayılır (GUI için --self-test bayrağı kullanın). "
                     "Proje/hook/test/EXE kodu kullanıcı yetkisiyle çalışır; sandbox değildir. "
                     "Lisans envanteri hukuki uygunluk onayı değildir; dağıtmadan inceleyin. "
-                    "Veri dosyaları, özel hook/spec, imzalama ve tek dosya paketleme kapsam dışıdır. "
                     "Başarısız/iptal edilmiş kısmi çıktılar inceleme için kalır; otomatik tekrar yok."
-                    " Başarılı onedir çıktı ve bağımlılık raporu son adımda dosya hash listeli ZIP'e alınır; "
+                    " Başarılı çıktı ve bağımlılık raporu son adımda dosya hash listeli ZIP'e alınır"
+                    " ve masaüstü teslimi seçildiyse doğrulanan tek dosya EXE Masaüstüne kopyalanır; "
                     "5000 dosya/512 MiB sınırı, aynı toplam süre ve iptal koşulları geçerlidir. "
                     "ZIP imzalı değildir; dağıtmadan içerik/lisansları inceleyin."
                 ),
@@ -521,10 +581,13 @@ class ProgramProjects:
         target = self.managed(name)
         before_tree = self.tree(target)
         output = self.root / "data" / "program-builds" / name / uuid.uuid4().hex
+        onefile = bool(data.get("onefile") or data.get("deliver_to_desktop"))
+        windowed = bool(data.get("windowed"))
         config = {
             "output": str(output), "name": name, "packager_version": PACKAGER,
             "entrypoint": str(target / self.relative(data["entrypoint"])),
             "smoke_arguments": data.get("smoke_arguments", []), "test_source": TEST_SOURCE,
+            "onefile": onefile, "windowed": windowed,
         }
         env = execution_environment(self.root)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -576,8 +639,27 @@ class ProgramProjects:
             else:
                 result.update(
                     executable=str(exe),
+                    onefile=onefile,
+                    windowed=windowed,
                     **delivery,
                 )
+                if data.get("deliver_to_desktop"):
+                    delivery_check()
+                    desktop_target = self.desktop_directory() / (name + ".exe")
+                    if desktop_target.is_symlink() or desktop_target.is_junction() or desktop_target.is_dir():
+                        raise ValueError("Masaüstü hedef yolu klasör veya bağlantı/junction olamaz.")
+                    self.atomic(desktop_target, exe.read_bytes())
+                    copied_sha = hashlib.sha256(desktop_target.read_bytes()).hexdigest()
+                    if copied_sha != result["executable_sha256"]:
+                        result.update(
+                            packaged=False,
+                            delivery_error="Masaüstüne kopyalanan EXE hash doğrulamasını geçemedi.",
+                        )
+                    else:
+                        result.update(
+                            desktop_executable=str(desktop_target),
+                            desktop_sha256=copied_sha,
+                        )
         output.parent.mkdir(parents=True, exist_ok=True)
         self.atomic(output.with_suffix(".json"), json.dumps(result, ensure_ascii=False).encode("utf-8"))
         return result

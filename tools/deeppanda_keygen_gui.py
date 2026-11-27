@@ -19,6 +19,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QTableWidget,
@@ -48,11 +50,12 @@ for _cand in (str(BACKEND_DIR), str(ROOT_DIR)):
         sys.path.insert(0, _cand)
 
 from app.plugins.licensing import LicensingPlugin
-
 from desktop.app import STYLE
+from desktop.config import Settings
 from tools.deeppanda_keygen import (
     DEFAULT_KEYS_DIR,
     PLAN_DURATIONS,
+    UNIVERSAL_MACHINE_ID,
     generate_keypair,
     issue_license,
     load_private_key,
@@ -71,6 +74,24 @@ PLAN_META: dict[str, dict[str, Any]] = {
     "annual": {"tr": "Yıllık Lisans", "days": 365, "quota": 100_000, "devices": 5},
     "lifetime": {"tr": "Ömür Boyu Lisans", "days": 36_500, "quota": 1_000_000, "devices": 10},
 }
+
+
+def _local_api_base() -> str:
+    try:
+        url = str(Settings.load().api_url or "").strip().rstrip("/")
+        if url:
+            return url
+    except (OSError, ValueError, TypeError):
+        return "http://127.0.0.1:8787"
+    return "http://127.0.0.1:8787"
+
+
+def _unwrap_api_json(resp: httpx.Response) -> dict[str, Any]:
+    data = resp.json()
+    if isinstance(data, dict):
+        nested = data.get("result")
+        return nested if isinstance(nested, dict) else data
+    return {}
 
 
 def _mono(size: int = 9) -> QFont:
@@ -198,19 +219,29 @@ class KeygenWindow(QMainWindow):
 
         self.key_badge = QLabel()
         self.key_badge.setObjectName("status")
+        self.key_badge.setWordWrap(True)
         header.addWidget(self.key_badge)
         outer.addLayout(header)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._build_single_tab(), "✦  Tekil Lisans Üret")
-        self.tabs.addTab(self._build_batch_tab(), "⊞  Toplu Üretim (CSV)")
-        self.tabs.addTab(self._build_inspector_tab(), "🔍  Anahtar Çözümleyici")
-        self.tabs.addTab(self._build_ledger_tab(), "▤  Lisans Defteri")
-        self.tabs.addTab(self._build_keypair_tab(), "🔐  Ed25519 Anahtar ve Sunucu")
+        self.tabs.setUsesScrollButtons(True)
+        for tab_widget, tab_label in (
+            (self._build_single_tab(), "✦ Tekil Üret"),
+            (self._build_batch_tab(), "⊞ Toplu CSV"),
+            (self._build_inspector_tab(), "🔍 Çözümleyici"),
+            (self._build_ledger_tab(), "▤ Lisans Defteri"),
+            (self._build_keypair_tab(), "🔐 Anahtar & Sunucu"),
+        ):
+            sc = QScrollArea()
+            sc.setWidgetResizable(True)
+            sc.setFrameShape(QFrame.Shape.NoFrame)
+            sc.setWidget(tab_widget)
+            self.tabs.addTab(sc, tab_label)
         outer.addWidget(self.tabs, 1)
 
         self.footer_status = QLabel("Hazır.")
         self.footer_status.setObjectName("hint")
+        self.footer_status.setWordWrap(True)
         outer.addWidget(self.footer_status)
 
         self._refresh_keypair_status()
@@ -263,8 +294,15 @@ class KeygenWindow(QMainWindow):
         mid_row.addWidget(btn_local_id)
         mid_row.addWidget(btn_paste_id)
 
+        self.universal_chk = QCheckBox("Evrensel Anahtar (Docker + Standalone)")
+        self.universal_chk.setToolTip(
+            "İşaretlenirse Ed25519 imzalı 0000…0000 evrensel anahtar üretilir; hem Docker hem Windows kurulumlarında çalışır."
+        )
+        self.universal_chk.toggled.connect(self._on_universal_toggled)
+
         self.mid_validation_lbl = QLabel("Kurulum kimliği bekleniyor…")
         self.mid_validation_lbl.setObjectName("hint")
+        self.mid_validation_lbl.setWordWrap(True)
 
         self.customer_edit = QLineEdit()
         self.customer_edit.setPlaceholderText("Örn: Ahmet Yılmaz · ahmet@firma.com")
@@ -310,6 +348,7 @@ class KeygenWindow(QMainWindow):
         self.notes_edit.setPlaceholderText("Yönetici defteri notu (yalnızca yerel deftere kaydedilir)")
 
         form.addRow("Kurulum kimliği *", mid_wrap)
+        form.addRow("Evrensel kip", self.universal_chk)
         form.addRow("Kimlik kontrolü", self.mid_validation_lbl)
         form.addRow("Müşteri / Kurum *", self.customer_edit)
         form.addRow("Satış kanalı / Ref", chan_wrap)
@@ -580,6 +619,19 @@ class KeygenWindow(QMainWindow):
             DEFAULT_KEYS_DIR / "license_private_key.b64"
         ).is_file()
 
+    def _on_universal_toggled(self, checked: bool) -> None:
+        if checked:
+            self._saved_pc_mid = self.machine_id_edit.text().strip()
+            self.machine_id_edit.setText(_format_hyphenated_id(UNIVERSAL_MACHINE_ID))
+            self.machine_id_edit.setReadOnly(True)
+        else:
+            self.machine_id_edit.setReadOnly(False)
+            prev = getattr(self, "_saved_pc_mid", "")
+            if prev and prev.replace("-", "").strip("0"):
+                self.machine_id_edit.setText(prev)
+            else:
+                self.fetch_local_installation_id(silent=True)
+
     def _validate_machine_id_live(self) -> None:
         raw = self.machine_id_edit.text().strip()
         if not raw:
@@ -588,8 +640,12 @@ class KeygenWindow(QMainWindow):
             return
         try:
             norm = normalize_machine_id(raw)
-            self.mid_validation_lbl.setText(f"✓ Geçerli 64-Hex Kurulum Kimliği ({norm[:8]}…{norm[-8:]})")
-            self.mid_validation_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
+            if norm == UNIVERSAL_MACHINE_ID:
+                self.mid_validation_lbl.setText("✓ Evrensel Kurumsal Anahtar (Docker + Standalone tüm kurulumlar)")
+                self.mid_validation_lbl.setStyleSheet("color: #38bdf8; font-weight: 600;")
+            else:
+                self.mid_validation_lbl.setText(f"✓ Geçerli 64-Hex Kurulum Kimliği ({norm[:8]}…{norm[-8:]})")
+                self.mid_validation_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
         except ValueError as exc:
             self.mid_validation_lbl.setText(str(exc))
             self.mid_validation_lbl.setStyleSheet("color: #f87171;")
@@ -625,22 +681,30 @@ class KeygenWindow(QMainWindow):
         )
 
     def fetch_local_installation_id(self, silent: bool = False) -> None:
+        self.universal_chk.blockSignals(True)
+        self.universal_chk.setChecked(False)
+        self.universal_chk.blockSignals(False)
+        self.machine_id_edit.setReadOnly(False)
+        api_base = _local_api_base()
         try:
             resp = httpx.post(
-                "http://127.0.0.1:8787/api/plugins/licensing/actions/status",
+                f"{api_base}/api/plugins/licensing/actions/status",
                 json={"payload": {}},
-                timeout=2.5,
+                timeout=3.0,
             )
             if resp.status_code == 200:
-                inst = str(resp.json().get("result", {}).get("installation_id") or "").strip()
+                body = _unwrap_api_json(resp)
+                inst = str(body.get("installation_id") or "").strip()
                 if inst:
                     self.machine_id_edit.setText(inst)
+                    self.footer_status.setText(f"✓ Canlı DeepPanda sunucusundan kurulum kimliği alındı ({api_base}).")
                     return
         except httpx.HTTPError:
             pass
         try:
             lp = LicensingPlugin(state_dir=ROOT_DIR / "data" / "license")
             self.machine_id_edit.setText(lp.installation_id())
+            self.footer_status.setText("Yerel kurulum kimliği yüklendi (API çevrimdışı).")
         except Exception as exc:  # noqa: BLE001
             if not silent:
                 QMessageBox.warning(self, "Kurulum Kimliği", f"Yerel kurulum kimliği alınamadı: {exc}")
@@ -724,24 +788,27 @@ class KeygenWindow(QMainWindow):
         if not token:
             QMessageBox.warning(self, "Etkinleştir", "Önce bir VANA1 lisans anahtarı üretin.")
             return
+        api_base = _local_api_base()
         try:
             resp = httpx.post(
-                "http://127.0.0.1:8787/api/plugins/licensing/actions/activate",
+                f"{api_base}/api/plugins/licensing/actions/activate",
                 json={"payload": {"license_key": token, "approved": True}},
                 timeout=5.0,
             )
-            data = resp.json().get("result", resp.json())
+            data = _unwrap_api_json(resp)
             if resp.status_code == 200 and data.get("active"):
                 QMessageBox.information(
                     self,
                     "Etkinleştirildi",
-                    f"Lisans yerel DeepPanda API üzerinde etkinleştirildi!\n"
+                    f"Lisans yerel DeepPanda API ({api_base}) üzerinde etkinleştirildi!\n"
                     f"Plan: {data.get('plan')} · Kalan gün: {data.get('remaining_days')}",
                 )
             else:
-                QMessageBox.warning(self, "Etkinleştirilemedi", str(data.get("message") or data))
+                srv_id = str(data.get("installation_id") or "")
+                hint = f"\nSunucu Kurulum Kimliği: {srv_id}" if srv_id else ""
+                QMessageBox.warning(self, "Etkinleştirilemedi", f"{data.get('message') or data}{hint}")
         except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "API Bağlantı Hatası", f"Yerel API (127.0.0.1:8787) yanıt vermedi: {exc}")
+            QMessageBox.critical(self, "API Bağlantı Hatası", f"Yerel API ({api_base}) yanıt vermedi: {exc}")
 
     # ---------- Batch ----------
     def _insert_batch_sample(self) -> None:
@@ -849,7 +916,14 @@ class KeygenWindow(QMainWindow):
         rem_days = max(0, int(exp - now) + 86399) // 86400
         expired = now > exp
         local_mid = self.machine_id_edit.text().replace("-", "").strip().upper()
-        same_pc = bool(local_mid and str(pl.get("machine_id", "")).upper() == local_mid)
+        pl_mid = str(pl.get("machine_id", "")).replace("-", "").strip().upper()
+        is_universal = pl_mid == UNIVERSAL_MACHINE_ID
+        same_pc = bool(is_universal or (local_mid and pl_mid == local_mid))
+        match_text = (
+            "✓ EVRENSEL ANAHTAR (Docker + Standalone tüm kurulumlarda geçerli)"
+            if is_universal
+            else ("✓ EVET (Bu bilgisayara ait)" if same_pc else "Başka müşteri kurulumuna ait")
+        )
         meta = PLAN_META.get(str(pl.get("plan", "")), {"tr": pl.get("plan"), "quota": "-", "devices": "-"})
         report = [
             "✓ ED25519 KRİPTOGRAFİK İMZA DOĞRULANDI",
@@ -861,8 +935,8 @@ class KeygenWindow(QMainWindow):
             f"Kota / Cihaz Hakkı  : {meta['quota']} istek/ay · {meta['devices']} cihaz",
             f"Başlangıç Tarihi    : {_fmt_ts(pl.get('issued_at'))}",
             f"Bitiş Tarihi        : {_fmt_ts(exp)}",
-            f"Hedef Kurulum Kiml. : {_format_hyphenated_id(str(pl.get('machine_id', '')))}",
-            f"Bu PC İle Eşleşme   : {'✓ EVET (Bu bilgisayara ait)' if same_pc else 'Başka müşteri kurulumuna ait'}",
+            f"Hedef Kurulum Kiml. : {_format_hyphenated_id(pl_mid)}",
+            f"Bu PC İle Eşleşme   : {match_text}",
             "",
             "--- HAM JSON YÜKÜ (PAYLOAD) ---",
             json.dumps(pl, ensure_ascii=False, indent=2),
@@ -1010,16 +1084,21 @@ class KeygenWindow(QMainWindow):
         )
 
     def query_local_server_license(self) -> None:
+        api_base = _local_api_base()
         try:
-            st = httpx.post("http://127.0.0.1:8787/api/plugins/licensing/actions/status", json={"payload": {}}, timeout=4.0).json()
-            qt = httpx.post(
-                "http://127.0.0.1:8787/api/plugins/licensing/actions/quota_status", json={"payload": {}}, timeout=4.0
-            ).json()
+            st_resp = httpx.post(f"{api_base}/api/plugins/licensing/actions/status", json={"payload": {}}, timeout=4.0)
+            qt_resp = httpx.post(
+                f"{api_base}/api/plugins/licensing/actions/quota_status", json={"payload": {}}, timeout=4.0
+            )
             self.server_details.setPlainText(
-                json.dumps({"license_status": st.get("result", st), "quota_status": qt.get("result", qt)}, ensure_ascii=False, indent=2)
+                json.dumps(
+                    {"api_base": api_base, "license_status": _unwrap_api_json(st_resp), "quota_status": _unwrap_api_json(qt_resp)},
+                    ensure_ascii=False,
+                    indent=2,
+                )
             )
         except Exception as exc:  # noqa: BLE001
-            self.server_details.setPlainText(f"Yerel API (127.0.0.1:8787) sorgulanamadı: {exc}")
+            self.server_details.setPlainText(f"Yerel API ({api_base}) sorgulanamadı: {exc}")
 
     def deactivate_local_server_license(self) -> None:
         if (
@@ -1027,13 +1106,14 @@ class KeygenWindow(QMainWindow):
             != QMessageBox.StandardButton.Yes
         ):
             return
+        api_base = _local_api_base()
         try:
             res = httpx.post(
-                "http://127.0.0.1:8787/api/plugins/licensing/actions/deactivate",
+                f"{api_base}/api/plugins/licensing/actions/deactivate",
                 json={"payload": {"approved": True}},
                 timeout=4.0,
-            ).json()
-            self.server_details.setPlainText(json.dumps(res.get("result", res), ensure_ascii=False, indent=2))
+            )
+            self.server_details.setPlainText(json.dumps(_unwrap_api_json(res), ensure_ascii=False, indent=2))
         except Exception as exc:  # noqa: BLE001
             self.server_details.setPlainText(f"Hata: {exc}")
 

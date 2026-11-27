@@ -12,6 +12,14 @@ from typing import Any
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import IntegrationNotFoundError, require_approval
 from app.plugins.worker_lifecycle import run_thread
+from app.sqlite_hardening import (
+    atomic_backup_all,
+    harden_all_databases,
+    list_backup_snapshots,
+    restore_backup_snapshot,
+    run_database_maintenance,
+    verify_backup_snapshot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +45,23 @@ class DatabasePlugin:
     manifest = PluginManifest(
         plugin_id="database",
         display_name="Veritabanı (SQL)",
-        description="AI_DATA_DIR altındaki SQLite veritabanlarını listeler, tabloları gösterir, salt-okunur SQL çalıştırır ve onaylı yedek alır.",
-        actions=("overview", "tables", "query", "check", "backup"),
+        description=(
+            "AI_DATA_DIR altındaki SQLite veritabanlarını WAL kipinde sağlamlaştırır, tabloları ve bütünlüğü denetler, "
+            "salt-okunur SQL çalıştırır ve SHA-256 doğrulamalı atomik tam yedek/geri yükleme yapar."
+        ),
+        actions=(
+            "overview",
+            "tables",
+            "query",
+            "check",
+            "backup",
+            "harden_all",
+            "maintenance",
+            "backup_all",
+            "list_backups",
+            "verify_backup",
+            "restore_backup",
+        ),
     )
 
     max_rows = 500
@@ -54,6 +77,12 @@ class DatabasePlugin:
             "query": self.query,
             "check": self.check,
             "backup": self.backup,
+            "harden_all": self.harden_all,
+            "maintenance": self.maintenance,
+            "backup_all": self.backup_all,
+            "list_backups": self.list_backups,
+            "verify_backup": self.verify_backup,
+            "restore_backup": self.restore_backup,
         }
         handler = handlers.get(action)
         if handler is None:
@@ -148,6 +177,47 @@ class DatabasePlugin:
         finally:
             destination.close()
         return {"database": path.name, "backup": str(target), "size_bytes": target.stat().st_size}
+
+    def harden_all(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = payload or {}
+        require_approval(data, "Tüm veritabanlarını WAL kipine alıp optimize etmek için açık onay gerekir.")
+        return harden_all_databases(self.data_dir, run_quick_check=True, run_optimize=True)
+
+    def maintenance(self, payload: dict[str, Any]) -> dict[str, Any]:
+        path = self._database_path(payload.get("database"))
+        require_approval(payload, "Veritabanı WAL checkpoint / bakım işlemi için açık onay gerekir.")
+        vacuum = payload.get("vacuum") is True
+        return run_database_maintenance(path, vacuum=vacuum)
+
+    def backup_all(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = payload or {}
+        require_approval(data, "Tüm veritabanlarının tam yedeğini almak için açık onay gerekir.")
+        keep = data.get("keep_snapshots", 10)
+        if isinstance(keep, bool) or not isinstance(keep, int) or not 1 <= keep <= 100:
+            raise ValueError("keep_snapshots must be an integer between 1 and 100.")
+        label = str(data.get("label") or "manual")[:80]
+        return atomic_backup_all(self.data_dir, keep_snapshots=keep, label=label)
+
+    def list_backups(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return list_backup_snapshots(self.data_dir)
+
+    def verify_backup(self, payload: dict[str, Any]) -> dict[str, Any]:
+        snapshot_id = payload.get("snapshot_id")
+        if not isinstance(snapshot_id, str) or not snapshot_id.strip():
+            raise ValueError("snapshot_id zorunludur.")
+        return verify_backup_snapshot(self.data_dir, snapshot_id.strip())
+
+    def restore_backup(self, payload: dict[str, Any]) -> dict[str, Any]:
+        require_approval(payload, "Veritabanı yedeğini geri yüklemek için açık onay gerekir.")
+        snapshot_id = payload.get("snapshot_id")
+        if not isinstance(snapshot_id, str) or not snapshot_id.strip():
+            raise ValueError("snapshot_id zorunludur.")
+        databases = payload.get("databases")
+        if databases is not None and (
+            not isinstance(databases, list) or any(not isinstance(item, str) for item in databases)
+        ):
+            raise ValueError("databases isteğe bağlı metin listesi olmalıdır.")
+        return restore_backup_snapshot(self.data_dir, snapshot_id.strip(), databases=databases)
 
     def _database_path(self, name: Any) -> Path:
         if not isinstance(name, str) or not _DB_NAME.fullmatch(name):

@@ -552,6 +552,23 @@ PAGE_TOOL_SPECS: list[dict[str, Any]] = [
             {"name": "database", "label": "Veritabanı dosya adı", "required": True, "maxLength": 130}]}
         for action, title in (("check", "Veritabanı bütünlüğü"), ("backup", "Veritabanını yedekle"))
     ],
+    {"plugin": "database", "action": "harden_all",
+     "title": "Tüm SQLite veritabanlarını WAL kipinde sağlamlaştır ve denetle (onay gerekir)", "fields": []},
+    {"plugin": "database", "action": "maintenance",
+     "title": "Seçili veritabanında WAL checkpoint, ANALYZE ve isteğe bağlı VACUUM çalıştır", "fields": [
+         {"name": "database", "label": "Veritabanı dosya adı", "required": True, "maxLength": 130},
+         {"name": "vacuum", "label": "Boş sayfaları diske iade et (VACUUM)", "type": "checkbox"}]},
+    {"plugin": "database", "action": "backup_all",
+     "title": "Tüm veritabanlarının SHA-256 manifestli tam yedeğini al (onay gerekir)", "fields": [
+         {"name": "label", "label": "Yedek etiketi", "value": "manual", "maxLength": 80},
+         {"name": "keep_snapshots", "label": "Saklanacak son yedek sayısı", "type": "number", "value": "10", "min": 1, "max": 100}]},
+    {"plugin": "database", "action": "list_backups", "title": "Alınmış tam veritabanı yedeklerini listele", "fields": []},
+    {"plugin": "database", "action": "verify_backup",
+     "title": "Tam veritabanı yedeğinin SHA-256 ve bütünlük kontrolünü yap", "fields": [
+         {"name": "snapshot_id", "label": "Yedek kimliği (snapshot-...)", "required": True, "maxLength": 80}]},
+    {"plugin": "database", "action": "restore_backup",
+     "title": "Doğrulanmış tam yedeği güvenli geri yükle (otomatik ön-yedek alır)", "fields": [
+         {"name": "snapshot_id", "label": "Yedek kimliği (snapshot-...)", "required": True, "maxLength": 80}]},
     {"plugin": "jobs", "action": "list", "title": "Arka plan işlerini listele", "fields": [
         {"name": "status", "label": "Durum", "type": "select",
          "options": ["queued", "running", "cancel_requested", "completed", "failed", "cancelled"]},

@@ -236,6 +236,9 @@ def apply_program_verification(
         }
         verdict = "EXE paketleme ve açılış testi GEÇTİ" if verified else "EXE paketleme BAŞARISIZ / doğrulanamadı"
         headers.append("[Doğrulanmış araç durumu: " + verdict + "]")
+        desktop_exe = package["result"].get("desktop_executable") if isinstance(package.get("result"), dict) else None
+        if verified and isinstance(desktop_exe, str) and desktop_exe.strip():
+            headers.append("Masaüstü EXE teslimi: " + _inline_code(desktop_exe, 260))
         if not operations:
             criteria, criteria_truncated, criteria_request_hash = approved_criteria(results)
             headers.append("Gereksinimler: HENÜZ DOĞRULANMADI. Paketleme tüm kabul maddelerinin kanıtı değildir.")

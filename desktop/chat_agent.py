@@ -80,6 +80,7 @@ READ_ONLY_ACTIONS = {
     ("system", "hardware"), ("system", "model_assets"), ("system", "readiness"),
     ("prompt_library", "local_search"), ("media", "status"), ("reports", "status"),
     ("evaluation", "suites"), ("database", "overview"), ("database", "check"),
+    ("database", "list_backups"), ("database", "verify_backup"),
     ("multi_agent", "roles"), ("multi_agent", "hybrid_status"), ("tasks", "draft"), ("autonomous_runner", "status"),
     ("sessions", "list"), ("sessions", "messages"), ("sessions", "context"),
     ("memory", "legacy_list"), ("memory", "legacy_get"),
@@ -151,6 +152,7 @@ def compact_result(result: Any, limit: int = 5000) -> Any:
             "isolation_mode", "sandboxed",
             "executable", "executable_sha256", "output_path", "dependency_report",
             "delivery_archive", "delivery_sha256", "delivery_manifest", "delivery_error",
+            "desktop_executable", "desktop_sha256", "onefile", "windowed",
             "source_integrity", "integrity_error",
         ) if key in result}
         remaining = limit - len(json.dumps(evidence, ensure_ascii=False)) - 30
@@ -234,6 +236,51 @@ def validate_workspace_target(message: str, action: str, arguments: dict[str, An
             "İstekte aynı hedef için mutlak Windows yolu var; göreli workspace yolu onun yerine kullanılamaz. "
             "Hedefi açıkça doğrulayın ve Windows dosyası için Windows host aracını kullanın."
         )
+
+
+_EXE_NEGATION = re.compile(
+    r"\b(?:do\s+not|don't|dont|without\s+running|explain|açıkla|acikla|nedir|"
+    r"yapma|oluşturma|olusturma|üretme|uretme|derleme\s+yapma|paketleme\s+yapma|"
+    r"çalıştırma|calistirma)\b",
+    re.IGNORECASE,
+)
+_EXE_INSPECTION_ONLY = re.compile(
+    r"\b(?:analiz\w*|tara\w*|incele\w*|tersine|klon\w*|yara|scan\w*|analyz\w*|inspect\w*|disassembl\w*|"
+    r"sil\w*|kaldır\w*|kaldir\w*|delete|remove)\b",
+    re.IGNORECASE,
+)
+_EXE_BUILD_VERBS = (
+    r"(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|hazırla\w*|hazirla\w*|"
+    r"çıkar\w*|cikar\w*|kaydet\w*|build\w*|create\w*|generat\w*|packag\w*|compil\w*|export\w*|"
+    r"yap(?:ar\s+m[ıiuü]s[ıiuü]n\w*|alım|alim|sana|abilir\s+misin\w*|\b))"
+)
+_NATURAL_EXE_BUILD = re.compile(
+    rf"(?:(?<!\w)\.?exe\b.*?\b{_EXE_BUILD_VERBS}\b)|(?:\b{_EXE_BUILD_VERBS}\b.*?(?<!\w)\.?exe\b)",
+    re.IGNORECASE | re.DOTALL,
+)
+_DESKTOP_DELIVERY = re.compile(
+    r"\b(?:masa\s*üstü\w*|masaustu\w*|desktop(?:'a|'e|\b))\b",
+    re.IGNORECASE,
+)
+
+
+def is_natural_exe_request(message: str) -> bool:
+    """Return True when the user naturally asks to create/build/package a Windows .exe application."""
+    if _EXE_NEGATION.search(message) or not _NATURAL_EXE_BUILD.search(message):
+        return False
+    has_explicit_build = bool(
+        re.search(
+            r"\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|build|create|package)\b",
+            message,
+            re.IGNORECASE,
+        )
+    )
+    return not (_EXE_INSPECTION_ONLY.search(message) and not has_explicit_build)
+
+
+def is_desktop_delivery_requested(message: str) -> bool:
+    """Return True when the user asks to place/save the built output onto the Windows Desktop."""
+    return bool(_DESKTOP_DELIVERY.search(message))
 
 
 def file_write_target(name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
@@ -727,11 +774,24 @@ class ChatAgent:
         )
         next_program_action = f"windows_host.{requested_program_tool[0].lower()}" if requested_program_tool else None
         explicit_project_tools = requested_program_tool is not None
+        natural_exe_build = (
+            not explicit_project_tools
+            and "api:windows_host" in targets
+            and is_natural_exe_request(message)
+        )
+        desktop_delivery_requested = is_desktop_delivery_requested(message)
+        if natural_exe_build:
+            explicit_project_tools = True
+            next_program_action = "windows_host.project_create"
+            step_limit = program_step_limit
         deliver_after_tests = bool(
-            requested_program_tool and next_program_action != "windows_host.project_package"
-            and re.search(
-                r"\b(?:then|sonra|ardından|ardindan)\s+(?:use\s+)?project_package\b",
-                message, re.IGNORECASE,
+            natural_exe_build
+            or (
+                requested_program_tool and next_program_action != "windows_host.project_package"
+                and re.search(
+                    r"\b(?:then|sonra|ardından|ardindan)\s+(?:use\s+)?project_package\b",
+                    message, re.IGNORECASE,
+                )
             )
         )
         if deliver_after_tests and next_program_action == "windows_host.project_test":
@@ -836,11 +896,28 @@ class ChatAgent:
             self.progress(f"{step + 1}/{step_limit}: {group_name} için eylem ve argümanlar hazırlanıyor.")
             try:
                 step_message = message
+                if deliver_after_tests and next_program_action == "windows_host.project_create":
+                    step_message += (
+                        "\nCreate a complete, self-contained Python project under projects/ with a clear entrypoint "
+                        "(e.g. main.py or app.py), test_*.py unittest tests, README.md, and criteria. Ensure the "
+                        "entrypoint supports a finite '--self-test' CLI flag that validates core logic and exits 0 "
+                        "immediately without blocking on an interactive GUI window, so EXE smoke verification passes."
+                    )
                 if deliver_after_tests and next_program_action == "windows_host.project_environment":
                     step_message += (
                         f"\nPrepare the same project's environment before tests and the explicitly requested "
                         f"delivery. Include pyinstaller=={PACKAGER} in packages with any required pinned "
                         "application dependencies. Installation requires separate user approval."
+                    )
+                if deliver_after_tests and next_program_action == "windows_host.project_package":
+                    step_message += (
+                        "\nPackage the tested project into a Windows EXE using project_package. "
+                        "Pass finite smoke_arguments (such as ['--self-test'] or ['--help']) so the EXE launch "
+                        "verification exits 0 cleanly."
+                        + (
+                            " Include onefile=true and deliver_to_desktop=true because Desktop delivery was requested."
+                            if desktop_delivery_requested else ""
+                        )
                     )
                 if failed_project is not None and next_program_action == "windows_host.project_update":
                     if repairs >= max_repairs:
@@ -959,6 +1036,9 @@ class ChatAgent:
             validate_model_arguments(arguments)
             if kind == "api" and name == "windows_host.project_create":
                 arguments["criteria_request_sha256"] = hashlib.sha256(message.encode("utf-8")).hexdigest()
+            if kind == "api" and name == "windows_host.project_package" and desktop_delivery_requested:
+                arguments["deliver_to_desktop"] = True
+                arguments["onefile"] = True
             if deliver_after_tests and name == "windows_host.project_environment" and (
                 f"pyinstaller=={PACKAGER}" not in arguments.get("packages", [])
             ):

@@ -80,6 +80,27 @@ class LicenseStudioTests(unittest.TestCase):
                 self.assertEqual(win.batch_table.rowCount(), 2)
                 self.assertEqual(win.ledger_table.rowCount(), 3)
 
+                # Top-level installation_id response from live Docker API (no 'result' wrapper)
+                docker_inst_id = "-".join(["A9F46D4E"] * 8)
+                fake_resp = unittest.mock.Mock(status_code=200)
+                fake_resp.json.return_value = {"status": "trial", "active": True, "installation_id": docker_inst_id}
+                with patch("tools.deeppanda_keygen_gui.httpx.post", return_value=fake_resp):
+                    win.fetch_local_installation_id(silent=True)
+                self.assertEqual(win.machine_id_edit.text().replace("-", ""), "A9F46D4E" * 8)
+
+                # Universal enterprise checkbox issues a key accepted on ANY machine_id
+                win.universal_chk.setChecked(True)
+                win.generate_single_license()
+                uni_token = win.output_box.toPlainText().strip()
+                other_srv = LicensingPlugin(
+                    state_dir=Path(tmp) / "other_srv",
+                    machine_id="F" * 64,
+                    public_key_b64=pub_b64,
+                )
+                uni_verified = other_srv.verify_key(uni_token)
+                self.assertTrue(uni_verified["active"])
+                self.assertTrue(uni_verified["universal"])
+
             # Direct custom_days out-of-bounds guard
             with self.assertRaises(ValueError):
                 issue_license(machine_id=machine_id, customer="X", plan="monthly", private_key_path=_priv_p, custom_days=45)

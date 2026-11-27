@@ -43,6 +43,7 @@ class LicensingPlugin:
 
     PUBLIC_KEY_B64: ClassVar[str] = "QxmwT3iyKal0VRlYPil0yVrizvSwm6EWVVd3YcOgSec="
     PREFIX: ClassVar[str] = "VANA1"
+    UNIVERSAL_MACHINE_ID: ClassVar[str] = "0" * 64
     TRIAL_SECONDS: ClassVar[int] = 30 * 24 * 60 * 60
     PLAN_DURATIONS: ClassVar[dict[str, int]] = {
         "monthly": 30 * 24 * 60 * 60,
@@ -72,7 +73,8 @@ class LicensingPlugin:
         self.license_path = self.state_dir / "license.json"
         self.trial_path = self.state_dir / "trial_state.json"
         self.quota_path = self.state_dir / "quota_state.json"
-        self.machine_id = (machine_id or os.getenv("DEEPPANDA_MACHINE_ID", "") or self._persistent_machine_id()).strip().upper()
+        raw_mid = machine_id or os.getenv("DEEPPANDA_MACHINE_ID", "") or self._persistent_machine_id()
+        self.machine_id = raw_mid.replace("-", "").replace(" ", "").strip().upper()
         self._public_key_b64 = public_key_b64 or os.getenv("LICENSE_PUBLIC_KEY_B64", "") or self.PUBLIC_KEY_B64
         self._public_key: Any = None
         self._clock = clock or time.time
@@ -130,7 +132,9 @@ class LicensingPlugin:
             version = 0
         if version != 1:
             return {"status": "invalid", "active": False, "message": "Desteklenmeyen lisans sürümü."}
-        if str(payload.get("machine_id", "")).upper() != self.machine_id:
+        payload_mid = str(payload.get("machine_id", "")).replace("-", "").replace(" ", "").strip().upper()
+        is_universal = payload_mid == self.UNIVERSAL_MACHINE_ID
+        if not is_universal and payload_mid != self.machine_id:
             return {"status": "wrong_machine", "active": False, "message": "Lisans başka bir kuruluma ait."}
         plan = str(payload.get("plan", ""))
         if plan not in self.PLAN_DURATIONS:
@@ -163,6 +167,7 @@ class LicensingPlugin:
             "active": True,
             "message": "Lisans geçerli.",
             "plan": plan,
+            "universal": is_universal,
             "customer": str(payload.get("customer", ""))[:200],
             "license_id": str(payload.get("license_id", ""))[:200],
             "issued_at": issued_at,
