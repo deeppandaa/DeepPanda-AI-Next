@@ -23,6 +23,7 @@ from app.plugins.gateway import (
 )
 from app.plugins.memory import memory_rejection_reason
 from app.plugins.worker_lifecycle import run_thread
+from app.sql_join_guard import execute_guarded_join_query
 
 logger = logging.getLogger(__name__)
 
@@ -465,9 +466,14 @@ class AgenticCorePlugin:
     def _list_triggers(self) -> dict[str, Any]:
         with self._connection() as conn:
             rows = conn.execute("SELECT * FROM agentic_triggers ORDER BY created_at DESC").fetchall()
-            pending = conn.execute(
-                "SELECT * FROM agentic_approval_queue WHERE status='pending' ORDER BY created_at DESC LIMIT 50"
-            ).fetchall()
+            pending, _diag = execute_guarded_join_query(
+                conn,
+                "SELECT q.*, t.name AS trigger_name "
+                "FROM agentic_approval_queue q "
+                "LEFT JOIN agentic_triggers t ON t.trigger_id = q.trigger_id "
+                "WHERE q.status='pending' ORDER BY q.created_at DESC LIMIT 50",
+                context_label="agentic_core.list_triggers",
+            )
         return {
             "triggers": [
                 {
@@ -487,6 +493,8 @@ class AgenticCorePlugin:
                     "queue_id": q["queue_id"],
                     "event_id": q["event_id"],
                     "trigger_id": q["trigger_id"],
+                    "trigger_name": q["trigger_name"] or "(silinmiş tetikleyici)",
+                    "trigger_missing": q["trigger_name"] is None,
                     "target": f"{q['target_plugin']}.{q['target_action']}",
                     "payload": json.loads(q["payload_json"]),
                     "created_at": q["created_at"],
@@ -499,8 +507,15 @@ class AgenticCorePlugin:
         if payload.get("approved") is not True:
             raise AgenticApprovalRequired("Tetikleyici silmek için approved=true gereklidir.")
         trigger_id = str(payload.get("trigger_id") or "").strip()
+        now = datetime.now(UTC).isoformat(timespec="seconds")
         with self._connection() as conn:
             deleted = conn.execute("DELETE FROM agentic_triggers WHERE trigger_id=?", (trigger_id,)).rowcount
+            if deleted:
+                conn.execute(
+                    "UPDATE agentic_approval_queue SET status='cancelled_trigger_deleted', updated_at=? "
+                    "WHERE trigger_id=? AND status='pending'",
+                    (now, trigger_id),
+                )
         if not deleted:
             raise AgenticNotFoundError("Tetikleyici bulunamadı.")
         return {"status": "deleted", "trigger_id": trigger_id}

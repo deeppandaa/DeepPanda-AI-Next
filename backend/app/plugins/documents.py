@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
+from app.sql_join_guard import build_safe_numeric_in_clause, execute_guarded_join_query
 from app.tenant_context import current_tenant_user_id
 
 
@@ -251,13 +252,23 @@ class DocumentsPlugin:
         owner_sql = " AND d.owner_user_id = ?" if owner else ""
         if owner:
             patterns.append(owner)
+        chunk_sql = ""
+        if payload.get("chunk_indices") is not None:
+            in_frag, in_params, _ = build_safe_numeric_in_clause(
+                "c.chunk_index", payload["chunk_indices"], strict_integer=True
+            )
+            chunk_sql = f" AND {in_frag}"
+            patterns.extend(in_params)
         with self._connection() as connection:
-            rows = connection.execute(
+            rows, _join_diag = execute_guarded_join_query(
+                connection,
                 "SELECT d.document_id,d.filename,c.chunk_index,c.start_char,c.end_char,c.content "
                 "FROM document_chunks c JOIN documents d ON d.document_id=c.document_id "
-                f"WHERE ({clauses}){owner_sql} LIMIT 500",
+                f"WHERE ({clauses}){owner_sql}{chunk_sql} LIMIT 500",
                 patterns,
-            ).fetchall()
+                context_label="documents.search",
+                strict=True,
+            )
         ranked = sorted(
             rows,
             key=lambda row: sum(row["content"].casefold().count(term) for term in terms),

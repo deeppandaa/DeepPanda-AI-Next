@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 from app.chat_context import MAX_CHAT_TEXT_CHARS
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
+from app.sql_join_guard import build_safe_numeric_in_clause, execute_guarded_join_query
 from app.tenant_context import current_tenant_user_id
 
 logger = logging.getLogger(__name__)
@@ -286,35 +287,49 @@ class SessionsPlugin:
             else None
         )
         owner = current_tenant_user_id()
+        msg_id_sql = ""
+        msg_id_params: tuple[int | float, ...] = ()
+        if payload.get("message_ids") is not None:
+            in_frag, msg_id_params, _ = build_safe_numeric_in_clause(
+                "m.message_id" if owner else "message_id",
+                payload["message_ids"],
+                strict_integer=True,
+            )
+            msg_id_sql = f" AND {in_frag}"
         with self._connection() as connection:
             if owner:
-                rows = connection.execute(
-                    """
+                rows, _diag = execute_guarded_join_query(
+                    connection,
+                    f"""
                     SELECT m.metadata_json, m.created_at
                     FROM chat_messages m
                     JOIN chat_sessions s ON s.session_id = m.session_id
-                    WHERE m.role = 'assistant' AND m.metadata_json <> '{}'
-                      AND s.owner_user_id = ?
+                    WHERE m.role = 'assistant' AND m.metadata_json <> '{{}}'
+                      AND s.owner_user_id = ?{msg_id_sql}
                       AND (? IS NULL OR m.created_at >= ?)
                     ORDER BY m.message_id DESC LIMIT ?
                     """,
                     (
                         owner,
+                        *msg_id_params,
                         since.isoformat(timespec="seconds") if since else None,
                         since.isoformat(timespec="seconds") if since else None,
                         limit,
                     ),
-                ).fetchall()
+                    context_label="sessions.judge_report",
+                    strict=True,
+                )
             else:
                 rows = connection.execute(
-                    """
+                    f"""
                     SELECT metadata_json, created_at
                     FROM chat_messages
-                    WHERE role = 'assistant' AND metadata_json <> '{}'
+                    WHERE role = 'assistant' AND metadata_json <> '{{}}'{msg_id_sql}
                       AND (? IS NULL OR created_at >= ?)
                     ORDER BY message_id DESC LIMIT ?
                     """,
                     (
+                        *msg_id_params,
                         since.isoformat(timespec="seconds") if since else None,
                         since.isoformat(timespec="seconds") if since else None,
                         limit,

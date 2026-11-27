@@ -12,6 +12,17 @@ from typing import Any
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import IntegrationNotFoundError, require_approval
 from app.plugins.worker_lifecycle import run_thread
+from app.sql_join_guard import (
+    SqlJoinListError,
+    analyze_sql_query_safety,
+    audit_all_joins_and_lists,
+    build_safe_numeric_in_clause,
+    get_join_guard_telemetry,
+    inspect_list_for_non_numeric,
+    list_sql_repair_journals,
+    repair_sql_anomalies,
+    rollback_sql_repair,
+)
 from app.sqlite_hardening import (
     atomic_backup_all,
     harden_all_databases,
@@ -61,6 +72,11 @@ class DatabasePlugin:
             "list_backups",
             "verify_backup",
             "restore_backup",
+            "validate_list",
+            "audit_joins",
+            "repair_joins",
+            "rollback_join_repair",
+            "list_join_repairs",
         ),
     )
 
@@ -83,6 +99,11 @@ class DatabasePlugin:
             "list_backups": self.list_backups,
             "verify_backup": self.verify_backup,
             "restore_backup": self.restore_backup,
+            "validate_list": self.validate_list,
+            "audit_joins": self.audit_joins,
+            "repair_joins": self.repair_joins,
+            "rollback_join_repair": self.rollback_join_repair,
+            "list_join_repairs": self.list_join_repairs,
         }
         handler = handlers.get(action)
         if handler is None:
@@ -139,7 +160,16 @@ class DatabasePlugin:
         if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= self.max_rows:
             raise ValueError(f"limit must be an integer between 1 and {self.max_rows}.")
         started = time.monotonic()
+        strict_guard = payload.get("strict_join_guard") is True
         with self._connect(path) as connection:
+            diagnostics = analyze_sql_query_safety(
+                connection,
+                sql,
+                run_live_join_probe=True,
+                context_label=f"database.query:{path.name}",
+            )
+            if strict_guard and not diagnostics["safe"]:
+                raise ValueError(diagnostics["warnings"][0]["message"])
             connection.set_authorizer(_read_only_authorizer)
             try:
                 cursor = connection.execute(sql)
@@ -156,6 +186,8 @@ class DatabasePlugin:
             "rows": rows[:limit],
             "truncated": truncated,
             "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+            "warnings": [w["message"] for w in diagnostics["warnings"]],
+            "join_and_list_diagnostics": diagnostics,
         }
 
     def check(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -218,6 +250,75 @@ class DatabasePlugin:
         ):
             raise ValueError("databases isteğe bağlı metin listesi olmalıdır.")
         return restore_backup_snapshot(self.data_dir, snapshot_id.strip(), databases=databases)
+
+    def validate_list(self, payload: dict[str, Any]) -> dict[str, Any]:
+        values = payload.get("values")
+        if values is None:
+            raise ValueError("values (liste veya virgüllü/JSON metin) zorunludur.")
+        col_name = str(payload.get("column") or "id")[:120]
+        mode = str(payload.get("mode") or "strict")
+        if mode not in {"strict", "auto"}:
+            raise ValueError("mode 'strict' veya 'auto' olmalıdır.")
+        strict_int = payload.get("strict_integer", True) is True
+        allow_str = payload.get("allow_numeric_strings", False) is True
+        report = inspect_list_for_non_numeric(
+            values,
+            column_name=col_name,
+            mode=mode,
+            strict_integer=strict_int,
+            allow_numeric_strings=allow_str,
+            parse_csv_or_json=isinstance(values, str),
+        )
+        if payload.get("build_in_clause") is True:
+            try:
+                clause, bound, _ = build_safe_numeric_in_clause(
+                    col_name,
+                    values,
+                    strict_integer=strict_int,
+                    coerce_numeric_strings=allow_str,
+                )
+                report["sql_in_clause"] = clause
+                report["bound_params"] = list(bound)
+            except SqlJoinListError as exc:
+                report["sql_in_error"] = str(exc)
+        return report
+
+    def audit_joins(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = payload or {}
+        db_name = data.get("database")
+        if db_name is not None:
+            self._database_path(db_name)
+        include_cross = data.get("include_cross_db", True) is not False
+        result = audit_all_joins_and_lists(self.data_dir, database=db_name, include_cross_db=include_cross)
+        result["guard_telemetry"] = get_join_guard_telemetry()
+        return result
+
+    def repair_joins(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        data = payload or {}
+        dry_run = data.get("dry_run", True) is not False
+        if not dry_run:
+            require_approval(data, "SQL JOIN ve sayısal sütun onarımını uygulamak için açık onay (approved=true) gerekir.")
+        db_name = data.get("database")
+        if db_name is not None:
+            self._database_path(db_name)
+        return repair_sql_anomalies(
+            self.data_dir,
+            database=db_name,
+            dry_run=dry_run,
+            create_snapshot=data.get("create_snapshot", True) is not False,
+            quarantine_corrupt=data.get("quarantine_corrupt", True) is not False,
+            quarantine_orphans=data.get("quarantine_orphans", True) is not False,
+        )
+
+    def rollback_join_repair(self, payload: dict[str, Any]) -> dict[str, Any]:
+        require_approval(payload, "SQL onarımını geri almak (rollback) için açık onay (approved=true) gerekir.")
+        repair_id = payload.get("repair_id")
+        if not isinstance(repair_id, str) or not repair_id.strip():
+            raise ValueError("repair_id zorunludur.")
+        return rollback_sql_repair(self.data_dir, repair_id.strip())
+
+    def list_join_repairs(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return list_sql_repair_journals(self.data_dir)
 
     def _database_path(self, name: Any) -> Path:
         if not isinstance(name, str) or not _DB_NAME.fullmatch(name):

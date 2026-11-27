@@ -236,6 +236,13 @@ def _cli_catalog() -> list[dict[str, Any]]:
             "ready": (BACKEND_DIR / "app" / "cleanup_engine.py").is_file(),
             "summary": "Seçmeli geçici hafıza, önbellek ve SQLite VACUUM temizlik aracı (scan / run)",
         },
+        {
+            "mcp_server": "database",
+            "cli_command": "sql-audit",
+            "mode": "Native SQL Guard CLI",
+            "ready": (BACKEND_DIR / "app" / "sql_join_guard.py").is_file(),
+            "summary": "SQL JOIN tip/yetim kayıt denetçisi, sayısal olmayan liste yakalayıcı ve geri alınabilir onarım",
+        },
     ]
 
 
@@ -644,6 +651,92 @@ def _cmd_poc(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_sql_audit(argv: list[str]) -> int:
+    import httpx
+
+    if str(BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(BACKEND_DIR))
+    from app.sql_join_guard import (
+        audit_all_joins_and_lists,
+        inspect_list_for_non_numeric,
+        list_sql_repair_journals,
+        repair_sql_anomalies,
+        rollback_sql_repair,
+    )
+
+    from desktop.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="dp-cli sql-audit",
+        description="SQL JOIN, sayısal olmayan liste ve geri alınabilir veritabanı onarım aracı",
+    )
+    sub = parser.add_subparsers(dest="sub", required=True)
+    p_audit = sub.add_parser("audit", help="Tüm SQLite DB'lerde JOIN ve sayısal olmayan sütun/liste denetimi yapar")
+    p_audit.add_argument("--data-dir", default=str(ROOT_DIR / "data"))
+    p_audit.add_argument("--db", default=None)
+
+    p_list = sub.add_parser("check-list", help="Bir listeyi sayısal olmayan elemanlara karşı denetler")
+    p_list.add_argument("values", help="JSON dizisi (ör. '[1, 2, \"abc\"]') veya virgüllü liste ('10,20,bozuk')")
+    p_list.add_argument("--mode", choices=["strict", "auto"], default="auto")
+    p_list.add_argument("--column", default="id")
+
+    p_rep = sub.add_parser("repair", help="SQL JOIN ve sayısal sütun anomalilerini önizler veya geri alınabilir onarır")
+    p_rep.add_argument("--data-dir", default=str(ROOT_DIR / "data"))
+    p_rep.add_argument("--db", default=None)
+    p_rep.add_argument("--apply", action="store_true", help="Önizleme yerine gerçek onarımı (SHA-256 yedek + günlükle) uygular")
+
+    p_rb = sub.add_parser("rollback", help="Uygulanan bir SQL onarımını repair_id ile bit-birebir geri alır")
+    p_rb.add_argument("repair_id")
+    p_rb.add_argument("--data-dir", default=str(ROOT_DIR / "data"))
+
+    p_jrn = sub.add_parser("journals", help="Geri alınabilir SQL onarım günlüklerini listeler")
+    p_jrn.add_argument("--data-dir", default=str(ROOT_DIR / "data"))
+
+    args = parser.parse_args(argv)
+    api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
+
+    if args.sub == "check-list":
+        rep = inspect_list_for_non_numeric(
+            args.values, column_name=args.column, mode=args.mode, parse_csv_or_json=True
+        )
+        print(json.dumps(rep, ensure_ascii=False, indent=2))
+        return 0 if rep["valid"] else 1
+
+    # Prefer live API `/data` when default data-dir is used and API is up
+    use_api = Path(args.data_dir).resolve() == (ROOT_DIR / "data").resolve()
+    if use_api:
+        db_opt = getattr(args, "db", None)
+        apply_flag = bool(getattr(args, "apply", False))
+        action_map = {
+            "audit": ("audit_joins", {"database": db_opt} if db_opt else {}),
+            "repair": (
+                "repair_joins",
+                {"dry_run": not apply_flag, "approved": apply_flag, **({"database": db_opt} if db_opt else {})},
+            ),
+            "rollback": ("rollback_join_repair", {"repair_id": getattr(args, "repair_id", ""), "approved": True}),
+            "journals": ("list_join_repairs", {}),
+        }
+        act, pl = action_map[args.sub]
+        try:
+            resp = httpx.post(f"{api_url}/api/plugins/database/actions/{act}", json={"payload": pl}, timeout=15.0)
+            if resp.status_code == 200:
+                print(json.dumps(resp.json(), ensure_ascii=False, indent=2))
+                return 0
+        except httpx.HTTPError:
+            pass
+
+    if args.sub == "audit":
+        out = audit_all_joins_and_lists(args.data_dir, database=args.db)
+    elif args.sub == "repair":
+        out = repair_sql_anomalies(args.data_dir, database=args.db, dry_run=not args.apply)
+    elif args.sub == "rollback":
+        out = rollback_sql_repair(args.data_dir, args.repair_id)
+    else:
+        out = list_sql_repair_journals(args.data_dir)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
@@ -744,6 +837,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head == "poc":
         return _cmd_poc(tail)
+
+    if head in {"sql-audit", "sql-guard"}:
+        return _cmd_sql_audit(tail)
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main

@@ -20,6 +20,7 @@ import httpx
 from app.legacy_memory_browser import browse_legacy_memory
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
+from app.sql_join_guard import build_safe_numeric_in_clause
 from app.tenant_context import current_tenant_user_id
 
 logger = logging.getLogger(__name__)
@@ -433,6 +434,10 @@ class MemoryPlugin:
         if source:
             sql += " AND source = ?"
             parameters.append(source)
+        if payload.get("ids") is not None:
+            in_frag, in_params, _ = build_safe_numeric_in_clause("id", payload["ids"], strict_integer=True)
+            sql += f" AND {in_frag}"
+            parameters.extend(in_params)
         sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
         parameters.append(limit)
         with self._connection() as connection:

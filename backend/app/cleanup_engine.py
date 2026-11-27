@@ -368,7 +368,9 @@ def _process_category(
                             )
                             if db_name == "jobs.db" and id_col == "job_id":
                                 conn.execute(
-                                    "DELETE FROM job_events WHERE job_id NOT IN (SELECT job_id FROM jobs)"
+                                    "DELETE FROM job_events WHERE NOT EXISTS ("
+                                    "SELECT 1 FROM jobs j WHERE j.job_id = job_events.job_id"
+                                    ")"
                                 )
                             conn.commit()
                 finally:
@@ -390,8 +392,9 @@ def _process_category(
                     items += empty_sessions
                     if empty_sessions > 0 and not dry_run:
                         conn.execute(
-                            "DELETE FROM chat_sessions WHERE session_id NOT IN "
-                            "(SELECT DISTINCT session_id FROM chat_messages)"
+                            "DELETE FROM chat_sessions WHERE NOT EXISTS ("
+                            "SELECT 1 FROM chat_messages m WHERE m.session_id = chat_sessions.session_id"
+                            ")"
                         )
                         conn.commit()
                 finally:

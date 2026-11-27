@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
+from app.sql_join_guard import build_safe_numeric_in_clause, execute_guarded_join_query
 from app.tenant_context import current_tenant_user_id
 
 
@@ -178,26 +179,39 @@ class TasksPlugin:
     def _list(self, payload: dict[str, Any]) -> dict[str, Any]:
         limit = self._limit(payload.get("limit"), default=50, maximum=100)
         owner = current_tenant_user_id()
+        step_filter_sql = ""
+        step_params: tuple[int | float, ...] = ()
+        if payload.get("step_indices") is not None:
+            in_frag, step_params, _ = build_safe_numeric_in_clause(
+                "s.step_index", payload["step_indices"], strict_integer=True
+            )
+            step_filter_sql = f" AND {in_frag}"
         with self._connection() as connection:
             if owner:
-                rows = connection.execute(
+                rows, _diag = execute_guarded_join_query(
+                    connection,
                     "SELECT t.task_id,t.request,t.intent,t.status,t.approved,t.created_at,t.updated_at,"
                     "COUNT(s.step_index) AS step_count,"
                     "SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS completed_steps "
-                    "FROM task_records t LEFT JOIN task_steps s ON s.task_id=t.task_id "
+                    f"FROM task_records t LEFT JOIN task_steps s ON s.task_id=t.task_id{step_filter_sql} "
                     "WHERE t.owner_user_id=? "
                     "GROUP BY t.task_id ORDER BY t.updated_at DESC LIMIT ?",
-                    (owner, limit),
-                ).fetchall()
+                    (*step_params, owner, limit),
+                    context_label="tasks.list",
+                    strict=True,
+                )
             else:
-                rows = connection.execute(
+                rows, _diag = execute_guarded_join_query(
+                    connection,
                     "SELECT t.task_id,t.request,t.intent,t.status,t.approved,t.created_at,t.updated_at,"
                     "COUNT(s.step_index) AS step_count,"
                     "SUM(CASE WHEN s.status='completed' THEN 1 ELSE 0 END) AS completed_steps "
-                    "FROM task_records t LEFT JOIN task_steps s ON s.task_id=t.task_id "
+                    f"FROM task_records t LEFT JOIN task_steps s ON s.task_id=t.task_id{step_filter_sql} "
                     "GROUP BY t.task_id ORDER BY t.updated_at DESC LIMIT ?",
-                    (limit,),
-                ).fetchall()
+                    (*step_params, limit),
+                    context_label="tasks.list",
+                    strict=True,
+                )
         return {"tasks": [dict(row) for row in rows]}
 
     def _get(self, payload: dict[str, Any]) -> dict[str, Any]:

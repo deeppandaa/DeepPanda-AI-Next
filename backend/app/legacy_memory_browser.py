@@ -10,6 +10,11 @@ from typing import Any
 
 from app.legacy_memory_store import MAX_BATCH_RECORDS, read_legacy_memory
 from app.legacy_memory_target_rehearsal import _validate_archive_schema
+from app.sql_join_guard import (
+    SqlJoinListError,
+    build_safe_numeric_in_clause,
+    inspect_list_for_non_numeric,
+)
 
 MAX_RECORD_CHARS = 1_000_000
 MAX_SCAN_BYTES = 64 * 1024 * 1024
@@ -31,6 +36,8 @@ def browse_legacy_memory(path: Path, action: str, payload: dict[str, Any]) -> di
     offset = 0
     digest = ""
     legacy_id = 0
+    legacy_ids_filter: tuple[int | float, ...] = ()
+    legacy_ids_clause = ""
     if action == "legacy_list":
         query = payload.get("query", "")
         offset = payload.get("offset", 0)
@@ -38,6 +45,13 @@ def browse_legacy_memory(path: Path, action: str, payload: dict[str, Any]) -> di
             raise ValueError("Search query must be text of at most 200 characters.")
         if type(offset) is not int or not 0 <= offset <= MAX_BATCH_RECORDS:
             raise ValueError("Invalid result offset.")
+        if payload.get("legacy_ids") is not None:
+            try:
+                legacy_ids_clause, legacy_ids_filter, _ = build_safe_numeric_in_clause(
+                    "r.legacy_id", payload["legacy_ids"], strict_integer=True
+                )
+            except SqlJoinListError as exc:
+                raise ValueError(str(exc)) from exc
     else:
         digest = payload.get("source_digest")
         legacy_id = payload.get("legacy_id")
@@ -86,15 +100,33 @@ def browse_legacy_memory(path: Path, action: str, payload: dict[str, Any]) -> di
             if action == "legacy_get":
                 return {"status": "available", "record": read_record(digest, legacy_id)}
 
+            where_ids = f"WHERE {legacy_ids_clause} " if legacy_ids_clause else ""
             identities = connection.execute(
-                "SELECT source_digest, legacy_id FROM legacy_memory_records "
-                "ORDER BY source_digest, legacy_id LIMIT ?", (MAX_BATCH_RECORDS + 1,),
+                "SELECT r.source_digest, r.legacy_id, r.chunk_count, c.actual_chunks "
+                "FROM legacy_memory_records r "
+                "LEFT JOIN ("
+                "  SELECT source_digest, legacy_id, COUNT(*) AS actual_chunks "
+                "  FROM legacy_memory_chunks GROUP BY source_digest, legacy_id"
+                ") c ON c.source_digest = r.source_digest AND c.legacy_id = r.legacy_id "
+                f"{where_ids}"
+                "ORDER BY r.source_digest, r.legacy_id LIMIT ?",
+                (*legacy_ids_filter, MAX_BATCH_RECORDS + 1),
             ).fetchall()
+            id_check = inspect_list_for_non_numeric(
+                [row[1] for row in identities],
+                column_name="legacy_memory_records.legacy_id",
+                mode="strict",
+                strict_integer=True,
+            )
+            if id_check["hard_error"]:
+                raise LegacyMemoryUnavailable("Legacy memory archive contains non-numeric legacy_id values.")
+            if any(row[3] is None or int(row[3]) != int(row[2]) for row in identities):
+                raise LegacyMemoryUnavailable("Legacy memory archive JOIN chunk count mismatch.")
             if len(identities) > MAX_BATCH_RECORDS:
                 raise LegacyMemoryUnavailable("Legacy memory archive exceeds the browsing limit.")
             records = []
             matched = 0
-            for source, record_id in identities:
+            for source, record_id, _expected_cnt, _actual_cnt in identities:
                 record = read_record(source, record_id)
                 if query.casefold() not in record["note"].casefold():
                     continue

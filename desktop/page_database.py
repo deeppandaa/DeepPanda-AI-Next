@@ -67,11 +67,15 @@ class DatabasePage(QWidget):
         for idx, (text, slot) in enumerate((
             ("Bütünlük kontrolü", self.check),
             ("WAL Sağlamlaştır", self.harden_all),
+            ("JOIN & Liste Denetle", self.audit_joins),
             ("Tekil Yedek", self.backup),
             ("Tam Yedek (SHA-256)", self.backup_all),
+            ("Onarım Önizle / Onar", self.repair_joins_flow),
+            ("Son Onarımı Geri Al", self.rollback_last_repair),
             ("sqlite-web aç", self.open_manager),
         )):
             button = QPushButton(text)
+            button.setStyleSheet("min-width: 0px; padding: 5px 8px;")
             button.clicked.connect(slot)
             bar.addWidget(button, idx // 3, idx % 3)
         bar_outer.addLayout(bar)
@@ -186,7 +190,14 @@ class DatabasePage(QWidget):
                     self.grid.setItem(row_index, column_index, item)
             self.grid.resizeColumnsToContents()
             more = " (daha fazla satır var)" if result.get("truncated") else ""
-            self.status.set(f"{len(rows)} satır · {result.get('elapsed_ms')} ms{more}", "ok")
+            warnings = result.get("warnings") or []
+            if warnings:
+                self.status.set(
+                    f"UYARI ({len(warnings)}): {warnings[0]} · [{len(rows)} satır, {result.get('elapsed_ms')} ms]",
+                    "warn",
+                )
+            else:
+                self.status.set(f"{len(rows)} satır · {result.get('elapsed_ms')} ms{more}", "ok")
 
         self.ctx.call_action(self, "database", "query", {"database": database, "sql": sql, "limit": self.limit.value()},
                              on_done=done, on_error=lambda error: self.status.set(error_text(error), "error"))
@@ -239,6 +250,74 @@ class DatabasePage(QWidget):
             approval="Tüm SQLite veritabanlarının SHA-256 manifestli tam çevrimiçi yedeği alınsın mı?",
             on_done=done,
         )
+
+    def audit_joins(self) -> None:
+        self.status.set("Tüm veritabanlarında SQL JOIN ve sayısal liste bütünlüğü taranıyor…", "busy")
+
+        def done(result: dict[str, Any]) -> None:
+            anoms = result.get("anomalies", [])
+            advs = result.get("advisories", [])
+            edges = result.get("join_edges_checked", 0)
+            dbs = result.get("databases_scanned", 0)
+            if not anoms:
+                self.status.set(
+                    f"JOIN & Liste Denetimi temiz: {dbs} DB · {edges} JOIN ilişkisi doğrulandı · {len(advs)} öneri.",
+                    "ok",
+                )
+            else:
+                first = anoms[0].get("message", "")
+                self.status.set(f"{len(anoms)} SQL JOIN/liste anomalisi yakalandı: {first}", "warn")
+
+        self.ctx.call_action(self, "database", "audit_joins", {}, on_done=done)
+
+    def repair_joins_flow(self) -> None:
+        def after_preview(preview: dict[str, Any]) -> None:
+            cnt = int(preview.get("repaired_count", 0))
+            if cnt == 0:
+                self.status.set("Onarılacak aktif SQL JOIN veya sayısal olmayan sütun hatası bulunmadı.", "ok")
+                return
+            if not confirm(
+                self,
+                f"Önizleme (dry-run): {cnt} satırda SQL JOIN / sayısal tip onarımı uygulanabilir.\n"
+                "İşlem öncesi otomatik SHA-256 tam yedek ve tek tıkla geri alınabilir (rollback) günlük oluşturulacaktır.\n"
+                "Uygulansın mı?",
+            ):
+                self.status.set(f"Önizleme tamamlandı ({cnt} satır etkilenir); değişiklik uygulanmadı.", "ok")
+                return
+            self.ctx.call_action(
+                self,
+                "database",
+                "repair_joins",
+                {"dry_run": False, "approved": True},
+                on_done=lambda res: self.status.set(
+                    f"Onarıldı: {res.get('repaired_count', 0)} satır · Geri alma kimliği: {res.get('repair_id')}",
+                    "ok",
+                ),
+            )
+
+        self.ctx.call_action(self, "database", "repair_joins", {"dry_run": True}, on_done=after_preview)
+
+    def rollback_last_repair(self) -> None:
+        def after_list(res: dict[str, Any]) -> None:
+            active = [j for j in res.get("journals", []) if not j.get("rolled_back")]
+            if not active:
+                self.status.set("Geri alınabilecek aktif SQL onarım günlüğü bulunmuyor.", "warn")
+                return
+            latest = active[0]
+            rid = str(latest["repair_id"])
+            self.ctx.call_action(
+                self,
+                "database",
+                "rollback_join_repair",
+                {"repair_id": rid},
+                approval=f"{rid} kimlikli SQL onarımı ({latest.get('repaired_count', 0)} satır) bit-birebir geri alınsın mı?",
+                on_done=lambda out: self.status.set(
+                    f"Geri alındı ({rid}): {out.get('restored_rows', 0)} satır · SHA-256 doğrulama={out.get('all_sha256_verified')}",
+                    "ok",
+                ),
+            )
+
+        self.ctx.call_action(self, "database", "list_join_repairs", {}, on_done=after_list)
 
     def open_manager(self) -> None:
         url = self.ctx.settings.db_manager_url or self.manager_url
