@@ -64,6 +64,7 @@ try {
     }
 
     Copy-Tree (Join-Path $root 'backend') (Join-Path $payloadRoot 'backend') @('tests', '__pycache__', '.pytest_cache') @('*.pyc')
+    Copy-Tree (Join-Path $root 'graphify') (Join-Path $payloadRoot 'graphify') @('__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree (Join-Path $root 'desktop') (Join-Path $payloadRoot 'desktop') @('tests', '__pycache__', '.pytest_cache') @('*.pyc', 'settings.ini')
     Copy-Tree (Join-Path $root 'frontend') (Join-Path $payloadRoot 'frontend') @('node_modules', 'dist', '__pycache__') @('*.pyc')
     Copy-Tree (Join-Path $root 'tools') (Join-Path $payloadRoot 'tools') @('node_modules', 'license_admin', '__pycache__', '.pytest_cache') @('*.pyc', '.npmrc', 'deeppanda_keygen.py', 'deeppanda_keygen_gui.py', 'DeepPandaKeygenLauncher.cs')
