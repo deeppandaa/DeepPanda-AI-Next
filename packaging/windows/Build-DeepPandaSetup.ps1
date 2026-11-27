@@ -1,9 +1,20 @@
-param([string]$OutputName = 'DeepPanda-Setup.exe')
+param(
+    [string]$OutputName = 'DeepPanda-Setup.exe',
+    [string]$OutputDirectory = ''
+)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
-$outputDir = Join-Path $root 'dist'
+$outputDir = if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    Join-Path $root 'dist'
+}
+elseif ([IO.Path]::IsPathRooted($OutputDirectory)) {
+    $OutputDirectory
+}
+else {
+    Join-Path $root $OutputDirectory
+}
 if ([IO.Path]::GetFileName($OutputName) -ne $OutputName -or [IO.Path]::GetExtension($OutputName) -ne '.exe') {
     throw 'OutputName must be a filename ending in .exe.'
 }
@@ -87,6 +98,7 @@ try {
         'setup-cline.ps1', 'setup-gemini-cli.ps1', 'README.md',
         'switch-compose-profile.ps1',
         'ARCHITECTURE.md',
+        'model-area-priorities.json',
         'requirements-local-ai.txt'
     )) { Copy-RootFile $relative }
     foreach ($file in Get-ChildItem -LiteralPath $root -File -Filter 'docker-compose*.yml') {
@@ -96,7 +108,7 @@ try {
     New-Item -ItemType Directory -Force -Path `
         (Join-Path $payloadRoot 'data'), (Join-Path $payloadRoot 'models'),
         (Join-Path $payloadRoot 'projects'), (Join-Path $payloadRoot '.tools'),
-        (Join-Path $payloadRoot 'dist') | Out-Null
+        (Join-Path $payloadRoot '_tmp'), (Join-Path $payloadRoot 'dist') | Out-Null
     Copy-Item -LiteralPath $launcher -Destination (Join-Path $payloadRoot 'dist\DeepPanda.exe')
 
     $forbidden = [System.Collections.Generic.List[string]]::new()
@@ -130,6 +142,7 @@ try {
     $source = Join-Path $PSScriptRoot 'DeepPandaSetup.cs'
     $compilerArgs = @(
         '/nologo', '/target:winexe', '/optimize+',
+        '/reference:System.Drawing.dll',
         '/reference:System.Windows.Forms.dll',
         '/reference:System.IO.Compression.dll',
         '/reference:System.IO.Compression.FileSystem.dll',

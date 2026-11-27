@@ -386,8 +386,22 @@ class SettingsPage(QWidget):
         self.refresh_license_status(quiet=True)
 
     def open_license_portal(self) -> None:
-        base = self.current().web_url.rstrip("/")
-        self.ctx.open_url(f"{base}/portal.html")
+        import httpx
+
+        cfg = self.current()
+        web_portal = f"{cfg.web_url.rstrip('/')}/portal.html"
+        api_portal = f"{cfg.api_url.rstrip('/')}/portal.html"
+
+        def pick_url() -> str:
+            for candidate in (web_portal, api_portal):
+                try:
+                    if httpx.get(candidate, timeout=2.0).status_code < 500:
+                        return candidate
+                except httpx.HTTPError:
+                    continue
+            return web_portal
+
+        run_background(pick_url, self.ctx.open_url, lambda _e: self.ctx.open_url(web_portal))
 
     def copy_installation_id(self) -> None:
         text = self.installation_id_edit.text().strip()

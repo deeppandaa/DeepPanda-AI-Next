@@ -7,6 +7,7 @@ import logging
 import os
 import shutil
 import subprocess
+import tempfile
 import uuid
 from functools import partial
 from pathlib import Path, PureWindowsPath
@@ -70,8 +71,20 @@ class WorkspacePlugin:
 
     def __init__(self, root: str | Path | None = None, backup_root: str | Path | None = None) -> None:
         self.root = Path(root or os.getenv("WORKSPACE_ROOT", "/workspace")).expanduser().resolve()
-        default_backup = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "workspace-backups"
-        self.backup_root = Path(backup_root or default_backup).expanduser().resolve()
+        if backup_root is not None:
+            resolved_backup = Path(backup_root).expanduser().resolve()
+        else:
+            env_backup = os.getenv("WORKSPACE_BACKUP_DIR", "").strip()
+            if env_backup:
+                resolved_backup = Path(env_backup).expanduser().resolve()
+            else:
+                default_backup = (Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "workspace-backups").resolve()
+                if default_backup == self.root or self.root in default_backup.parents:
+                    ext_base = Path(os.getenv("LOCALAPPDATA") or tempfile.gettempdir()).expanduser().resolve()
+                    resolved_backup = ext_base / "DeepPanda-Backups" / "workspace-backups"
+                else:
+                    resolved_backup = default_backup
+        self.backup_root = resolved_backup
         if self.backup_root == self.root or self.root in self.backup_root.parents:
             raise ValueError("Backup root must be outside the workspace.")
 

@@ -39,7 +39,7 @@ internal static class DeepPandaLauncher
         var startInfo = new ProcessStartInfo
         {
             FileName = powershell,
-            Arguments = "-NoLogo -NoProfile -File \"" + script + "\"",
+            Arguments = "-NoLogo -NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"",
             WorkingDirectory = root,
             UseShellExecute = false,
             CreateNoWindow = true,

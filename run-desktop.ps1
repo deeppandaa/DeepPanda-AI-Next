@@ -45,6 +45,10 @@ if (-not $apiRunning) {
     $backendDir = Join-Path $root 'backend'
     $env:PYTHONPATH = "$backendDir;$root"
     $env:AI_DATA_DIR = Join-Path $root 'data'
+    if (-not $env:WORKSPACE_BACKUP_DIR) {
+        $backupBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [IO.Path]::GetTempPath() }
+        $env:WORKSPACE_BACKUP_DIR = Join-Path $backupBase 'DeepPanda-Backups\workspace-backups'
+    }
     if (-not $env:WORKSPACE_ROOT) { $env:WORKSPACE_ROOT = $root }
     if (-not $env:DIAGNOSTICS_ROOT) { $env:DIAGNOSTICS_ROOT = $root }
     if (-not $env:GRAPHIFY_GRAPH) { $env:GRAPHIFY_GRAPH = Join-Path $root 'graphify-out\graph.json' }
@@ -66,7 +70,7 @@ if (-not $apiRunning) {
     }
 
     $localApiProcess = Start-Process -FilePath $python `
-        -ArgumentList "-m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8787" `
+        -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port 8787" `
         -WorkingDirectory $root `
         -WindowStyle Hidden `
         -PassThru

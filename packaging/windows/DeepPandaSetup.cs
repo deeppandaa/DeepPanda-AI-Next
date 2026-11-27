@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
-using System.IO.Compression;
 using System.Reflection;
 using System.Text;
 using System.Threading;
@@ -12,8 +12,17 @@ internal static class DeepPandaSetup
     [STAThread]
     private static int Main(string[] args)
     {
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
+        bool quiet = Array.Exists(args, delegate(string argument)
+        {
+            return String.Equals(argument, "/quiet", StringComparison.OrdinalIgnoreCase)
+                || String.Equals(argument, "/q", StringComparison.OrdinalIgnoreCase);
+        });
+
+        if (!quiet)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+        }
 
         string tempRoot = Path.Combine(Path.GetTempPath(), "DeepPandaSetup-" + Guid.NewGuid().ToString("N"));
         try
@@ -30,55 +39,42 @@ internal static class DeepPandaSetup
             if (!File.Exists(powershell))
                 throw new FileNotFoundException("Windows PowerShell was not found.", powershell);
 
-            bool quiet = Array.Exists(args, delegate(string argument)
-            {
-                return String.Equals(argument, "/quiet", StringComparison.OrdinalIgnoreCase)
-                    || String.Equals(argument, "/q", StringComparison.OrdinalIgnoreCase);
-            });
             var startInfo = new ProcessStartInfo
             {
                 FileName = powershell,
-                Arguments = "-NoLogo -NoProfile -File " + Quote(installer)
+                Arguments = "-NoLogo -NoProfile -ExecutionPolicy Bypass -File " + Quote(installer)
                     + " -PackageRoot " + Quote(tempRoot) + (quiet ? " -Quiet" : ""),
                 WorkingDirectory = tempRoot,
                 UseShellExecute = false,
-                CreateNoWindow = false,
-                WindowStyle = ProcessWindowStyle.Normal
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
             };
-            StringBuilder output = new StringBuilder();
+
             if (quiet)
             {
-                startInfo.RedirectStandardOutput = true;
-                startInfo.RedirectStandardError = true;
+                return RunHeadless(startInfo);
             }
-            using (var process = Process.Start(startInfo))
-            {
-                if (process == null)
-                    throw new InvalidOperationException("The setup script process could not be started.");
-                if (quiet)
-                {
-                    process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs)
-                    {
-                        AppendBounded(output, eventArgs.Data);
-                    };
-                    process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs)
-                    {
-                        AppendBounded(output, eventArgs.Data);
-                    };
-                    process.BeginOutputReadLine();
-                    process.BeginErrorReadLine();
-                }
-                process.WaitForExit();
-                if (quiet)
-                    process.WaitForExit();
-                if (process.ExitCode != 0 && quiet)
-                    throw new InvalidOperationException(
-                        "Installer process exited with code " + process.ExitCode + ".\r\n\r\n" + output);
-                return process.ExitCode;
-            }
+            return RunWithProgressWindow(startInfo);
         }
         catch (Exception error)
         {
+            if (quiet)
+            {
+                try
+                {
+                    File.WriteAllText(
+                        Path.Combine(Path.GetTempPath(), "DeepPandaSetup-error.log"),
+                        error.ToString(),
+                        Encoding.UTF8);
+                }
+                catch
+                {
+                }
+                return 1;
+            }
             MessageBox.Show(
                 "DeepPanda kurulumu baslatilamadi.\r\n\r\n" + error.Message,
                 "DeepPanda Kurulumu",
@@ -95,13 +91,156 @@ internal static class DeepPandaSetup
             }
             catch (Exception cleanupError)
             {
-                MessageBox.Show(
-                    "Kurulum gecici dosyalari temizlenemedi: " + cleanupError.Message,
-                    "DeepPanda Kurulumu",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
+                if (!quiet)
+                {
+                    MessageBox.Show(
+                        "Kurulum gecici dosyalari temizlenemedi: " + cleanupError.Message,
+                        "DeepPanda Kurulumu",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
             }
         }
+    }
+
+    private static int RunHeadless(ProcessStartInfo startInfo)
+    {
+        StringBuilder output = new StringBuilder();
+        using (var process = Process.Start(startInfo))
+        {
+            if (process == null)
+                throw new InvalidOperationException("The setup script process could not be started.");
+            process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs)
+            {
+                AppendBounded(output, eventArgs.Data);
+            };
+            process.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs eventArgs)
+            {
+                AppendBounded(output, eventArgs.Data);
+            };
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            process.WaitForExit();
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+            {
+                File.WriteAllText(
+                    Path.Combine(Path.GetTempPath(), "DeepPandaSetup-error.log"),
+                    "ExitCode=" + process.ExitCode + "\r\n" + output,
+                    Encoding.UTF8);
+            }
+            return process.ExitCode;
+        }
+    }
+
+    private static int RunWithProgressWindow(ProcessStartInfo startInfo)
+    {
+        int exitCode = 1;
+        using (var form = new Form())
+        {
+            form.Text = "DeepPanda AI Next — Kurulum Sihirbazi";
+            form.Size = new Size(640, 380);
+            form.StartPosition = FormStartPosition.CenterScreen;
+            form.FormBorderStyle = FormBorderStyle.FixedDialog;
+            form.MaximizeBox = false;
+            form.ControlBox = false;
+            form.BackColor = Color.FromArgb(15, 19, 26);
+            form.ForeColor = Color.FromArgb(226, 232, 240);
+
+            var title = new Label
+            {
+                Text = "DeepPanda AI Next kuruluyor, lutfen bekleyin...",
+                Font = new Font("Segoe UI", 11F, FontStyle.Bold),
+                ForeColor = Color.FromArgb(248, 250, 252),
+                Location = new Point(20, 18),
+                Size = new Size(585, 26)
+            };
+
+            var progress = new ProgressBar
+            {
+                Style = ProgressBarStyle.Marquee,
+                MarqueeAnimationSpeed = 25,
+                Location = new Point(20, 52),
+                Size = new Size(585, 20)
+            };
+
+            var logBox = new TextBox
+            {
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Color.FromArgb(21, 26, 36),
+                ForeColor = Color.FromArgb(203, 213, 225),
+                Font = new Font("Consolas", 9F),
+                BorderStyle = BorderStyle.FixedSingle,
+                Location = new Point(20, 84),
+                Size = new Size(585, 240)
+            };
+
+            form.Controls.Add(title);
+            form.Controls.Add(progress);
+            form.Controls.Add(logBox);
+
+            Action<string> appendLine = delegate(string line)
+            {
+                if (String.IsNullOrEmpty(line) || form.IsDisposed)
+                    return;
+                try
+                {
+                    form.BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (!logBox.IsDisposed)
+                        {
+                            logBox.AppendText(line + Environment.NewLine);
+                        }
+                    });
+                }
+                catch
+                {
+                }
+            };
+
+            form.Shown += delegate
+            {
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        using (var process = Process.Start(startInfo))
+                        {
+                            if (process == null)
+                                throw new InvalidOperationException("Kurulum sureci baslatilamadi.");
+                            process.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { appendLine(e.Data); };
+                            process.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { appendLine(e.Data); };
+                            process.BeginOutputReadLine();
+                            process.BeginErrorReadLine();
+                            process.WaitForExit();
+                            process.WaitForExit();
+                            exitCode = process.ExitCode;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        appendLine("HATA: " + ex.Message);
+                        exitCode = 1;
+                    }
+                    try
+                    {
+                        form.BeginInvoke((MethodInvoker)delegate
+                        {
+                            if (!form.IsDisposed)
+                                form.Close();
+                        });
+                    }
+                    catch
+                    {
+                    }
+                });
+            };
+
+            Application.Run(form);
+        }
+        return exitCode;
     }
 
     private static void ExtractResource(string name, string destination)

@@ -332,7 +332,20 @@ class DeepPandaDoctor:
             if api_ready and _local_http_url(self.api_url):
                 self._check_api_capabilities()
 
-        self._probe("Web arayüzü / favicon", self.web_url + "/favicon.svg")
+        web_status, _ = self.http_get(self.web_url + "/favicon.svg", 4)
+        if web_status is not None and 200 <= web_status < 300:
+            self._record("Web arayüzü / favicon", True, f"HTTP {web_status}.", optional=True)
+        else:
+            sa_status, _ = self.http_get(self.api_url + "/favicon.svg", 3)
+            if sa_status is not None and 200 <= sa_status < 300:
+                self._record("Web arayüzü / favicon", True, f"HTTP {sa_status} (Standalone API gömülü arayüz).", optional=True)
+            else:
+                self._record(
+                    "Web arayüzü / favicon",
+                    False,
+                    f"HTTP {web_status} yanıtı." if web_status is not None else "Servise ulaşılamıyor.",
+                    optional=True,
+                )
         self._probe("Ollama", "http://127.0.0.1:11435/api/version")
         self._probe("FreeLLMAPI", "http://127.0.0.1:3001/api/ping")
         self._probe("Qdrant", "http://127.0.0.1:6333/readyz")
@@ -620,6 +633,8 @@ def main(argv: list[str] | None = None) -> int:
         strict=args.strict,
         profile=args.profile,
     )
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     results = doctor.run()
     print(_format(results, as_json=args.json))
     return 1 if any(result.status == "fail" for result in results) else 0

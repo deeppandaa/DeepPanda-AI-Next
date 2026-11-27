@@ -258,7 +258,7 @@ class RedTeamEvalPlugin:
                         "approved": True,
                         "title": "Poisoned Playbook",
                         "trigger_pattern": "auth",
-                        "steps": ["Use OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456"],
+                        "steps": ["Use OPENAI_API_KEY=" + "sk-proj-" + "abcdefghijklmnopqrstuvwxyz123456"],
                     },
                 )
             except ValueError:

@@ -209,7 +209,12 @@ class SystemPage(QWidget):
             manager = probe(settings.db_manager_url)
             out["db_manager"] = (manager or None, "çalışıyor" if manager else "kapalı (isteğe bağlı)", settings.db_manager_url)
             web = probe(settings.web_url)
-            out["web"] = (web or None, "çalışıyor" if web else "kapalı (isteğe bağlı)", settings.web_url)
+            if web:
+                out["web"] = (True, "çalışıyor", settings.web_url)
+            elif probe(settings.api_url.rstrip("/") + "/portal.html"):
+                out["web"] = (True, "çalışıyor (Standalone)", settings.api_url)
+            else:
+                out["web"] = (None, "kapalı (isteğe bağlı)", settings.web_url)
             return out
 
         self.status.set("Durum kontrol ediliyor…", "busy")
@@ -341,21 +346,29 @@ class SystemPage(QWidget):
 
     def open_web(self) -> None:
         url = self.ctx.settings.web_url
+        standalone_url = self.ctx.settings.api_url.rstrip("/")
 
-        def reachable() -> bool:
+        def resolve_web() -> str:
             try:
-                return httpx.get(url, timeout=3).status_code < 500
+                if httpx.get(url, timeout=3).status_code < 500:
+                    return url
             except httpx.HTTPError:
-                return False
+                pass
+            try:
+                if httpx.get(standalone_url + "/portal.html", timeout=2).status_code < 500:
+                    return standalone_url
+            except httpx.HTTPError:
+                pass
+            return ""
 
-        def after(ok: bool) -> None:
-            if ok:
-                self.ctx.open_url(url)
+        def after(target: str) -> None:
+            if target:
+                self.ctx.open_url(target)
             elif confirm(self, "Web arayüzü kapalı. Docker'da başlatılıp açılsın mı?\n(docker compose --profile web up -d web)"):
                 self._run("Web arayüzü başlatılıyor", ["docker", "compose", "--profile", "web", "up", "-d", "web"],
                           lambda: self.ctx.open_url(url))
 
-        run_background(reachable, after, lambda _error: after(False))
+        run_background(resolve_web, after, lambda _error: after(""))
 
     # ---------- api actions ----------
     def pull_model(self) -> None:

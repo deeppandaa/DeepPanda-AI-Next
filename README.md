@@ -48,11 +48,11 @@ Doğrulama: `docker compose exec ollama ollama ps` gerçek model yükünden sonr
 
 ## Birleşik kurulum
 
-7 Kasım 2026'da çalışan uygulama `F:\DeepPanda Agentic Al` altında birleştirildi. API ve web imajları buradan derlendi; yedi servis aynı kök `docker-compose.yml` dosyasına bağlıdır.
+7 Kasım 2026'da çalışan uygulama tek proje kökü altında birleştirildi. API ve web imajları buradan derlendi; yedi servis aynı kök `docker-compose.yml` dosyasına bağlıdır.
 
 - Kaynak, Compose dosyaları, `.env`, `.ai-next-cloud.env`, `.freellmapi.env` ve Qt ayarları bu köktedir. Mevcut anahtar dosyalarını yeniden üretme veya örneklerle üzerlerine yazma.
 - API'nin `/workspace`, `/models`, `/runtimes` host bağlantıları sırasıyla proje kökü, `models` ve `runtimes` altındadır. `.venv`, `.tools`, geçici dosyalar ve geçiş yedekleri de proje içindedir.
-- Veritabanları ve altı kurulu model mevcut beş Docker named volume'unda korunur. Bunlar host `models` klasörüne kopyalanmadı. **Ortak Docker Engine diski `F:\DeepPanda-Docker-Data` altında kalır**; başka projeler de içerdiğinden bu uygulamanın klasörüne taşınmadı.
+- Veritabanları ve altı kurulu model mevcut beş Docker named volume'unda korunur. Bunlar host `models` klasörüne kopyalanmadı. **Ortak Docker Engine diski proje dışında ayrı kalır**; başka projeler de içerdiğinden bu uygulamanın klasörüne taşınmadı.
 - SHA-256 doğrulanmış veri yedekleri ve geri dönüş bilgileri `data\backups\consolidation-20261107-2150` altındadır. Bu klasör gizli yapılandırma içerir; paylaşma veya commit etme. Eski proje klasörleri silinmedi.
 
 Mevcut kurulumu tek kökten yeniden açmak:
@@ -235,7 +235,7 @@ Script ilk çalıştırmada `setup-python.ps1` ile Microsoft'un resmî NuGet kay
 
 ### Tek proje kökü ve bağımlılık konumları
 
-Etkin kök `F:\DeepPanda Agentic Al` olarak kalır; kaynak alt klasörler düzleştirilmez.
+Etkin kök mevcut proje dizini olarak kalır; kaynak alt klasörler düzleştirilmez.
 
 | İçerik | Kök altındaki konum |
 |---|---|
@@ -264,9 +264,9 @@ Başlatma/ortam ve MCP korumalarının regresyonları, kurulu yerel Node ile ça
 & .\.tools\runtime\node-v24.22.2-win-x64\node.exe --test .\tools\test-local-mcp.mjs .\tools\test-project-env.mjs
 ```
 
-**Dışarıda kalması gerekenler:** Docker Desktop/WSL, NVIDIA sürücüsü, Windows SDK/sistem araçları ve kullanıcıya ait VS Code/GitHub ayarları ortak altyapıdır. Beş Docker named volume'u ve yaklaşık 51 GB model mevcut ortak Docker diskinde korunur; bu klasöre kopyalanıp canlı veri bağlantısı değiştirilmez. Eski `F:\DeepPanda-Proje` geri dönüş için silinmedi; proje içindeki arşiv etkin bağımlılık değildir. Kullanıcının masaüstündeki test çıktıları da yerinde bırakılır. Tam görev listesi [ana planın 18. bölümündedir](MASTER_PLAN.md#18-10-kasım-görev-listesi-ve-tek-kök-çalışması).
+**Dışarıda kalması gerekenler:** Docker Desktop/WSL, NVIDIA sürücüsü, Windows SDK/sistem araçları ve kullanıcıya ait VS Code/GitHub ayarları ortak altyapıdır. Beş Docker named volume'u ve yaklaşık 51 GB model mevcut ortak Docker diskinde korunur; bu klasöre kopyalanıp canlı veri bağlantısı değiştirilmez. Eski proje dizini geri dönüş için silinmedi; proje içindeki arşiv etkin bağımlılık değildir. Kullanıcının masaüstündeki test çıktıları da yerinde bırakılır. Tam görev listesi [ana planın 18. bölümündedir](MASTER_PLAN.md#18-10-kasım-görev-listesi-ve-tek-kök-çalışması).
 
-VS Code için `.vscode/settings.json`, proje `.venv` yorumlayıcısını ve backend import yolunu tanımlar. Editörde daha önce seçilmiş başka bir yorumlayıcı varsa **Python: Select Interpreter** ile `F:\DeepPanda Agentic Al\.venv\Scripts\python.exe` seçilmelidir; varsayılan ayar mevcut seçimi zorla değiştirmez.
+VS Code için `.vscode/settings.json`, proje `.venv` yorumlayıcısını ve backend import yolunu tanımlar. Editörde daha önce seçilmiş başka bir yorumlayıcı varsa **Python: Select Interpreter** ile `.\.venv\Scripts\python.exe` seçilmelidir; varsayılan ayar mevcut seçimi zorla değiştirmez.
 
 - **Sohbet:** aramalı oturumlar, ölçümlü model seçimi, Ajan / Sor / Plan modları, dosya/klasör ekleme ve sürükle-bırak, hem yerel Ollama hem de bulut (Claude / GPT / Gemini SSE → NDJSON) gerçek token akışı, opt-in bulut araç planlama (`cloud_planning_approved=true`), bulut hakem (`Judge`) hata verdiğinde yerel `qwen3.8:latest` modeline otomatik zincirleme geri dönüş, durdurma, araç/onay izleri, diff önizleme ve son yazmayı geri alma. Araçlar/MCP çekmecesi 241 formu (31 Windows host aracı dahil) ve host MCP araçlarını sohbetten açar. Kopyalama, soruyu düzenleyip yeni tur olarak gönderme ve Markdown dışa aktarma mevcuttur.
 - **Araçlar & Otonom Komuta Merkezi:** web arayüzündeki tüm araç formları (`desktop/tool_forms.json`, `frontend/tools.js` dosyasından `node desktop/sync_tool_forms.mjs` ile üretilir; 24 grup, 132 web formu), Qt masaüstünde tam ekran **Otonom Komuta Merkezi** (`desktop/page_command_center.py`) ve Web Studio üst çubuğunda canlı **Uyarılar & Onay Kuyruğu** rozeti/çekmecesi (`frontend/alerts.js` — tek tık onaylama, reddetme ve zamanlayıcı yürütme), Ortak Hibrit Konsey (`multi_agent.hybrid_run`), KTransformers Hibrit MoE & Prefix Cache (`ktransformers`), Agentic AI Çekirdeği, Politika & Zamanlayıcı (`agentic_core`), Bulut SaaS, JWT & Abonelik (`saas_platform`), Gemini CLI (`gemini_cli`), Shopify + CJDropshipping, Fiyat Koruma & Görsel Listeleme (`shopify_cj.prepare_listing_draft` + `qwen2.5vl:3b`), Bildirim & Uyarılar (`notifications`), Qdrant + `nomic-embed-text` Vektör Hafıza & Playbook (`memory`), E-Ticaret Ürün Görseli Hattı (`media.process_product_image`), belgeler, görevler, çalışma alanı, araştırma, repo izleme, bulut (Claude, GPT, Gemini), beceriler, Build Your Own X, graphify, Shopier, Shopify, Canlı Eklenti Sentezleyici (`self_evolution`), Otonom Yazılım Fabrikası (`venture_factory`, doğrudan PyInstaller `.exe` derleme dahil), Kıyaslamalı 3-Seçenekli Clean-Room Klonlama (`binary_analysis`) ve Windows Bağışıklık Sistemi (`windows_watchdog` aktif poller + onarım) formları; aramalı ağaç ve "Gelişmiş" bölümünde herhangi bir eklenti eylemini JSON ile çalıştırma.
@@ -876,7 +876,7 @@ Toplam **297 araç**, MCP `2025-11-25` protokolüyle gerçek `initialize` ve `to
 
 **Güncel durum:** Bir tekrar-kurulum denemesi sandbox `EPERM` hatasıyla yarım kalmıştı. Sandbox politikası güncellendikten sonra `.\setup-tools.ps1` 192 paketi kurdu ve beş sunucu yeniden 297 araç gösterdi. `.tools/mcp-servers.json` yayımlandı. `.\setup-tools.ps1 -VerifyOnly` 0 koduyla çıktı ve `.tools/mcp-verification.json`, `installation_valid: true` gösteriyor. Mevcut model/veritabanları ve ortak `mcp-servers.json` değiştirilmedi.
 
-Kurulum betiği artık tekrar çalıştırmada tüm bağımlılık ağacını silen `npm ci` yerine kilit dosyasını kullanan `npm install` çalıştırır. Yapılandırma ancak protokol testi başarılı olduktan sonra yayımlanır; hata halinde host kaydı yayımlanmaz. VS Code ajan sandbox'ı açıksa proje kökü `readwritePaths` içinde olmalıdır. `settings.json` içinde Windows yollarındaki her `\` iki kez yazılmalıdır, örneğin `"F:\\DeepPanda Agentic Al"`.
+Kurulum betiği artık tekrar çalıştırmada tüm bağımlılık ağacını silen `npm ci` yerine kilit dosyasını kullanan `npm install` çalıştırır. Yapılandırma ancak protokol testi başarılı olduktan sonra yayımlanır; hata halinde host kaydı yayımlanmaz. VS Code ajan sandbox'ı açıksa proje kökü `readwritePaths` içinde olmalıdır. `settings.json` içinde Windows yollarındaki her `\` iki kez yazılmalıdır, örneğin `"C:\\Projects\\DeepPanda"`.
 
 ```powershell
 .\setup-tools.ps1

@@ -56,7 +56,33 @@ try {
 
     New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
     Set-Content -LiteralPath $progressMarker -Value $actualHash -Encoding ASCII
-    Expand-Archive -LiteralPath $archive -DestinationPath $installRoot -Force
+    Write-Output "Kurulum dosyalari cikariliyor: $installRoot"
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        $baseFull = [System.IO.Path]::GetFullPath($installRoot)
+        if (-not $baseFull.EndsWith([System.IO.Path]::DirectorySeparatorChar)) {
+            $baseFull += [System.IO.Path]::DirectorySeparatorChar
+        }
+        foreach ($entry in $zip.Entries) {
+            $destPath = [System.IO.Path]::GetFullPath((Join-Path $installRoot $entry.FullName))
+            if (-not $destPath.StartsWith($baseFull, [StringComparison]::OrdinalIgnoreCase)) {
+                throw "Arsiv yolu kurulum dizini disina cikiyor: $($entry.FullName)"
+            }
+            if ([string]::IsNullOrEmpty($entry.Name)) {
+                New-Item -ItemType Directory -Force -Path $destPath | Out-Null
+            }
+            else {
+                $parentDir = Split-Path -Parent $destPath
+                if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
+                    New-Item -ItemType Directory -Force -Path $parentDir | Out-Null
+                }
+                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
+            }
+        }
+    }
+    finally {
+        $zip.Dispose()
+    }
     foreach ($requiredPath in @(
         'desktop\app.py', 'backend\app', 'docker-compose.yml',
         'run-desktop.ps1', 'install-desktop.ps1', 'dist\DeepPanda.exe'
@@ -95,7 +121,7 @@ try {
         Publisher = 'DeepPanda'
         InstallLocation = $installRoot
         DisplayIcon = (Join-Path $installRoot 'dist\DeepPanda.exe')
-        UninstallString = ('powershell.exe -NoLogo -NoProfile -File "{0}"' -f $uninstaller)
+        UninstallString = ('powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $uninstaller)
         NoModify = 1
         NoRepair = 1
         EstimatedSize = [int][Math]::Min([Math]::Ceiling($required / 1KB), [int]::MaxValue)
