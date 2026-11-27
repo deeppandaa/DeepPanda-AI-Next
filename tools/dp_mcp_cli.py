@@ -1,0 +1,461 @@
+"""DeepPanda Unified MCP & Native CLI Hub (`dp-cli` / `DeepPanda-CLI.exe`).
+
+Exposes every configured MCP server as either:
+1. Its fast native CLI (`rea`, `chrome-devtools`, `graphify`, `gh`, `docker-mcp`, `playwright`, `kaggle`, `cline`, `gemini`), or
+2. A lightweight zero-bloat CLI bridge over MCP (`fs`, `think`, `kaggle-mcp`, and universal `mcp servers|tools|call`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = ROOT_DIR / "backend"
+for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
+    if candidate not in sys.path:
+        sys.path.insert(0, candidate)
+
+from app.plugins import mcp_bridge
+from app.plugins.integration_errors import IntegrationUnavailableError
+
+from desktop.config import Settings
+from desktop.page_mcp import ensure_github_token, prepare_server
+
+
+def _utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+def _node_exe() -> Path:
+    pkg = ROOT_DIR / "tools" / "package.json"
+    ver = "24.22.2"
+    if pkg.is_file():
+        try:
+            ver = str(json.loads(pkg.read_text(encoding="utf-8")).get("deeppanda", {}).get("nodeVersion") or ver)
+        except (OSError, ValueError):
+            pass
+    portable = ROOT_DIR / ".tools" / "runtime" / f"node-v{ver}-win-x64" / "node.exe"
+    if portable.is_file():
+        return portable
+    found = shutil.which("node")
+    return Path(found) if found else portable
+
+
+def _tools_env() -> dict[str, str]:
+    state = ROOT_DIR / ".tools"
+    node_dir = str(_node_exe().parent)
+    env = dict(os.environ)
+    env.update(
+        {
+            "PLAYWRIGHT_BROWSERS_PATH": str(state / "browsers"),
+            "CHROME_DEVTOOLS_MCP_NO_USAGE_STATISTICS": "1",
+            "CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS": "1",
+            "PATH": node_dir + os.pathsep + env.get("PATH", ""),
+        }
+    )
+    return env
+
+
+def _run_passthrough(cmd: list[str], env: dict[str, str] | None = None) -> int:
+    completed = subprocess.run(cmd, check=False, cwd=ROOT_DIR, env=env or os.environ)
+    return int(completed.returncode)
+
+
+def _parse_kv_pairs(pairs: list[str]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for item in pairs:
+        if "=" not in item:
+            raise ValueError(f"Argüman 'anahtar=değer' biçiminde olmalı: {item}")
+        k, _, raw_v = item.partition("=")
+        k = k.strip()
+        raw_v = raw_v.strip()
+        if raw_v in {"true", "false"}:
+            out[k] = raw_v == "true"
+        elif raw_v == "null":
+            out[k] = None
+        else:
+            try:
+                out[k] = int(raw_v)
+            except ValueError:
+                try:
+                    out[k] = float(raw_v)
+                except ValueError:
+                    if (raw_v.startswith("{") and raw_v.endswith("}")) or (
+                        raw_v.startswith("[") and raw_v.endswith("]")
+                    ):
+                        try:
+                            out[k] = json.loads(raw_v)
+                            continue
+                        except ValueError:
+                            pass
+                    out[k] = raw_v
+    return out
+
+
+def _merged_mcp_servers() -> dict[str, dict[str, Any]]:
+    ensure_github_token()
+    paths = Settings.load().mcp_config_paths()
+    servers: dict[str, dict[str, Any]] = {}
+    for p in paths:
+        if p.is_file():
+            try:
+                servers.update(mcp_bridge.load_server_configs([p]))
+            except (IntegrationUnavailableError, OSError, ValueError):
+                pass
+    return {name: prepare_server(entry, str(ROOT_DIR)) for name, entry in servers.items()}
+
+
+def _call_mcp_sync(server_name: str, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    servers = _merged_mcp_servers()
+    if server_name not in servers:
+        raise KeyError(f"MCP sunucusu bulunamadı: {server_name}. Mevcut: {', '.join(sorted(servers))}")
+    return asyncio.run(mcp_bridge.call_tool(servers[server_name], tool_name, arguments))
+
+
+def _print_mcp_result(result: dict[str, Any]) -> int:
+    if result.get("structured") is not None:
+        print(json.dumps(result["structured"], ensure_ascii=False, indent=2))
+    else:
+        texts = [b.get("text", "") for b in result.get("content", []) if b.get("type") == "text"]
+        if texts:
+            joined = "\n\n".join(texts)
+            try:
+                print(json.dumps(json.loads(joined), ensure_ascii=False, indent=2))
+            except ValueError:
+                print(joined)
+        else:
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 1 if result.get("is_error") else 0
+
+
+def _cli_catalog() -> list[dict[str, Any]]:
+    node = _node_exe()
+    rea_js = ROOT_DIR / "tools" / "node_modules" / "rea-agents" / "scripts" / "rea.mjs"
+    cdt_js = ROOT_DIR / "tools" / "node_modules" / "chrome-devtools-mcp" / "build" / "src" / "bin" / "chrome-devtools.js"
+    pw_exe = ROOT_DIR / ".venv" / "Scripts" / "playwright.exe"
+    kaggle_exe = ROOT_DIR / ".venv" / "Scripts" / "kaggle.exe"
+    gh_exe = shutil.which("gh")
+    docker_exe = shutil.which("docker")
+    cline_exe = ROOT_DIR / ".tools" / "cline" / "node_modules" / "@cline" / "cli-windows-x64" / "bin" / "cline.exe"
+    gemini_js = ROOT_DIR / ".tools" / "gemini-cli" / "bundle" / "gemini.js"
+
+    return [
+        {
+            "mcp_server": "rea",
+            "cli_command": "rea",
+            "mode": "Native CLI (Node 24)",
+            "ready": node.is_file() and rea_js.is_file(),
+            "summary": "229 tersine mühendislik & ikili analiz komutu (rea <komut>)",
+        },
+        {
+            "mcp_server": "chrome-devtools",
+            "cli_command": "chrome-devtools",
+            "mode": "Native CLI (Daemon)",
+            "ready": node.is_file() and cdt_js.is_file(),
+            "summary": "Chrome DevTools DOM, ağ, bellek yığını ve ekran görüntüsü CLI aracı",
+        },
+        {
+            "mcp_server": "graphify",
+            "cli_command": "graphify",
+            "mode": "Native CLI (Python)",
+            "ready": (ROOT_DIR / "graphify" / "cli.py").is_file(),
+            "summary": "Yerel Python AST bilgi grafiği (status, search, neighbors, path, hubs, build)",
+        },
+        {
+            "mcp_server": "github",
+            "cli_command": "gh",
+            "mode": "Native CLI + MCP",
+            "ready": bool(gh_exe),
+            "summary": "Resmî GitHub CLI (gh pr/issue/repo/api) + Copilot MCP (49 araç)",
+        },
+        {
+            "mcp_server": "MCP_DOCKER",
+            "cli_command": "docker-mcp",
+            "mode": "Native CLI (Docker)",
+            "ready": bool(docker_exe),
+            "summary": "Docker MCP Toolkit CLI (--profile profile, 312 katalog sunucusu)",
+        },
+        {
+            "mcp_server": "playwright",
+            "cli_command": "playwright",
+            "mode": "Native CLI + MCP",
+            "ready": pw_exe.is_file(),
+            "summary": "Playwright tarayıcı otomasyon/codegen CLI + 25 MCP aracı",
+        },
+        {
+            "mcp_server": "kaggle",
+            "cli_command": "kaggle / kaggle-mcp",
+            "mode": "Native CLI + HTTP MCP",
+            "ready": kaggle_exe.is_file(),
+            "summary": "Resmî Kaggle CLI + API anahtarsız çalışan kaggle-mcp HTTP köprüsü (76 araç)",
+        },
+        {
+            "mcp_server": "filesystem",
+            "cli_command": "fs",
+            "mode": "MCP-CLI Köprüsü",
+            "ready": (ROOT_DIR / "tools" / "node_modules" / "@modelcontextprotocol" / "server-filesystem").is_dir(),
+            "summary": ".tools/workspace salt okunur dosya CLI köprüsü (ls, tree, read, search)",
+        },
+        {
+            "mcp_server": "sequential-thinking",
+            "cli_command": "think",
+            "mode": "MCP-CLI Köprüsü",
+            "ready": (
+                ROOT_DIR / "tools" / "node_modules" / "@modelcontextprotocol" / "server-sequential-thinking"
+            ).is_dir(),
+            "summary": "Yapılandırılmış adım adım muhakeme CLI köprüsü",
+        },
+        {
+            "mcp_server": "(ajan)",
+            "cli_command": "cline",
+            "mode": "Native Agent CLI",
+            "ready": cline_exe.is_file(),
+            "summary": "İzole .tools Cline CLI",
+        },
+        {
+            "mcp_server": "(ajan)",
+            "cli_command": "gemini",
+            "mode": "Native Agent CLI",
+            "ready": node.is_file() and gemini_js.is_file(),
+            "summary": "İzole .tools Google Gemini CLI",
+        },
+    ]
+
+
+def _cmd_list(as_json: bool = False) -> int:
+    rows = _cli_catalog()
+    if as_json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    print("=== DeepPanda Birleşik MCP & Native CLI Merkezi ===")
+    print(f"{'KOMUT':<20} | {'MCP KARŞILIĞI':<20} | {'TÜR':<22} | {'DURUM':<6} | AÇIKLAMA")
+    print("-" * 112)
+    for r in rows:
+        st = "HAZIR" if r["ready"] else "EKSİK"
+        print(f"{r['cli_command']:<20} | {r['mcp_server']:<20} | {r['mode']:<22} | {st:<6} | {r['summary']}")
+    print("\nKullanım örnekleri:")
+    print("  .\\DeepPanda-CLI.exe rea capabilities")
+    print("  .\\DeepPanda-CLI.exe chrome-devtools status")
+    print("  .\\DeepPanda-CLI.exe graphify status")
+    print("  .\\DeepPanda-CLI.exe docker-mcp ls")
+    print("  .\\DeepPanda-CLI.exe kaggle-mcp search \"llm\"")
+    print("  .\\DeepPanda-CLI.exe fs ls")
+    print("  .\\DeepPanda-CLI.exe mcp tools github")
+    return 0
+
+
+def _cmd_fs(argv: list[str]) -> int:
+    workspace = str(ROOT_DIR / ".tools" / "workspace")
+    parser = argparse.ArgumentParser(prog="dp-cli fs", description="Filesystem MCP CLI köprüsü")
+    sub = parser.add_subparsers(dest="sub", required=True)
+    p_ls = sub.add_parser("ls", help="Klasör içeriğini listeler")
+    p_ls.add_argument("path", nargs="?", default=workspace)
+    p_tree = sub.add_parser("tree", help="Dizin ağacını gösterir")
+    p_tree.add_argument("path", nargs="?", default=workspace)
+    p_read = sub.add_parser("read", help="Metin dosyasını okur")
+    p_read.add_argument("path")
+    p_search = sub.add_parser("search", help="Dosya adı kalıbı arar")
+    p_search.add_argument("pattern")
+    p_search.add_argument("--path", default=workspace)
+    args = parser.parse_args(argv)
+
+    def resolve_ws(raw: str) -> str:
+        p = Path(raw)
+        return str(p if p.is_absolute() else (Path(workspace) / p))
+
+    if args.sub == "ls":
+        return _print_mcp_result(_call_mcp_sync("filesystem", "list_directory", {"path": resolve_ws(args.path)}))
+    if args.sub == "tree":
+        return _print_mcp_result(_call_mcp_sync("filesystem", "directory_tree", {"path": resolve_ws(args.path)}))
+    if args.sub == "read":
+        return _print_mcp_result(_call_mcp_sync("filesystem", "read_text_file", {"path": resolve_ws(args.path)}))
+    return _print_mcp_result(
+        _call_mcp_sync("filesystem", "search_files", {"path": resolve_ws(args.path), "pattern": args.pattern})
+    )
+
+
+def _cmd_think(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="dp-cli think", description="Sequential Thinking MCP CLI köprüsü")
+    parser.add_argument("thought", help="Düşünce adımı metni")
+    parser.add_argument("--step", type=int, default=1, help="Adım numarası")
+    parser.add_argument("--total", type=int, default=3, help="Tahmini toplam adım")
+    parser.add_argument("--done", action="store_true", help="Son adım olarak işaretle")
+    args = parser.parse_args(argv)
+    payload = {
+        "thought": args.thought,
+        "thoughtNumber": max(1, args.step),
+        "totalThoughts": max(1, args.total),
+        "nextThoughtNeeded": not args.done,
+    }
+    return _print_mcp_result(_call_mcp_sync("sequential-thinking", "sequentialthinking", payload))
+
+
+def _cmd_kaggle_mcp(argv: list[str]) -> int:
+    if not argv or argv[0] in {"-h", "--help"}:
+        print(
+            "Kullanım:\n"
+            "  dp-cli kaggle-mcp tools\n"
+            "  dp-cli kaggle-mcp search <sorgu>\n"
+            "  dp-cli kaggle-mcp call <araç_adı> [anahtar=değer ...]"
+        )
+        return 0
+    sub = argv[0]
+    if sub == "tools":
+        return _cmd_mcp(["tools", "kaggle", *argv[1:]])
+    if sub == "search":
+        query = " ".join(argv[1:]).strip()
+        if not query:
+            print("HATA: Arama terimi belirtin.", file=sys.stderr)
+            return 2
+        return _print_mcp_result(_call_mcp_sync("kaggle", "search_content", {"query": query}))
+    if sub == "call":
+        if len(argv) < 2:
+            print("HATA: Araç adı belirtin.", file=sys.stderr)
+            return 2
+        return _cmd_mcp(["call", "kaggle", argv[1], *argv[2:]])
+    return _cmd_mcp(["call", "kaggle", sub, *argv[1:]])
+
+
+def _cmd_mcp(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="dp-cli mcp", description="Evrensel MCP CLI istemcisi")
+    sub = parser.add_subparsers(dest="sub", required=True)
+    sub.add_parser("servers", help="Kayıtlı tüm MCP sunucularını listeler")
+    p_tools = sub.add_parser("tools", help="Bir MCP sunucusundaki tüm araçları listeler")
+    p_tools.add_argument("server")
+    p_call = sub.add_parser("call", help="Bir MCP sunucusundaki aracı çağırır")
+    p_call.add_argument("server")
+    p_call.add_argument("tool")
+    p_call.add_argument("--json", dest="json_payload", default="", help="JSON nesnesi olarak argümanlar")
+    p_call.add_argument("kv", nargs="*", help="anahtar=değer biçiminde argümanlar")
+    args = parser.parse_args(argv)
+
+    servers = _merged_mcp_servers()
+    if args.sub == "servers":
+        rows = [mcp_bridge.describe_server(name, entry) for name, entry in sorted(servers.items())]
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return 0
+    if args.sub == "tools":
+        if args.server not in servers:
+            print(f"HATA: '{args.server}' bulunamadı. Mevcut: {', '.join(sorted(servers))}", file=sys.stderr)
+            return 2
+        tools = asyncio.run(mcp_bridge.list_tools(servers[args.server]))
+        for t in tools:
+            ro = "RO" if t.get("read_only") else "RW"
+            desc = (t.get("description") or "").splitlines()[0][:78] if t.get("description") else ""
+            print(f"  [{ro}] {t['name']:<40} {desc}")
+        print(f"\nToplam: {len(tools)} araç ({args.server})")
+        return 0
+
+    payload: dict[str, Any] = {}
+    if args.json_payload:
+        payload.update(json.loads(args.json_payload))
+    if args.kv:
+        payload.update(_parse_kv_pairs(args.kv))
+    return _print_mcp_result(_call_mcp_sync(args.server, args.tool, payload))
+
+
+def main(argv: list[str] | None = None) -> int:
+    _utf8_stdio()
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args[0] in {"-h", "--help", "help"}:
+        return _cmd_list(as_json=False)
+    if args[0] in {"list", "status"}:
+        return _cmd_list(as_json="--json" in args[1:])
+
+    head, tail = args[0], args[1:]
+    env = _tools_env()
+    node = str(_node_exe())
+
+    if head == "rea":
+        script = str(ROOT_DIR / "tools" / "node_modules" / "rea-agents" / "scripts" / "rea.mjs")
+        return _run_passthrough([node, script, *tail], env=env)
+
+    if head in {"chrome-devtools", "cdt"}:
+        script = str(
+            ROOT_DIR / "tools" / "node_modules" / "chrome-devtools-mcp" / "build" / "src" / "bin" / "chrome-devtools.js"
+        )
+        return _run_passthrough([node, script, *tail], env=env)
+
+    if head == "graphify":
+        from graphify.cli import main as graphify_main
+
+        return graphify_main(tail)
+
+    if head == "gh":
+        gh_exe = shutil.which("gh") or "gh"
+        return _run_passthrough([gh_exe, *tail], env=env)
+
+    if head == "docker-mcp":
+        sub_cmds = {"ls", "call", "inspect", "count"}
+        if not tail:
+            return _run_passthrough(
+                ["docker", "mcp", "tools", "ls", "--gateway-arg=--profile", "--gateway-arg=profile"], env=env
+            )
+        if tail[0] in sub_cmds:
+            return _run_passthrough(
+                ["docker", "mcp", "tools", tail[0], "--gateway-arg=--profile", "--gateway-arg=profile", *tail[1:]],
+                env=env,
+            )
+        return _run_passthrough(["docker", "mcp", *tail], env=env)
+
+    if head == "playwright":
+        pw_exe = str(ROOT_DIR / ".venv" / "Scripts" / "playwright.exe")
+        return _run_passthrough([pw_exe, *tail], env=env)
+
+    if head == "kaggle":
+        kg_exe = str(ROOT_DIR / ".venv" / "Scripts" / "kaggle.exe")
+        kaggle_json = Path.home() / ".kaggle" / "kaggle.json"
+        if (
+            tail
+            and tail[0] not in {"-h", "--help", "-v", "--version"}
+            and not kaggle_json.is_file()
+            and not os.getenv("KAGGLE_KEY")
+            and not os.getenv("KAGGLE_API_TOKEN")
+        ):
+            print(
+                "BİLGİ: ~/.kaggle/kaggle.json veya KAGGLE_KEY tanımlı değil. "
+                "Kaggle API anahtarınızı https://www.kaggle.com/settings adresinden indirip "
+                f"{kaggle_json} konumuna kaydedebilir veya 'kaggle-mcp tools' komutunu kullanabilirsiniz.",
+                file=sys.stderr,
+            )
+        return _run_passthrough([kg_exe, *tail], env=env)
+
+    if head == "kaggle-mcp":
+        return _cmd_kaggle_mcp(tail)
+
+    if head == "fs":
+        return _cmd_fs(tail)
+
+    if head == "think":
+        return _cmd_think(tail)
+
+    if head == "cline":
+        from desktop.cline import command as cline_cmd
+
+        return _run_passthrough([*cline_cmd(ROOT_DIR), *tail], env=env)
+
+    if head == "gemini":
+        from desktop.gemini_cli import _isolated_env
+        from desktop.gemini_cli import command as gemini_cmd
+
+        return _run_passthrough([*gemini_cmd(ROOT_DIR), *tail], env=_isolated_env(ROOT_DIR))
+
+    if head == "mcp":
+        return _cmd_mcp(tail)
+
+    print(f"Bilinmeyen alt komut: '{head}'. Mevcut komutları görmek için '--help' veya 'list' kullanın.", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

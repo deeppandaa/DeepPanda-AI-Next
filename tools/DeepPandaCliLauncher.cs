@@ -1,0 +1,99 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+
+internal static class DeepPandaCliLauncher
+{
+    private static int Main(string[] args)
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        string root = FindProjectRoot(AppDomain.CurrentDomain.BaseDirectory);
+        if (root == null)
+        {
+            Console.Error.WriteLine("HATA: DeepPanda proje klasoru bulunamadi.");
+            return 2;
+        }
+
+        string python = Path.Combine(root, @".venv\Scripts\python.exe");
+        if (!File.Exists(python))
+        {
+            Console.Error.WriteLine("HATA: .venv\\Scripts\\python.exe bulunamadi.");
+            return 3;
+        }
+
+        string script = Path.Combine(root, @"tools\dp_mcp_cli.py");
+        var argBuilder = new StringBuilder();
+        argBuilder.Append('"').Append(script).Append('"');
+        foreach (string a in args)
+        {
+            argBuilder.Append(' ').Append(QuoteArg(a));
+        }
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = python,
+            Arguments = argBuilder.ToString(),
+            WorkingDirectory = Environment.CurrentDirectory,
+            UseShellExecute = false
+        };
+        startInfo.EnvironmentVariables["PYTHONPATH"] = Path.Combine(root, "backend") + ";" + root;
+        startInfo.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+
+        using (var proc = Process.Start(startInfo))
+        {
+            if (proc == null)
+                return 4;
+            proc.WaitForExit();
+            return proc.ExitCode;
+        }
+    }
+
+    private static string QuoteArg(string value)
+    {
+        if (value.Length > 0 && value.IndexOfAny(new[] { ' ', '\t', '"', '\n', '\r' }) == -1)
+            return value;
+        var sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (char c in value)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+            }
+            else if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    sb.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+                sb.Append(c);
+            }
+        }
+        if (backslashes > 0)
+            sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static string FindProjectRoot(string start)
+    {
+        var directory = new DirectoryInfo(start);
+        while (directory != null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, @"tools\dp_mcp_cli.py"))
+                && Directory.Exists(Path.Combine(directory.FullName, "backend")))
+                return directory.FullName;
+            directory = directory.Parent;
+        }
+        return null;
+    }
+}

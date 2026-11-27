@@ -65,6 +65,9 @@ try {
 
     Copy-Tree (Join-Path $root 'backend') (Join-Path $payloadRoot 'backend') @('tests', '__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree (Join-Path $root 'graphify') (Join-Path $payloadRoot 'graphify') @('__pycache__', '.pytest_cache') @('*.pyc')
+    if (Test-Path -LiteralPath (Join-Path $root 'cli')) {
+        Copy-Tree (Join-Path $root 'cli') (Join-Path $payloadRoot 'cli') @('__pycache__') @('*.pyc')
+    }
     Copy-Tree (Join-Path $root 'desktop') (Join-Path $payloadRoot 'desktop') @('tests', '__pycache__', '.pytest_cache') @('*.pyc', 'settings.ini')
     Copy-Tree (Join-Path $root 'frontend') (Join-Path $payloadRoot 'frontend') @('node_modules', 'dist', '__pycache__') @('*.pyc')
     Copy-Tree (Join-Path $root 'tools') (Join-Path $payloadRoot 'tools') @('node_modules', 'license_admin', '__pycache__', '.pytest_cache') @('*.pyc', '.npmrc', 'deeppanda_keygen.py', 'deeppanda_keygen_gui.py', 'DeepPandaKeygenLauncher.cs')
@@ -80,7 +83,7 @@ try {
 
     foreach ($relative in @(
         'run-desktop.ps1', 'setup-python.ps1', 'install-desktop.ps1',
-        'build-desktop-launcher.ps1', 'setup_freellmapi.ps1', 'setup-tools.ps1',
+        'build-desktop-launcher.ps1', 'build-cli-launcher.ps1', 'setup_freellmapi.ps1', 'setup-tools.ps1',
         'setup-cline.ps1', 'setup-gemini-cli.ps1', 'README.md',
         'switch-compose-profile.ps1',
         'ARCHITECTURE.md',
