@@ -978,12 +978,92 @@ class ChatPage(QWidget):
             return True
         if text == "/help":
             self.status.set(
-                "/ask soru · /plan istek · /agent istek · /tools · /clear. "
+                "/ask soru · /plan istek · /agent istek · /temizle [1,2,4] · /tools · /clear. "
                 "Ctrl+O dosya, Ctrl+Shift+O klasör, Ctrl+Enter gönder, Esc durdur. "
                 "Ajan en fazla üç araç adımı uygular; riskli işlemler açık onay ister.", "info",
             )
             return True
+        if command in {"/temizle", "/clean"}:
+            self.input.clear()
+            self._handle_cleanup_command(rest.strip())
+            return True
         return False
+
+    def _handle_cleanup_command(self, selection: str) -> None:
+        from app.cleanup_engine import (
+            parse_category_selection,
+            run_selective_cleanup,
+            scan_cleanup_categories,
+        )
+
+        def do_scan() -> dict[str, Any]:
+            try:
+                return self.ctx.api.action("cleanup", "scan", {"keep_latest": 2, "older_than_days": 0})
+            except ApiError:
+                return scan_cleanup_categories(data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=2)
+
+        if not selection or selection.lower() in {"scan", "tara"}:
+            self.status.set("Geçici hafıza ve önbellek boyutları taranıyor…", "busy")
+
+            def show_scan(report: dict[str, Any]) -> None:
+                lines = [
+                    "### 🧹 Seçmeli Hafıza & Önbellek Taraması (Önizleme)",
+                    "| No | Kod | Boyut | Öğe | Açıklama |",
+                    "| :--- | :--- | ---: | ---: | :--- |",
+                ]
+                for cat in report.get("categories", []):
+                    lines.append(
+                        f"| `[{cat['index']}]` | `{cat['id']}` | **{cat['megabytes']:.2f} MB** | {cat['items']} | {cat['title']} |"
+                    )
+                lines.append(
+                    f"\n**Toplam geri kazanılabilir geçici alan:** `{report.get('total_reclaimable_mb', 0):.2f} MB`\n"
+                    "- Seçerek temizlemek için örnek: `/temizle 1,2,4` veya **Sistem** sekmesindeki kutucukları kullanın."
+                )
+                self.messages.append({"role": "assistant", "content": "\n".join(lines), "meta": "Seçmeli Temizlik · Salt Okunur Tarama"})
+                self._render()
+                self.status.set("Geçici alan taraması tamamlandı.", "ok")
+
+            run_background(do_scan, show_scan, lambda e: self.status.set(error_text(e), "error"))
+            return
+
+        try:
+            selected_ids = parse_category_selection(selection)
+        except ValueError as exc:
+            self.status.set(str(exc), "error")
+            return
+        if not confirm(
+            self,
+            f"Seçilen {len(selected_ids)} geçici kategori temizlensin mi?\n"
+            f"Kategoriler: {', '.join(selected_ids)}\n"
+            "(Kalıcı hafızalar, playbook'lar ve aktif belgeler kesinlikle korunur.)",
+        ):
+            self.status.set("Temizlik onaylanmadı.", "warn")
+            return
+
+        self.status.set("Seçilen geçici kategoriler temizleniyor…", "busy")
+
+        def do_clean() -> dict[str, Any]:
+            try:
+                return self.ctx.api.action(
+                    "cleanup", "run", {"approved": True, "categories": selected_ids, "keep_latest": 2}
+                )
+            except ApiError:
+                return run_selective_cleanup(
+                    selected_ids, data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=2
+                )
+
+        def show_clean(res: dict[str, Any]) -> None:
+            bullets = [f"- `[{r['index']}] {r['id']}`: **{r['megabytes']:.2f} MB** ({r['items']} öğe)" for r in res.get("results", [])]
+            summary = (
+                f"### ✓ Seçmeli Temizlik Tamamlandı\n\n"
+                f"**Geri kazanılan toplam alan:** `{res.get('reclaimed_mb', 0):.2f} MB` (`{res.get('reclaimed_items', 0)}` öğe)\n\n"
+                + "\n".join(bullets)
+            )
+            self.messages.append({"role": "assistant", "content": summary, "meta": "Seçmeli Temizlik · Tamamlandı"})
+            self._render()
+            self.status.set(f"Temizlik tamamlandı: {res.get('reclaimed_mb', 0):.2f} MB kazanıldı.", "ok")
+
+        run_background(do_clean, show_clean, lambda e: self.status.set(error_text(e), "error"))
 
     def stop(self) -> None:
         if self.busy and self.cancelled is not None:

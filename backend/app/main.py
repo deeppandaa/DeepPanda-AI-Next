@@ -77,6 +77,7 @@ from app.plugins.browser_inspection import (
     BrowserInspectionProviderError,
 )
 from app.plugins.byox import BuildYourOwnXPlugin
+from app.plugins.cleanup import CleanupPlugin
 from app.plugins.cloud_providers import PROVIDERS as CLOUD_PROVIDERS
 from app.plugins.cloud_providers import (
     CloudProviderAuthRequired,
@@ -397,6 +398,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(ShopierPlugin())
         plugin_gateway.register(LicensingPlugin())
         plugin_gateway.register(DatabasePlugin())
+        plugin_gateway.register(CleanupPlugin())
         plugin_gateway.register(McpBridgePlugin())
         plugin_gateway.register(SkillsPlugin(plugin_gateway))
         plugin_gateway.register(MultiAgentPlugin(plugin_gateway))

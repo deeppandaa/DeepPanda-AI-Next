@@ -81,6 +81,7 @@ READ_ONLY_ACTIONS = {
     ("prompt_library", "local_search"), ("media", "status"), ("reports", "status"),
     ("evaluation", "suites"), ("database", "overview"), ("database", "check"),
     ("database", "list_backups"), ("database", "verify_backup"),
+    ("cleanup", "scan"),
     ("multi_agent", "roles"), ("multi_agent", "hybrid_status"), ("tasks", "draft"), ("autonomous_runner", "status"),
     ("sessions", "list"), ("sessions", "messages"), ("sessions", "context"),
     ("memory", "legacy_list"), ("memory", "legacy_get"),

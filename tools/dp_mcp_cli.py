@@ -25,7 +25,6 @@ for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
 
 from app.plugins import mcp_bridge
 from app.plugins.integration_errors import IntegrationUnavailableError
-
 from desktop.config import Settings
 from desktop.page_mcp import ensure_github_token, prepare_server
 
@@ -229,6 +228,13 @@ def _cli_catalog() -> list[dict[str, Any]]:
             "ready": node.is_file() and gemini_js.is_file(),
             "summary": "İzole .tools Google Gemini CLI",
         },
+        {
+            "mcp_server": "(sistem)",
+            "cli_command": "clean",
+            "mode": "Native Maintenance CLI",
+            "ready": (BACKEND_DIR / "app" / "cleanup_engine.py").is_file(),
+            "summary": "Seçmeli geçici hafıza, önbellek ve SQLite VACUUM temizlik aracı (scan / run)",
+        },
     ]
 
 
@@ -324,6 +330,132 @@ def _cmd_kaggle_mcp(argv: list[str]) -> int:
             return 2
         return _cmd_mcp(["call", "kaggle", argv[1], *argv[2:]])
     return _cmd_mcp(["call", "kaggle", sub, *argv[1:]])
+
+
+def _cmd_clean(argv: list[str]) -> int:
+    import httpx
+    from app.cleanup_engine import (
+        parse_category_selection,
+        run_selective_cleanup,
+        scan_cleanup_categories,
+    )
+
+    parser = argparse.ArgumentParser(
+        prog="dp-cli clean",
+        description="DeepPanda Seçmeli Geçici Hafıza & Önbellek Temizlik Aracı",
+    )
+    parser.add_argument("action", nargs="?", default="scan", choices=["scan", "run"], help="scan (önizle) veya run (temizle)")
+    parser.add_argument(
+        "--select",
+        "-s",
+        default="",
+        help="Temizlenecek kategori numaraları veya kodları (örn: 1,2,4 veya all)",
+    )
+    parser.add_argument("--keep-latest", type=int, default=2, help="Kategori başına korunacak son kayıt sayısı (varsayılan: 2)")
+    parser.add_argument("--older-than-days", type=int, default=0, help="En az yaş sınırı (gün; 0 = tümü)")
+    parser.add_argument("--yes", "-y", action="store_true", help="Onay sorusunu atla")
+    parser.add_argument("--json", action="store_true", help="Çıktıyı ham JSON olarak yazdır")
+    args = parser.parse_args(argv)
+
+    api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
+
+    def call_scan() -> dict[str, Any]:
+        try:
+            resp = httpx.post(
+                f"{api_url}/api/plugins/cleanup/actions/scan",
+                json={"payload": {"keep_latest": args.keep_latest, "older_than_days": args.older_than_days}},
+                timeout=15.0,
+            )
+            if resp.status_code == 200:
+                body = resp.json()
+                return body.get("result") if isinstance(body.get("result"), dict) else body
+        except httpx.HTTPError:
+            pass
+        return scan_cleanup_categories(
+            data_dir=ROOT_DIR / "data",
+            workspace_root=ROOT_DIR,
+            keep_latest=args.keep_latest,
+            older_than_days=args.older_than_days,
+        )
+
+    report = call_scan()
+    if args.action == "scan":
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 0
+        print("=== DeepPanda Seçmeli Geçici Hafıza & Önbellek Taraması (Dry-Run) ===")
+        print(f"{'NO':<4} | {'KOD':<24} | {'BOYUT':>10} | {'ÖĞE':>8} | AÇIKLAMA")
+        print("-" * 105)
+        for cat in report.get("categories", []):
+            print(
+                f"[{cat['index']}]  | {cat['id']:<24} | {cat['megabytes']:>7.2f} MB | {cat['items']:>8} | {cat['title']}"
+            )
+        print("-" * 105)
+        print(f"Toplam geri kazanılabilir geçici alan: {report.get('total_reclaimable_mb', 0):.2f} MB")
+        print("\nTemizlemek için örnek:")
+        print("  .\\DeepPanda-CLI.exe clean run --select 1,2,3,4 --yes")
+        return 0
+
+    raw_sel = args.select.strip()
+    if not raw_sel and sys.stdin.isatty():
+        for cat in report.get("categories", []):
+            print(f"  [{cat['index']}] {cat['title']} — {cat['megabytes']:.2f} MB ({cat['items']} öğe)")
+        raw_sel = input("\nTemizlenecek numaraları girin (örn: 1,2,4 veya all; iptal için boş bırakın): ").strip()
+    if not raw_sel:
+        print("Hiçbir kategori seçilmedi; işlem iptal edildi.")
+        return 0
+
+    selected_ids = parse_category_selection(raw_sel)
+    est_mb = sum(
+        float(c["megabytes"]) for c in report.get("categories", []) if c["id"] in selected_ids
+    )
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("HATA: Etkileşimsiz çalışmada '--yes' bayrağı gereklidir.", file=sys.stderr)
+            return 2
+        ans = input(
+            f"Seçilen {len(selected_ids)} kategori ({', '.join(selected_ids)} · ~{est_mb:.2f} MB) temizlensin mi? [e/H]: "
+        ).strip().lower()
+        if ans not in {"e", "evet", "y", "yes"}:
+            print("İptal edildi.")
+            return 0
+
+    result: dict[str, Any] | None = None
+    try:
+        resp = httpx.post(
+            f"{api_url}/api/plugins/cleanup/actions/run",
+            json={
+                "payload": {
+                    "approved": True,
+                    "categories": selected_ids,
+                    "keep_latest": args.keep_latest,
+                    "older_than_days": args.older_than_days,
+                }
+            },
+            timeout=60.0,
+        )
+        if resp.status_code == 200:
+            body = resp.json()
+            result = body.get("result") if isinstance(body.get("result"), dict) else body
+    except httpx.HTTPError:
+        result = None
+
+    if result is None:
+        result = run_selective_cleanup(
+            selected_ids,
+            data_dir=ROOT_DIR / "data",
+            workspace_root=ROOT_DIR,
+            keep_latest=args.keep_latest,
+            older_than_days=args.older_than_days,
+        )
+
+    if args.json:
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    print(f"✓ Temizlik tamamlandı: {result.get('reclaimed_mb', 0):.2f} MB alan geri kazanıldı ({result.get('reclaimed_items', 0)} öğe).")
+    for r in result.get("results", []):
+        print(f"  - [{r['index']}] {r['id']}: {r['megabytes']:.2f} MB ({r['items']} öğe)")
+    return 0
 
 
 def _cmd_mcp(argv: list[str]) -> int:
@@ -452,6 +584,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head == "mcp":
         return _cmd_mcp(tail)
+
+    if head in {"clean", "temizle"}:
+        return _cmd_clean(tail)
 
     print(f"Bilinmeyen alt komut: '{head}'. Mevcut komutları görmek için '--help' veya 'list' kullanın.", file=sys.stderr)
     return 2

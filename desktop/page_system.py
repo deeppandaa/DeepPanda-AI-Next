@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -14,13 +15,22 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from desktop.api import ApiError
-from desktop.config import PROJECT_ROOT
+from desktop.config import PROJECT_ROOT, ensure_backend_importable
+
+ensure_backend_importable()
+from app.cleanup_engine import (
+    CLEANUP_CATEGORIES,
+    run_selective_cleanup,
+    scan_cleanup_categories,
+)
+
 from desktop.context import AppContext, confirm, error_text
 from desktop.host_commands import API_LOGS, COMPOSE_STATUS
 from desktop.tasks import run_background
@@ -70,7 +80,6 @@ class SystemPage(QWidget):
         top_scroll = QScrollArea()
         top_scroll.setWidgetResizable(True)
         top_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        top_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         top_widget = QWidget()
         layout = QVBoxLayout(top_widget)
@@ -137,6 +146,78 @@ class SystemPage(QWidget):
                 btn_grid.addWidget(button, idx // 3, idx % 3)
             actions_layout.addLayout(btn_grid)
         layout.addWidget(actions_card)
+
+        # Selectable Long-Term Storage & Cache Cleanup Card
+        clean_card = QFrame()
+        clean_card.setObjectName("card")
+        clean_layout = QVBoxLayout(clean_card)
+        clean_layout.setContentsMargins(14, 12, 14, 12)
+        clean_layout.setSpacing(8)
+        clean_lbl = QLabel("SEÇMELİ GEÇİCİ HAFIZA & ÖNBELLEK TEMİZLİĞİ")
+        clean_lbl.setObjectName("groupLabel")
+        clean_layout.addWidget(clean_lbl)
+        clean_hint = QLabel(
+            "Kalıcı hafızalara, playbook'lara ve belgelere dokunulmaz. Önce boyutları tarayın, "
+            "ardından temizlemek istediğiniz alanları kutucuklardan seçin."
+        )
+        clean_hint.setObjectName("hint")
+        clean_hint.setWordWrap(True)
+        clean_layout.addWidget(clean_hint)
+
+        self.cleanup_checks: dict[str, QCheckBox] = {}
+        self.cleanup_badges: dict[str, QLabel] = {}
+        short_titles = {
+            "program_venvs": "[1] Geçici Proje Sanal Ortamları (.tools/venvs/program-*)",
+            "pkg_caches": "[2] Pip & NPM İndirme Önbellekleri (_tmp/pip & npm)",
+            "program_builds": "[3] Eski EXE / PyInstaller Derlemeleri (program-builds)",
+            "temp_scratch": "[4] Geçici Çalışma, İndirme & Test Kırıntıları",
+            "old_backups": "[5] Eski Yedekler & Koşucu Günlükleri",
+            "search_media_ephemeral": "[6] Arama/Görsel Önbelleği & Eski İş Günlükleri",
+            "sqlite_compact": "[7] Boş Oturumlar & SQLite WAL/VACUUM Sıkıştırma",
+        }
+        chk_grid = QGridLayout()
+        chk_grid.setHorizontalSpacing(10)
+        chk_grid.setVerticalSpacing(5)
+        for row_i, cat in enumerate(CLEANUP_CATEGORIES):
+            chk = QCheckBox(short_titles.get(cat.category_id, cat.title))
+            chk.setToolTip(f"{cat.description}\nGüvenlik: {cat.safety_note}")
+            badge = QLabel("— MB")
+            badge.setObjectName("hint")
+            self.cleanup_checks[cat.category_id] = chk
+            self.cleanup_badges[cat.category_id] = badge
+            chk_grid.addWidget(chk, row_i, 0)
+            chk_grid.addWidget(badge, row_i, 1, Qt.AlignmentFlag.AlignRight)
+        chk_grid.setColumnStretch(0, 1)
+        clean_layout.addLayout(chk_grid)
+
+        clean_bar = QGridLayout()
+        clean_bar.setSpacing(6)
+        keep_wrap = QWidget()
+        keep_row = QHBoxLayout(keep_wrap)
+        keep_row.setContentsMargins(0, 0, 0, 0)
+        keep_row.setSpacing(6)
+        keep_row.addWidget(QLabel("Son N koru:"))
+        self.cleanup_keep_spin = QSpinBox()
+        self.cleanup_keep_spin.setRange(0, 50)
+        self.cleanup_keep_spin.setValue(2)
+        keep_row.addWidget(self.cleanup_keep_spin)
+        keep_row.addStretch(1)
+
+        btn_scan_clean = QPushButton("Boyutları Tara (Önizle)")
+        btn_scan_clean.clicked.connect(self.scan_cleanup)
+        btn_toggle_all = QPushButton("Tümünü Seç / Bırak")
+        btn_toggle_all.clicked.connect(self.toggle_all_cleanup)
+        btn_run_clean = QPushButton("Seçilenleri Temizle")
+        btn_run_clean.setObjectName("primary")
+        btn_run_clean.clicked.connect(self.run_selected_cleanup)
+
+        clean_bar.addWidget(keep_wrap, 0, 0)
+        clean_bar.addWidget(btn_scan_clean, 0, 1)
+        clean_bar.addWidget(btn_toggle_all, 1, 0)
+        clean_bar.addWidget(btn_run_clean, 1, 1)
+        clean_layout.addLayout(clean_bar)
+        layout.addWidget(clean_card)
+
         layout.addStretch(1)
         top_scroll.setWidget(top_widget)
 
@@ -389,3 +470,70 @@ class SystemPage(QWidget):
             self.status.set("Tanılama tamamlandı.", "ok")
 
         run_background(self.ctx.api.diagnostics_scan, done, lambda error: self.status.set(error_text(error), "error"))
+
+    # ---------- selective cleanup ----------
+    def toggle_all_cleanup(self) -> None:
+        should_check = any(not chk.isChecked() for chk in self.cleanup_checks.values())
+        for chk in self.cleanup_checks.values():
+            chk.setChecked(should_check)
+
+    def scan_cleanup(self) -> None:
+        keep = int(self.cleanup_keep_spin.value())
+        self.status.set("Geçici hafıza ve önbellek boyutları taranıyor…", "busy")
+
+        def work() -> dict[str, Any]:
+            try:
+                return self.ctx.api.action("cleanup", "scan", {"keep_latest": keep, "older_than_days": 0})
+            except ApiError:
+                return scan_cleanup_categories(
+                    data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=keep
+                )
+
+        def done(report: dict[str, Any]) -> None:
+            for item in report.get("categories", []):
+                cid = str(item.get("id", ""))
+                if cid in self.cleanup_badges:
+                    self.cleanup_badges[cid].setText(f"{item.get('megabytes', 0):.2f} MB ({item.get('items', 0)} öğe)")
+            total_mb = report.get("total_reclaimable_mb", 0)
+            self.log.appendPlainText(
+                f"\n=== Seçmeli Temizlik Taraması: Toplam {total_mb:.2f} MB geçici alan bulundu ==="
+            )
+            self.status.set(f"Tarama tamamlandı: toplam {total_mb:.2f} MB geri kazanılabilir geçici alan.", "ok")
+
+        run_background(work, done, lambda error: self.status.set(error_text(error), "error"))
+
+    def run_selected_cleanup(self) -> None:
+        selected = [cid for cid, chk in self.cleanup_checks.items() if chk.isChecked()]
+        if not selected:
+            self.status.set("Lütfen temizlenecek en az bir kategori kutucuğunu işaretleyin.", "warn")
+            return
+        keep = int(self.cleanup_keep_spin.value())
+        if not confirm(
+            self,
+            f"İşaretlenen {len(selected)} kategori temizlensin mi?\n"
+            f"Seçilenler: {', '.join(selected)}\n"
+            f"(Kategori başına son {keep} kayıt, tüm kalıcı hafızalar ve aktif belgeler korunur.)",
+        ):
+            return
+        self.status.set("Seçilen geçici kategoriler temizleniyor…", "busy")
+
+        def work() -> dict[str, Any]:
+            try:
+                return self.ctx.api.action(
+                    "cleanup",
+                    "run",
+                    {"approved": True, "categories": selected, "keep_latest": keep, "older_than_days": 0},
+                )
+            except ApiError:
+                return run_selective_cleanup(
+                    selected, data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=keep
+                )
+
+        def done(res: dict[str, Any]) -> None:
+            mb = res.get("reclaimed_mb", 0)
+            cnt = res.get("reclaimed_items", 0)
+            self.log.appendPlainText(json.dumps(res, ensure_ascii=False, indent=2))
+            self.status.set(f"Temizlik tamamlandı: {mb:.2f} MB alan geri kazanıldı ({cnt} öğe).", "ok")
+            self.scan_cleanup()
+
+        run_background(work, done, lambda error: self.status.set(error_text(error), "error"))

@@ -569,6 +569,18 @@ PAGE_TOOL_SPECS: list[dict[str, Any]] = [
     {"plugin": "database", "action": "restore_backup",
      "title": "Doğrulanmış tam yedeği güvenli geri yükle (otomatik ön-yedek alır)", "fields": [
          {"name": "snapshot_id", "label": "Yedek kimliği (snapshot-...)", "required": True, "maxLength": 80}]},
+    {"plugin": "cleanup", "action": "scan",
+     "title": "Uzun kullanım geçici hafıza ve önbellek boyutlarını kategori bazlı tara (salt okunur)", "fields": [
+         {"name": "keep_latest", "label": "Korunacak son kayıt sayısı", "type": "number", "value": "2", "min": 0, "max": 100},
+         {"name": "older_than_days", "label": "En az yaş (gün; 0 = tümü)", "type": "number", "value": "0", "min": 0, "max": 3650}]},
+    {"plugin": "cleanup", "action": "run",
+     "title": "Seçilen geçici önbellek ve kayıt kategorilerini temizle (onay gerekir)",
+     "approval": "Seçilen geçici önbellek kategorileri temizlensin mi? Kalıcı hafızalar ve aktif belgeler korunur.",
+     "fields": [
+         {"name": "categories", "label": "Kategori numaraları veya kodları (örn: 1,2,4 veya program_venvs,pkg_caches)",
+          "required": True, "maxLength": 300},
+         {"name": "keep_latest", "label": "Korunacak son kayıt sayısı", "type": "number", "value": "2", "min": 0, "max": 100},
+         {"name": "older_than_days", "label": "En az yaş (gün; 0 = tümü)", "type": "number", "value": "0", "min": 0, "max": 3650}]},
     {"plugin": "jobs", "action": "list", "title": "Arka plan işlerini listele", "fields": [
         {"name": "status", "label": "Durum", "type": "select",
          "options": ["queued", "running", "cancel_requested", "completed", "failed", "cancelled"]},
