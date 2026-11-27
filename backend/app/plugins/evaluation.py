@@ -43,6 +43,7 @@ class EvaluationPlugin:
         "intent": "Niyet yönlendirici doğruluk ölçümü (Ollama gerekir).",
         "models": "Kurulu yerel modellerin alan bazlı kalite karşılaştırması (Ollama gerekir).",
         "trajectory": "Ajan yörünge (Trajectory), Runtime Guardrails, HITL ve Context Engineering doğrulaması.",
+        "helm_holistic": "Stanford HELM tarzı çok boyutlu ölçüm: IFEval, Perturbation Robustness, ECE Kalibrasyon ve Verimlilik.",
     }
     max_output_chars: ClassVar[int] = 20_000
     max_reports: ClassVar[int] = 50
@@ -135,6 +136,13 @@ class EvaluationPlugin:
                 report = await run_thread(self._unit_tests, logger)
             elif suite == "trajectory":
                 report = await self._trajectory_suite()
+            elif suite == "helm_holistic":
+                from app.helm_eval import evaluate_helm_holistic
+
+                report = await asyncio.wait_for(
+                    evaluate_helm_holistic(model=model, limit=limit),
+                    self.timeout_seconds,
+                )
             elif suite == "intent":
                 from app.intent_eval import evaluate, load_cases
 
@@ -244,6 +252,15 @@ class EvaluationPlugin:
                 "passed": report.get("passed"),
                 "overall_score": report.get("overall_score"),
                 "grade": report.get("grade"),
+            }
+        if suite == "helm_holistic":
+            sm = report.get("summary_metrics") or {}
+            return {
+                "model": report.get("model"),
+                "holistic_score_100": sm.get("holistic_score_100"),
+                "accuracy": sm.get("accuracy"),
+                "worst_case_robustness": sm.get("worst_case_robustness"),
+                "calibration_ece": sm.get("calibration_ece"),
             }
         if suite == "intent":
             metrics = report.get("metrics", {})

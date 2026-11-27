@@ -552,6 +552,36 @@ def _cmd_harness(head: str, argv: list[str]) -> int:
     return 0
 
 
+def _cmd_helm(argv: list[str]) -> int:
+    import asyncio
+
+    from app.helm_eval import evaluate_helm_holistic
+
+    parser = argparse.ArgumentParser(
+        prog="dp-cli helm",
+        description="Stanford HELM tarzı çok boyutlu yerel model değerlendiricisi (IFEval, Robustness, ECE, Efficiency)",
+    )
+    parser.add_argument("--model", default=None, help="Değerlendirilecek Ollama modeli (varsayılan: qwen2.5-coder:7b)")
+    parser.add_argument("--limit", type=int, default=None, help="Senaryo sınırı")
+    parser.add_argument("--no-perturbations", action="store_true", help="Girdi bozulma (perturbation) testlerini atla")
+    parser.add_argument("--base-url", default="http://127.0.0.1:11435", help="Ollama sunucu adresi")
+    args = parser.parse_args(argv)
+
+    result = asyncio.run(
+        evaluate_helm_holistic(
+            model=args.model,
+            ollama_base_url=args.base_url,
+            limit=args.limit,
+            include_perturbations=not args.no_perturbations,
+        )
+    )
+    out_file = ROOT_DIR / "data" / "model-evaluations" / "2026-11-27-helm-holistic.json"
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    out_file.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
@@ -646,6 +676,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head in {"harness", "a2a"}:
         return _cmd_harness(head, tail)
+
+    if head == "helm":
+        return _cmd_helm(tail)
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main
