@@ -1,28 +1,53 @@
-"""DeepPanda AI Next — VANA1 Ed25519 Admin Lisans Üreteci (Masaüstü Arayüzü + CLI)."""
+"""DeepPanda AI Next — Ayrıntılı VANA1 Ed25519 Lisans Üretim ve Yönetim Stüdyosu (Tekil GUI + CLI)."""
 
 from __future__ import annotations
 
 import base64
+import csv
+import hashlib
+import json
 import sys
+import time
+import uuid
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import httpx
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+BACKEND_DIR = ROOT_DIR / "backend"
+for _cand in (str(BACKEND_DIR), str(ROOT_DIR)):
+    if _cand not in sys.path:
+        sys.path.insert(0, _cand)
+
+from app.plugins.licensing import LicensingPlugin
 
 from desktop.app import STYLE
 from tools.deeppanda_keygen import (
@@ -30,21 +55,44 @@ from tools.deeppanda_keygen import (
     PLAN_DURATIONS,
     generate_keypair,
     issue_license,
+    load_private_key,
+    normalize_machine_id,
     verify_license_string,
 )
 from tools.deeppanda_keygen import (
     main as cli_main,
 )
 
+LEDGER_PATH = DEFAULT_KEYS_DIR / "issued_licenses.json"
 
-def _mono() -> QFont:
-    f = QFont("Cascadia Mono")
-    f.setStyleHint(QFont.StyleHint.Monospace)
-    f.setPointSize(9)
-    return f
+PLAN_META: dict[str, dict[str, Any]] = {
+    "monthly": {"tr": "Aylık Lisans", "days": 30, "quota": 5_000, "devices": 2},
+    "quarterly": {"tr": "3 Aylık Lisans", "days": 90, "quota": 20_000, "devices": 3},
+    "annual": {"tr": "Yıllık Lisans", "days": 365, "quota": 100_000, "devices": 5},
+    "lifetime": {"tr": "Ömür Boyu Lisans", "days": 36_500, "quota": 1_000_000, "devices": 10},
+}
 
 
-def _read_public_key_b64() -> str:
+def _mono(size: int = 9) -> QFont:
+    font = QFont("Cascadia Mono")
+    font.setStyleHint(QFont.StyleHint.Monospace)
+    font.setPointSize(size)
+    return font
+
+
+def _fmt_ts(ts: Any) -> str:
+    try:
+        return datetime.fromtimestamp(float(ts)).strftime("%d.%m.%Y %H:%M")
+    except (TypeError, ValueError, OSError):
+        return "-"
+
+
+def _format_hyphenated_id(hex64: str) -> str:
+    cleaned = hex64.replace("-", "").replace(" ", "").strip().upper()
+    return "-".join(cleaned[i : i + 4] for i in range(0, len(cleaned), 4))
+
+
+def _active_public_key_b64() -> str:
     b64_file = DEFAULT_KEYS_DIR / "license_public_key.b64"
     if b64_file.is_file():
         return b64_file.read_text(encoding="utf-8").strip()
@@ -54,41 +102,144 @@ def _read_public_key_b64() -> str:
 
         pub = serialization.load_pem_public_key(pem_file.read_bytes())
         raw = pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)  # type: ignore[attr-defined]
-        return base64.b64encode(raw).decode("utf-8")
-    from app.plugins.licensing import LicensingPlugin
+        return base64.b64encode(raw).decode("ascii")
+    try:
+        from cryptography.hazmat.primitives import serialization
 
-    return LicensingPlugin.PUBLIC_KEY_B64
+        priv = load_private_key()
+        raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        return base64.b64encode(raw).decode("ascii")
+    except Exception:  # noqa: BLE001
+        return LicensingPlugin.PUBLIC_KEY_B64
+
+
+def _load_ledger() -> list[dict[str, Any]]:
+    if not LEDGER_PATH.is_file():
+        return []
+    try:
+        data = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def _save_ledger(records: list[dict[str, Any]]) -> None:
+    DEFAULT_KEYS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = LEDGER_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(LEDGER_PATH)
+
+
+def _append_ledger_entry(entry: dict[str, Any]) -> None:
+    records = _load_ledger()
+    records.insert(0, entry)
+    _save_ledger(records[:2_000])
+
+
+def _delivery_certificate_text(entry: dict[str, Any]) -> str:
+    meta = PLAN_META.get(str(entry.get("plan", "")), {"tr": entry.get("plan"), "quota": "-", "devices": "-"})
+    return (
+        "====================================================================\n"
+        "              DEEPPANDA AI NEXT — LİSANS TESLİM BELGESİ             \n"
+        "====================================================================\n"
+        f"Lisans Kimliği (ID) : {entry.get('license_id')}\n"
+        f"Müşteri / Kurum     : {entry.get('customer')}\n"
+        f"Sipariş / Kanal     : {entry.get('channel', '-')} {entry.get('order_ref', '')}".rstrip()
+        + "\n"
+        f"Lisans Planı        : {meta['tr']} ({entry.get('plan')})\n"
+        f"Aylık Kota / Cihaz  : {meta['quota']} istek/ay · En fazla {meta['devices']} cihaz\n"
+        f"Başlangıç Tarihi    : {_fmt_ts(entry.get('issued_at'))}\n"
+        f"Bitiş Tarihi        : {_fmt_ts(entry.get('expires_at'))} ({entry.get('days')} gün)\n"
+        f"Kurulum Kimliği     : {_format_hyphenated_id(str(entry.get('machine_id', '')))}\n"
+        "--------------------------------------------------------------------\n"
+        "VANA1 LİSANS ANAHTARI:\n\n"
+        f"{entry.get('license_key')}\n\n"
+        "--------------------------------------------------------------------\n"
+        "ETKİNLEŞTİRME ADIMLARI:\n"
+        "1. DeepPanda Kontrol Merkezi (Qt) uygulamasını açın -> sol menüden '⚙ Ayarlar' sekmesine gidin.\n"
+        "2. En üstteki 'LİSANS, KOTA VE KURULUM KİMLİĞİ (VANA1)' kartındaki kutuya yukarıdaki\n"
+        "   VANA1 anahtarını yapıştırıp 'Lisansı etkinleştir' düğmesine tıklayın.\n"
+        "   (Alternatif olarak Web Müşteri Portalı: http://127.0.0.1:8788/portal.html)\n"
+        "====================================================================\n"
+    )
 
 
 class KeygenWindow(QMainWindow):
+    """Comprehensive 5-tab VANA1 Admin License Studio."""
+
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("DeepPanda · VANA1 Lisans Üreteci (Admin Keygen)")
-        self.resize(760, 560)
+        self.setWindowTitle("DeepPanda · Lisans Üretim ve Yönetim Stüdyosu (VANA1 Admin)")
+        self.resize(1080, 740)
+        self._last_issued_entry: dict[str, Any] | None = None
+        self._batch_results: list[dict[str, Any]] = []
 
         central = QWidget()
         self.setCentralWidget(central)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(12)
+        outer = QVBoxLayout(central)
+        outer.setContentsMargins(18, 14, 18, 14)
+        outer.setSpacing(10)
 
-        title = QLabel("DeepPanda VANA1 Lisans Üreteci (Admin)")
+        # Studio Top Banner
+        header = QHBoxLayout()
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        title = QLabel("DeepPanda VANA1 Lisans Üretim ve Yönetim Stüdyosu")
         title.setObjectName("formTitle")
-        root.addWidget(title)
-
-        hint = QLabel(
-            "Bu yönetici aracı Ed25519 özel anahtarıyla (tools/license_admin) çevrimdışı VANA1 lisans üretir. "
-            "Yalnızca yönetici kullanımına özeldir; müşteri kurulum paketine (DeepPanda-Setup.exe) dahil edilmez."
+        subtitle = QLabel(
+            "Ed25519 çevrimdışı imzalama · Özel süre ve kota planlama · Toplu CSV üretimi · "
+            "Kriptografik doğrulama · Yerel lisans kayıt defteri"
         )
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        root.addWidget(hint)
+        subtitle.setObjectName("hint")
+        subtitle.setWordWrap(True)
+        title_col.addWidget(title)
+        title_col.addWidget(subtitle)
+        header.addLayout(title_col, 1)
 
-        card = QFrame()
-        card.setObjectName("card")
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 14, 16, 14)
-        card_layout.setSpacing(10)
+        self.key_badge = QLabel()
+        self.key_badge.setObjectName("status")
+        header.addWidget(self.key_badge)
+        outer.addLayout(header)
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_single_tab(), "✦  Tekil Lisans Üret")
+        self.tabs.addTab(self._build_batch_tab(), "⊞  Toplu Üretim (CSV)")
+        self.tabs.addTab(self._build_inspector_tab(), "🔍  Anahtar Çözümleyici")
+        self.tabs.addTab(self._build_ledger_tab(), "▤  Lisans Defteri")
+        self.tabs.addTab(self._build_keypair_tab(), "🔐  Ed25519 Anahtar & Sunucu")
+        outer.addWidget(self.tabs, 1)
+
+        self.footer_status = QLabel("Hazır.")
+        self.footer_status.setObjectName("hint")
+        outer.addWidget(self.footer_status)
+
+        self._refresh_keypair_status()
+        self.fetch_local_installation_id(silent=True)
+        self._on_plan_changed()
+        self._reload_ledger_table()
+
+    # =========================================================================
+    # TAB 1: SINGLE DETAILED LICENSE GENERATOR
+    # =========================================================================
+    def _build_single_tab(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
+
+        # Left form card
+        form_card = QFrame()
+        form_card.setObjectName("card")
+        form_lay = QVBoxLayout(form_card)
+        form_lay.setContentsMargins(16, 14, 16, 14)
+        form_lay.setSpacing(10)
+
+        sec1 = QLabel("MÜŞTERİ, CİHAZ VE PLAN PARAMETRELERİ")
+        sec1.setObjectName("groupLabel")
+        form_lay.addWidget(sec1)
 
         form = QFormLayout()
         form.setVerticalSpacing(9)
@@ -100,85 +251,385 @@ class KeygenWindow(QMainWindow):
         mid_row.setSpacing(6)
         self.machine_id_edit = QLineEdit()
         self.machine_id_edit.setFont(_mono())
-        self.machine_id_edit.setPlaceholderText("Müşterinin 64 haneli Kurulum Kimliği (örn: ABCD-1234-...)")
-        fetch_btn = QPushButton("Bu PC Kimliğini Al")
-        fetch_btn.clicked.connect(self.fetch_local_installation_id)
+        self.machine_id_edit.setPlaceholderText("64 haneli HEX Kurulum Kimliği (XXXX-XXXX-...)")
+        self.machine_id_edit.textChanged.connect(self._validate_machine_id_live)
+        btn_local_id = QPushButton("Bu PC")
+        btn_local_id.setToolTip("Bu bilgisayardaki DeepPanda kurulum kimliğini otomatik çek")
+        btn_local_id.clicked.connect(lambda: self.fetch_local_installation_id(silent=False))
+        btn_paste_id = QPushButton("Yapıştır")
+        btn_paste_id.setToolTip("Panodaki kurulum kimliğini yapıştır ve biçimlendir")
+        btn_paste_id.clicked.connect(self._paste_and_format_machine_id)
         mid_row.addWidget(self.machine_id_edit, 1)
-        mid_row.addWidget(fetch_btn)
+        mid_row.addWidget(btn_local_id)
+        mid_row.addWidget(btn_paste_id)
+
+        self.mid_validation_lbl = QLabel("Kurulum kimliği bekleniyor…")
+        self.mid_validation_lbl.setObjectName("hint")
 
         self.customer_edit = QLineEdit()
-        self.customer_edit.setPlaceholderText("musteri@firma.com veya Müşteri Adı")
+        self.customer_edit.setPlaceholderText("Örn: Ahmet Yılmaz · ahmet@firma.com")
+
+        chan_wrap = QWidget()
+        chan_row = QHBoxLayout(chan_wrap)
+        chan_row.setContentsMargins(0, 0, 0, 0)
+        chan_row.setSpacing(6)
+        self.channel_box = QComboBox()
+        for ch in ("Shopier", "Gumroad", "Kurumsal / Fatura", "Manuel / Doğrudan", "Test / Demo"):
+            self.channel_box.addItem(ch, ch)
+        self.order_ref_edit = QLineEdit()
+        self.order_ref_edit.setPlaceholderText("Sipariş / Fatura No (isteğe bağlı)")
+        chan_row.addWidget(self.channel_box)
+        chan_row.addWidget(self.order_ref_edit, 1)
+
+        lid_wrap = QWidget()
+        lid_row = QHBoxLayout(lid_wrap)
+        lid_row.setContentsMargins(0, 0, 0, 0)
+        lid_row.setSpacing(6)
+        self.license_id_edit = QLineEdit(f"dp-{uuid.uuid4().hex[:12]}")
+        self.license_id_edit.setFont(_mono())
+        btn_new_lid = QPushButton("Yeni ID")
+        btn_new_lid.clicked.connect(lambda: self.license_id_edit.setText(f"dp-{uuid.uuid4().hex[:12]}"))
+        lid_row.addWidget(self.license_id_edit, 1)
+        lid_row.addWidget(btn_new_lid)
 
         self.plan_box = QComboBox()
-        plan_labels = {
-            "monthly": "Aylık (30 gün · 5.000 istek/ay · 2 cihaz)",
-            "quarterly": "3 Aylık (90 gün · 20.000 istek/ay · 3 cihaz)",
-            "annual": "Yıllık (365 gün · 100.000 istek/ay · 5 cihaz)",
-            "lifetime": "Ömür Boyu (100 yıl · 1.000.000 istek/ay · 10 cihaz)",
-        }
-        for key in PLAN_DURATIONS:
-            self.plan_box.addItem(plan_labels.get(key, key), key)
-        self.plan_box.setCurrentIndex(2)  # annual default
+        for key, meta in PLAN_META.items():
+            self.plan_box.addItem(
+                f"{meta['tr']} ({key}) — {meta['quota']:,} istek/ay · {meta['devices']} cihaz".replace(",", "."),
+                key,
+            )
+        self.plan_box.setCurrentIndex(2)  # annual
+        self.plan_box.currentIndexChanged.connect(self._on_plan_changed)
+
+        self.days_spin = QSpinBox()
+        self.days_spin.setRange(1, 36_500)
+        self.days_spin.setSuffix(" gün")
+        self.days_spin.valueChanged.connect(self._update_plan_preview)
+
+        self.notes_edit = QLineEdit()
+        self.notes_edit.setPlaceholderText("Yönetici defteri notu (yalnızca yerel deftere kaydedilir)")
 
         form.addRow("Kurulum kimliği *", mid_wrap)
-        form.addRow("Müşteri / E-posta *", self.customer_edit)
+        form.addRow("Kimlik kontrolü", self.mid_validation_lbl)
+        form.addRow("Müşteri / Kurum *", self.customer_edit)
+        form.addRow("Satış kanalı / Ref", chan_wrap)
+        form.addRow("Lisans ID", lid_wrap)
         form.addRow("Lisans planı", self.plan_box)
-        card_layout.addLayout(form)
+        form.addRow("Geçerlilik süresi", self.days_spin)
+        form.addRow("Yönetici notu", self.notes_edit)
+        form_lay.addLayout(form)
 
-        actions = QHBoxLayout()
-        actions.setSpacing(8)
+        self.plan_preview_box = QLabel()
+        self.plan_preview_box.setObjectName("hint")
+        self.plan_preview_box.setWordWrap(True)
+        form_lay.addWidget(self.plan_preview_box)
+
+        btn_grid = QGridLayout()
+        btn_grid.setSpacing(8)
         gen_btn = QPushButton("VANA1 Lisans Anahtarı Üret")
         gen_btn.setObjectName("primary")
-        gen_btn.clicked.connect(self.generate_license)
-        verify_btn = QPushButton("İmzayı Doğrula")
-        verify_btn.clicked.connect(self.verify_current_key)
+        gen_btn.clicked.connect(self.generate_single_license)
         copy_btn = QPushButton("Anahtarı Kopyala")
-        copy_btn.clicked.connect(self.copy_key)
-        activate_btn = QPushButton("Bu PC'de Etkinleştir")
-        activate_btn.clicked.connect(self.activate_on_local_api)
-        actions.addWidget(gen_btn)
-        actions.addWidget(verify_btn)
-        actions.addWidget(copy_btn)
-        actions.addWidget(activate_btn)
-        card_layout.addLayout(actions)
+        copy_btn.clicked.connect(self.copy_single_key)
+        cert_btn = QPushButton("Teslim Belgesi Kaydet (.txt)")
+        cert_btn.clicked.connect(self.export_delivery_certificate)
+        act_btn = QPushButton("Bu PC'de Etkinleştir")
+        act_btn.clicked.connect(self.activate_on_local_api)
+        btn_grid.addWidget(gen_btn, 0, 0)
+        btn_grid.addWidget(copy_btn, 0, 1)
+        btn_grid.addWidget(cert_btn, 1, 0)
+        btn_grid.addWidget(act_btn, 1, 1)
+        form_lay.addLayout(btn_grid)
+        form_lay.addStretch(1)
 
+        # Right output card
+        out_card = QFrame()
+        out_card.setObjectName("card")
+        out_lay = QVBoxLayout(out_card)
+        out_lay.setContentsMargins(16, 14, 16, 14)
+        out_lay.setSpacing(8)
+
+        lbl_tok = QLabel("ÜRETİLEN VANA1 LİSANS ANAHTARI")
+        lbl_tok.setObjectName("groupLabel")
+        out_lay.addWidget(lbl_tok)
         self.output_box = QPlainTextEdit()
         self.output_box.setFont(_mono())
-        self.output_box.setPlaceholderText("Üretilen VANA1.<payload>.<imza> lisans anahtarı burada görünür…")
-        card_layout.addWidget(self.output_box, 1)
+        self.output_box.setPlaceholderText("Üretilen VANA1.<payload>.<imza> anahtarı burada görünür…")
+        self.output_box.setMaximumHeight(135)
+        out_lay.addWidget(self.output_box)
 
-        footer = QHBoxLayout()
-        self.key_info = QLabel()
-        self.key_info.setObjectName("hint")
-        self.key_info.setWordWrap(True)
-        init_btn = QPushButton("Anahtar Çifti Kontrol / Üret")
-        init_btn.setObjectName("ghost")
-        init_btn.clicked.connect(self.ensure_keys_dialog)
-        footer.addWidget(self.key_info, 1)
-        footer.addWidget(init_btn)
-        card_layout.addLayout(footer)
+        lbl_prev = QLabel("ÇÖZÜMLENMİŞ KRİPTOGRAFİK YÜK & TESLİM ÖZETİ")
+        lbl_prev.setObjectName("groupLabel")
+        out_lay.addWidget(lbl_prev)
+        self.single_preview_box = QPlainTextEdit()
+        self.single_preview_box.setReadOnly(True)
+        self.single_preview_box.setFont(_mono())
+        self.single_preview_box.setPlaceholderText("İmza doğrulaması ve müşteri teslim belgesi önizlemesi…")
+        out_lay.addWidget(self.single_preview_box, 1)
 
-        root.addWidget(card, 1)
-        self._refresh_key_state()
-        self.fetch_local_installation_id(silent=True)
+        splitter.addWidget(form_card)
+        splitter.addWidget(out_card)
+        splitter.setSizes([520, 520])
+        lay.addWidget(splitter, 1)
+        return page
 
+    # =========================================================================
+    # TAB 2: BATCH CSV GENERATOR
+    # =========================================================================
+    def _build_batch_tab(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+
+        hint = QLabel(
+            "Her satıra  kurulum_kimligi, musteri_adi, plan, gun  biçiminde kayıt girin "
+            "(plan ve gün boş bırakılırsa varsayılan 'annual' kullanılır). Üretilen tüm anahtarlar "
+            "otomatik olarak Lisans Defteri'ne de kaydedilir."
+        )
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+
+        bar = QHBoxLayout()
+        import_btn = QPushButton("CSV Dosyasından Yükle…")
+        import_btn.clicked.connect(self.import_batch_csv)
+        sample_btn = QPushButton("Örnek Satır Ekle")
+        sample_btn.clicked.connect(self._insert_batch_sample)
+        run_btn = QPushButton("Toplu VANA1 Üret")
+        run_btn.setObjectName("primary")
+        run_btn.clicked.connect(self.run_batch_generation)
+        export_btn = QPushButton("Sonuçları CSV Kaydet…")
+        export_btn.clicked.connect(self.export_batch_csv)
+        bar.addWidget(import_btn)
+        bar.addWidget(sample_btn)
+        bar.addWidget(run_btn)
+        bar.addWidget(export_btn)
+        bar.addStretch(1)
+        lay.addLayout(bar)
+
+        self.batch_input = QPlainTextEdit()
+        self.batch_input.setFont(_mono())
+        self.batch_input.setPlaceholderText(
+            "ABCD1234...64HEX..., Firma A (info@firmaa.com), annual, 365\n"
+            "EF567890...64HEX..., Firma B (teknik@firmab.com), monthly, 30"
+        )
+        self.batch_input.setMaximumHeight(170)
+        lay.addWidget(self.batch_input)
+
+        self.batch_table = QTableWidget(0, 5)
+        self.batch_table.setHorizontalHeaderLabels(["Durum", "Müşteri", "Plan / Gün", "Lisans ID", "VANA1 Anahtarı"])
+        self.batch_table.verticalHeader().hide()
+        self.batch_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.batch_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.batch_table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        lay.addWidget(self.batch_table, 1)
+        return page
+
+    # =========================================================================
+    # TAB 3: KEY INSPECTOR & VERIFIER
+    # =========================================================================
+    def _build_inspector_tab(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+
+        lbl = QLabel("DOĞRULANACAK VANA1 LİSANS ANAHTARI")
+        lbl.setObjectName("groupLabel")
+        lay.addWidget(lbl)
+
+        self.inspect_input = QPlainTextEdit()
+        self.inspect_input.setFont(_mono())
+        self.inspect_input.setMaximumHeight(100)
+        self.inspect_input.setPlaceholderText("İmzasını ve içeriğini incelemek istediğiniz VANA1.<payload>.<imza> anahtarını yapıştırın…")
+        lay.addWidget(self.inspect_input)
+
+        row = QHBoxLayout()
+        btn_verify = QPushButton("İmzayı ve Alanları Çözümle")
+        btn_verify.setObjectName("primary")
+        btn_verify.clicked.connect(self.inspect_key_action)
+        btn_paste = QPushButton("Panodan Yapıştır ve Çözümle")
+        btn_paste.clicked.connect(
+            lambda: (self.inspect_input.setPlainText(QApplication.clipboard().text().strip()), self.inspect_key_action())
+        )
+        row.addWidget(btn_verify)
+        row.addWidget(btn_paste)
+        row.addStretch(1)
+        lay.addLayout(row)
+
+        self.inspect_output = QPlainTextEdit()
+        self.inspect_output.setReadOnly(True)
+        self.inspect_output.setFont(_mono())
+        self.inspect_output.setPlaceholderText("Ed25519 kriptografik doğrulama raporu burada gösterilir…")
+        lay.addWidget(self.inspect_output, 1)
+        return page
+
+    # =========================================================================
+    # TAB 4: ISSUED LICENSE LEDGER
+    # =========================================================================
+    def _build_ledger_tab(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(10)
+
+        bar = QHBoxLayout()
+        self.ledger_search = QLineEdit()
+        self.ledger_search.setPlaceholderText("Müşteri, Lisans ID, sipariş no, plan veya kurulum kimliği ara…")
+        self.ledger_search.textChanged.connect(self._reload_ledger_table)
+        btn_copy = QPushButton("Seçili Anahtarı Kopyala")
+        btn_copy.setObjectName("primary")
+        btn_copy.clicked.connect(self.copy_selected_ledger_key)
+        btn_cert = QPushButton("Teslim Belgesi Kaydet")
+        btn_cert.clicked.connect(self.export_selected_ledger_cert)
+        btn_csv = QPushButton("Tüm Defteri CSV Aktar")
+        btn_csv.clicked.connect(self.export_ledger_csv)
+        btn_del = QPushButton("Seçili Kaydı Sil")
+        btn_del.clicked.connect(self.delete_selected_ledger_entry)
+        bar.addWidget(self.ledger_search, 1)
+        bar.addWidget(btn_copy)
+        bar.addWidget(btn_cert)
+        bar.addWidget(btn_csv)
+        bar.addWidget(btn_del)
+        lay.addLayout(bar)
+
+        self.ledger_table = QTableWidget(0, 7)
+        self.ledger_table.setHorizontalHeaderLabels(
+            ["Üretim Tarihi", "Lisans ID", "Müşteri", "Kanal / Ref", "Plan", "Bitiş Tarihi", "Kurulum Kimliği"]
+        )
+        self.ledger_table.verticalHeader().hide()
+        self.ledger_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.ledger_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.ledger_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.ledger_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.ledger_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        lay.addWidget(self.ledger_table, 1)
+        return page
+
+    # =========================================================================
+    # TAB 5: ED25519 KEYPAIR & LOCAL SERVER STATUS
+    # =========================================================================
+    def _build_keypair_tab(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(14, 14, 14, 14)
+        lay.setSpacing(12)
+
+        key_card = QFrame()
+        key_card.setObjectName("card")
+        key_lay = QVBoxLayout(key_card)
+        key_lay.setContentsMargins(16, 14, 16, 14)
+        key_lay.setSpacing(8)
+        lbl1 = QLabel("ED25519 KRİPTOGRAFİK İMZA ANAHTARI (tools/license_admin)")
+        lbl1.setObjectName("groupLabel")
+        key_lay.addWidget(lbl1)
+
+        self.keypair_details = QPlainTextEdit()
+        self.keypair_details.setReadOnly(True)
+        self.keypair_details.setFont(_mono())
+        self.keypair_details.setMaximumHeight(170)
+        key_lay.addWidget(self.keypair_details)
+
+        k_btns = QHBoxLayout()
+        btn_refresh_k = QPushButton("Anahtar Durumunu Yenile")
+        btn_refresh_k.clicked.connect(self._refresh_keypair_status)
+        btn_copy_pub = QPushButton("PUBLIC_KEY_B64 Kopyala")
+        btn_copy_pub.clicked.connect(lambda: QApplication.clipboard().setText(_active_public_key_b64()))
+        btn_init = QPushButton("Yeni Ed25519 Anahtar Çifti Üret (Dikkat)")
+        btn_init.clicked.connect(self.ensure_keys_dialog)
+        k_btns.addWidget(btn_refresh_k)
+        k_btns.addWidget(btn_copy_pub)
+        k_btns.addWidget(btn_init)
+        k_btns.addStretch(1)
+        key_lay.addLayout(k_btns)
+        lay.addWidget(key_card)
+
+        srv_card = QFrame()
+        srv_card.setObjectName("card")
+        srv_lay = QVBoxLayout(srv_card)
+        srv_lay.setContentsMargins(16, 14, 16, 14)
+        srv_lay.setSpacing(8)
+        lbl2 = QLabel("YEREL DEEPPANDA API (127.0.0.1:8787) AKTİF LİSANS & KOTA DURUMU")
+        lbl2.setObjectName("groupLabel")
+        srv_lay.addWidget(lbl2)
+
+        self.server_details = QPlainTextEdit()
+        self.server_details.setReadOnly(True)
+        self.server_details.setFont(_mono())
+        srv_lay.addWidget(self.server_details, 1)
+
+        s_btns = QHBoxLayout()
+        btn_srv_check = QPushButton("Yerel Sunucu Durumunu Sorgula")
+        btn_srv_check.setObjectName("primary")
+        btn_srv_check.clicked.connect(self.query_local_server_license)
+        btn_srv_deact = QPushButton("Bu PC'deki Aktif Lisansı Kaldır")
+        btn_srv_deact.clicked.connect(self.deactivate_local_server_license)
+        s_btns.addWidget(btn_srv_check)
+        s_btns.addWidget(btn_srv_deact)
+        s_btns.addStretch(1)
+        srv_lay.addLayout(s_btns)
+        lay.addWidget(srv_card, 1)
+        return page
+
+    # =========================================================================
+    # LOGIC & ACTIONS
+    # =========================================================================
     def _has_private_key(self) -> bool:
         return (DEFAULT_KEYS_DIR / "license_private_key.pem").is_file() or (
             DEFAULT_KEYS_DIR / "license_private_key.b64"
         ).is_file()
 
-    def _refresh_key_state(self) -> None:
-        if self._has_private_key():
-            self.key_info.setText(f"Özel anahtar hazır: {DEFAULT_KEYS_DIR.name}/")
+    def _validate_machine_id_live(self) -> None:
+        raw = self.machine_id_edit.text().strip()
+        if not raw:
+            self.mid_validation_lbl.setText("Kurulum kimliği bekleniyor…")
+            self.mid_validation_lbl.setStyleSheet("color: #64748b;")
+            return
+        try:
+            norm = normalize_machine_id(raw)
+            self.mid_validation_lbl.setText(f"✓ Geçerli 64-Hex Kurulum Kimliği ({norm[:8]}…{norm[-8:]})")
+            self.mid_validation_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
+        except ValueError as exc:
+            self.mid_validation_lbl.setText(str(exc))
+            self.mid_validation_lbl.setStyleSheet("color: #f87171;")
+
+    def _paste_and_format_machine_id(self) -> None:
+        clip = QApplication.clipboard().text().strip()
+        if not clip:
+            return
+        cleaned = clip.replace("-", "").replace(" ", "").upper()
+        if len(cleaned) == 64 and all(c in "0123456789ABCDEF" for c in cleaned):
+            self.machine_id_edit.setText(_format_hyphenated_id(cleaned))
         else:
-            self.key_info.setText("Özel anahtar bulunamadı — 'Anahtar Çifti Kontrol / Üret' düğmesini kullanın.")
+            self.machine_id_edit.setText(clip)
+
+    def _on_plan_changed(self) -> None:
+        plan = str(self.plan_box.currentData() or "annual")
+        max_days = PLAN_DURATIONS[plan] // 86400
+        self.days_spin.blockSignals(True)
+        self.days_spin.setRange(1, max_days)
+        self.days_spin.setValue(max_days)
+        self.days_spin.blockSignals(False)
+        self._update_plan_preview()
+
+    def _update_plan_preview(self) -> None:
+        plan = str(self.plan_box.currentData() or "annual")
+        meta = PLAN_META[plan]
+        days = self.days_spin.value()
+        now = time.time()
+        exp = now + days * 86400
+        self.plan_preview_box.setText(
+            f"Başlangıç: {_fmt_ts(now)}  ·  Bitiş: {_fmt_ts(exp)} ({days} gün)  ·  "
+            f"Kota: {meta['quota']:,} istek/ay  ·  Cihaz sınırı: {meta['devices']}".replace(",", ".")
+        )
 
     def fetch_local_installation_id(self, silent: bool = False) -> None:
         try:
             resp = httpx.post(
                 "http://127.0.0.1:8787/api/plugins/licensing/actions/status",
                 json={"payload": {}},
-                timeout=3.0,
+                timeout=2.5,
             )
             if resp.status_code == 200:
                 inst = str(resp.json().get("result", {}).get("installation_id") or "").strip()
@@ -188,61 +639,85 @@ class KeygenWindow(QMainWindow):
         except httpx.HTTPError:
             pass
         try:
-            from app.plugins.licensing import LicensingPlugin
-
-            lp = LicensingPlugin(state_dir=Path(__file__).resolve().parent.parent / "data" / "license")
+            lp = LicensingPlugin(state_dir=ROOT_DIR / "data" / "license")
             self.machine_id_edit.setText(lp.installation_id())
         except Exception as exc:  # noqa: BLE001
             if not silent:
                 QMessageBox.warning(self, "Kurulum Kimliği", f"Yerel kurulum kimliği alınamadı: {exc}")
 
-    def generate_license(self) -> None:
-        mid = self.machine_id_edit.text().strip()
+    def generate_single_license(self) -> None:
+        mid_raw = self.machine_id_edit.text().strip()
         cust = self.customer_edit.text().strip() or "DeepPanda Müşteri"
         plan = str(self.plan_box.currentData() or "annual")
-        if not mid:
-            QMessageBox.warning(self, "Eksik Bilgi", "Lütfen 64 haneli Kurulum Kimliğini girin.")
-            return
-        try:
-            token = issue_license(machine_id=mid, customer=cust, plan=plan)
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "Üretim Hatası", str(exc))
-            return
-        self.output_box.setPlainText(token)
-        QApplication.clipboard().setText(token)
-        self.key_info.setText(f"Üretildi ve panoya kopyalandı · Plan: {plan} · Müşteri: {cust}")
+        days = int(self.days_spin.value())
+        lid = self.license_id_edit.text().strip() or f"dp-{uuid.uuid4().hex[:12]}"
+        channel = str(self.channel_box.currentData() or "Manuel")
+        order_ref = self.order_ref_edit.text().strip()
+        notes = self.notes_edit.text().strip()
 
-    def copy_key(self) -> None:
-        token = self.output_box.toPlainText().strip()
-        if not token:
-            QMessageBox.information(self, "Kopyala", "Kopyalanacak lisans anahtarı yok.")
-            return
-        QApplication.clipboard().setText(token)
-        self.key_info.setText("Lisans anahtarı panoya kopyalandı.")
-
-    def verify_current_key(self) -> None:
-        token = self.output_box.toPlainText().strip()
-        if not token:
-            QMessageBox.warning(self, "Doğrulama", "Doğrulamak için VANA1 anahtarı üretin veya yapıştırın.")
-            return
         try:
-            res = verify_license_string(token, _read_public_key_b64())
-        except Exception as exc:  # noqa: BLE001
-            QMessageBox.critical(self, "Doğrulama Hatası", str(exc))
-            return
-        if res.get("valid"):
-            pl = res.get("payload", {})
-            QMessageBox.information(
-                self,
-                "İmza Geçerli",
-                f"VANA1 Ed25519 imzası DOĞRULANDI.\n\n"
-                f"Müşteri: {pl.get('customer')}\n"
-                f"Plan: {pl.get('plan')}\n"
-                f"Lisans ID: {pl.get('license_id')}\n"
-                f"Makine: {pl.get('machine_id', '')[:16]}…",
+            norm_id = normalize_machine_id(mid_raw)
+            now = round(time.time(), 2)
+            token = issue_license(
+                machine_id=norm_id,
+                customer=cust,
+                plan=plan,
+                issued_at=now,
+                license_id=lid,
+                custom_days=days,
             )
-        else:
-            QMessageBox.warning(self, "İmza Geçersiz", str(res.get("message") or "Geçersiz lisans."))
+            ver = verify_license_string(token, _active_public_key_b64())
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Lisans Üretim Hatası", str(exc))
+            return
+
+        payload = ver.get("payload", {})
+        entry = {
+            "created_at": _fmt_ts(now),
+            "issued_at": payload.get("issued_at", now),
+            "expires_at": payload.get("expires_at", now + days * 86400),
+            "days": days,
+            "license_id": lid,
+            "customer": cust,
+            "channel": channel,
+            "order_ref": order_ref,
+            "notes": notes,
+            "plan": plan,
+            "machine_id": norm_id,
+            "signature_valid": bool(ver.get("valid")),
+            "license_key": token,
+        }
+        self._last_issued_entry = entry
+        _append_ledger_entry(entry)
+        self._reload_ledger_table()
+
+        self.output_box.setPlainText(token)
+        self.single_preview_box.setPlainText(_delivery_certificate_text(entry))
+        QApplication.clipboard().setText(token)
+        self.license_id_edit.setText(f"dp-{uuid.uuid4().hex[:12]}")
+        self.footer_status.setText(
+            f"✓ VANA1 anahtarı üretildi, doğrulandı, deftere kaydedildi ve panoya kopyalandı ({lid} · {cust})."
+        )
+
+    def copy_single_key(self) -> None:
+        tok = self.output_box.toPlainText().strip()
+        if not tok:
+            QMessageBox.information(self, "Kopyala", "Önce bir lisans anahtarı üretin.")
+            return
+        QApplication.clipboard().setText(tok)
+        self.footer_status.setText("Lisans anahtarı panoya kopyalandı.")
+
+    def export_delivery_certificate(self) -> None:
+        if not self._last_issued_entry:
+            QMessageBox.information(self, "Teslim Belgesi", "Önce bir lisans anahtarı üretin.")
+            return
+        lid = self._last_issued_entry["license_id"]
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Müşteri Teslim Belgesi Kaydet", f"DeepPanda-Lisans-{lid}.txt", "Metin Dosyası (*.txt)"
+        )
+        if path:
+            Path(path).write_text(_delivery_certificate_text(self._last_issued_entry), encoding="utf-8")
+            self.footer_status.setText(f"Teslim belgesi kaydedildi: {path}")
 
     def activate_on_local_api(self) -> None:
         token = self.output_box.toPlainText().strip()
@@ -260,31 +735,307 @@ class KeygenWindow(QMainWindow):
                 QMessageBox.information(
                     self,
                     "Etkinleştirildi",
-                    f"Lisans yerel DeepPanda API üzerinde etkinleştirildi!\nPlan: {data.get('plan')} · Kalan gün: {data.get('remaining_days')}",
+                    f"Lisans yerel DeepPanda API üzerinde etkinleştirildi!\n"
+                    f"Plan: {data.get('plan')} · Kalan gün: {data.get('remaining_days')}",
                 )
             else:
                 QMessageBox.warning(self, "Etkinleştirilemedi", str(data.get("message") or data))
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "API Bağlantı Hatası", f"Yerel API (127.0.0.1:8787) yanıt vermedi: {exc}")
 
+    # ---------- Batch ----------
+    def _insert_batch_sample(self) -> None:
+        mid = self.machine_id_edit.text().strip() or ("A1B2C3D4" * 8)
+        cur = self.batch_input.toPlainText().rstrip()
+        line = f"{mid}, Ornek Musteri A.S., annual, 365"
+        self.batch_input.setPlainText(f"{cur}\n{line}".strip())
+
+    def import_batch_csv(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "CSV İçe Aktar", "", "CSV (*.csv);;Tüm Dosyalar (*)")
+        if path:
+            self.batch_input.setPlainText(Path(path).read_text(encoding="utf-8-sig"))
+
+    def run_batch_generation(self) -> None:
+        lines = [ln.strip() for ln in self.batch_input.toPlainText().splitlines() if ln.strip()]
+        if not lines:
+            QMessageBox.warning(self, "Toplu Üretim", "En az bir satır girin.")
+            return
+        self._batch_results.clear()
+        self.batch_table.setRowCount(0)
+        ok_count = 0
+        for idx, line in enumerate(lines):
+            if idx == 0 and line.lower().startswith("machine_id"):
+                continue
+            parts = [p.strip() for p in line.split(",")]
+            mid = parts[0] if len(parts) > 0 else ""
+            cust = parts[1] if len(parts) > 1 and parts[1] else "Toplu Müşteri"
+            plan = parts[2].lower() if len(parts) > 2 and parts[2] else "annual"
+            days_raw = parts[3] if len(parts) > 3 and parts[3] else ""
+            lid = f"dp-{uuid.uuid4().hex[:12]}"
+            try:
+                norm_id = normalize_machine_id(mid)
+                days = int(days_raw) if days_raw else (PLAN_DURATIONS[plan] // 86400)
+                now = round(time.time(), 2)
+                tok = issue_license(
+                    machine_id=norm_id, customer=cust, plan=plan, issued_at=now, license_id=lid, custom_days=days
+                )
+                rec = {
+                    "created_at": _fmt_ts(now),
+                    "issued_at": now,
+                    "expires_at": now + days * 86400,
+                    "days": days,
+                    "license_id": lid,
+                    "customer": cust,
+                    "channel": "Toplu CSV",
+                    "order_ref": "",
+                    "notes": "",
+                    "plan": plan,
+                    "machine_id": norm_id,
+                    "license_key": tok,
+                    "status": "OK",
+                }
+                _append_ledger_entry(rec)
+                ok_count += 1
+            except Exception as exc:  # noqa: BLE001
+                rec = {
+                    "customer": cust,
+                    "plan": plan,
+                    "days": "-",
+                    "license_id": "-",
+                    "license_key": f"HATA: {exc}",
+                    "status": "HATA",
+                }
+            self._batch_results.append(rec)
+            r = self.batch_table.rowCount()
+            self.batch_table.insertRow(r)
+            for c, val in enumerate(
+                (rec["status"], rec["customer"], f"{rec['plan']} ({rec['days']}g)", rec["license_id"], rec["license_key"])
+            ):
+                self.batch_table.setItem(r, c, QTableWidgetItem(str(val)))
+        self._reload_ledger_table()
+        self.footer_status.setText(f"Toplu üretim tamamlandı: {ok_count} başarılı / {len(self._batch_results)} toplam.")
+
+    def export_batch_csv(self) -> None:
+        if not self._batch_results:
+            QMessageBox.information(self, "Dışa Aktar", "Dışa aktarılacak toplu üretim sonucu yok.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Toplu Sonuçları Kaydet", "deeppanda-batch-licenses.csv", "CSV (*.csv)")
+        if not path:
+            return
+        with Path(path).open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(
+                f, fieldnames=["status", "license_id", "customer", "plan", "days", "machine_id", "license_key"], extrasaction="ignore"
+            )
+            writer.writeheader()
+            writer.writerows(self._batch_results)
+        self.footer_status.setText(f"Toplu CSV kaydedildi: {path}")
+
+    # ---------- Inspector ----------
+    def inspect_key_action(self) -> None:
+        tok = self.inspect_input.toPlainText().strip()
+        if not tok:
+            self.inspect_output.setPlainText("Lütfen bir VANA1 lisans anahtarı girin.")
+            return
+        pub_b64 = _active_public_key_b64()
+        res = verify_license_string(tok, pub_b64)
+        if not res.get("valid"):
+            self.inspect_output.setPlainText(
+                f"✗ İMZA GEÇERSİZ\nNeden: {res.get('message')}\nKullanılan Açık Anahtar: {pub_b64}"
+            )
+            return
+        pl = res["payload"]
+        now = time.time()
+        exp = float(pl.get("expires_at", 0))
+        rem_days = max(0, int(exp - now) + 86399) // 86400
+        expired = now > exp
+        local_mid = self.machine_id_edit.text().replace("-", "").strip().upper()
+        same_pc = bool(local_mid and str(pl.get("machine_id", "")).upper() == local_mid)
+        meta = PLAN_META.get(str(pl.get("plan", "")), {"tr": pl.get("plan"), "quota": "-", "devices": "-"})
+        report = [
+            "✓ ED25519 KRİPTOGRAFİK İMZA DOĞRULANDI",
+            "=" * 64,
+            f"Durum               : {'SÜRESİ DOLMUŞ' if expired else f'AKTİF ({rem_days} gün kaldı)'}",
+            f"Lisans ID           : {pl.get('license_id')}",
+            f"Müşteri             : {pl.get('customer')}",
+            f"Plan                : {meta['tr']} ({pl.get('plan')})",
+            f"Kota / Cihaz Hakkı  : {meta['quota']} istek/ay · {meta['devices']} cihaz",
+            f"Başlangıç Tarihi    : {_fmt_ts(pl.get('issued_at'))}",
+            f"Bitiş Tarihi        : {_fmt_ts(exp)}",
+            f"Hedef Kurulum Kiml. : {_format_hyphenated_id(str(pl.get('machine_id', '')))}",
+            f"Bu PC İle Eşleşme   : {'✓ EVET (Bu bilgisayara ait)' if same_pc else 'Başka müşteri kurulumuna ait'}",
+            "",
+            "--- HAM JSON YÜKÜ (PAYLOAD) ---",
+            json.dumps(pl, ensure_ascii=False, indent=2),
+        ]
+        self.inspect_output.setPlainText("\n".join(report))
+
+    # ---------- Ledger ----------
+    def _filtered_ledger(self) -> list[dict[str, Any]]:
+        needle = self.ledger_search.text().strip().lower()
+        rows = _load_ledger()
+        if not needle:
+            return rows
+        return [
+            r
+            for r in rows
+            if needle
+            in f"{r.get('license_id','')} {r.get('customer','')} {r.get('channel','')} {r.get('order_ref','')} {r.get('plan','')} {r.get('machine_id','')}".lower()
+        ]
+
+    def _reload_ledger_table(self) -> None:
+        rows = self._filtered_ledger()
+        self.ledger_table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            ref = f"{r.get('channel', '')} {r.get('order_ref', '')}".strip()
+            vals = (
+                r.get("created_at") or _fmt_ts(r.get("issued_at")),
+                r.get("license_id", ""),
+                r.get("customer", ""),
+                ref,
+                f"{r.get('plan', '')} ({r.get('days', '?')}g)",
+                _fmt_ts(r.get("expires_at")),
+                _format_hyphenated_id(str(r.get("machine_id", "")))[:24] + "…",
+            )
+            for c, val in enumerate(vals):
+                item = QTableWidgetItem(str(val))
+                item.setData(Qt.ItemDataRole.UserRole, r)
+                self.ledger_table.setItem(i, c, item)
+
+    def _selected_ledger_record(self) -> dict[str, Any] | None:
+        row = self.ledger_table.currentRow()
+        if row < 0:
+            return None
+        item = self.ledger_table.item(row, 0)
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def copy_selected_ledger_key(self) -> None:
+        rec = self._selected_ledger_record()
+        if not rec:
+            QMessageBox.information(self, "Lisans Defteri", "Tablodan bir lisans kaydı seçin.")
+            return
+        QApplication.clipboard().setText(str(rec.get("license_key", "")))
+        self.footer_status.setText(f"Kopyalandı: {rec.get('license_id')} ({rec.get('customer')})")
+
+    def export_selected_ledger_cert(self) -> None:
+        rec = self._selected_ledger_record()
+        if not rec:
+            QMessageBox.information(self, "Lisans Defteri", "Tablodan bir lisans kaydı seçin.")
+            return
+        lid = rec.get("license_id", "lisans")
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Teslim Belgesi Kaydet", f"DeepPanda-Lisans-{lid}.txt", "Metin Dosyası (*.txt)"
+        )
+        if path:
+            Path(path).write_text(_delivery_certificate_text(rec), encoding="utf-8")
+            self.footer_status.setText(f"Teslim belgesi kaydedildi: {path}")
+
+    def export_ledger_csv(self) -> None:
+        rows = _load_ledger()
+        if not rows:
+            QMessageBox.information(self, "Lisans Defteri", "Henüz kayıtlı lisans yok.")
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Lisans Defterini Kaydet", "deeppanda-issued-licenses.csv", "CSV (*.csv)")
+        if not path:
+            return
+        with Path(path).open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(
+                f,
+                fieldnames=["created_at", "license_id", "customer", "channel", "order_ref", "plan", "days", "machine_id", "license_key"],
+                extrasaction="ignore",
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+        self.footer_status.setText(f"Lisans defteri CSV olarak aktarıldı: {path}")
+
+    def delete_selected_ledger_entry(self) -> None:
+        rec = self._selected_ledger_record()
+        if not rec:
+            return
+        lid = rec.get("license_id")
+        if (
+            QMessageBox.question(self, "Kaydı Sil", f"{lid} ({rec.get('customer')}) yerel defterden silinsin mi?")
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        remaining = [r for r in _load_ledger() if r.get("license_id") != lid]
+        _save_ledger(remaining)
+        self._reload_ledger_table()
+
+    # ---------- Keypair & Server ----------
+    def _refresh_keypair_status(self) -> None:
+        has_priv = self._has_private_key()
+        pub_b64 = _active_public_key_b64()
+        srv_pub = LicensingPlugin.PUBLIC_KEY_B64
+        matches_backend = pub_b64 == srv_pub
+        fp = hashlib.sha256(base64.b64decode(pub_b64)).hexdigest()[:24].upper() if pub_b64 else "-"
+
+        if has_priv and matches_backend:
+            self.key_badge.setText("● Ed25519 Özel Anahtar Hazır & Sunucuyla Uyumlu")
+            self.key_badge.setStyleSheet("color: #34d399; font-weight: 600;")
+        elif has_priv:
+            self.key_badge.setText("● Özel Anahtar Var (PUBLIC_KEY_B64 Farklı!)")
+            self.key_badge.setStyleSheet("color: #fbbf24; font-weight: 600;")
+        else:
+            self.key_badge.setText("○ Özel Anahtar Eksik")
+            self.key_badge.setStyleSheet("color: #f87171; font-weight: 600;")
+
+        lines = [
+            f"Anahtar Dizini          : {DEFAULT_KEYS_DIR}",
+            f"Özel Anahtar Durumu     : {'Mevcut (Gizli / Git dışı)' if has_priv else 'BULUNAMADI'}",
+            f"Aktif PUBLIC_KEY_B64    : {pub_b64}",
+            f"Sunucu PUBLIC_KEY_B64   : {srv_pub}",
+            f"Sunucu Uyumluluğu       : {'✓ %100 EŞLEŞİYOR' if matches_backend else '✗ UYUŞMUYOR (.env LICENSE_PUBLIC_KEY_B64 güncelleyin)'}",
+            f"Açık Anahtar Parmak İzi : SHA256:{fp}",
+            f"Kayıtlı Lisans Defteri  : {len(_load_ledger())} üretilmiş lisans ({LEDGER_PATH.name})",
+        ]
+        self.keypair_details.setPlainText("\n".join(lines))
+
     def ensure_keys_dialog(self) -> None:
         if self._has_private_key():
             ans = QMessageBox.question(
                 self,
                 "Mevcut Anahtar Çifti Var",
-                "tools/license_admin altında zaten bir Ed25519 anahtar çifti bulunuyor.\n"
-                "Üzerine yeni anahtar üretmek eski anahtarla imzalanan lisansları geçersiz kılar.\n\n"
+                "tools/license_admin altında zaten üretimde kullanılan Ed25519 anahtar çifti bulunuyor!\n"
+                "Üzerine yeni anahtar üretirseniz mevcut PUBLIC_KEY_B64 değişir.\n\n"
                 "Yine de yeni anahtar çifti üretilsin mi?",
             )
             if ans != QMessageBox.StandardButton.Yes:
                 return
         _priv_b64, pub_b64, _priv_p, pub_p = generate_keypair(DEFAULT_KEYS_DIR)
-        self._refresh_key_state()
+        self._refresh_keypair_status()
         QMessageBox.information(
             self,
-            "Anahtar Çifti Hazır",
-            f"Ed25519 anahtar çifti kaydedildi:\n{pub_p}\n\nGenel Anahtar (PUBLIC_KEY_B64):\n{pub_b64}",
+            "Yeni Anahtar Çifti Üretildi",
+            f"Kaydedildi: {pub_p}\nPUBLIC_KEY_B64:\n{pub_b64}",
         )
+
+    def query_local_server_license(self) -> None:
+        try:
+            st = httpx.post("http://127.0.0.1:8787/api/plugins/licensing/actions/status", json={"payload": {}}, timeout=4.0).json()
+            qt = httpx.post(
+                "http://127.0.0.1:8787/api/plugins/licensing/actions/quota_status", json={"payload": {}}, timeout=4.0
+            ).json()
+            self.server_details.setPlainText(
+                json.dumps({"license_status": st.get("result", st), "quota_status": qt.get("result", qt)}, ensure_ascii=False, indent=2)
+            )
+        except Exception as exc:  # noqa: BLE001
+            self.server_details.setPlainText(f"Yerel API (127.0.0.1:8787) sorgulanamadı: {exc}")
+
+    def deactivate_local_server_license(self) -> None:
+        if (
+            QMessageBox.question(self, "Lisansı Kaldır", "Bu bilgisayardaki aktif lisans kaldırılıp deneme moduna dönülsün mü?")
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        try:
+            res = httpx.post(
+                "http://127.0.0.1:8787/api/plugins/licensing/actions/deactivate",
+                json={"payload": {"approved": True}},
+                timeout=4.0,
+            ).json()
+            self.server_details.setPlainText(json.dumps(res.get("result", res), ensure_ascii=False, indent=2))
+        except Exception as exc:  # noqa: BLE001
+            self.server_details.setPlainText(f"Hata: {exc}")
 
 
 def main() -> int:

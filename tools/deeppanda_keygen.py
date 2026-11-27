@@ -134,6 +134,7 @@ def issue_license(
     private_key_path: Path | None = None,
     issued_at: float | None = None,
     license_id: str | None = None,
+    custom_days: int | None = None,
 ) -> str:
     if plan not in PLAN_DURATIONS:
         raise ValueError(f"Bilinmeyen plan: {plan}. Geçerli planlar: {list(PLAN_DURATIONS.keys())}")
@@ -142,7 +143,14 @@ def issue_license(
     priv = private_key or load_private_key(private_key_path)
 
     now = issued_at if issued_at is not None else time.time()
-    duration = PLAN_DURATIONS[plan]
+    max_duration = PLAN_DURATIONS[plan]
+    if custom_days is not None:
+        max_days = max_duration // 86400
+        if not 1 <= int(custom_days) <= max_days:
+            raise ValueError(f"Özel gün sayısı '{plan}' planı için 1 ile {max_days} arasında olmalıdır.")
+        duration = int(custom_days) * 86400
+    else:
+        duration = max_duration
     expires_at = now + duration
 
     payload: dict[str, Any] = {

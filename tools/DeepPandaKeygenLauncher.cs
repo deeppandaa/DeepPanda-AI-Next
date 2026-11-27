@@ -13,8 +13,8 @@ internal static class DeepPandaKeygenLauncher
         if (root == null)
         {
             MessageBox.Show(
-                "DeepPanda proje klasoru bulunamadi. DeepPanda-Keygen.exe dosyasini proje ana dizininde calistirin.",
-                "DeepPanda Keygen",
+                "DeepPanda proje klasoru bulunamadi. DeepPanda-License-Studio.exe dosyasini dist veya proje ana dizininde calistirin.",
+                "DeepPanda License Studio",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
             return 2;

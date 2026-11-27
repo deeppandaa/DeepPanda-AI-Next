@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $source = Join-Path $root 'tools\DeepPandaKeygenLauncher.cs'
 $output = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-    Join-Path $root 'DeepPanda-Keygen.exe'
+    Join-Path $root 'dist\DeepPanda-License-Studio.exe'
 }
 elseif ([System.IO.Path]::IsPathRooted($OutputPath)) {
     $OutputPath
