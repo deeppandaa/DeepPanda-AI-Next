@@ -62,11 +62,12 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "preflight_capsule", "validate_dataset", "generate_training_plan",
     "arc_transform", "arc_solve",
     "compile_context", "evaluate_trajectory", "evaluate_guardrails",
+    "decide_poc_strategy",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
     "windows_host", "windows_watchdog", "self_evolution", "gemini_cli", "ktransformers",
-    "repair_capsules",
+    "repair_capsules", "poc_lab",
 })
 
 PUBLIC_WEB_BLOCKED_WORKSPACE_ACTIONS: frozenset[str] = frozenset({

@@ -582,6 +582,68 @@ def _cmd_helm(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_poc(argv: list[str]) -> int:
+    import asyncio
+
+    import httpx
+    from app.plugins.gateway import PluginGateway
+    from app.plugins.memory import MemoryPlugin
+    from app.plugins.poc_lab import PocLabPlugin
+
+    parser = argparse.ArgumentParser(
+        prog="dp-cli poc",
+        description="Öğrenme güdümlü PoC (Kavram Kanıtlama) karar ve izleme aracı",
+    )
+    parser.add_argument(
+        "sub",
+        nargs="?",
+        default="status",
+        choices=["status", "decide", "list", "anti-patterns"],
+    )
+    parser.add_argument("--domain", default="general", help="Görev alanı (örn: database, pricing, security)")
+    parser.add_argument("--task", default="", help="decide için görev açıklaması")
+    parser.add_argument("--candidates", type=int, default=1, help="Aday yaklaşım sayısı")
+    parser.add_argument("--limit", type=int, default=20)
+    args = parser.parse_args(argv)
+
+    if args.sub == "decide" and not args.task.strip():
+        print("HATA: 'decide' alt komutu için --task '<görev>' belirtilmelidir.", file=sys.stderr)
+        return 2
+
+    act_map = {
+        "status": ("status", {}),
+        "decide": (
+            "decide_poc_strategy",
+            {"domain": args.domain, "task": args.task, "candidate_count": args.candidates},
+        ),
+        "list": ("list_pocs", {"domain": "" if args.domain == "general" else args.domain, "limit": args.limit}),
+        "anti-patterns": (
+            "list_anti_patterns",
+            {"domain": "" if args.domain == "general" else args.domain, "limit": args.limit},
+        ),
+    }
+    act, pl = act_map[args.sub]
+    api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
+    try:
+        resp = httpx.post(
+            f"{api_url}/api/plugins/poc_lab/actions/{act}",
+            json={"payload": pl},
+            timeout=10.0,
+        )
+        if resp.status_code == 200:
+            print(json.dumps(resp.json(), ensure_ascii=False, indent=2))
+            return 0
+    except httpx.HTTPError:
+        pass
+
+    gw = PluginGateway()
+    gw.register(MemoryPlugin(database_path=ROOT_DIR / "data" / "memory.db"))
+    gw.register(PocLabPlugin(gw, database_path=ROOT_DIR / "data" / "poc_lab.db"))
+    out = asyncio.run(gw.invoke("poc_lab", act, pl))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
@@ -679,6 +741,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head == "helm":
         return _cmd_helm(tail)
+
+    if head == "poc":
+        return _cmd_poc(tail)
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main

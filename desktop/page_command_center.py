@@ -156,6 +156,8 @@ class CommandCenterPage(QWidget):
             ("Korkuluk & HITL Kayıtları", self.show_guardrails_and_hitl),
             ("Canlı Harness + Yörünge Testi", self.run_live_harness_probe),
             ("A2A Agent Card & Araç Şeması", self.show_a2a_and_tools),
+            ("PoC Durumu & Öğrenme Kararı", self.show_poc_lab_overview),
+            ("Örnek A/B PoC Deneyi Çalıştır", self.run_sample_ab_poc),
         )):
             btn = QPushButton(b_label)
             btn.setStyleSheet("min-width: 0px; padding: 5px 8px;")
@@ -538,6 +540,69 @@ class CommandCenterPage(QWidget):
                 "exported_openai_tool_count": schemas.get("tool_count", 0),
                 "sample_tools": (schemas.get("tools") or [])[:5],
             }
+
+        run_background(
+            work,
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def show_poc_lab_overview(self) -> None:
+        def work() -> dict[str, Any]:
+            st = self.ctx.api.action("poc_lab", "status", {})
+            pocs = self.ctx.api.action("poc_lab", "list_pocs", {"limit": 10})
+            anti = self.ctx.api.action("poc_lab", "list_anti_patterns", {"limit": 10})
+            return {
+                "poc_lab_status": st,
+                "recent_pocs": pocs.get("pocs", []),
+                "known_anti_patterns": anti.get("anti_patterns", []),
+            }
+
+        run_background(
+            work,
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def run_sample_ab_poc(self) -> None:
+        def work() -> dict[str, Any]:
+            ab = self.ctx.api.action(
+                "poc_lab",
+                "compare_approaches",
+                {
+                    "approved": True,
+                    "domain": "pricing_math",
+                    "title": "Decimal vs Float Kâr Marjı Hesabı",
+                    "hypothesis": "Decimal tabanlı hesaplama yuvarlama sapmasını sıfırlar ve hızlı çalışır",
+                    "test_code": "assert compute_net('29.90', '19.95') == '9.95'",
+                    "candidates": [
+                        {
+                            "label": "decimal_exact",
+                            "implementation_code": (
+                                "from decimal import Decimal\n"
+                                "def compute_net(sale: str, cost: str) -> str:\n"
+                                "    return str((Decimal(sale) - Decimal(cost)).quantize(Decimal('0.01')))\n"
+                            ),
+                        },
+                        {
+                            "label": "naive_float_str",
+                            "implementation_code": (
+                                "def compute_net(sale: str, cost: str) -> str:\n"
+                                "    return f'{float(sale) - float(cost):.2f}'\n"
+                            ),
+                        },
+                    ],
+                },
+            )
+            next_decision = self.ctx.api.action(
+                "poc_lab",
+                "decide_poc_strategy",
+                {
+                    "domain": "pricing_math",
+                    "task": "Decimal tabanlı kâr marjı yuvarlama sapmasını sıfırla",
+                },
+            )
+            return {"ab_poc_result": ab, "next_task_learning_decision": next_decision}
 
         run_background(
             work,

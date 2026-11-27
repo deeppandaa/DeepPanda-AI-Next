@@ -174,6 +174,12 @@ from app.plugins.notifications import (
 )
 from app.plugins.ocr import OcrPlugin, OcrUnavailableError
 from app.plugins.ollama import OllamaApprovalRequired, OllamaPlugin, OllamaProviderError
+from app.plugins.poc_lab import (
+    PocApprovalRequired,
+    PocLabPlugin,
+    PocNotFoundError,
+    PocSafetyViolationError,
+)
 from app.plugins.prompt_library import (
     PromptApprovalRequired,
     PromptLibraryError,
@@ -426,6 +432,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         agent_harness_plugin = AgentHarnessPlugin(plugin_gateway)
         plugin_gateway.register(agent_harness_plugin)
         plugin_gateway.set_trace_observer(agent_harness_plugin.record_gateway_span_sync)
+        plugin_gateway.register(PocLabPlugin(plugin_gateway))
         try:
             harden_all_databases(
                 os.getenv("AI_DATA_DIR", "/data"),
@@ -564,6 +571,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("cloud_providers", "save_key"),
         ("agent_harness", "register_a2a_peer"),
         ("agent_harness", "resolve_hitl_checkpoint"),
+        ("poc_lab", "run_poc"),
+        ("poc_lab", "compare_approaches"),
     })
 
     @application.middleware("http")
@@ -1169,11 +1178,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             SystemApprovalRequired,
             AgentHarnessApprovalRequired,
             RuntimeGuardrailBlockedError,
+            PocApprovalRequired,
+            PocSafetyViolationError,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
-        except (AssetNotFoundError, AgenticNotFoundError, RepairCapsuleNotFoundError, AgentHarnessNotFoundError) as exc:
+        except (
+            AssetNotFoundError,
+            AgenticNotFoundError,
+            RepairCapsuleNotFoundError,
+            AgentHarnessNotFoundError,
+            PocNotFoundError,
+        ) as exc:
             raise HTTPException(
                 status_code=404,
                 detail="Dosya bulunamadı." if isinstance(exc, AssetNotFoundError) else str(exc),

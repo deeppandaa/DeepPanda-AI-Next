@@ -1435,10 +1435,32 @@ class AgentHarnessPlugin:
         trace_id = trace_info["trace_id"]
         harness_run_id = f"hrn-{uuid.uuid4().hex[:14]}"
         now = _utc_now()
+        poc_advice: dict[str, Any] | None = None
+        try:
+            poc_advice = await self.gateway.invoke(
+                "poc_lab",
+                "decide_poc_strategy",
+                {
+                    "task": goal,
+                    "domain": str(payload.get("domain") or "general"),
+                    "risk_tier": "write_or_external"
+                    if any(
+                        classify_action_risk(str(s.get("plugin_id") or "x"), str(s.get("action") or "y")).get("risk_tier")
+                        == "write_or_external"
+                        for s in steps
+                        if isinstance(s, dict)
+                    )
+                    else "read",
+                },
+            )
+        except (PluginNotFoundError, PluginActionNotFoundError, ValueError):
+            poc_advice = None
+
         ctx_summary = {
             "estimated_used_tokens": ctx_compiled["estimated_used_tokens"],
             "utilization_ratio": ctx_compiled["utilization_ratio"],
             "stable_prefix_sha256": ctx_compiled["stable_prefix_sha256"],
+            "poc_strategy": poc_advice.get("strategy") if isinstance(poc_advice, dict) else None,
         }
         with self._connection() as conn:
             conn.execute(
