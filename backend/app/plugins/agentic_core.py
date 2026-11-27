@@ -51,6 +51,7 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "list_eval_artifacts", "verify_artifact_provenance",
     "list_decision_cards", "arc_primitives", "arc_analyze_grid",
     "runtime_profiles", "queue_status", "rich_preview",
+    "agent_card", "export_tool_schemas",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
@@ -60,6 +61,7 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "reengineer_spec", "benchmark_similar",
     "preflight_capsule", "validate_dataset", "generate_training_plan",
     "arc_transform", "arc_solve",
+    "compile_context", "evaluate_trajectory", "evaluate_guardrails",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({

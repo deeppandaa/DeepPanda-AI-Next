@@ -1,11 +1,38 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Iterable
+import contextvars
+import time
+import uuid
+from collections.abc import Awaitable, Callable, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any, ClassVar
 
 from app.plugins.action_contracts import validate_action_payload
 from app.plugins.contracts import Plugin, WorkerPlugin
+from app.tenant_context import current_tenant_user_id
+
+_active_trace_id: contextvars.ContextVar[str] = contextvars.ContextVar("dp_active_trace_id", default="")
+_active_parent_span_id: contextvars.ContextVar[str] = contextvars.ContextVar("dp_active_parent_span_id", default="")
+
+
+def current_trace_id() -> str:
+    return _active_trace_id.get()
+
+
+def current_parent_span_id() -> str:
+    return _active_parent_span_id.get()
+
+
+@contextmanager
+def trace_context(trace_id: str, parent_span_id: str = "") -> Iterator[None]:
+    tok_trace = _active_trace_id.set(trace_id)
+    tok_span = _active_parent_span_id.set(parent_span_id)
+    try:
+        yield
+    finally:
+        _active_trace_id.reset(tok_trace)
+        _active_parent_span_id.reset(tok_span)
 
 
 class PluginError(Exception):
@@ -58,6 +85,10 @@ class PluginGateway:
         self._starts_drained = asyncio.Event()
         self._starts_drained.set()
         self._shutdown_task: asyncio.Task[None] | None = None
+        self._trace_observer: Callable[..., None] | None = None
+
+    def set_trace_observer(self, observer: Callable[..., None] | None) -> None:
+        self._trace_observer = observer
 
     def begin_shutdown(self) -> None:
         self._closing = True
@@ -109,15 +140,50 @@ class PluginGateway:
             for plugin in self._plugins.values()
         ]
 
+    async def _dispatch_with_trace(self, plugin: Plugin, plugin_id: str, action: str, payload: dict[str, Any]) -> Any:
+        tid = current_trace_id()
+        observer = self._trace_observer
+        if not tid or observer is None:
+            return await plugin.invoke(action, payload)
+        parent_sid = current_parent_span_id()
+        span_id = f"spn-{uuid.uuid4().hex[:16]}"
+        owner = current_tenant_user_id() or ""
+        t0 = time.perf_counter()
+        err_text = ""
+        result: Any = None
+        try:
+            with trace_context(tid, span_id):
+                result = await plugin.invoke(action, payload)
+            return result
+        except Exception as exc:
+            err_text = f"{type(exc).__name__}: {exc}"
+            raise
+        finally:
+            dur_ms = (time.perf_counter() - t0) * 1000.0
+            await asyncio.to_thread(
+                observer,
+                trace_id=tid,
+                span_id=span_id,
+                parent_span_id=parent_sid,
+                plugin_id=plugin_id,
+                action=action,
+                payload=payload,
+                result=result,
+                error_text=err_text,
+                duration_ms=dur_ms,
+                owner_user_id=owner,
+            )
+
     async def invoke(self, plugin_id: str, action: str, payload: dict[str, Any] | None = None) -> Any:
         plugin = self._plugins.get(plugin_id)
         if plugin is None:
             raise PluginNotFoundError(plugin_id)
         if action not in plugin.manifest.actions:
             raise PluginActionNotFoundError(f"{plugin_id}:{action}")
-        validate_action_payload(plugin_id, action, payload or {})
+        actual_payload = payload or {}
+        validate_action_payload(plugin_id, action, actual_payload)
         if action not in self._work_actions.get(plugin_id, frozenset()):
-            return await plugin.invoke(action, payload or {})
+            return await self._dispatch_with_trace(plugin, plugin_id, action, actual_payload)
         task = asyncio.current_task()
         if task is None:
             raise RuntimeError("Plugin work requires an asyncio task.")
@@ -127,7 +193,7 @@ class PluginGateway:
         self._starting[task] = self._starting.get(task, 0) + 1
         self._starts_drained.clear()
         try:
-            return await plugin.invoke(action, payload or {})
+            return await self._dispatch_with_trace(plugin, plugin_id, action, actual_payload)
         finally:
             self._starting[task] -= 1
             if self._starting[task] == 0:

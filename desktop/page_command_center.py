@@ -34,6 +34,7 @@ class CommandCenterPage(QWidget):
         self._pending: list[dict[str, Any]] = []
         self._alerts: list[dict[str, Any]] = []
         self._schedules: list[dict[str, Any]] = []
+        self._hitl_pending: list[dict[str, Any]] = []
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -66,6 +67,8 @@ class CommandCenterPage(QWidget):
         self.kpi_alerts = self._make_kpi_card(kpi_grid, 0, 1, "Okunmamış Uyarı")
         self.kpi_schedules = self._make_kpi_card(kpi_grid, 1, 0, "Zamanlanmış Görev")
         self.kpi_vector = self._make_kpi_card(kpi_grid, 1, 1, "Qdrant Vektör Hafıza")
+        self.kpi_tracing = self._make_kpi_card(kpi_grid, 2, 0, "Ajan İzleri & Yörünge")
+        self.kpi_guardrails = self._make_kpi_card(kpi_grid, 2, 1, "Korkuluk / HITL / A2A")
         root.addLayout(kpi_grid)
 
         self.status = StatusLabel()
@@ -134,6 +137,61 @@ class CommandCenterPage(QWidget):
         splitter.setSizes([560, 560])
         root.addWidget(splitter, 1)
 
+        # Agent Engineering Stack Card (Tracing, Trajectory Eval, Runtime Guardrails, HITL, Context, A2A)
+        eng_card = QFrame()
+        eng_card.setObjectName("card")
+        eng_lay = QVBoxLayout(eng_card)
+        eng_lay.setContentsMargins(14, 12, 14, 12)
+        eng_lay.setSpacing(8)
+
+        eng_title = QLabel("AJAN MÜHENDİSLİĞİ: TRACING · TRAJECTORY EVAL · GUARDRAILS · HITL · A2A")
+        eng_title.setObjectName("groupLabel")
+        eng_title.setWordWrap(True)
+        eng_lay.addWidget(eng_title)
+
+        eng_grid = QGridLayout()
+        eng_grid.setSpacing(6)
+        for b_idx, (b_label, b_slot) in enumerate((
+            ("İzleri & Yörüngeyi Göster", self.show_traces_and_trajectories),
+            ("Korkuluk & HITL Kayıtları", self.show_guardrails_and_hitl),
+            ("Canlı Harness + Yörünge Testi", self.run_live_harness_probe),
+            ("A2A Agent Card & Araç Şeması", self.show_a2a_and_tools),
+        )):
+            btn = QPushButton(b_label)
+            btn.setStyleSheet("min-width: 0px; padding: 5px 8px;")
+            btn.clicked.connect(b_slot)
+            eng_grid.addWidget(btn, b_idx // 2, b_idx % 2)
+        eng_lay.addLayout(eng_grid)
+
+        self.hitl_list = QListWidget()
+        self.hitl_list.setMaximumHeight(86)
+        self.hitl_list.currentRowChanged.connect(self._on_hitl_selected)
+        eng_lay.addWidget(self.hitl_list)
+
+        hitl_btns = QHBoxLayout()
+        self.hitl_approve_btn = QPushButton("HITL Onayla & Harness Sürdür")
+        self.hitl_approve_btn.setObjectName("primary")
+        self.hitl_approve_btn.setStyleSheet("min-width: 0px; padding: 5px 8px;")
+        self.hitl_approve_btn.setEnabled(False)
+        self.hitl_approve_btn.clicked.connect(self.approve_selected_hitl)
+        self.hitl_reject_btn = QPushButton("HITL Reddet")
+        self.hitl_reject_btn.setStyleSheet("min-width: 0px; padding: 5px 8px;")
+        self.hitl_reject_btn.setEnabled(False)
+        self.hitl_reject_btn.clicked.connect(self.reject_selected_hitl)
+        hitl_btns.addWidget(self.hitl_approve_btn)
+        hitl_btns.addWidget(self.hitl_reject_btn)
+        hitl_btns.addStretch(1)
+        eng_lay.addLayout(hitl_btns)
+
+        self.harness_box = QPlainTextEdit()
+        self.harness_box.setReadOnly(True)
+        self.harness_box.setMinimumHeight(130)
+        self.harness_box.setPlaceholderText(
+            "Agent Tracing, Trajectory Evaluation, Runtime Guardrails, HITL ve A2A çıktıları burada görünür…"
+        )
+        eng_lay.addWidget(self.harness_box)
+        root.addWidget(eng_card)
+
     @staticmethod
     def _make_kpi_card(grid: QGridLayout, row: int, col: int, title_text: str) -> QLabel:
         card = QFrame()
@@ -167,6 +225,12 @@ class CommandCenterPage(QWidget):
             notif = self.ctx.api.action("notifications", "status", {})
             alerts = self.ctx.api.action("notifications", "list_alerts", {"unread_only": True, "limit": 30})
             vec = self.ctx.api.action("memory", "vector_status", {})
+            try:
+                harness = self.ctx.api.action("agent_harness", "status", {})
+                hitl = self.ctx.api.action("agent_harness", "list_hitl_checkpoints", {"status": "pending", "limit": 20})
+            except Exception:  # noqa: BLE001
+                harness = {}
+                hitl = {"checkpoints": []}
             return {
                 "core": core,
                 "triggers": triggers,
@@ -175,6 +239,8 @@ class CommandCenterPage(QWidget):
                 "notif": notif,
                 "alerts": alerts,
                 "vec": vec,
+                "harness": harness,
+                "hitl": hitl,
             }
 
         def done(data: dict[str, Any]) -> None:
@@ -199,6 +265,30 @@ class CommandCenterPage(QWidget):
                 self.kpi_vector.setText("Yerel yedek mod")
             else:
                 self.kpi_vector.setText("SQLite yerel mod")
+
+            pillars = (data.get("harness") or {}).get("pillars") or {}
+            tr_info = pillars.get("agent_tracing") or {}
+            te_info = pillars.get("trajectory_evaluation") or {}
+            gr_info = pillars.get("runtime_guardrails") or {}
+            hi_info = pillars.get("human_in_the_loop") or {}
+            a2a_info = pillars.get("a2a_protocol") or {}
+            self.kpi_tracing.setText(
+                f"{tr_info.get('traces', 0)} iz ({tr_info.get('spans', 0)} span) · Yörünge ort: {te_info.get('avg_score', 0.0)}"
+            )
+            self.kpi_guardrails.setText(
+                f"{gr_info.get('blocked_events', 0)} engel · {hi_info.get('pending_checkpoints', 0)} HITL · {a2a_info.get('tasks', 0)} A2A"
+            )
+
+            self._hitl_pending = (data.get("hitl") or {}).get("checkpoints", [])
+            self.hitl_list.clear()
+            for cp in self._hitl_pending:
+                self.hitl_list.addItem(
+                    QListWidgetItem(
+                        f"[HITL] {cp.get('plugin_id')}.{cp.get('action')} ({cp.get('checkpoint_id')}) — {cp.get('reason', '')[:70]}"
+                    )
+                )
+            self.hitl_approve_btn.setEnabled(False)
+            self.hitl_reject_btn.setEnabled(False)
 
             self.queue_list.clear()
             for q in self._pending:
@@ -316,4 +406,141 @@ class CommandCenterPage(QWidget):
             lambda: self.ctx.api.action("agentic_core", "run_due_schedules", {}),
             lambda _res: (self.run_due_btn.setEnabled(True), self.refresh()),
             lambda err: (self.run_due_btn.setEnabled(True), self.status.set(error_text(err), "error")),
+        )
+
+    def _on_hitl_selected(self, row: int) -> None:
+        valid = 0 <= row < len(self._hitl_pending)
+        self.hitl_approve_btn.setEnabled(valid)
+        self.hitl_reject_btn.setEnabled(valid)
+        if valid:
+            self.harness_box.setPlainText(json.dumps(self._hitl_pending[row], ensure_ascii=False, indent=2))
+
+    def approve_selected_hitl(self) -> None:
+        row = self.hitl_list.currentRow()
+        if not (0 <= row < len(self._hitl_pending)):
+            return
+        cp = self._hitl_pending[row]
+        ans = QMessageBox.question(
+            self,
+            "HITL İnsan Onayı",
+            f"{cp.get('plugin_id')}.{cp.get('action')} ({cp.get('checkpoint_id')}) kararını onaylayıp "
+            "duraklatılmış Agent Harness akışını sürdürmek istiyor musunuz?",
+        )
+        if ans != QMessageBox.StandardButton.Yes:
+            return
+
+        def work() -> dict[str, Any]:
+            resolved = self.ctx.api.action(
+                "agent_harness",
+                "resolve_hitl_checkpoint",
+                {"approved": True, "checkpoint_id": cp["checkpoint_id"], "decision": "approve"},
+            )
+            resumed = None
+            if resolved.get("harness_run_id"):
+                resumed = self.ctx.api.action(
+                    "agent_harness", "resume_harness", {"harness_run_id": resolved["harness_run_id"]}
+                )
+            return {"resolved": resolved, "resumed_harness": resumed}
+
+        run_background(
+            work,
+            lambda out: (
+                self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+                self.refresh(),
+            ),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def reject_selected_hitl(self) -> None:
+        row = self.hitl_list.currentRow()
+        if not (0 <= row < len(self._hitl_pending)):
+            return
+        cp = self._hitl_pending[row]
+
+        def work() -> dict[str, Any]:
+            resolved = self.ctx.api.action(
+                "agent_harness",
+                "resolve_hitl_checkpoint",
+                {"approved": True, "checkpoint_id": cp["checkpoint_id"], "decision": "reject"},
+            )
+            resumed = None
+            if resolved.get("harness_run_id"):
+                resumed = self.ctx.api.action(
+                    "agent_harness", "resume_harness", {"harness_run_id": resolved["harness_run_id"]}
+                )
+            return {"resolved": resolved, "resumed_harness": resumed}
+
+        run_background(
+            work,
+            lambda out: (
+                self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+                self.refresh(),
+            ),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def show_traces_and_trajectories(self) -> None:
+        def work() -> dict[str, Any]:
+            traces = self.ctx.api.action("agent_harness", "list_traces", {"limit": 10})
+            evals = self.ctx.api.action("agent_harness", "list_trajectory_evaluations", {"limit": 10})
+            return {"recent_traces": traces.get("traces", []), "trajectory_evaluations": evals.get("evaluations", [])}
+
+        run_background(
+            work,
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def show_guardrails_and_hitl(self) -> None:
+        def work() -> dict[str, Any]:
+            guards = self.ctx.api.action("agent_harness", "list_guardrail_events", {"limit": 15})
+            hitl = self.ctx.api.action("agent_harness", "list_hitl_checkpoints", {"limit": 15})
+            return {"guardrail_events": guards.get("events", []), "hitl_checkpoints": hitl.get("checkpoints", [])}
+
+        run_background(
+            work,
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def run_live_harness_probe(self) -> None:
+        def work() -> dict[str, Any]:
+            return self.ctx.api.action(
+                "agent_harness",
+                "orchestrate",
+                {
+                    "pattern": "supervisor_critic",
+                    "goal": "Sistem hazırlığını, politika matrisini ve vektör hafızayı denetle",
+                    "tasks": [
+                        {"plugin_id": "agentic_core", "action": "status", "payload": {}},
+                        {"plugin_id": "memory", "action": "vector_status", "payload": {}},
+                    ],
+                },
+            )
+
+        run_background(
+            work,
+            lambda out: (
+                self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+                self.refresh(),
+            ),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def show_a2a_and_tools(self) -> None:
+        def work() -> dict[str, Any]:
+            card = self.ctx.api.action("agent_harness", "agent_card", {})
+            schemas = self.ctx.api.action("agent_harness", "export_tool_schemas", {"format": "openai"})
+            peers = self.ctx.api.action("agent_harness", "list_a2a_peers", {})
+            return {
+                "a2a_agent_card": card,
+                "registered_a2a_peers": peers.get("peers", []),
+                "exported_openai_tool_count": schemas.get("tool_count", 0),
+                "sample_tools": (schemas.get("tools") or [])[:5],
+            }
+
+        run_background(
+            work,
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
         )

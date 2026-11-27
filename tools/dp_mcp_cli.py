@@ -497,6 +497,61 @@ def _cmd_mcp(argv: list[str]) -> int:
     return _print_mcp_result(_call_mcp_sync(args.server, args.tool, payload))
 
 
+def _cmd_harness(head: str, argv: list[str]) -> int:
+    import asyncio
+
+    import httpx
+    from app.plugins.agent_harness import AgentHarnessPlugin
+    from app.plugins.agentic_core import AgenticCorePlugin
+    from app.plugins.gateway import PluginGateway
+
+    default_sub = "agent-card" if head == "a2a" else "status"
+    parser = argparse.ArgumentParser(
+        prog=f"dp-cli {head}",
+        description="Agent Harness, Tracing, Trajectory Evaluation, Runtime Guardrails, HITL & A2A CLI",
+    )
+    parser.add_argument(
+        "sub",
+        nargs="?",
+        default=default_sub,
+        choices=["status", "traces", "evals", "guardrails", "hitl", "tools", "agent-card"],
+    )
+    parser.add_argument("--format", default="openai", choices=["openai", "gemini", "mcp"])
+    parser.add_argument("--limit", type=int, default=20)
+    args = parser.parse_args(argv)
+
+    action_map = {
+        "status": ("status", {}),
+        "traces": ("list_traces", {"limit": args.limit}),
+        "evals": ("list_trajectory_evaluations", {"limit": args.limit}),
+        "guardrails": ("list_guardrail_events", {"limit": args.limit}),
+        "hitl": ("list_hitl_checkpoints", {"limit": args.limit}),
+        "tools": ("export_tool_schemas", {"format": args.format}),
+        "agent-card": ("agent_card", {}),
+    }
+    act, pl = action_map[args.sub]
+    api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
+    try:
+        resp = httpx.post(
+            f"{api_url}/api/plugins/agent_harness/actions/{act}",
+            json={"payload": pl},
+            timeout=10.0,
+        )
+        if resp.status_code == 200:
+            print(json.dumps(resp.json(), ensure_ascii=False, indent=2))
+            return 0
+    except httpx.HTTPError:
+        pass
+
+    gw = PluginGateway()
+    gw.register(AgenticCorePlugin(gw, database_path=ROOT_DIR / "data" / "agentic_core.db"))
+    plugin = AgentHarnessPlugin(gw, database_path=ROOT_DIR / "data" / "agent_harness.db")
+    gw.register(plugin)
+    out = asyncio.run(gw.invoke("agent_harness", act, pl))
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
@@ -588,6 +643,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head in {"clean", "temizle"}:
         return _cmd_clean(tail)
+
+    if head in {"harness", "a2a"}:
+        return _cmd_harness(head, tail)
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main

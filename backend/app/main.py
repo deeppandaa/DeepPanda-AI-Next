@@ -44,6 +44,12 @@ from app.llm import (
 from app.llm.comparator import LLMComparisonError
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
 from app.plugins.action_contracts import PluginPayloadError
+from app.plugins.agent_harness import (
+    AgentHarnessApprovalRequired,
+    AgentHarnessNotFoundError,
+    AgentHarnessPlugin,
+    RuntimeGuardrailBlockedError,
+)
 from app.plugins.agentic_core import (
     AgenticApprovalRequired,
     AgenticCorePlugin,
@@ -417,6 +423,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(RedTeamEvalPlugin())
         plugin_gateway.register(LoraStudioPlugin(plugin_gateway))
         plugin_gateway.register(ArcLanPlugin())
+        agent_harness_plugin = AgentHarnessPlugin(plugin_gateway)
+        plugin_gateway.register(agent_harness_plugin)
+        plugin_gateway.set_trace_observer(agent_harness_plugin.record_gateway_span_sync)
         try:
             harden_all_databases(
                 os.getenv("AI_DATA_DIR", "/data"),
@@ -553,6 +562,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("workspace", "run"),
         ("workspace", "rollback"),
         ("cloud_providers", "save_key"),
+        ("agent_harness", "register_a2a_peer"),
+        ("agent_harness", "resolve_hitl_checkpoint"),
     })
 
     @application.middleware("http")
@@ -1068,6 +1079,43 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except SaasConfigError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+    @application.get("/.well-known/agent.json")
+    async def a2a_agent_card(request: Request) -> dict[str, Any]:
+        base_url = str(request.base_url).rstrip("/")
+        try:
+            return await plugin_gateway.invoke("agent_harness", "agent_card", {"base_url": base_url})
+        except (PluginNotFoundError, PluginActionNotFoundError) as exc:
+            raise HTTPException(status_code=503, detail="A2A Agent Card servisi hazır değil.") from exc
+
+    @application.post("/api/a2a")
+    async def a2a_jsonrpc_endpoint(request: Request) -> JSONResponse:
+        raw = await request.body()
+        if len(raw) > 512_000:
+            return JSONResponse(
+                status_code=413,
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Payload exceeds 512 KB."}},
+            )
+        try:
+            rpc_payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return JSONResponse(
+                status_code=400,
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error."}},
+            )
+        if not isinstance(rpc_payload, dict):
+            return JSONResponse(
+                status_code=400,
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request."}},
+            )
+        try:
+            rpc_res = await plugin_gateway.invoke("agent_harness", "a2a_rpc", rpc_payload)
+            return JSONResponse(status_code=200, content=rpc_res)
+        except (PluginNotFoundError, PluginActionNotFoundError):
+            return JSONResponse(
+                status_code=503,
+                content={"jsonrpc": "2.0", "id": rpc_payload.get("id"), "error": {"code": -32603, "message": "A2A unavailable."}},
+            )
+
     @application.post("/api/plugins/{plugin_id}/actions/{action}")
     async def plugin_action(plugin_id: str, action: str, request: PluginActionRequest) -> Any:
         if os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}:
@@ -1119,11 +1167,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             LoraStudioApprovalRequired,
             ArcLanApprovalRequired,
             SystemApprovalRequired,
+            AgentHarnessApprovalRequired,
+            RuntimeGuardrailBlockedError,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
-        except (AssetNotFoundError, AgenticNotFoundError, RepairCapsuleNotFoundError) as exc:
+        except (AssetNotFoundError, AgenticNotFoundError, RepairCapsuleNotFoundError, AgentHarnessNotFoundError) as exc:
             raise HTTPException(
                 status_code=404,
                 detail="Dosya bulunamadı." if isinstance(exc, AssetNotFoundError) else str(exc),
