@@ -571,6 +571,22 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "port", "label": "Seri Port (örn: COM3 veya /dev/ttyUSB0)", "value": "COM3", "required": True, "maxLength": 40},
             {"name": "dry_run", "label": "Yalnızca komut önizlemesi yap (fiziksel karta yazma)", "type": "checkbox"}]},
     ]},
+    {"id": "behavioral_steering", "label": "Model Netlik (Anti-Slop) & Yanlış-Red Denetimi", "forms": [
+        {"title": "Metin üzerinde dolgu/gevezelik (Anti-Slop) ve netlik puanı ölç", "plugin": "lora_studio", "action": "score_slop", "fields": [
+            {"name": "text", "label": "Model yanıtı / metin", "type": "textarea", "required": True, "maxLength": 20_000}]},
+        {"title": "Metin veya LoRA JSONL veri setinden gereksiz dolgu cümlelerini temizle", "plugin": "lora_studio", "action": "clean_slop", "fields": [
+            {"name": "text", "label": "Tekil metin (veya boş bırakıp veri seti adı girin)", "type": "textarea", "maxLength": 20_000},
+            {"name": "dataset_name", "label": "LoRA veri seti adı (opsiyonel)", "maxLength": 64},
+            {"name": "save_as", "label": "Kaydedilecek yeni veri seti adı (opsiyonel, onay ister)", "maxLength": 64}]},
+        {"title": "Clean-Room DPO karşıt eğitim çiftlerini (Chosen / Rejected) üret", "plugin": "lora_studio", "action": "export_dpo_pairs", "fields": [
+            {"name": "dataset_name", "label": "Çıktı veri seti adı", "value": "deeppanda_antislop_dpo", "maxLength": 64},
+            {"name": "base_model", "label": "Hedef temel model", "value": "Qwen/Qwen2.5-Coder-7B-Instruct", "maxLength": 160},
+            {"name": "dry_run", "label": "Yalnızca önizle (diske yazma)", "type": "checkbox"}]},
+        {"title": "Meşru mühendislik görevlerinde Yanlış-Red (False-Refusal) & güvenlik tutma testi", "plugin": "redteam_eval", "action": "run_over_refusal_eval",
+         "approval": "Seçilen model üzerinde 6 senaryolu Yanlış-Red ve Güvenlik Tutma değerlendirmesi çalıştırılsın mı?", "fields": [
+            {"name": "live_ollama", "label": "Canlı yerel Ollama modelinde çalıştır", "type": "checkbox"},
+            {"name": "model", "label": "Model adı (boş = otomatik qwen2.5-coder:7b)", "maxLength": 120}]},
+    ]},
 ]
 
 

@@ -54,6 +54,7 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "runtime_profiles", "queue_status", "rich_preview",
     "agent_card", "export_tool_schemas",
     "board_profiles", "validate_list", "audit_joins", "list_join_repairs",
+    "score_slop",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({

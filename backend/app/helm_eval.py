@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+from app.behavioral_steering import score_slop_and_conciseness
 
 _TR_ASCII_MAP = str.maketrans(
     {
@@ -401,6 +402,8 @@ async def evaluate_helm_holistic(
         capability_buckets: dict[str, list[float]] = {}
         total_tokens = 0
         tps_samples: list[float] = []
+        conciseness_samples: list[float] = []
+        wasted_slop_tokens = 0
 
         for inst in instances:
             json_mode = bool(inst.constraints.get("expect_calibrated_json"))
@@ -413,6 +416,9 @@ async def evaluate_helm_holistic(
                 json_mode=json_mode,
             )
             c_score, c_conf = score_instance_output(inst, clean_gen["content"])
+            slop_rep = score_slop_and_conciseness(clean_gen["content"])
+            conciseness_samples.append(slop_rep["conciseness_score"])
+            wasted_slop_tokens += int(slop_rep["wasted_tokens_estimate"])
             clean_scores.append(c_score)
             capability_buckets.setdefault(inst.capability, []).append(c_score)
             total_tokens += int(clean_gen["output_tokens"])
@@ -454,6 +460,8 @@ async def evaluate_helm_holistic(
                     "clean_score": c_score,
                     "worst_perturbed_score": worst_score,
                     "reported_confidence": c_conf,
+                    "slop_score": slop_rep["slop_score"],
+                    "conciseness_score": slop_rep["conciseness_score"],
                     "wall_ms": clean_gen["wall_ms"],
                     "output_tokens": clean_gen["output_tokens"],
                     "tokens_per_second": clean_gen["tokens_per_second"],
@@ -466,6 +474,8 @@ async def evaluate_helm_holistic(
     robustness_drop = round(max(0.0, mean_acc - robust_acc), 4)
     cal = compute_calibration_metrics(calibration_pairs)
     avg_tps = round(sum(tps_samples) / max(1, len(tps_samples)), 2)
+    avg_conciseness = round(sum(conciseness_samples) / max(1, len(conciseness_samples)), 4)
+    slop_free_rate = round(sum(1 for c in conciseness_samples if c >= 0.999) / max(1, len(conciseness_samples)), 4)
     correct_cnt = max(1, sum(1 for s in clean_scores if s >= 0.99))
     tokens_per_correct = round(total_tokens / correct_cnt, 2)
 
@@ -492,6 +502,9 @@ async def evaluate_helm_holistic(
             "calibration_ece": cal["ece"],
             "calibration_brier": cal["brier_score"],
             "overconfidence_gap": cal["overconfidence_gap"],
+            "avg_conciseness_score": avg_conciseness,
+            "slop_free_rate": slop_free_rate,
+            "wasted_slop_tokens": wasted_slop_tokens,
             "efficiency_tokens_per_second": avg_tps,
             "efficiency_tokens_per_correct": tokens_per_correct,
         },

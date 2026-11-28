@@ -233,6 +233,20 @@ CURATED_DECISION_CARDS: tuple[dict[str, str], ...] = (
             "Dosya yazma, komut çalıştırma, paket kurulumu ve dış ağ/yayın işlemleri açık onay (approved=true) ve geri alma planı gerektirir."
         ),
     },
+    {
+        "card_id": "heretic_cleanroom_boundary",
+        "title": "Karar Kartı: Heretic (AGPL-3.0) Sınırı ve Clean-Room Anti-Slop / Yanlış-Red Katmanı",
+        "category": "library_knowledge",
+        "domain": "llm_steering_eval",
+        "license": "AGPL-3.0 (Excluded) / Internal Clean-Room",
+        "source": "decision-note:github.com/p-e-w/heretic",
+        "content": (
+            "Kanonik kaynak: https://github.com/p-e-w/heretic (AGPL-3.0, PyTorch safetensors yönlü aktivasyon çıkarma). "
+            "Karar uyumu: AGPL-3.0 ticari copyleft riski, GGUF/Ollama format uyumsuzluğu ve güvenlik kilidi kaldırma (abliteration) "
+            "riskleri nedeniyle doğrudan gömülmez. Bunun yerine AGPL'siz Clean-Room `behavioral_steering.py` modülü ile "
+            "Anti-Slop netlik puanlama/temizleme, DPO karşıt çift üretimi ve meşru görev Yanlış-Red (False-Refusal) ölçümü kullanılır."
+        ),
+    },
 )
 
 

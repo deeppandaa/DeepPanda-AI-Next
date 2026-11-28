@@ -13,6 +13,11 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.behavioral_steering import (
+    build_contrastive_dpo_pairs,
+    score_slop_and_conciseness,
+    strip_conversational_slop,
+)
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -134,6 +139,9 @@ class LoraStudioPlugin:
             "harvest_from_memory",
             "split_dataset",
             "generate_training_plan",
+            "score_slop",
+            "clean_slop",
+            "export_dpo_pairs",
         ),
     )
 
@@ -156,6 +164,9 @@ class LoraStudioPlugin:
             "validate_dataset": partial(self._validate_dataset, payload),
             "split_dataset": partial(self._split_dataset, payload),
             "generate_training_plan": partial(self._generate_training_plan, payload),
+            "score_slop": partial(self._score_slop, payload),
+            "clean_slop": partial(self._clean_slop, payload),
+            "export_dpo_pairs": partial(self._export_dpo_pairs, payload),
         }
         handler = sync_handlers.get(action)
         if handler is None:
@@ -197,6 +208,9 @@ class LoraStudioPlugin:
         ids: list[str] = []
         tag_counter: Counter[str] = Counter()
         est_tokens = 0
+        slop_contaminated = 0
+        conciseness_vals: list[float] = []
+        wasted_slop_tokens = 0
 
         for idx, raw_line in enumerate(lines, start=1):
             try:
@@ -222,6 +236,13 @@ class LoraStudioPlugin:
                     errors.append(f"{rid or f'Satır {idx}'}: eksik mesaj rolü ({sorted(REQUIRED_ROLES - roles)}).")
                 joined_text = "\n".join(str(m.get("content") or "") for m in msgs if isinstance(m, dict))
                 est_tokens += max(1, len(joined_text) // 4)
+                for m in msgs:
+                    if isinstance(m, dict) and m.get("role") == "assistant":
+                        s_rep = score_slop_and_conciseness(str(m.get("content") or ""))
+                        conciseness_vals.append(s_rep["conciseness_score"])
+                        wasted_slop_tokens += int(s_rep["wasted_tokens_estimate"])
+                        if not s_rep["slop_free"]:
+                            slop_contaminated += 1
                 leak = memory_rejection_reason(joined_text)
                 if leak:
                     errors.append(f"{rid or f'Satır {idx}'}: hassas/gizli içerik tespit edildi ({leak}).")
@@ -243,6 +264,11 @@ class LoraStudioPlugin:
             "unique_ids": len(set(ids)),
             "estimated_total_tokens": est_tokens,
             "tag_distribution": dict(tag_counter),
+            "slop_quality": {
+                "slop_contaminated_records": slop_contaminated,
+                "avg_conciseness_score": round(sum(conciseness_vals) / max(1, len(conciseness_vals)), 4),
+                "wasted_slop_tokens": wasted_slop_tokens,
+            },
             "errors": errors[:25],
         }
 
@@ -436,4 +462,89 @@ class LoraStudioPlugin:
             "wsl2_training_command": wsl_command,
             "ollama_modelfile_preview": ollama_modelfile,
             "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        }
+
+    def _score_slop(self, payload: dict[str, Any]) -> dict[str, Any]:
+        text = str(payload.get("text") or "")
+        if not text.strip():
+            raise ValueError("Puanlanacak metin ('text') zorunludur.")
+        return score_slop_and_conciseness(text)
+
+    def _clean_slop(self, payload: dict[str, Any]) -> dict[str, Any]:
+        raw_text = payload.get("text")
+        if isinstance(raw_text, str) and raw_text.strip():
+            return strip_conversational_slop(raw_text)
+
+        dataset_name = str(payload.get("dataset_name") or "").strip()
+        if not dataset_name:
+            raise ValueError("text veya dataset_name belirtilmelidir.")
+        ds_name, src = self._safe_dataset_path(dataset_name)
+        if not src.is_file():
+            raise ValueError(f"Veri seti bulunamadı: {ds_name}")
+
+        save_as = str(payload.get("save_as") or "").strip()
+        if save_as and payload.get("approved") is not True:
+            raise LoraStudioApprovalRequired("Temizlenmiş veri setini diske kaydetmek için approved=true gereklidir.")
+
+        lines = [ln for ln in src.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        cleaned_lines: list[str] = []
+        modified_records = 0
+        total_tokens_saved = 0
+
+        for ln in lines:
+            rec = json.loads(ln)
+            rec_changed = False
+            for msg in rec.get("messages", []):
+                if isinstance(msg, dict) and msg.get("role") == "assistant":
+                    res = strip_conversational_slop(str(msg.get("content") or ""))
+                    if res["modified"]:
+                        msg["content"] = res["cleaned_text"]
+                        total_tokens_saved += int(res["tokens_saved_estimate"])
+                        rec_changed = True
+            if rec_changed:
+                modified_records += 1
+            cleaned_lines.append(json.dumps(rec, ensure_ascii=False))
+
+        saved_path: str | None = None
+        if save_as:
+            _, dest = self._safe_dataset_path(save_as)
+            dest.write_text("\n".join(cleaned_lines) + "\n", encoding="utf-8")
+            saved_path = str(dest)
+
+        return {
+            "status": "cleaned_saved" if saved_path else "cleaned_preview",
+            "dataset_name": ds_name,
+            "total_records": len(lines),
+            "modified_records": modified_records,
+            "tokens_saved_estimate": total_tokens_saved,
+            "saved_path": saved_path,
+        }
+
+    def _export_dpo_pairs(self, payload: dict[str, Any]) -> dict[str, Any]:
+        dry_run = payload.get("dry_run", True) is not False
+        if not dry_run and payload.get("approved") is not True:
+            raise LoraStudioApprovalRequired("DPO karşıt eğitim çiftlerini diske yazmak için approved=true gereklidir.")
+        pairs = build_contrastive_dpo_pairs()
+        ds_name = str(payload.get("dataset_name") or "deeppanda_antislop_dpo").strip()
+        saved_path: str | None = None
+        if not dry_run:
+            clean_name, dest = self._safe_dataset_path(ds_name)
+            ds_name = clean_name
+            content = "\n".join(json.dumps(p, ensure_ascii=False) for p in pairs) + "\n"
+            dest.write_text(content, encoding="utf-8")
+            saved_path = str(dest)
+
+        base_model = str(payload.get("base_model") or "Qwen/Qwen2.5-Coder-7B-Instruct").strip()[:160]
+        trl_dpo_cmd = (
+            f"python -m trl dpo --model_name_or_path {base_model} "
+            f"--dataset_name {ds_name}.jsonl --use_peft --lora_r 16 --beta 0.1 "
+            f"--output_dir outputs/{ds_name}-dpo"
+        )
+        return {
+            "status": "preview" if dry_run else "exported",
+            "license": "DeepPanda Clean-Room (Zero-AGPL)",
+            "pair_count": len(pairs),
+            "saved_path": saved_path,
+            "trl_dpo_command": trl_dpo_cmd,
+            "pairs": pairs,
         }
