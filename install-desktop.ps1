@@ -51,7 +51,7 @@ if ($LASTEXITCODE -ne 0) { throw "Python ortami hazirlanamadi (cikis kodu $LASTE
 $python = Join-Path $root '.venv\Scripts\python.exe'
 $requirements = Join-Path $root 'desktop\requirements.txt'
 $backendRequirements = Join-Path $root 'backend\requirements.txt'
-$probe = "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(name) for name in ('PySide6','httpx','mcp','jsonschema','fastapi','uvicorn','cryptography')) else 1)"
+$probe = "import importlib.util,sys; sys.exit(0 if all(importlib.util.find_spec(name) for name in ('PySide6','httpx','mcp','jsonschema','fastapi','uvicorn','cryptography','yaml','sqlglot','duckdb','pymodbus','ast_grep_py','markitdown','hypothesis')) else 1)"
 & $python -c $probe
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'Qt ve Standalone API bagimliliklari proje .venv ortaminda kuruluyor...'

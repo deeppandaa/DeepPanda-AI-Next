@@ -78,6 +78,11 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $webLauncher -PathType Leaf)) {
         throw 'The Web launcher could not be built; setup was not packaged.'
     }
+    $cliLauncher = Join-Path $launcherStage 'DeepPanda-CLI.exe'
+    & (Join-Path $root 'build-cli-launcher.ps1') -OutputPath $cliLauncher
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $cliLauncher -PathType Leaf)) {
+        throw 'The CLI launcher could not be built; setup was not packaged.'
+    }
 
     Copy-Tree (Join-Path $root 'backend') (Join-Path $payloadRoot 'backend') @('tests', '__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree (Join-Path $root 'graphify') (Join-Path $payloadRoot 'graphify') @('__pycache__', '.pytest_cache') @('*.pyc')
@@ -116,6 +121,8 @@ try {
         (Join-Path $payloadRoot '_tmp'), (Join-Path $payloadRoot 'dist') | Out-Null
     Copy-Item -LiteralPath $launcher -Destination (Join-Path $payloadRoot 'dist\DeepPanda.exe')
     Copy-Item -LiteralPath $webLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPanda-Web.exe')
+    Copy-Item -LiteralPath $cliLauncher -Destination (Join-Path $payloadRoot 'DeepPanda-CLI.exe')
+    Copy-Item -LiteralPath $cliLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPanda-CLI.exe')
 
     $forbidden = [System.Collections.Generic.List[string]]::new()
     foreach ($file in Get-ChildItem -LiteralPath $payloadRoot -File -Recurse -Force) {

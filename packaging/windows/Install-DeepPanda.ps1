@@ -105,19 +105,30 @@ try {
 
     $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\DeepPanda'
     New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
+    $desktopFolder = [Environment]::GetFolderPath('Desktop')
     $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut((Join-Path $startMenu 'DeepPanda.lnk'))
-    $shortcut.TargetPath = Join-Path $installRoot 'dist\DeepPanda.exe'
-    $shortcut.WorkingDirectory = $installRoot
-    $shortcut.Description = 'DeepPanda Qt Kontrol Merkezi'
-    $shortcut.Save()
+    $desktopTargets = @((Join-Path $startMenu 'DeepPanda.lnk'))
+    if ($desktopFolder -and (Test-Path -LiteralPath $desktopFolder -PathType Container)) {
+        $desktopTargets += (Join-Path $desktopFolder 'DeepPanda.lnk')
+    }
+    foreach ($appLnk in $desktopTargets) {
+        $shortcut = $shell.CreateShortcut($appLnk)
+        $shortcut.TargetPath = Join-Path $installRoot 'dist\DeepPanda.exe'
+        $shortcut.WorkingDirectory = $installRoot
+        $shortcut.Description = 'DeepPanda Qt Kontrol Merkezi'
+        $shortcut.Save()
+    }
 
     $webLauncherExe = Join-Path $installRoot 'dist\DeepPanda-Web.exe'
     if (Test-Path -LiteralPath $webLauncherExe -PathType Leaf) {
-        foreach ($lnkDest in @(
+        $webTargets = @(
             (Join-Path $startMenu 'DeepPanda Web Studio.lnk'),
             (Join-Path $installRoot 'dist\DeepPanda Web Studio.lnk')
-        )) {
+        )
+        if ($desktopFolder -and (Test-Path -LiteralPath $desktopFolder -PathType Container)) {
+            $webTargets += (Join-Path $desktopFolder 'DeepPanda Web Studio.lnk')
+        }
+        foreach ($lnkDest in $webTargets) {
             $webShortcut = $shell.CreateShortcut($lnkDest)
             $webShortcut.TargetPath = $webLauncherExe
             $webShortcut.WorkingDirectory = $installRoot
