@@ -214,6 +214,8 @@ class AgentHarnessPlugin:
         self.database_path = Path(database_path).expanduser().resolve()
         self.transport = transport
         self._init_db()
+        if hasattr(self.gateway, "set_trace_observer") and getattr(self.gateway, "_trace_observer", None) is None:
+            self.gateway.set_trace_observer(self.record_gateway_span_sync)
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -1778,8 +1780,10 @@ class AgentHarnessPlugin:
 
     async def _orchestrate(self, payload: dict[str, Any]) -> dict[str, Any]:
         pattern = str(payload.get("pattern") or "sequential").strip().lower()
-        if pattern not in {"sequential", "parallel_fanout", "supervisor_critic"}:
-            raise ValueError("pattern yalnızca 'sequential', 'parallel_fanout' veya 'supervisor_critic' olabilir.")
+        if pattern not in {"sequential", "parallel_fanout", "supervisor_critic", "nexus_quality_loop"}:
+            raise ValueError(
+                "pattern yalnızca 'sequential', 'parallel_fanout', 'supervisor_critic' veya 'nexus_quality_loop' olabilir."
+            )
         goal = str(payload.get("goal") or "orchestrated-workflow").strip()
         tasks_spec = payload.get("tasks")
         if not isinstance(tasks_spec, list) or not tasks_spec or len(tasks_spec) > 16:
@@ -1787,6 +1791,55 @@ class AgentHarnessPlugin:
 
         if pattern == "sequential":
             return await self._run_harness({"goal": goal, "steps": tasks_spec})
+
+        if pattern == "nexus_quality_loop":
+            from app.agency_nexus import build_nexus_handoff, evaluate_reality_check
+
+            run_out = await self._run_harness({"goal": goal, "steps": tasks_spec})
+            completed = run_out.get("completed_steps", [])
+            nexus_handoffs: list[dict[str, Any]] = []
+            for idx, step_res in enumerate(completed):
+                next_step = completed[idx + 1] if idx + 1 < len(completed) else None
+                nexus_handoffs.append(
+                    build_nexus_handoff(
+                        from_agent=f"{step_res.get('plugin_id')}.{step_res.get('action')}",
+                        from_division="engineering",
+                        to_agent=(
+                            f"{next_step.get('plugin_id')}.{next_step.get('action')}"
+                            if next_step
+                            else "testing-reality-checker"
+                        ),
+                        to_division="engineering" if next_step else "testing",
+                        phase=f"Step {idx + 1}",
+                        verdict="PASS" if step_res.get("status") == "ok" else "NEEDS_WORK",
+                        summary=json.dumps(step_res.get("result", step_res.get("error", "")), ensure_ascii=False)[:1200],
+                        evidence=[f"span_step_{idx}_status={step_res.get('status')}"],
+                    )
+                )
+            step_evidence_md = "\n".join(
+                f"- Adım #{s.get('step_index')}: `{s.get('plugin_id')}.{s.get('action')}` -> durum=`{s.get('status')}`"
+                for s in completed
+            )
+            serialized_last = json.dumps(completed[-1].get("result", {}), ensure_ascii=False, indent=2) if completed else "{}"
+            candidate_doc = (
+                f"### NEXUS Harness Kanıt Özeti\n"
+                f"- Hedef: {goal}\n"
+                f"- Genel Durum: {run_out.get('status')}\n"
+                f"{step_evidence_md}\n\n"
+                f"```json\n{serialized_last[:8000]}\n```"
+            )
+            rc_gate = evaluate_reality_check(
+                candidate_doc,
+                reviewer_text="VERDICT: PASS" if run_out.get("status") == "completed" else "VERDICT: NEEDS_WORK",
+                roster=str(payload.get("roster") or "startup_mvp"),
+                require_code=bool(payload.get("require_code", False)),
+            )
+            return {
+                **run_out,
+                "pattern": "nexus_quality_loop",
+                "nexus_handoffs": nexus_handoffs,
+                "reality_check_gate": rc_gate,
+            }
 
         trace_info = await run_thread(
             partial(self._start_trace, {"name": f"orchestrate:{pattern}:{goal[:40]}", "source": f"orchestrator:{pattern}", "goal": goal}),

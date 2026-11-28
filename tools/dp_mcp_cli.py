@@ -919,28 +919,29 @@ def _cmd_steer(argv: list[str]) -> int:
     return 0
 
 
-def _cmd_advanced_engines(head: str, argv: list[str]) -> int:
-    import asyncio
-
+def _call_or_local(plugin_id: str, action: str, payload: dict[str, Any], local_fn: Any) -> int:
     import httpx
 
+    api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
+    try:
+        resp = httpx.post(
+            f"{api_url}/api/plugins/{plugin_id}/actions/{action}",
+            json={"payload": payload},
+            timeout=30.0,
+        )
+        if resp.status_code == 200:
+            print(json.dumps(resp.json(), ensure_ascii=False, indent=2))
+            return 0
+    except httpx.HTTPError:
+        pass
+    res = local_fn()
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_advanced_engines(head: str, argv: list[str]) -> int:
     if str(BACKEND_DIR) not in sys.path:
         sys.path.insert(0, str(BACKEND_DIR))
-    from desktop.config import Settings
-
-    api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
-
-    def _call_or_local(plugin_id: str, action: str, payload: dict[str, Any], local_fn: Any) -> int:
-        try:
-            resp = httpx.post(f"{api_url}/api/plugins/{plugin_id}/actions/{action}", json={"payload": payload}, timeout=20.0)
-            if resp.status_code == 200:
-                print(json.dumps(resp.json(), ensure_ascii=False, indent=2))
-                return 0
-        except httpx.HTTPError:
-            pass
-        res = local_fn()
-        print(json.dumps(res, ensure_ascii=False, indent=2))
-        return 0
 
     if head == "ast":
         from app.plugins.code_graph import CodeGraphPlugin
@@ -1040,6 +1041,98 @@ def _cmd_advanced_engines(head: str, argv: list[str]) -> int:
     pl = {"filename": fp.name, "content_base64": base64.b64encode(fp.read_bytes()).decode("ascii")}
     print(json.dumps(asyncio.run(docs.invoke("convert_markdown", pl)), ensure_ascii=False, indent=2))
     return 0
+
+
+def _cmd_agency(argv: list[str]) -> int:
+    from app.agency_nexus import evaluate_reality_check, list_nexus_rosters
+    from app.plugins.skills import SkillsPlugin
+    from app.plugins.venture_factory import VentureFactoryPlugin
+
+    parser = argparse.ArgumentParser(
+        prog="dp-cli agency",
+        description="Agency-Agents (MIT) & NEXUS uzman kadrolar, departman araması ve Reality Checker kapısı",
+    )
+    sub = parser.add_subparsers(dest="sub", required=True)
+    sub.add_parser("rosters", help="NEXUS senaryo bazlı uzman kadroları listeler")
+    sub.add_parser("divisions", help="18 uzman departmanı ve kurulu ajan sayılarını listeler")
+
+    p_search = sub.add_parser("search", help="Kurulu beceri ve uzman ajanlarda arama yapar")
+    p_search.add_argument("query", nargs="?", default="")
+    p_search.add_argument("--division", default="")
+    p_search.add_argument("--limit", type=int, default=50)
+
+    p_inst = sub.add_parser("install", help="msitarzewski/agency-agents veya başka bir beceri paketini kurar")
+    p_inst.add_argument("--repo", default="msitarzewski/agency-agents")
+    p_inst.add_argument("--ref", default="main")
+
+    p_rc = sub.add_parser("reality-check", help="Aday metin/dosya üzerinde Reality Checker kanıt ve CWE denetimi yapar")
+    p_rc.add_argument("input_or_path", help="Denetlenecek metin veya yerel dosya yolu")
+    p_rc.add_argument("--roster", default="startup_mvp")
+    p_rc.add_argument("--require-code", action="store_true")
+
+    p_nx = sub.add_parser("nexus-run", help="NEXUS Dev <-> Reality Checker döngülü uzman akışını çalıştırır")
+    p_nx.add_argument("request", help="Mühendislik / güvenlik / ürün isteği")
+    p_nx.add_argument("--roster", default="startup_mvp")
+    p_nx.add_argument("--max-revisions", type=int, default=2)
+    p_nx.add_argument("--require-code", action="store_true")
+    p_nx.add_argument("--model", default=None)
+
+    p_vf = sub.add_parser("venture-audit", help="Mikro-girişimi NEXUS ürün, fiyatlandırma ve güvenlik kapısından geçirir")
+    p_vf.add_argument("name", help="Girişim kısa adı")
+
+    args = parser.parse_args(argv)
+    data_dir = ROOT_DIR / "data"
+    skills = SkillsPlugin(roots=[data_dir / "skills", ROOT_DIR / "skills"])
+
+    if args.sub == "rosters":
+        return _call_or_local("multi_agent", "rosters", {}, lambda: {"rosters": list_nexus_rosters()})
+    if args.sub == "divisions":
+        return _call_or_local("skills", "divisions", {}, skills.list_divisions)
+    if args.sub == "search":
+        pl = {"query": args.query, "division": args.division, "limit": args.limit}
+        return _call_or_local("skills", "search", pl, lambda: skills.search_skills(pl))
+    if args.sub == "install":
+        pl = {"approved": True, "repo": args.repo, "ref": args.ref}
+        return _call_or_local("skills", "install", pl, lambda: asyncio.run(skills.invoke("install", pl)))
+    if args.sub == "reality-check":
+        candidate_path = Path(args.input_or_path).expanduser()
+        if candidate_path.is_file():
+            raw_txt = candidate_path.read_text(encoding="utf-8", errors="replace")
+            candidate_text = f"```python\n{raw_txt}\n```" if candidate_path.suffix == ".py" else raw_txt
+        else:
+            candidate_text = args.input_or_path
+        pl = {"candidate_text": candidate_text, "roster": args.roster, "require_code": bool(args.require_code)}
+        return _call_or_local(
+            "multi_agent",
+            "reality_check",
+            pl,
+            lambda: evaluate_reality_check(candidate_text, roster=args.roster, require_code=bool(args.require_code)),
+        )
+    if args.sub == "venture-audit":
+        vf = VentureFactoryPlugin(ventures_dir=data_dir / "ventures")
+        pl = {"name": args.name}
+        return _call_or_local("venture_factory", "nexus_readiness", pl, lambda: asyncio.run(vf.invoke("nexus_readiness", pl)))
+
+    from app.plugins.cloud_providers import CloudProvidersPlugin
+    from app.plugins.gateway import PluginGateway
+    from app.plugins.multi_agent import MultiAgentPlugin
+    from app.plugins.ollama import OllamaPlugin
+
+    gw = PluginGateway()
+    gw.register(OllamaPlugin())
+    gw.register(CloudProvidersPlugin(data_dir / "cloud_providers.json"))
+    ma = MultiAgentPlugin(gw)
+    gw.register(ma)
+    nx_pl: dict[str, Any] = {
+        "approved": True,
+        "request": args.request,
+        "roster": args.roster,
+        "max_revisions": args.max_revisions,
+        "require_code": bool(args.require_code),
+    }
+    if args.model:
+        nx_pl["model"] = args.model
+    return _call_or_local("multi_agent", "nexus_run", nx_pl, lambda: asyncio.run(ma.invoke("nexus_run", nx_pl)))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1154,6 +1247,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head in {"ast", "sql-rewrite", "duckdb", "fuzz", "temporal", "markitdown"}:
         return _cmd_advanced_engines(head, tail)
+
+    if head in {"agency", "nexus"}:
+        return _cmd_agency(tail)
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main

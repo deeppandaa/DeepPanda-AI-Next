@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import yaml
+from app.agency_nexus import AGENCY_DIVISIONS, NON_DIVISION_DIRS
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.integration_errors import (
@@ -25,13 +26,15 @@ logger = logging.getLogger(__name__)
 
 _REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_./-]{0,99}")
-_SKILL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,160}")
+_SKILL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/\s-]{0,160}")
 
 RECOMMENDED_SOURCES = (
     {"repo": "Jakeschincariol/replica-skill", "ref": "HEAD", "license": "MIT",
      "description": "Replica paketi: recon, architect, design, backend, build, test, diff, deploy, launch becerileri."},
     {"repo": "safishamsi/graphify", "ref": "v3", "license": "MIT",
      "description": "graphify: kod tabanından bilgi grafiği çıkarma becerisi (graph.json + GRAPH_REPORT.md)."},
+    {"repo": "msitarzewski/agency-agents", "ref": "main", "license": "MIT",
+     "description": "Agency-Agents & NEXUS: 18 departmanda uzman yapay zekâ ajanları, Reality Checker ve senaryo kadroları."},
 )
 
 
@@ -39,6 +42,7 @@ def parse_skill_file(path: Path) -> dict[str, Any]:
     text = path.read_text(encoding="utf-8", errors="replace")
     metadata: dict[str, Any] = {}
     body = text
+    has_frontmatter = False
     if text.startswith("---"):
         parts = text.split("\n---", 1)
         if len(parts) == 2:
@@ -48,20 +52,34 @@ def parse_skill_file(path: Path) -> dict[str, Any]:
                 loaded = None
             if isinstance(loaded, dict):
                 metadata = loaded
+                has_frontmatter = True
             body = parts[1].lstrip("-").lstrip("\n")
-    name = metadata.get("name") if isinstance(metadata.get("name"), str) else path.parent.name
+    default_name = path.parent.name if path.name == "SKILL.md" else path.stem
+    name = metadata.get("name") if isinstance(metadata.get("name"), str) and metadata.get("name").strip() else default_name
     description = metadata.get("description") if isinstance(metadata.get("description"), str) else ""
-    return {"name": name.strip(), "description": " ".join(description.split())[:1_000], "body": body}
+    vibe = metadata.get("vibe") if isinstance(metadata.get("vibe"), str) else ""
+    emoji = metadata.get("emoji") if isinstance(metadata.get("emoji"), str) else ""
+    color = metadata.get("color") if isinstance(metadata.get("color"), str) else ""
+    return {
+        "name": name.strip(),
+        "slug": path.parent.name if path.name == "SKILL.md" else path.stem,
+        "description": " ".join(description.split())[:1_000],
+        "vibe": " ".join(vibe.split())[:300],
+        "emoji": emoji.strip()[:16],
+        "color": color.strip()[:32],
+        "has_frontmatter": has_frontmatter,
+        "body": body,
+    }
 
 
 class SkillsPlugin:
-    """Discovers SKILL.md skill packs (replica-skill, graphify, ...) and applies them with the local model."""
+    """Discovers SKILL.md skill packs and Agency-Agents frontmatter specialists, and applies them locally."""
 
     manifest = PluginManifest(
         plugin_id="skills",
-        display_name="Beceriler (SKILL.md)",
-        description="replica-skill gibi SKILL.md beceri paketlerini listeler, içeriğini gösterir, yerel Qwen ile uygular ve onaylı kurar.",
-        actions=("list", "get", "apply", "install", "sources"),
+        display_name="Beceriler & Uzman Ajanlar (SKILL.md / Agency-Agents)",
+        description="replica-skill, graphify ve agency-agents paketlerini departman bazlı keşfeder, arar, yerel Qwen ile uygular ve onaylı kurar.",
+        actions=("list", "get", "apply", "install", "sources", "divisions", "search"),
     )
 
     max_archive_bytes = 50_000_000
@@ -81,8 +99,12 @@ class SkillsPlugin:
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "sources":
             return {"sources": list(RECOMMENDED_SOURCES), "install_root": str(self.install_root)}
+        if action == "divisions":
+            return await run_thread(self.list_divisions, logger)
+        if action == "search":
+            return await run_thread(partial(self.search_skills, payload), logger)
         if action == "list":
-            return await run_thread(self.list_skills, logger)
+            return await run_thread(partial(self.list_skills, payload), logger)
         if action == "get":
             skill = await run_thread(partial(self.get_skill, payload.get("skill")), logger)
             return skill
@@ -98,6 +120,7 @@ class SkillsPlugin:
         for root in self.roots:
             if not root.is_dir():
                 continue
+            # 1. Standard SKILL.md skill packs (replica-skill, graphify, custom skills)
             for skill_file in sorted(root.rglob("SKILL.md")):
                 relative = skill_file.relative_to(root)
                 if len(relative.parts) > 5 or any(part.startswith(".") for part in relative.parts[:-1]):
@@ -110,34 +133,178 @@ class SkillsPlugin:
                 skill_id = f"{pack}:{parsed['name']}"
                 if skill_id in skills:
                     continue
-                skills[skill_id] = {**parsed, "id": skill_id, "pack": pack, "path": str(skill_file)}
+                skills[skill_id] = {
+                    **parsed,
+                    "id": skill_id,
+                    "pack": pack,
+                    "division": "skills",
+                    "division_label": "Beceri Paketleri (SKILL.md)",
+                    "kind": "skill",
+                    "path": str(skill_file),
+                }
+
+            # 2. Agency-Agents style frontmatter specialist .md files (<pack>/<division>/<agent>.md or <division>/<agent>.md)
+            for md_file in sorted(root.rglob("*.md")):
+                stem_upper = md_file.stem.upper()
+                if (
+                    md_file.name == "SKILL.md"
+                    or stem_upper in {"README", "LICENSE", "CONTRIBUTING", "SECURITY", "CHANGELOG", "QUICKSTART", "EXECUTIVE-BRIEF"}
+                    or stem_upper.startswith(("README_", "README-", "CONTRIBUTING_", "CONTRIBUTING-"))
+                ):
+                    continue
+                relative = md_file.relative_to(root)
+                if len(relative.parts) < 2 or len(relative.parts) > 4:
+                    continue
+                if any(part.startswith(".") or part in NON_DIVISION_DIRS for part in relative.parts[:-1]):
+                    continue
+                # Skip sibling support files inside a SKILL.md directory (e.g. replica-recon/recon-map.md)
+                if (md_file.parent / "SKILL.md").is_file():
+                    continue
+                if len(relative.parts) >= 3:
+                    pack = relative.parts[0]
+                    division = relative.parts[1]
+                else:
+                    pack = root.name
+                    division = relative.parts[0]
+                if division in NON_DIVISION_DIRS:
+                    continue
+                try:
+                    head = md_file.open("r", encoding="utf-8", errors="replace").read(512)
+                except OSError:
+                    continue
+                if not head.startswith("---\n") and not head.startswith("---\r\n"):
+                    continue
+                try:
+                    parsed = parse_skill_file(md_file)
+                except OSError:
+                    continue
+                if not parsed.get("has_frontmatter") or not parsed.get("description"):
+                    continue
+                slug = parsed["slug"]
+                skill_id = f"{pack}:{slug}"
+                if skill_id in skills:
+                    continue
+                div_meta = AGENCY_DIVISIONS.get(division, {})
+                skills[skill_id] = {
+                    **parsed,
+                    "id": skill_id,
+                    "pack": pack,
+                    "division": division,
+                    "division_label": div_meta.get("tr_label") or div_meta.get("label") or division,
+                    "kind": "agency_agent",
+                    "path": str(md_file),
+                }
         return skills
 
-    def list_skills(self) -> dict[str, Any]:
-        skills = self.discover()
+    def list_divisions(self) -> dict[str, Any]:
+        discovered = self.discover()
+        counts: dict[str, int] = {}
+        for item in discovered.values():
+            div = str(item.get("division") or "skills")
+            counts[div] = counts.get(div, 0) + 1
+        divisions = [
+            {
+                "id": div_id,
+                **meta,
+                "installed_count": counts.get(div_id, 0),
+            }
+            for div_id, meta in AGENCY_DIVISIONS.items()
+        ]
+        if counts.get("skills"):
+            divisions.insert(
+                0,
+                {
+                    "id": "skills",
+                    "label": "Skill Packs",
+                    "tr_label": "Beceri Paketleri (SKILL.md)",
+                    "icon": "Package",
+                    "color": "#10B981",
+                    "installed_count": counts["skills"],
+                },
+            )
         return {
-            "roots": [str(root) for root in self.roots],
-            "skills": [
-                {key: value for key, value in skill.items() if key != "body"}
-                for skill in skills.values()
-            ],
+            "divisions": divisions,
+            "total_installed": len(discovered),
         }
 
-    def get_skill(self, skill_id: Any) -> dict[str, Any]:
-        if not isinstance(skill_id, str) or not _SKILL_ID.fullmatch(skill_id):
-            raise ValueError("skill must be a skill id from the list action (pack:name).")
+    def list_skills(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         skills = self.discover()
-        skill = skills.get(skill_id) or next(
-            (item for item in skills.values() if item["name"] == skill_id), None
+        pl = payload or {}
+        div_filter = str(pl.get("division") or "").strip().casefold()
+        pack_filter = str(pl.get("pack") or "").strip().casefold()
+        kind_filter = str(pl.get("kind") or "").strip().casefold()
+        items = []
+        for skill in skills.values():
+            if div_filter and str(skill.get("division", "")).casefold() != div_filter:
+                continue
+            if pack_filter and str(skill.get("pack", "")).casefold() != pack_filter:
+                continue
+            if kind_filter and str(skill.get("kind", "")).casefold() != kind_filter:
+                continue
+            items.append({key: value for key, value in skill.items() if key not in {"body", "has_frontmatter"}})
+        return {
+            "roots": [str(root) for root in self.roots],
+            "skills": items,
+            "count": len(items),
+        }
+
+    def search_skills(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        pl = payload or {}
+        query = str(pl.get("query") or "").strip().casefold()
+        division = str(pl.get("division") or "").strip().casefold()
+        kind = str(pl.get("kind") or "").strip().casefold()
+        raw_limit = pl.get("limit", 50)
+        if isinstance(raw_limit, bool) or not isinstance(raw_limit, int) or not 1 <= raw_limit <= 500:
+            raise ValueError("limit 1 ile 500 arasında bir tam sayı olmalıdır.")
+        matches = []
+        for skill in self.discover().values():
+            if division and str(skill.get("division", "")).casefold() != division:
+                continue
+            if kind and str(skill.get("kind", "")).casefold() != kind:
+                continue
+            if query:
+                haystack = " ".join(
+                    str(skill.get(k, "")) for k in ("id", "name", "slug", "division", "division_label", "description", "vibe")
+                ).casefold()
+                if query not in haystack:
+                    continue
+            matches.append({key: value for key, value in skill.items() if key not in {"body", "has_frontmatter"}})
+            if len(matches) >= raw_limit:
+                break
+        return {"query": query, "division": division or None, "total": len(matches), "skills": matches}
+
+    def get_skill(self, skill_id: Any) -> dict[str, Any]:
+        if not isinstance(skill_id, str) or not skill_id.strip() or not _SKILL_ID.fullmatch(skill_id.strip()):
+            raise ValueError("skill must be a skill id from the list action (pack:name).")
+        key = skill_id.strip()
+        skills = self.discover()
+        skill = skills.get(key) or next(
+            (
+                item
+                for item in skills.values()
+                if item["name"] == key
+                or item.get("slug") == key
+                or f"{item['pack']}:{item['name']}" == key
+            ),
+            None,
         )
         if skill is None:
-            raise IntegrationNotFoundError(f"Beceri bulunamadı: {skill_id}")
-        folder = Path(skill["path"]).parent
-        files = sorted(
-            str(path.relative_to(folder)).replace("\\", "/")
-            for path in folder.rglob("*") if path.is_file() and path.name != "SKILL.md"
-        )[:200]
-        return {**skill, "body": skill["body"][: self.max_body_chars * 2], "files": files}
+            raise IntegrationNotFoundError(f"Beceri bulunamadı: {key}")
+        spec_path = Path(skill["path"])
+        if spec_path.name == "SKILL.md":
+            folder = spec_path.parent
+            files = sorted(
+                str(path.relative_to(folder)).replace("\\", "/")
+                for path in folder.rglob("*")
+                if path.is_file() and path.name != "SKILL.md"
+            )[:200]
+        else:
+            files = []
+        return {
+            **{k: v for k, v in skill.items() if k != "has_frontmatter"},
+            "body": skill["body"][: self.max_body_chars * 2],
+            "files": files,
+        }
 
     async def apply(self, payload: dict[str, Any]) -> dict[str, Any]:
         if self.gateway is None:

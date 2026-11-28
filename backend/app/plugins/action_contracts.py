@@ -74,6 +74,16 @@ class MultiAgentHybridRunPayload(_StrictPayload):
     save_project: StrictStr | None = Field(default=None, max_length=64)
 
 
+class MultiAgentNexusRunPayload(_StrictPayload):
+    approved: StrictBool = False
+    request: StrictStr = Field(min_length=1, max_length=12_000)
+    roster: StrictStr = Field(default="startup_mvp", min_length=1, max_length=80)
+    max_revisions: StrictInt = Field(default=2, ge=0, le=3)
+    require_code: StrictBool = False
+    providers: list[StrictStr] | None = Field(default=None, max_length=8)
+    model: StrictStr | None = Field(default=None, max_length=200)
+
+
 class TaskProposeChangePayload(_StrictPayload):
     approved: StrictBool = False
     task_id: StrictStr = Field(min_length=1, max_length=200)
@@ -222,6 +232,7 @@ ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("tasks", "approve"): TaskApprovePayload,
     ("multi_agent", "run"): MultiAgentRunPayload,
     ("multi_agent", "hybrid_run"): MultiAgentHybridRunPayload,
+    ("multi_agent", "nexus_run"): MultiAgentNexusRunPayload,
     ("task_assistant", "propose_change"): TaskProposeChangePayload,
     ("ollama", "pull"): OllamaPullPayload,
     ("ollama", "embed"): OllamaEmbedPayload,

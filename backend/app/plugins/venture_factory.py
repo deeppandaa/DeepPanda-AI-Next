@@ -26,6 +26,7 @@ import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from app.agency_nexus import audit_venture_readiness
 from app.plugins.contracts import PluginManifest
 
 if TYPE_CHECKING:
@@ -66,6 +67,7 @@ class VentureFactoryPlugin:
             "build_gumroad_bundle",
             "publish_venture",
             "list_ventures",
+            "nexus_readiness",
         ),
     )
 
@@ -124,6 +126,8 @@ class VentureFactoryPlugin:
             return await self._publish_venture(payload)
         if action == "list_ventures":
             return self._list_ventures()
+        if action == "nexus_readiness":
+            return self._nexus_readiness(payload)
         raise ValueError(f"Desteklenmeyen eylem: {action}")
 
     async def _synthesize_ai_code(self, title: str, description: str) -> str | None:
@@ -595,3 +599,17 @@ def verify_license(key_str: str, machine_id: str) -> bool:
         with self._lock:
             index = self._read_index()
         return {"ventures": list(index.values()), "count": len(index)}
+
+    def _nexus_readiness(self, payload: dict[str, Any]) -> dict[str, Any]:
+        venture_name, _expected_path = self._validate_venture_name(payload.get("name", ""))
+        with self._lock:
+            index = self._read_index()
+            if venture_name not in index:
+                raise ValueError(f"Girişim bulunamadı: {venture_name}")
+            venture_info = dict(index[venture_name])
+        venture_path = Path(venture_info["path"]).resolve()
+        if not venture_path.is_relative_to(self.ventures_dir) or not venture_path.is_dir():
+            raise ValueError(f"Girişim dizini geçersiz veya eksik: {venture_name}")
+        raw_fx = payload.get("fx_try_per_usd", 36.0)
+        fx = float(raw_fx) if isinstance(raw_fx, (int, float)) and not isinstance(raw_fx, bool) else 36.0
+        return audit_venture_readiness(venture_info, venture_path, fx_try_per_usd=fx)

@@ -56,6 +56,7 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "board_profiles", "validate_list", "audit_joins", "list_join_repairs",
     "score_slop", "list_parquet_exports", "ast_search", "ast_security_scan",
     "convert_markdown", "query_temporal_facts", "temporal_history",
+    "rosters", "divisions",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
@@ -70,6 +71,7 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "validate_io_map", "generate_firmware", "simulate_scan_cycle", "modbus_frame",
     "rewrite_sql", "analytics_query", "live_modbus_roundtrip", "generate_renode_emulation",
     "ast_rewrite_preview", "run_property_fuzz",
+    "reality_check", "nexus_readiness",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({

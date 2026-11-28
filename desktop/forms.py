@@ -49,6 +49,28 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
               "type": "lines", "maxLines": 8, "placeholder": "anthropic\nopenai\ngemini\nollama"},
              {"name": "save_project", "label": "Projeyi kaydet ve test et (opsiyonel ad, örn: hybrid_app)",
               "maxLength": 64}]},
+        {"title": "NEXUS uzman takım kadroları (Agency-Agents)", "plugin": "multi_agent",
+         "action": "rosters", "fields": []},
+        {"title": "NEXUS kalite döngülü uzman akışı çalıştır (Dev ↔ Reality Checker)", "plugin": "multi_agent",
+         "action": "nexus_run",
+         "approval": "İstek seçilen NEXUS uzman kadrosunda otomatik Dev ↔ Reality Checker kalite döngüsüyle çalıştırılsın mı?",
+         "fields": [
+             {"name": "request", "label": "Mühendislik / güvenlik / ürün isteği", "type": "textarea",
+              "required": True, "maxLength": 12000},
+             {"name": "roster", "label": "NEXUS uzman kadrosu", "type": "select",
+              "options": ["startup_mvp", "ai_code_security_audit", "embedded_scada_firmware", "enterprise_feature", "incident_response"]},
+             {"name": "max_revisions", "label": "Reality Checker düzeltme sınırı", "type": "number", "value": "2", "min": 0, "max": 3},
+             {"name": "require_code", "label": "Doğrulanabilir kod bloğu zorunlu olsun", "type": "checkbox"},
+             {"name": "model", "label": "Yerel model (opsiyonel, boş = hibrit/otomatik)", "maxLength": 200}]},
+        {"title": "Reality Checker kanıt denetimi (Anti-Fantezi Kapısı)", "plugin": "multi_agent",
+         "action": "reality_check",
+         "fields": [
+             {"name": "candidate_text", "label": "Denetlenecek aday çıktı / kod", "type": "textarea",
+              "required": True, "maxLength": 60000},
+             {"name": "reviewer_text", "label": "Önceki denetçi notu (opsiyonel)", "type": "textarea", "maxLength": 20000},
+             {"name": "roster", "label": "Kadro profili", "type": "select",
+              "options": ["startup_mvp", "ai_code_security_audit", "embedded_scada_firmware", "enterprise_feature", "incident_response"]},
+             {"name": "require_code", "label": "Kod bloğu zorunlu", "type": "checkbox"}]},
         {"title": "Yerel çoklu ajan rolleri", "plugin": "multi_agent", "action": "roles", "fields": []},
         {"title": "Yerel çoklu ajan akışı", "plugin": "multi_agent", "action": "run",
          "approval": "İstek Qwen/Ollama üzerinde beş yerel ajan aşamasından geçirilsin mi? Ajanlar dosya, ağ veya araç erişimi kullanmaz.",
@@ -277,12 +299,17 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "task", "label": "Görev türü", "type": "select", "options": ["info", "code", "review", "debug"]},
             {"name": "message", "label": "Soru", "type": "textarea", "required": True}]},
     ]},
-    {"id": "skills", "label": "Beceriler (replica-skill)", "forms": [
-        {"title": "Önerilen beceri paketleri", "plugin": "skills", "action": "sources", "fields": []},
-        {"title": "Beceri paketi kur (GitHub)", "plugin": "skills", "action": "install",
+    {"id": "skills", "label": "Beceriler & Uzman Ajanlar (replica / agency-agents)", "forms": [
+        {"title": "Önerilen beceri ve ajan paketleri", "plugin": "skills", "action": "sources", "fields": []},
+        {"title": "Beceri veya uzman ajan paketi kur (GitHub)", "plugin": "skills", "action": "install",
          "approval": "Beceri paketi GitHub'dan indirilip /data/skills altına kurulsun mu?", "fields": [
-            {"name": "repo", "label": "Depo", "value": "Jakeschincariol/replica-skill", "required": True},
-            {"name": "ref", "label": "Dal/etiket", "value": "HEAD"}]},
+            {"name": "repo", "label": "Depo", "value": "msitarzewski/agency-agents", "required": True},
+            {"name": "ref", "label": "Dal/etiket", "value": "main"}]},
+        {"title": "Kurulu uzman departmanlar (Agency-Agents)", "plugin": "skills", "action": "divisions", "fields": []},
+        {"title": "Beceri ve uzman ajan ara", "plugin": "skills", "action": "search", "fields": [
+            {"name": "query", "label": "Arama (örn: reality, firmware, security)", "maxLength": 200},
+            {"name": "division", "label": "Departman filtresi (örn: engineering, security, testing)", "maxLength": 80},
+            {"name": "limit", "label": "Sınır", "type": "number", "value": "50", "min": 1, "max": 500}]},
         {"title": "Kurulu beceriler", "plugin": "skills", "action": "list", "fields": []},
         {"title": "Beceri ayrıntısı", "plugin": "skills", "action": "get", "fields": [
             {"name": "skill", "label": "Beceri (paket:ad)", "required": True, "placeholder": "replica-skill:replica-recon"}]},
@@ -476,6 +503,9 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64},
             {"name": "platform", "label": "Platform", "type": "select", "options": ["shopier", "shopify", "gumroad"]}]},
         {"title": "Girişimleri listele", "plugin": "venture_factory", "action": "list_ventures", "fields": []},
+        {"title": "NEXUS ürün, fiyatlandırma ve lansman hazırlık denetimi", "plugin": "venture_factory",
+         "action": "nexus_readiness", "fields": [
+            {"name": "name", "label": "Girişim kısa adı", "required": True, "maxLength": 64}]},
     ]},
     {"id": "clean_room_clone", "label": "Tersine Mühendislik, YARA & Klonlama", "forms": [
         {"title": "Yerleşik + özel YARA tehdit kurallarını listele", "plugin": "binary_analysis", "action": "list_yara_rules", "fields": []},
