@@ -16,6 +16,9 @@ import ast
 import hashlib
 import math
 import re
+import subprocess
+import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -404,6 +407,126 @@ _CWE_RULES: tuple[tuple[str, str, str, re.Pattern[str]], ...] = (
 
 _EMBEDDED_DYN_MEM_RE = re.compile(r"\b(?:malloc|calloc|realloc)\s*\(|\bnew\s+[A-Z][A-Za-z0-9_]*\s*[\(\[]")
 
+_SAFE_STDLIB_TEST_MODULES: frozenset[str] = frozenset({
+    "abc",
+    "base64",
+    "bisect",
+    "collections",
+    "contextlib",
+    "copy",
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "enum",
+    "fractions",
+    "functools",
+    "hashlib",
+    "heapq",
+    "hmac",
+    "io",
+    "itertools",
+    "json",
+    "math",
+    "operator",
+    "re",
+    "sqlite3",
+    "statistics",
+    "string",
+    "textwrap",
+    "time",
+    "typing",
+    "unittest",
+    "uuid",
+})
+
+_FORBIDDEN_SANDBOX_CALLS: frozenset[str] = frozenset({
+    "open",
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
+    "input",
+    "breakpoint",
+})
+
+
+def _try_isolated_stdlib_self_test(py_blocks: list[str]) -> tuple[bool, str]:
+    """Safely execute self-contained pure-stdlib Python unit tests in `-I` isolated mode.
+
+    Returns `(ran, error_or_ok_summary)`:
+    - `(False, "")` if imports/calls are outside the pure-stdlib allowlist (skip execution safely).
+    - `(True, "")` if executed and exited with code 0.
+    - `(True, "<failure details>")` if executed and unit tests / assertions failed!
+    """
+    if not py_blocks:
+        return False, ""
+    combined = "\n\n".join(py_blocks)
+    if not re.search(r"\b(?:unittest|assert\b|assertEqual|TestCase)\b", combined):
+        return False, ""
+    try:
+        tree = ast.parse(combined)
+    except SyntaxError:
+        return False, ""
+
+    uses_unittest = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root_mod = alias.name.split(".")[0]
+                if root_mod not in _SAFE_STDLIB_TEST_MODULES:
+                    return False, ""
+                if root_mod == "unittest":
+                    uses_unittest = True
+        elif isinstance(node, ast.ImportFrom):
+            root_mod = (node.module or "").split(".")[0]
+            if node.level != 0 or root_mod not in _SAFE_STDLIB_TEST_MODULES:
+                return False, ""
+            if root_mod == "unittest":
+                uses_unittest = True
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in _FORBIDDEN_SANDBOX_CALLS:
+                return False, ""
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "connect"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "sqlite3"
+                and (
+                    not node.args
+                    or not (isinstance(node.args[0], ast.Constant) and node.args[0].value == ":memory:")
+                )
+            ):
+                return False, ""
+
+    runner_src = combined
+    if uses_unittest and "unittest.main" not in runner_src:
+        runner_src += '\n\nif __name__ == "__main__":\n    unittest.main()\n'
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="dp-rc-test-") as td:
+            script = Path(td) / "rc_verify.py"
+            script.write_text(runner_src, encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, "-I", str(script)],
+                cwd=td,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=6,
+                check=False,
+            )
+    except subprocess.TimeoutExpired:
+        return True, "İzole Python test koşumu 6 saniyede zaman aşımına uğradı (olası sonsuz döngü)."
+    except OSError:
+        return False, ""
+
+    if proc.returncode == 0:
+        return True, ""
+    tail = "\n".join((proc.stdout + "\n" + proc.stderr).strip().splitlines()[-8:])[:420]
+    return True, f"İzole çalışma zamanı birim testi başarısız oldu (çıkış={proc.returncode}): {tail}"
+
 
 def utc_iso() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -606,6 +729,13 @@ def evaluate_reality_check(
 
     if has_test_evidence:
         evidence_items.append("Birim test / `assert` doğrulama ifadeleri kod içinde kanıtlandı.")
+        if valid_py_count == len(py_blocks) and not blocking_issues:
+            ran_sandbox, sandbox_err = _try_isolated_stdlib_self_test(py_blocks)
+            if ran_sandbox:
+                if sandbox_err:
+                    blocking_issues.append(sandbox_err)
+                else:
+                    evidence_items.append("İzole Python (`-I`) çalışma zamanı birim testleri 0 hata ile çalıştı ve geçti.")
 
     # Check stub markers inside code blocks
     for idx, (_lang, body) in enumerate(any_blocks, start=1):

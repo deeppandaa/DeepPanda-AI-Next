@@ -173,6 +173,25 @@ class RealityCheckerAndHandoffTests(unittest.TestCase):
         self.assertTrue(passed["has_test_evidence"])
         self.assertIn(passed["realistic_grade"], {"A-", "B+"})
 
+        # 5. Syntactically valid Python whose unittest FAILS at runtime -> caught by isolated sandbox!
+        broken_logic_code = (
+            "```python\n"
+            "import unittest\n\n"
+            "def broken_sum(a: int, b: int) -> int:\n"
+            "    return a - b\n\n"
+            "class TestBroken(unittest.TestCase):\n"
+            "    def test_sum(self) -> None:\n"
+            "        self.assertEqual(broken_sum(10, 5), 15)\n"
+            "```"
+        )
+        runtime_caught = evaluate_reality_check(
+            broken_logic_code,
+            reviewer_text="VERDICT: PASS",
+            require_code=True,
+        )
+        self.assertEqual(runtime_caught["verdict"], "NEEDS_WORK")
+        self.assertTrue(any("birim testi başarısız oldu" in b for b in runtime_caught["blocking_issues"]))
+
     def test_structured_nexus_handoff_envelope_and_markdown(self) -> None:
         h = build_nexus_handoff(
             from_agent="testing-reality-checker",
