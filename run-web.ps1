@@ -1,0 +1,117 @@
+param(
+    [switch]$CheckOnly,
+    [switch]$NoBrowser
+)
+
+# DeepPanda Web Studio Akilli Baslatici
+# Docker Web (http://127.0.0.1:8788/) veya Standalone FastAPI Web (http://127.0.0.1:8787/)
+# servisini otomatik algilar; kapaliysa ayaga kaldirip varsayilan tarayicida acar.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$python = Join-Path $root '.venv\Scripts\python.exe'
+
+function Test-WebEndpoint([string]$Url) {
+    try {
+        $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
+        return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 400)
+    }
+    catch {
+        return $false
+    }
+}
+
+function Import-EnvFileIfMissing([string]$EnvPath) {
+    if (-not (Test-Path -LiteralPath $EnvPath -PathType Leaf)) { return }
+    foreach ($line in Get-Content -LiteralPath $EnvPath -Encoding UTF8) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed -or $trimmed.StartsWith('#')) { continue }
+        $idx = $trimmed.IndexOf('=')
+        if ($idx -lt 1) { continue }
+        $key = $trimmed.Substring(0, $idx).Trim()
+        $val = $trimmed.Substring($idx + 1).Trim().Trim('"').Trim("'")
+        if ($key -and -not [Environment]::GetEnvironmentVariable($key, 'Process') -and $val) {
+            [Environment]::SetEnvironmentVariable($key, $val, 'Process')
+        }
+    }
+}
+
+$targetUrl = $null
+if (Test-WebEndpoint 'http://127.0.0.1:8788/') {
+    $targetUrl = 'http://127.0.0.1:8788/'
+}
+elseif (Test-WebEndpoint 'http://127.0.0.1:8787/') {
+    $targetUrl = 'http://127.0.0.1:8787/'
+}
+
+if (-not $targetUrl -and -not $CheckOnly) {
+    $dockerAvailable = $false
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        if (Get-Command docker.exe -ErrorAction SilentlyContinue) {
+            & docker.exe info --format '{{.ServerVersion}}' 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) { $dockerAvailable = $true }
+        }
+
+        if ($dockerAvailable -and (Test-Path -LiteralPath (Join-Path $root 'docker-compose.yml') -PathType Leaf)) {
+            Push-Location $root
+            try {
+                & docker.exe compose up -d api web 2>&1 | Out-Null
+            }
+            finally {
+                Pop-Location
+            }
+            for ($i = 0; $i -lt 25; $i++) {
+                Start-Sleep -Milliseconds 600
+                if (Test-WebEndpoint 'http://127.0.0.1:8788/') {
+                    $targetUrl = 'http://127.0.0.1:8788/'
+                    break
+                }
+            }
+        }
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    if (-not $targetUrl) {
+        if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+            & (Join-Path $root 'setup-python.ps1')
+        }
+        . (Join-Path $root 'tools\project-env.ps1')
+        Import-EnvFileIfMissing (Join-Path $root '.env')
+        Import-EnvFileIfMissing (Join-Path $root '.ai-next-cloud.env')
+
+        $backendDir = Join-Path $root 'backend'
+        $env:PYTHONPATH = "$backendDir;$root"
+        $env:AI_DATA_DIR = Join-Path $root 'data'
+        $env:WORKSPACE_ROOT = $root
+        $env:DIAGNOSTICS_ROOT = $root
+        $env:DEEPPANDA_SERVE_FRONTEND = '1'
+        if (-not $env:OLLAMA_BASE_URL -or $env:OLLAMA_BASE_URL -match 'http://ollama:') {
+            $env:OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
+        }
+
+        Start-Process -FilePath $python `
+            -ArgumentList '-m uvicorn app.main:app --host 127.0.0.1 --port 8787' `
+            -WorkingDirectory $root `
+            -WindowStyle Hidden | Out-Null
+
+        for ($j = 0; $j -lt 30; $j++) {
+            Start-Sleep -Milliseconds 500
+            if (Test-WebEndpoint 'http://127.0.0.1:8787/') {
+                $targetUrl = 'http://127.0.0.1:8787/'
+                break
+            }
+        }
+    }
+}
+
+if (-not $targetUrl) {
+    throw 'DeepPanda Web Studio sunucusuna ulasilamadi (8788 / 8787).'
+}
+
+Write-Output "DeepPanda Web Studio hazir: $targetUrl"
+if (-not $CheckOnly -and -not $NoBrowser) {
+    Start-Process $targetUrl | Out-Null
+}

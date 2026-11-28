@@ -112,6 +112,21 @@ try {
     $shortcut.Description = 'DeepPanda Qt Kontrol Merkezi'
     $shortcut.Save()
 
+    $webLauncherExe = Join-Path $installRoot 'dist\DeepPanda-Web.exe'
+    if (Test-Path -LiteralPath $webLauncherExe -PathType Leaf) {
+        foreach ($lnkDest in @(
+            (Join-Path $startMenu 'DeepPanda Web Studio.lnk'),
+            (Join-Path $installRoot 'dist\DeepPanda Web Studio.lnk')
+        )) {
+            $webShortcut = $shell.CreateShortcut($lnkDest)
+            $webShortcut.TargetPath = $webLauncherExe
+            $webShortcut.WorkingDirectory = $installRoot
+            $webShortcut.IconLocation = "$env:SystemRoot\System32\shell32.dll,13"
+            $webShortcut.Description = 'DeepPanda Web Studio (Tarayici Baslatici)'
+            $webShortcut.Save()
+        }
+    }
+
     $uninstaller = Join-Path $installRoot 'packaging\windows\Uninstall-DeepPanda.ps1'
     $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeepPanda'
     New-Item -Path $uninstallKey -Force | Out-Null

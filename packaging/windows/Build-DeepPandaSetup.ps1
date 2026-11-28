@@ -73,6 +73,11 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
         throw 'The Qt launcher could not be built; setup was not packaged.'
     }
+    $webLauncher = Join-Path $launcherStage 'DeepPanda-Web.exe'
+    & (Join-Path $root 'build-web-launcher.ps1') -OutputPath $webLauncher
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $webLauncher -PathType Leaf)) {
+        throw 'The Web launcher could not be built; setup was not packaged.'
+    }
 
     Copy-Tree (Join-Path $root 'backend') (Join-Path $payloadRoot 'backend') @('tests', '__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree (Join-Path $root 'graphify') (Join-Path $payloadRoot 'graphify') @('__pycache__', '.pytest_cache') @('*.pyc')
@@ -93,8 +98,8 @@ try {
     }
 
     foreach ($relative in @(
-        'run-desktop.ps1', 'setup-python.ps1', 'install-desktop.ps1',
-        'build-desktop-launcher.ps1', 'build-cli-launcher.ps1', 'setup_freellmapi.ps1', 'setup-tools.ps1',
+        'run-desktop.ps1', 'run-web.ps1', 'setup-python.ps1', 'install-desktop.ps1',
+        'build-desktop-launcher.ps1', 'build-web-launcher.ps1', 'build-cli-launcher.ps1', 'setup_freellmapi.ps1', 'setup-tools.ps1',
         'setup-cline.ps1', 'setup-gemini-cli.ps1', 'README.md',
         'switch-compose-profile.ps1',
         'ARCHITECTURE.md',
@@ -110,6 +115,7 @@ try {
         (Join-Path $payloadRoot 'projects'), (Join-Path $payloadRoot '.tools'),
         (Join-Path $payloadRoot '_tmp'), (Join-Path $payloadRoot 'dist') | Out-Null
     Copy-Item -LiteralPath $launcher -Destination (Join-Path $payloadRoot 'dist\DeepPanda.exe')
+    Copy-Item -LiteralPath $webLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPanda-Web.exe')
 
     $forbidden = [System.Collections.Generic.List[string]]::new()
     foreach ($file in Get-ChildItem -LiteralPath $payloadRoot -File -Recurse -Force) {
