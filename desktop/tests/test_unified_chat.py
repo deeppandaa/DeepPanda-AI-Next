@@ -1023,7 +1023,7 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.addCleanup(self.page.deleteLater)
 
     def test_unified_tools_panel_keeps_every_existing_form(self) -> None:
-        self.assertEqual(len(self.page.tools_page.form_specs()), 248 + len(HOST_FORMS))
+        self.assertEqual(len(self.page.tools_page.form_specs()), 278 + len(HOST_FORMS))
         self.assertEqual(self.page.tool_panel.count(), 2)
         self.assertEqual(self.page.agent_mode.currentData(), "agent")
 
@@ -1218,3 +1218,45 @@ class UnifiedChatUiTests(unittest.TestCase):
             event = QCloseEvent()
             window.closeEvent(event)
             self.assertTrue(event.isAccepted())
+
+    def test_send_while_busy_queues_message_and_dispatches_automatically_after_answer(self) -> None:
+        self.page.input.setPlainText("ilk görev")
+        callbacks = []
+        with patch("desktop.page_chat.run_background", side_effect=lambda fn, done, fail: callbacks.append((fn, done, fail))):
+            self.page.send()
+            self.assertTrue(self.page.busy)
+            self.assertTrue(self.page.send_button.isEnabled())
+            self.assertEqual(self.page.send_button.text(), "Sıraya Al")
+
+            # User types follow-up while first turn is still running — no need to click Durdur!
+            self.page.input.setPlainText("çalıştır kontrol ediyim")
+            self.page.send()
+            self.assertEqual(self.page.input.toPlainText(), "")
+            self.assertEqual(self.page._queued_messages, ["çalıştır kontrol ediyim"])
+            self.assertEqual(self.page.send_button.text(), "Sıraya Al (1)")
+            self.assertIn("çalıştır kontrol ediyim", self.page.transcript.toPlainText())
+
+            # First turn finishes -> queued message automatically dispatches
+            with (
+                patch.object(self.page, "refresh_sessions"),
+                patch("desktop.page_chat.QTimer.singleShot", side_effect=lambda _ms, cb: cb()),
+            ):
+                callbacks[0][1]({"message": {"content": "İlk görev tamamlandı."}})
+
+            self.assertEqual(len(callbacks), 2)
+            self.assertEqual(self.page._queued_messages, [])
+            self.assertEqual(self.page.last_question, "çalıştır kontrol ediyim")
+
+    def test_stop_or_failure_restores_queued_message_to_input_without_losing_text(self) -> None:
+        self.page.cancelled = Event()
+        self.page._set_busy(True)
+        self.page.input.setPlainText("çalıştır kontrol ediyim")
+        self.page.send()
+        self.assertEqual(self.page._queued_messages, ["çalıştır kontrol ediyim"])
+        self.page.stop()
+        with patch("desktop.page_chat.run_background"):
+            self.page._failed(ChatCancelled("cancel"))
+        self.assertFalse(self.page.busy)
+        self.assertEqual(self.page._queued_messages, [])
+        self.assertEqual(self.page.input.toPlainText(), "çalıştır kontrol ediyim")
+        self.assertEqual(self.page.send_button.text(), "Gönder")

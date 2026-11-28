@@ -135,6 +135,7 @@ class ChatPage(QWidget):
         self._generation = 0
         self._session_load_id = 0
         self._partial_answer = ""
+        self._queued_messages: list[str] = []
         self._backup_id: str | None = None
         self._backup_path = ""
         self.turn_event.connect(self._on_turn_event)
@@ -1581,7 +1582,20 @@ class ChatPage(QWidget):
 
     def send(self) -> None:
         text = self.input.toPlainText().strip()
-        if not text or self.busy:
+        if not text:
+            return
+        if self.busy:
+            if len(self._queued_messages) >= 10:
+                self.status.set("Sırada en fazla 10 bekleyen mesaj olabilir.", "warn")
+                return
+            self._queued_messages.append(text)
+            self.input.clear()
+            self._update_send_button()
+            self._render(pending=True)
+            self.status.set(
+                f"Mesaj sıraya alındı ({len(self._queued_messages)} bekleyen) — mevcut görev biter bitmez otomatik gönderilecek.",
+                "info",
+            )
             return
         if self._command(text):
             return
@@ -1826,6 +1840,28 @@ class ChatPage(QWidget):
             self.cline_connection.setText("Gerçek Cline model yanıtı alındı: " + str(result["model"]))
         self._save_paths()
         self._save_summaries()
+        if self._queued_messages and not self.busy:
+            QTimer.singleShot(0, self._drain_queued_message)
+
+    def _drain_queued_message(self) -> None:
+        if self.busy or not self._queued_messages:
+            return
+        next_text = self._queued_messages.pop(0)
+        existing = self.input.toPlainText().strip()
+        self._update_send_button()
+        self.input.setPlainText(next_text)
+        self.send()
+        if existing and not self.input.toPlainText().strip():
+            self.input.setPlainText(existing)
+
+    def _restore_queued_to_input(self) -> None:
+        if not self._queued_messages:
+            return
+        queued_text = "\n".join(self._queued_messages)
+        self._queued_messages.clear()
+        current = self.input.toPlainText().strip()
+        self.input.setPlainText(f"{queued_text}\n{current}".strip() if current else queued_text)
+        self._update_send_button()
 
     def _failed(self, error: Exception) -> None:
         if self.mcp_runtime is not None:
@@ -1833,6 +1869,7 @@ class ChatPage(QWidget):
             return
         self._render_timer.stop()
         self.cancelled = None
+        self._restore_queued_to_input()
         self._set_busy(False)
         if isinstance(error, ChatCancelled):
             if self._partial_answer:
@@ -1906,10 +1943,21 @@ class ChatPage(QWidget):
         self.ctx.call_action(self, "cloud_providers", "consult", payload, on_done=done, on_error=failed)
 
     # ---------- rendering ----------
+    def _update_send_button(self) -> None:
+        self.send_button.setEnabled(True)
+        if not self.busy:
+            self.send_button.setText("Gönder")
+            self.send_button.setToolTip("Mesajı gönder (Ctrl+Enter)")
+        elif self._queued_messages:
+            self.send_button.setText(f"Sıraya Al ({len(self._queued_messages)})")
+            self.send_button.setToolTip("Mevcut görev biter bitmez sırayla otomatik gönderilir (Ctrl+Enter)")
+        else:
+            self.send_button.setText("Sıraya Al")
+            self.send_button.setToolTip("Durdurmadan sıraya ekle; mevcut görev bitince otomatik gönderilir (Ctrl+Enter)")
+
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
-        self.send_button.setEnabled(not busy)
-        self.send_button.setText("Düşünüyor…" if busy else "Gönder")
+        self._update_send_button()
         self.stop_button.setEnabled(busy and self.cancelled is not None)
         self.rollback_button.setEnabled(not busy and self._backup_id is not None)
         for control in (
@@ -1924,7 +1972,7 @@ class ChatPage(QWidget):
         ):
             control.setEnabled(not busy)
         if busy:
-            self.status.set("Yanıt bekleniyor…", "busy")
+            self.status.set("Yanıt bekleniyor… (Yeni mesaj yazıp 'Sıraya Al' ile kuyruğa ekleyebilirsiniz)", "busy")
 
     def _render(self, pending: bool = False) -> None:
         parts: list[str] = []
@@ -1940,6 +1988,8 @@ class ChatPage(QWidget):
             parts.append(f"{header}\n\n{message['content']}")
         if pending:
             parts.append(f"#### 🐼 DeepPanda\n\n{self._partial_answer or '_Yanıt hazırlanıyor…_'}")
+            for idx, q_msg in enumerate(self._queued_messages, start=1):
+                parts.append(f"#### ⏳ SIRADAKİ MESAJ #{idx} _(mevcut işlem bitince otomatik gönderilecek)_\n\n{q_msg}")
         if not parts:
             parts.append("### DeepPanda Studio\n\n"
                          "Kod geliştirme, otonom yazılım üretimi veya sistem analizi için isteğini aşağıya yaz.\n\n"

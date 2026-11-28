@@ -45,8 +45,39 @@ class ModelRoutingPreferences:
         configured_path = path or os.getenv("MODEL_ROUTING_PREFERENCES")
         if configured_path is None:
             data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
-            configured_path = data_root / "model-area-priorities.json"
+            data_candidate = data_root / "model-area-priorities.json"
+            repo_fallback = Path(__file__).resolve().parents[2] / "model-area-priorities.json"
+            bundled_fallback = Path(__file__).resolve().with_name("default_model_priorities.json")
+            if data_candidate.is_file():
+                configured_path = data_candidate
+            elif bundled_fallback.is_file():
+                configured_path = bundled_fallback
+            elif repo_fallback.is_file():
+                configured_path = repo_fallback
+            else:
+                configured_path = data_candidate
         self.path = Path(configured_path).expanduser().resolve()
+        raw_vram_gb = os.getenv("DEEPPANDA_VRAM_BUDGET_GB", "8.0").strip()
+        try:
+            vram_gb = float(raw_vram_gb)
+        except ValueError:
+            vram_gb = 8.0
+        # Reserve ~0.8 GiB for KV cache / CUDA runtime so model weights fit without CPU RAM spillover
+        self.max_vram_weight_bytes = int(max(1.0, vram_gb - 0.8) * (1024**3))
+
+    @staticmethod
+    def _model_size_bytes(name: str, catalog: dict[str, Any] | None) -> int | None:
+        models = catalog.get("models", []) if isinstance(catalog, dict) else []
+        for item in models:
+            if isinstance(item, dict) and (item.get("name") or item.get("model")) == name:
+                raw_size = item.get("size")
+                if isinstance(raw_size, int) and not isinstance(raw_size, bool) and raw_size > 0:
+                    return raw_size
+        return None
+
+    def _fits_vram_budget(self, name: str, catalog: dict[str, Any] | None) -> bool:
+        size_bytes = self._model_size_bytes(name, catalog)
+        return size_bytes is None or size_bytes <= self.max_vram_weight_bytes
 
     def choose(
         self,
@@ -70,11 +101,18 @@ class ModelRoutingPreferences:
         profiles = preferences.get("model_profiles")
         priorities = self._area_priorities(area, preferences)
         measured = isinstance(profiles, dict)
-        for candidate in priorities:
-            if candidate in installed and (
-                not measured or self._eligible(candidate, area, profiles, catalog)
-            ):
+        eligible_priorities = [
+            candidate
+            for candidate in priorities
+            if candidate in installed and (not measured or self._eligible(candidate, area, profiles, catalog))
+        ]
+        # Pass 1: Prefer healthy priority models that fit inside GPU VRAM without CPU spillover
+        for candidate in eligible_priorities:
+            if self._fits_vram_budget(candidate, catalog):
                 return candidate
+        # Pass 2: Fall back to larger CPU-offloaded priority models if no VRAM-fitting model is installed
+        if eligible_priorities:
+            return eligible_priorities[0]
         if measured:
             raise ModelRoutingUnavailableError(
                 f"No healthy measured installed model is available for {area}. "
@@ -83,6 +121,15 @@ class ModelRoutingPreferences:
         default_model = (
             catalog.get("default_model") if isinstance(catalog, dict) else None
         )
+        if (
+            isinstance(default_model, str)
+            and default_model in installed
+            and self._fits_vram_budget(default_model, catalog)
+        ):
+            return default_model
+        vram_installed = [m for m in installed if self._fits_vram_budget(m, catalog)]
+        if vram_installed:
+            return vram_installed[0]
         if isinstance(default_model, str) and default_model in installed:
             return default_model
         return installed[0]

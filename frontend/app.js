@@ -3142,11 +3142,34 @@ memorySourcePreviewForm.addEventListener('submit', async (event) => {
   }
 });
 
+let chatInFlight = false;
+const queuedChatMessages = [];
+
+function updateWebSendButton() {
+  sendButton.disabled = false;
+  if (!chatInFlight) {
+    sendButton.textContent = 'Gönder';
+  } else if (queuedChatMessages.length > 0) {
+    sendButton.textContent = `Sıraya Al (${queuedChatMessages.length})`;
+  } else {
+    sendButton.textContent = 'Sıraya Al';
+  }
+}
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const message = messageInput.value.trim();
   if (!message) return;
   messageInput.value = '';
+  if (chatInFlight) {
+    if (queuedChatMessages.length < 10) {
+      queuedChatMessages.push({ message, model: modelSelect.value || null });
+      updateWebSendButton();
+      modelStatus.textContent = `Yanıt hazırlanıyor · ${queuedChatMessages.length} mesaj sırada`;
+    }
+    messageInput.focus();
+    return;
+  }
   await sendChatMessage(message, modelSelect.value || null);
 });
 
@@ -3155,9 +3178,13 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
   clearIntentPanel();
   welcome.hidden = true;
   if (echo) addMessage(message, 'user');
-  sendButton.disabled = true;
-  modelStatus.textContent = 'Yanıt hazırlanıyor';
+  chatInFlight = true;
+  updateWebSendButton();
+  modelStatus.textContent = queuedChatMessages.length
+    ? `Yanıt hazırlanıyor · ${queuedChatMessages.length} mesaj sırada`
+    : 'Yanıt hazırlanıyor';
 
+  let hadFailure = false;
   try {
     const response = await fetch('/api/chat', {
       method: 'POST',
@@ -3171,12 +3198,14 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
     });
     const result = await response.json();
     if (response.status === 401 && result.auth) {
+      hadFailure = true;
       window.DeepPandaCloud?.renderAuthRequired(result.auth, () => sendChatMessage(message, model, { echo: false }));
       modelStatus.textContent = 'Oturum gerekli · istek gönderilmedi';
       return;
     }
     if (!response.ok) throw new Error(result.detail || 'İstek tamamlanamadı');
     if (result.status === 'auth_required') {
+      hadFailure = true;
       window.DeepPandaCloud?.renderAuthRequired(result.auth, () => sendChatMessage(message, model, { echo: false }));
       modelStatus.textContent = 'Oturum gerekli · istek gönderilmedi';
       return;
@@ -3195,13 +3224,25 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
       await loadSessions();
     }
   } catch (error) {
+    hadFailure = true;
     addMessage(error.message, 'assistant', true);
     window.DeepPandaCloud?.renderAnswerActions(message, '', { reason: 'Yerel model yanıt veremedi.' });
     modelStatus.textContent = 'İstek başarısız';
   } finally {
     closeWorkspacePanels();
-    sendButton.disabled = false;
-    messageInput.focus();
+    if (hadFailure && queuedChatMessages.length > 0) {
+      const restored = queuedChatMessages.splice(0).map((item) => item.message).join('\n');
+      messageInput.value = messageInput.value ? `${restored}\n${messageInput.value}` : restored;
+    }
+    if (!hadFailure && queuedChatMessages.length > 0) {
+      const next = queuedChatMessages.shift();
+      updateWebSendButton();
+      void sendChatMessage(next.message, next.model);
+    } else {
+      chatInFlight = false;
+      updateWebSendButton();
+      messageInput.focus();
+    }
   }
 }
 

@@ -12,43 +12,45 @@
   "area_priorities": {
     "intent": [
       "qwen2.5-coder:7b",
-      "qwen3.6:latest",
+      "deepseek-coder:6.7b",
+      "gemma:7b",
       "qwen3.8:latest",
-      "deepseek-coder:6.7b"
+      "qwen3.6:latest"
     ],
     "answer": [
       "qwen2.5-coder:7b",
-      "qwen3.8:latest",
       "deepseek-coder:6.7b",
+      "gemma:7b",
+      "qwen3.8:latest",
       "qwen3.6:latest"
     ],
     "planning": [
       "qwen2.5-coder:7b",
-      "qwen3.6:latest",
+      "deepseek-coder:6.7b",
       "gemma:7b",
       "qwen3.8:latest",
-      "deepseek-coder:6.7b"
+      "qwen3.6:latest"
     ],
     "source_grounded": [
       "qwen2.5-coder:7b",
-      "qwen3.6:latest",
+      "deepseek-coder:6.7b",
       "gemma:7b",
       "qwen3.8:latest",
-      "deepseek-coder:6.7b"
+      "qwen3.6:latest"
     ],
     "learning": [
-      "qwen3.6:latest",
       "qwen2.5-coder:7b",
-      "qwen3.8:latest",
       "deepseek-coder:6.7b",
-      "gemma:7b"
+      "gemma:7b",
+      "qwen3.8:latest",
+      "qwen3.6:latest"
     ],
     "code_change": [
-      "qwen3.6:latest",
-      "deepseek-coder:6.7b",
       "qwen2.5-coder:7b",
+      "deepseek-coder:6.7b",
       "gemma:7b",
-      "qwen3.8:latest"
+      "qwen3.8:latest",
+      "qwen3.6:latest"
     ]
   },
   "area_descriptions": {
