@@ -54,7 +54,8 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "runtime_profiles", "queue_status", "rich_preview",
     "agent_card", "export_tool_schemas",
     "board_profiles", "validate_list", "audit_joins", "list_join_repairs",
-    "score_slop",
+    "score_slop", "list_parquet_exports", "ast_search", "ast_security_scan",
+    "convert_markdown", "query_temporal_facts", "temporal_history",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
@@ -67,6 +68,8 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "compile_context", "evaluate_trajectory", "evaluate_guardrails",
     "decide_poc_strategy",
     "validate_io_map", "generate_firmware", "simulate_scan_cycle", "modbus_frame",
+    "rewrite_sql", "analytics_query", "live_modbus_roundtrip", "generate_renode_emulation",
+    "ast_rewrite_preview", "run_property_fuzz",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
@@ -98,7 +101,7 @@ def classify_action_risk(plugin_id: str, action: str, *, public_web_mode: bool =
     if public_web_mode and (
         p_id in PUBLIC_WEB_BLOCKED_PLUGINS
         or (p_id == "workspace" and act not in {"list", "read", "list_files", "read_file", "search", "status"})
-        or (p_id == "scada_studio" and act in {"detect_hardware", "stage_project", "flash_card"})
+        or (p_id == "scada_studio" and act in {"detect_hardware", "stage_project", "flash_card", "poll_modbus_tcp"})
     ):
         return {
             "plugin_id": p_id,

@@ -12,6 +12,11 @@ from typing import Any
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import IntegrationNotFoundError, require_approval
 from app.plugins.worker_lifecycle import run_thread
+from app.sql_ast_analytics import (
+    ast_rewrite_and_transpile_sql,
+    duckdb_cross_db_query,
+    list_parquet_exports,
+)
 from app.sql_join_guard import (
     SqlJoinListError,
     analyze_sql_query_safety,
@@ -77,6 +82,9 @@ class DatabasePlugin:
             "repair_joins",
             "rollback_join_repair",
             "list_join_repairs",
+            "rewrite_sql",
+            "analytics_query",
+            "list_parquet_exports",
         ),
     )
 
@@ -104,6 +112,9 @@ class DatabasePlugin:
             "repair_joins": self.repair_joins,
             "rollback_join_repair": self.rollback_join_repair,
             "list_join_repairs": self.list_join_repairs,
+            "rewrite_sql": self.rewrite_sql,
+            "analytics_query": self.analytics_query,
+            "list_parquet_exports": self.list_parquet_exports_action,
         }
         handler = handlers.get(action)
         if handler is None:
@@ -319,6 +330,51 @@ class DatabasePlugin:
 
     def list_join_repairs(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
         return list_sql_repair_journals(self.data_dir)
+
+    def rewrite_sql(self, payload: dict[str, Any]) -> dict[str, Any]:
+        sql = payload.get("sql")
+        if not isinstance(sql, str) or not sql.strip() or len(sql) > 20_000:
+            raise ValueError("sql zorunludur (en fazla 20000 karakter).")
+        read_d = str(payload.get("read_dialect") or "sqlite")
+        write_d = str(payload.get("write_dialect") or "sqlite")
+        norm_casts = payload.get("normalize_join_casts") is True
+        db_name = payload.get("database")
+        if db_name:
+            path = self._database_path(db_name)
+            with self._connect(path) as conn:
+                return ast_rewrite_and_transpile_sql(
+                    sql,
+                    read_dialect=read_d,
+                    write_dialect=write_d,
+                    connection=conn,
+                    normalize_join_casts=norm_casts,
+                )
+        return ast_rewrite_and_transpile_sql(
+            sql,
+            read_dialect=read_d,
+            write_dialect=write_d,
+            normalize_join_casts=norm_casts,
+        )
+
+    def analytics_query(self, payload: dict[str, Any]) -> dict[str, Any]:
+        sql = payload.get("sql")
+        if not isinstance(sql, str) or not sql.strip():
+            raise ValueError("Analitik DuckDB sorgusu ('sql') zorunludur.")
+        limit = payload.get("limit", 200)
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= self.max_rows:
+            raise ValueError(f"limit 1..{self.max_rows} aralığında olmalıdır.")
+        pq_name = payload.get("export_parquet_name")
+        if pq_name is not None:
+            require_approval(payload, "Analitik sorgu sonucunu Parquet dosyasına dışa aktarmak için approved=true gerekir.")
+        return duckdb_cross_db_query(
+            self.data_dir,
+            sql,
+            limit=limit,
+            export_parquet_name=str(pq_name).strip() if pq_name else None,
+        )
+
+    def list_parquet_exports_action(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        return list_parquet_exports(self.data_dir)
 
     def _database_path(self, name: Any) -> Path:
         if not isinstance(name, str) or not _DB_NAME.fullmatch(name):

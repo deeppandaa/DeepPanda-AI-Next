@@ -98,6 +98,9 @@ class DatabasePage(QWidget):
         run.setObjectName("primary")
         run.clicked.connect(self.run_query)
         run_row.addWidget(run)
+        ast_btn = QPushButton("AST Otomatik Düzelt")
+        ast_btn.clicked.connect(self.rewrite_sql_ast)
+        run_row.addWidget(ast_btn)
         run_row.addWidget(QLabel("Satır sınırı"))
         self.limit = QSpinBox()
         self.limit.setRange(1, 500)
@@ -201,6 +204,25 @@ class DatabasePage(QWidget):
 
         self.ctx.call_action(self, "database", "query", {"database": database, "sql": sql, "limit": self.limit.value()},
                              on_done=done, on_error=lambda error: self.status.set(error_text(error), "error"))
+
+    def rewrite_sql_ast(self) -> None:
+        database, sql = self.db_box.currentData(), self.sql.toPlainText().strip()
+        if not sql:
+            self.status.set("AST ile düzeltmek için bir SQL sorgusu yaz.", "warn")
+            return
+
+        def done(res: dict[str, Any]) -> None:
+            self.sql.setPlainText(str(res.get("rewritten_sql") or sql))
+            cnt = int(res.get("rewrite_count", 0))
+            self.status.set(
+                f"SQLGlot AST: {cnt} güvenlik dönüşümü uygulandı." if cnt else "SQLGlot AST: sorgu zaten güvenli ve standart.",
+                "ok",
+            )
+
+        payload: dict[str, Any] = {"sql": sql}
+        if database:
+            payload["database"] = database
+        self.ctx.call_action(self, "database", "rewrite_sql", payload, on_done=done)
 
     def check(self) -> None:
         database = self.db_box.currentData()

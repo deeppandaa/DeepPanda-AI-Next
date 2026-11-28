@@ -15,6 +15,7 @@ Provides end-to-end engineering tools for industrial I/O & SCADA controller card
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -22,6 +23,7 @@ import logging
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -300,6 +302,9 @@ class ScadaStudioPlugin:
             "stage_project",
             "list_projects",
             "flash_card",
+            "live_modbus_roundtrip",
+            "poll_modbus_tcp",
+            "generate_renode_emulation",
         ),
     )
 
@@ -309,6 +314,11 @@ class ScadaStudioPlugin:
         self.projects_dir = self.data_dir / "scada-projects"
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        data = payload or {}
+        if action == "live_modbus_roundtrip":
+            return await self._live_modbus_roundtrip(data)
+        if action == "poll_modbus_tcp":
+            return await self._poll_modbus_tcp(data)
         handlers = {
             "board_profiles": self._board_profiles,
             "validate_io_map": self._validate_io_map,
@@ -319,11 +329,12 @@ class ScadaStudioPlugin:
             "stage_project": self._stage_project,
             "list_projects": self._list_projects,
             "flash_card": self._flash_card,
+            "generate_renode_emulation": self._generate_renode_emulation,
         }
         handler = handlers.get(action)
         if handler is None:
             raise ValueError(f"Unsupported scada_studio action: {action}")
-        return await run_thread(partial(handler, payload or {}), logger)
+        return await run_thread(partial(handler, data), logger)
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
@@ -1242,4 +1253,187 @@ class ScadaStudioPlugin:
             "command": cmd,
             "firmware_sha256": proj["firmware_sha256"],
             "output": output_excerpt,
+        }
+
+    async def _live_modbus_roundtrip(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Spin up a real PyModbus TCP PLC Slave on ephemeral loopback, run live client read/write/E-Stop, and return HMI telemetry."""
+        from pymodbus.client import AsyncModbusTcpClient
+        from pymodbus.server import ModbusTcpServer
+        from pymodbus.simulator import DataType, SimData, SimDevice
+
+        validation = self._validate_io_map(payload)
+        if not validation["valid"]:
+            raise ScadaSafetyViolationError("Canlı PLC başlatılmadan önce G/Ç doğrulaması başarısız: " + "; ".join(validation["errors"]))
+        spec = validation["spec"]
+        slave_id = int(spec["slave_id"])
+        sensor_ma = float(payload.get("sensor_ma", 12.0))
+        e_stop_nc = bool(payload.get("e_stop_nc", True))
+
+        di_channels = [c for c in spec["channels"] if c["kind"] == "DI"]
+        do_channels = [c for c in spec["channels"] if c["kind"] == "DO"]
+        ai_channels = [c for c in spec["channels"] if c["kind"] == "AI"]
+
+        eng_val = 0.0
+        sensor_status = "OK"
+        if ai_channels:
+            eng_val, sensor_status = scale_4_20ma(
+                sensor_ma, float(ai_channels[0]["eng_min"]), float(ai_channels[0]["eng_max"])
+            )
+        wire_fault = sensor_status != "OK"
+        actuator_active = bool(e_stop_nc and not wire_fault and eng_val < float(ai_channels[0].get("high_sp", 6.0))) if ai_channels else False
+
+        coil_bits = [
+            bool(int(c.get("safe_state", 0)))
+            if (not e_stop_nc or wire_fault)
+            else (actuator_active if c.get("role") == "actuator" else False)
+            for c in do_channels
+        ] + [False] * 8
+        di_bits = [e_stop_nc if c.get("role") == "e_stop" else False for c in di_channels] + [False] * 8
+        ir_vals = [round(eng_val * 100), round(sensor_ma * 100)] + [0] * 6
+        hr_vals = [1, int(spec["baudrate"] // 100), int(spec["scan_ms"]), int(spec["watchdog_ms"])] + [0] * 4
+
+        device = SimDevice(
+            id=slave_id,
+            simdata=(
+                [SimData(0, values=co_v, datatype=DataType.BITS) for co_v in [coil_bits]],
+                [SimData(0, values=di_v, datatype=DataType.BITS) for di_v in [di_bits]],
+                [SimData(0, values=hr_vals, datatype=DataType.REGISTERS)],
+                [SimData(0, values=ir_vals, datatype=DataType.REGISTERS)],
+            ),
+        )
+
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = int(sock.getsockname()[1])
+
+        server = ModbusTcpServer([device], address=("127.0.0.1", port))
+        server_task = asyncio.create_task(server.serve_forever())
+        await asyncio.sleep(0.08)
+        t0 = time.perf_counter()
+        try:
+            async with AsyncModbusTcpClient("127.0.0.1", port=port, timeout=3.0) as client:
+                hr_res = await client.read_holding_registers(0, count=4, device_id=slave_id)
+                ir_res = await client.read_input_registers(0, count=2, device_id=slave_id)
+                co_res = await client.read_coils(0, count=max(1, len(do_channels)), device_id=slave_id)
+                di_res = await client.read_discrete_inputs(0, count=max(1, len(di_channels)), device_id=slave_id)
+                # Test live remote E-Stop safe coil write if requested
+                if payload.get("test_remote_coil_trip") is True and do_channels:
+                    await client.write_coil(0, False, device_id=slave_id)
+                    co_res = await client.read_coils(0, count=max(1, len(do_channels)), device_id=slave_id)
+            roundtrip_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        finally:
+            await server.shutdown()
+            server_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await server_task
+
+        hmi_leds = [
+            {"tag": ch["tag"], "pin": ch["pin"], "energized": bool(co_res.bits[i])}
+            for i, ch in enumerate(do_channels)
+        ]
+        hmi_gauges = [
+            {
+                "tag": ai_channels[0]["tag"],
+                "value": round(ir_res.registers[0] / 100.0, 2),
+                "current_ma": round(ir_res.registers[1] / 100.0, 2),
+                "unit": ai_channels[0].get("unit", ""),
+                "status": sensor_status,
+            }
+        ] if ai_channels else []
+
+        return {
+            "engine": "PyModbus Async TCP Server + Client (BSD-3-Clause)",
+            "endpoint": f"127.0.0.1:{port}",
+            "slave_id": slave_id,
+            "wire_roundtrip_ms": roundtrip_ms,
+            "holding_registers": list(hr_res.registers[:4]),
+            "input_registers": list(ir_res.registers[:2]),
+            "discrete_inputs": [bool(b) for b in di_res.bits[: len(di_channels)]],
+            "hmi_snapshot": {
+                "e_stop_healthy": e_stop_nc,
+                "alarm_active": (not e_stop_nc) or wire_fault,
+                "gauges": hmi_gauges,
+                "relay_leds": hmi_leds,
+            },
+        }
+
+    async def _poll_modbus_tcp(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Read live Holding/Input Registers or Coils from a Modbus TCP endpoint using PyModbus."""
+        from pymodbus.client import AsyncModbusTcpClient
+
+        host = str(payload.get("host") or "127.0.0.1").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", host):
+            raise ValueError("Geçersiz Modbus TCP sunucu adresi.")
+        port = int(payload.get("port", 502))
+        if not 1 <= port <= 65535:
+            raise ValueError("port 1..65535 aralığında olmalıdır.")
+        slave_id = int(payload.get("slave_id", 1))
+        address = int(payload.get("address", 0))
+        count = max(1, min(64, int(payload.get("count", 4))))
+        reg_type = str(payload.get("register_type") or "holding").strip().lower()
+
+        t0 = time.perf_counter()
+        async with AsyncModbusTcpClient(host, port=port, timeout=3.0) as client:
+            if not client.connected:
+                raise ConnectionError(f"Modbus TCP cihazına bağlanılamadı: {host}:{port}")
+            if reg_type == "holding":
+                res = await client.read_holding_registers(address, count=count, device_id=slave_id)
+                values: list[Any] = list(res.registers)
+            elif reg_type == "input":
+                res = await client.read_input_registers(address, count=count, device_id=slave_id)
+                values = list(res.registers)
+            elif reg_type == "coils":
+                res = await client.read_coils(address, count=count, device_id=slave_id)
+                values = [bool(b) for b in res.bits[:count]]
+            elif reg_type == "discrete":
+                res = await client.read_discrete_inputs(address, count=count, device_id=slave_id)
+                values = [bool(b) for b in res.bits[:count]]
+            else:
+                raise ValueError("register_type 'holding', 'input', 'coils' veya 'discrete' olmalıdır.")
+
+        return {
+            "host": host,
+            "port": port,
+            "slave_id": slave_id,
+            "register_type": reg_type,
+            "address": address,
+            "values": values,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def _generate_renode_emulation(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Generate Antmicro Renode (MIT) `.resc` + `.repl` hardware-free MCU emulation scripts."""
+        spec = self._resolve_card_spec(payload)
+        board_id = spec["board_id"]
+        platform_repl = (
+            "platforms/cpus/stm32f4.repl"
+            if "stm32" in board_id or "opta" in board_id
+            else "platforms/cpus/rp2040.repl"
+            if "rp2040" in board_id
+            else "platforms/cpus/esp32.repl"
+        )
+        uart_periph = "sysbus.usart1" if "stm32" in board_id or "opta" in board_id else "sysbus.uart0"
+        elf_path = str(payload.get("elf_path") or f".pio/build/{board_id}/firmware.elf")
+
+        resc = "\n".join([
+            "# DeepPanda SCADA Studio — Antmicro Renode (MIT) Donanımsız MCU Emülasyon Betiği",
+            f"# Kart: {spec['board']['name']} | Baudrate: {spec['baudrate']}",
+            "using sysbus",
+            f'mach create "{board_id}_scada_twin"',
+            f"machine LoadPlatformDescription @{platform_repl}",
+            f"sysbus LoadELF @{elf_path}",
+            "emulation CreateServerSocketTerminal 3456 \"rs485_modbus_bus\" false",
+            f"connector Connect {uart_periph} rs485_modbus_bus",
+            "showAnalyzer " + uart_periph,
+            "# E-Stop NC başlangıçta kapalı (1 = sağlıklı), 500ms sonra E-Stop kesme testi:",
+            "start",
+        ]) + "\n"
+
+        return {
+            "framework": "Antmicro Renode (MIT) Hardware-Free MCU Emulator",
+            "board_id": board_id,
+            "platform_repl": platform_repl,
+            "rs485_socket_port": 3456,
+            "renode_cli_command": "renode --disable-xwt --console scada_emulation.resc",
+            "resc_script": resc,
         }

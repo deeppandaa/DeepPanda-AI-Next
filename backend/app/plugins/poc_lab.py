@@ -154,6 +154,7 @@ class PocLabPlugin:
             "decide_poc_strategy",
             "run_poc",
             "compare_approaches",
+            "run_property_fuzz",
             "list_pocs",
             "get_poc",
             "list_anti_patterns",
@@ -231,6 +232,8 @@ class PocLabPlugin:
             return await self._run_poc(payload)
         if action == "compare_approaches":
             return await self._compare_approaches(payload)
+        if action == "run_property_fuzz":
+            return await self._run_property_fuzz(payload)
         if action == "list_pocs":
             return await run_thread(partial(self._list_pocs, payload), logger)
         if action == "get_poc":
@@ -722,3 +725,224 @@ class PocLabPlugin:
                     (owner, limit),
                 ).fetchall()
         return {"anti_patterns": [dict(r) for r in rows]}
+
+    async def _run_property_fuzz(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run Hypothesis (MPL-2.0) property-based fuzz testing with minimal counterexample shrinking."""
+        target = str(payload.get("target") or "scada_4_20ma_and_crc16").strip()
+        max_examples = max(10, min(500, int(payload.get("max_examples", 100))))
+
+        if target == "custom":
+            if payload.get("approved") is not True:
+                raise PocApprovalRequired("Özel Hypothesis fuzz kodu çalıştırmak için approved=true gereklidir.")
+            custom_code = str(payload.get("code") or "")
+            validate_poc_python_code(custom_code, label="code")
+            return await run_thread(partial(self._run_custom_hypothesis_sandbox, payload, custom_code, max_examples), logger)
+
+        return await run_thread(partial(self._run_builtin_hypothesis_suite, target, max_examples), logger)
+
+    def _run_builtin_hypothesis_suite(self, target: str, max_examples: int) -> dict[str, Any]:
+        import hypothesis
+        from hypothesis import HealthCheck, given, settings
+        from hypothesis import strategies as st
+
+        t0 = time.perf_counter()
+        executed = 0
+
+        if target == "scada_4_20ma_and_crc16":
+            from app.plugins.scada_studio import (
+                append_modbus_crc16,
+                compute_modbus_crc16,
+                scale_4_20ma,
+            )
+
+            @settings(max_examples=max_examples, database=None, suppress_health_check=[HealthCheck.too_slow])
+            @given(
+                ma=st.floats(min_value=-50.0, max_value=100.0, allow_nan=False, allow_infinity=False),
+                emin=st.floats(min_value=-100.0, max_value=100.0, allow_nan=False, allow_infinity=False),
+                span=st.floats(min_value=0.1, max_value=1000.0, allow_nan=False, allow_infinity=False),
+                pdu=st.binary(min_size=2, max_size=32),
+            )
+            def check_scada_invariants(ma: float, emin: float, span: float, pdu: bytes) -> None:
+                nonlocal executed
+                executed += 1
+                emax = emin + span
+                val, status = scale_4_20ma(ma, emin, emax)
+                assert emin - 1e-3 <= val <= emax + 1e-3
+                if ma < 3.6:
+                    assert status == "WIRE_BREAK_UNDER_3_6MA"
+                elif ma > 20.5:
+                    assert status == "OVERRANGE_ABOVE_20_5MA"
+                else:
+                    assert status == "OK"
+                framed = append_modbus_crc16(pdu)
+                recv_crc = framed[-2] | (framed[-1] << 8)
+                assert recv_crc == compute_modbus_crc16(pdu)
+                # residue property: CRC-16 over (pdu + crc_lsb_msb) is always 0!
+                assert compute_modbus_crc16(framed) == 0
+
+            check_scada_invariants()
+
+        elif target == "sql_join_list_guard":
+            from app.sql_join_guard import inspect_list_for_non_numeric
+
+            @settings(max_examples=max_examples, database=None, suppress_health_check=[HealthCheck.too_slow])
+            @given(
+                nums=st.lists(st.integers(min_value=-10_000, max_value=10_000), min_size=1, max_size=15),
+                rogue=st.text(alphabet="abcdefghijklmnopqrstuvwxyz_", min_size=1, max_size=12),
+            )
+            def check_sql_list_invariants(nums: list[int], rogue: str) -> None:
+                nonlocal executed
+                executed += 1
+                clean_rep = inspect_list_for_non_numeric(nums, mode="strict", strict_integer=True)
+                assert clean_rep["valid"] is True
+                assert clean_rep["normalized_numbers"] == nums
+                mixed_rep = inspect_list_for_non_numeric([*nums, rogue], mode="auto", strict_integer=True)
+                assert mixed_rep["hard_error"] is True
+                assert mixed_rep["invalid_count"] == 1
+                assert mixed_rep["normalized_numbers"] == nums
+
+            check_sql_list_invariants()
+
+        elif target == "pricing_decimal_margin":
+            from decimal import Decimal
+
+            from app.plugins.shopify_cj import ShopifyCjPlugin
+
+            with tempfile.TemporaryDirectory() as td:
+                cj = ShopifyCjPlugin(store_path=Path(td) / "cj.json", database_path=Path(td) / "cj.db")
+
+                @settings(max_examples=max_examples, database=None, suppress_health_check=[HealthCheck.too_slow])
+                @given(
+                    cost=st.decimals(min_value=Decimal("0.50"), max_value=Decimal("500.00"), places=2, allow_nan=False, allow_infinity=False),
+                    ship=st.decimals(min_value=Decimal("0.00"), max_value=Decimal("100.00"), places=2, allow_nan=False, allow_infinity=False),
+                    sale=st.decimals(min_value=Decimal("0.50"), max_value=Decimal("900.00"), places=2, allow_nan=False, allow_infinity=False),
+                )
+                def check_pricing_invariants(cost: Decimal, ship: Decimal, sale: Decimal) -> None:
+                    nonlocal executed
+                    executed += 1
+                    res = cj._evaluate_pricing(
+                        {
+                            "sku": "FUZZ-SKU",
+                            "supplier_cost": str(cost),
+                            "shipping_cost": str(ship),
+                            "sale_price": str(sale),
+                            "emit_alert": False,
+                        }
+                    )
+                    if sale <= cost + ship:
+                        assert res["safe_to_sell"] is False
+
+                check_pricing_invariants()
+        else:
+            raise ValueError(
+                f"Bilinmeyen fuzz hedefi: {target}. Seçenekler: scada_4_20ma_and_crc16, sql_join_list_guard, pricing_decimal_margin, custom"
+            )
+
+        return {
+            "engine": f"Hypothesis {hypothesis.__version__} Property-Based Fuzzer (MPL-2.0)",
+            "target": target,
+            "proven": True,
+            "examples_executed": executed,
+            "shrunk_counterexample": None,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+        }
+
+    def _run_custom_hypothesis_sandbox(
+        self, payload: dict[str, Any], custom_code: str, max_examples: int
+    ) -> dict[str, Any]:
+        """Execute user-provided `check_property(x)` under Hypothesis inside an isolated sandbox."""
+        domain = str(payload.get("domain") or "fuzz_testing").strip().lower()[:64]
+        title = str(payload.get("title") or "Hypothesis Fuzz Deneyi").strip()[:160]
+        strategy_expr = str(payload.get("strategy") or "st.integers(min_value=-1000, max_value=1000)").strip()
+        if not re.fullmatch(r"st\.[A-Za-z0-9_(),=\s.'\"-]+", strategy_expr) or len(strategy_expr) > 240:
+            raise ValueError("strategy geçerli bir Hypothesis `st.*` ifadesi olmalıdır (ör. `st.integers(-100, 100)`).")
+
+        harness = (
+            "import sys, json\n"
+            "sys.path.insert(0, '.')\n"
+            "from hypothesis import given, settings, HealthCheck, strategies as st\n"
+            "import user_fuzz\n"
+            "count = 0\n"
+            f"@settings(max_examples={max_examples}, database=None, suppress_health_check=[HealthCheck.too_slow])\n"
+            f"@given(val={strategy_expr})\n"
+            "def _runner(val):\n"
+            "    global count\n"
+            "    count += 1\n"
+            "    user_fuzz.check_property(val)\n"
+            "try:\n"
+            "    _runner()\n"
+            "    print('DP_FUZZ_JSON:' + json.dumps({'proven': True, 'examples': count}))\n"
+            "except Exception as exc:\n"
+            "    print('DP_FUZZ_JSON:' + json.dumps({'proven': False, 'examples': count, 'error': str(exc)[:600]}))\n"
+            "    sys.exit(1)\n"
+        )
+
+        t0 = time.perf_counter()
+        with tempfile.TemporaryDirectory(prefix="dp-hyp-fuzz-") as sdir:
+            s_path = Path(sdir)
+            (s_path / "user_fuzz.py").write_text(custom_code, encoding="utf-8")
+            (s_path / "_run_fuzz.py").write_text(harness, encoding="utf-8")
+            #Note: Python `-I` isolates user site, so pass site-packages via PYTHONPATH only for `hypothesis`!
+            env = _isolated_subprocess_env(s_path)
+            site_dirs = [p for p in sys.path if "site-packages" in p]
+            if site_dirs:
+                env["PYTHONPATH"] = os.pathsep.join(site_dirs)
+            proc = subprocess.run(
+                [sys.executable, "_run_fuzz.py"],
+                cwd=s_path,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=self.MAX_TIMEOUT_SECONDS,
+                check=False,
+            )
+
+        dur_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        parsed_res: dict[str, Any] = {"proven": proc.returncode == 0, "examples": 0, "error": proc.stderr[-400:]}
+        for ln in (proc.stdout or "").splitlines():
+            if ln.startswith("DP_FUZZ_JSON:"):
+                parsed_res = json.loads(ln.removeprefix("DP_FUZZ_JSON:"))
+
+        poc_id = f"poc-{uuid.uuid4().hex[:12]}"
+        owner = self._tenant()
+        now = _utc_now()
+        proven = bool(parsed_res.get("proven"))
+        with self._connection() as conn:
+            conn.execute(
+                "INSERT INTO poc_runs VALUES (?, ?, ?, ?, ?, 'hypothesis_fuzz', ?, ?, ?, ?, '', ?, ?)",
+                (
+                    poc_id,
+                    owner,
+                    domain,
+                    title,
+                    f"Hypothesis({strategy_expr})",
+                    int(proven),
+                    "hypothesis" if proven else "",
+                    dur_ms,
+                    hashlib.sha256(custom_code.encode("utf-8")).hexdigest(),
+                    json.dumps(parsed_res, ensure_ascii=False),
+                    now,
+                ),
+            )
+            if not proven:
+                conn.execute(
+                    "INSERT INTO poc_anti_patterns VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        f"anti-{uuid.uuid4().hex[:12]}",
+                        owner,
+                        poc_id,
+                        domain,
+                        title,
+                        str(parsed_res.get("error") or "Property violation"),
+                        f"Hypothesis karşı-örneğini ({parsed_res.get('error', '')[:120]}) ele almadan üretime alma.",
+                        now,
+                    ),
+                )
+
+        return {
+            "poc_id": poc_id,
+            "proven": proven,
+            "examples_executed": parsed_res.get("examples", 0),
+            "shrunk_failure": None if proven else parsed_res.get("error"),
+            "elapsed_ms": dur_ms,
+        }

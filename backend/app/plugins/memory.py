@@ -262,6 +262,7 @@ class MemoryPlugin:
             "list_decision_cards", "seed_decision_cards",
             "vector_status", "vector_reindex",
             "legacy_list", "legacy_get",
+            "upsert_temporal_fact", "query_temporal_facts", "temporal_history",
         ),
     )
     max_portable_memories = 5_000
@@ -320,6 +321,9 @@ class MemoryPlugin:
             "seed_decision_cards": partial(self._seed_decision_cards, payload),
             "vector_status": self._vector_status,
             "vector_reindex": partial(self._vector_reindex, payload),
+            "upsert_temporal_fact": partial(self._upsert_temporal_fact, payload),
+            "query_temporal_facts": partial(self._query_temporal_facts, payload),
+            "temporal_history": partial(self._temporal_history, payload),
         }
         handler = handlers.get(action)
         if handler is None:
@@ -379,6 +383,26 @@ class MemoryPlugin:
                 success_count INTEGER NOT NULL DEFAULT 1
             )
             """
+        )
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS temporal_facts (
+                fact_id TEXT PRIMARY KEY,
+                owner_user_id TEXT NOT NULL DEFAULT '',
+                entity TEXT NOT NULL,
+                relation TEXT NOT NULL,
+                value TEXT NOT NULL,
+                valid_from TEXT NOT NULL,
+                invalidated_at TEXT,
+                superseded_by TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'manual',
+                confidence REAL NOT NULL DEFAULT 1.0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_temporal_entity_rel ON temporal_facts(owner_user_id, entity, relation, invalidated_at)"
         )
         return connection
 
@@ -1245,6 +1269,124 @@ class MemoryPlugin:
             "vector_indexed": vector_indexed,
             "project": project,
         }
+
+    def _upsert_temporal_fact(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Bi-temporal knowledge graph fact upsert (Graphiti Apache-2.0 pattern).
+
+        Never overwrites historical facts: if `(entity, relation)` currently has an active fact with a
+        different `value`, stamps `invalidated_at` + `superseded_by` on the old fact and inserts the new truth.
+        """
+        if payload.get("approved") is not True:
+            raise MemoryWriteApprovalRequired("Zamansal bilgi grafiği kaydı için approved=true gereklidir.")
+        entity = self._required_text(payload, "entity", 160)
+        relation = self._required_text(payload, "relation", 120)
+        value = self._required_text(payload, "value", 4_000)
+        if memory_rejection_reason(f"{entity}\n{relation}\n{value}"):
+            raise ValueError("Hassas anahtar veya kişisel belge içeren zamansal gerçek kaydedilemez.")
+        source = self._optional_text(payload, "source", 200) or "agent"
+        valid_from = self._optional_text(payload, "valid_from", 64) or datetime.now(UTC).isoformat(timespec="milliseconds")
+        conf_raw = payload.get("confidence", 1.0)
+        confidence = max(0.0, min(1.0, float(conf_raw))) if isinstance(conf_raw, (int, float)) else 1.0
+        owner = current_tenant_user_id() or ""
+        now = datetime.now(UTC).isoformat(timespec="milliseconds")
+
+        with self._connection() as conn:
+            active = conn.execute(
+                "SELECT fact_id, value, valid_from FROM temporal_facts "
+                "WHERE owner_user_id = ? AND entity = ? AND relation = ? AND invalidated_at IS NULL "
+                "ORDER BY created_at DESC LIMIT 1",
+                (owner, entity, relation),
+            ).fetchone()
+            if active is not None and str(active["value"]) == value:
+                return {
+                    "status": "unchanged_active",
+                    "fact_id": active["fact_id"],
+                    "entity": entity,
+                    "relation": relation,
+                    "value": value,
+                    "superseded_fact_id": None,
+                }
+
+            new_id = f"tf-{uuid.uuid4().hex[:12]}"
+            superseded_id: str | None = None
+            if active is not None:
+                superseded_id = str(active["fact_id"])
+                conn.execute(
+                    "UPDATE temporal_facts SET invalidated_at = ?, superseded_by = ? "
+                    "WHERE owner_user_id = ? AND entity = ? AND relation = ? AND invalidated_at IS NULL",
+                    (valid_from, new_id, owner, entity, relation),
+                )
+
+            conn.execute(
+                "INSERT INTO temporal_facts VALUES (?, ?, ?, ?, ?, ?, NULL, '', ?, ?, ?)",
+                (new_id, owner, entity, relation, value, valid_from, source, confidence, now),
+            )
+
+        return {
+            "status": "superseded_and_inserted" if superseded_id else "inserted",
+            "fact_id": new_id,
+            "entity": entity,
+            "relation": relation,
+            "value": value,
+            "valid_from": valid_from,
+            "superseded_fact_id": superseded_id,
+        }
+
+    def _query_temporal_facts(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Query current active facts (`as_of=None`) or point-in-time historical truth (`as_of=...`)."""
+        entity = self._optional_text(payload, "entity", 160)
+        relation = self._optional_text(payload, "relation", 120)
+        as_of = self._optional_text(payload, "as_of", 64)
+        limit = self._limit(payload.get("limit"), default=50, maximum=200)
+        owner = current_tenant_user_id() or ""
+
+        clauses = ["owner_user_id = ?"]
+        params: list[Any] = [owner]
+        if entity:
+            clauses.append("entity = ?")
+            params.append(entity)
+        if relation:
+            clauses.append("relation = ?")
+            params.append(relation)
+
+        if as_of:
+            clauses.append("valid_from <= ? AND (invalidated_at IS NULL OR invalidated_at > ?)")
+            params.extend([as_of, as_of])
+        else:
+            clauses.append("invalidated_at IS NULL")
+
+        params.append(limit)
+        with self._connection() as conn:
+            rows = conn.execute(
+                f"SELECT fact_id, entity, relation, value, valid_from, invalidated_at, superseded_by, source, confidence "
+                f"FROM temporal_facts WHERE {' AND '.join(clauses)} ORDER BY valid_from DESC LIMIT ?",
+                params,
+            ).fetchall()
+
+        return {
+            "mode": "point_in_time" if as_of else "current_active",
+            "as_of": as_of or None,
+            "count": len(rows),
+            "facts": [dict(r) for r in rows],
+        }
+
+    def _temporal_history(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Return complete bi-temporal evolution lineage for an entity (and optional relation)."""
+        entity = self._required_text(payload, "entity", 160)
+        relation = self._optional_text(payload, "relation", 120)
+        owner = current_tenant_user_id() or ""
+        sql = (
+            "SELECT fact_id, entity, relation, value, valid_from, invalidated_at, superseded_by, source, confidence "
+            "FROM temporal_facts WHERE owner_user_id = ? AND entity = ?"
+        )
+        params: list[Any] = [owner, entity]
+        if relation:
+            sql += " AND relation = ?"
+            params.append(relation)
+        sql += " ORDER BY valid_from ASC, created_at ASC LIMIT 200"
+        with self._connection() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return {"entity": entity, "relation": relation or None, "timeline": [dict(r) for r in rows]}
 
     @staticmethod
     def _required_text(payload: dict[str, Any], key: str, max_length: int) -> str:

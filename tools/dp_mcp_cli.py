@@ -257,6 +257,13 @@ def _cli_catalog() -> list[dict[str, Any]]:
             "ready": (BACKEND_DIR / "app" / "behavioral_steering.py").is_file(),
             "summary": "AGPL'siz Clean-Room Anti-Slop netlik puanlayıcı/temizleyici, DPO çift üretici ve Yanlış-Red testi",
         },
+        {
+            "mcp_server": "codegraph/database/poc_lab",
+            "cli_command": "ast / fuzz / temporal / sql-rewrite",
+            "mode": "Native Multi-Engine CLI",
+            "ready": (BACKEND_DIR / "app" / "sql_ast_analytics.py").is_file(),
+            "summary": "ast-grep kod analizi, SQLGlot AST düzeltici, DuckDB analitik, Graphiti zamansal hafıza ve Hypothesis fuzz",
+        },
     ]
 
 
@@ -912,6 +919,129 @@ def _cmd_steer(argv: list[str]) -> int:
     return 0
 
 
+def _cmd_advanced_engines(head: str, argv: list[str]) -> int:
+    import asyncio
+
+    import httpx
+
+    if str(BACKEND_DIR) not in sys.path:
+        sys.path.insert(0, str(BACKEND_DIR))
+    from desktop.config import Settings
+
+    api_url = str(Settings.load().api_url or "http://127.0.0.1:8787").rstrip("/")
+
+    def _call_or_local(plugin_id: str, action: str, payload: dict[str, Any], local_fn: Any) -> int:
+        try:
+            resp = httpx.post(f"{api_url}/api/plugins/{plugin_id}/actions/{action}", json={"payload": payload}, timeout=20.0)
+            if resp.status_code == 200:
+                print(json.dumps(resp.json(), ensure_ascii=False, indent=2))
+                return 0
+        except httpx.HTTPError:
+            pass
+        res = local_fn()
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
+
+    if head == "ast":
+        from app.plugins.code_graph import CodeGraphPlugin
+
+        parser = argparse.ArgumentParser(prog="dp-cli ast", description="ast-grep (MIT) yapısal kod arama ve güvenlik tarayıcı")
+        sub = parser.add_subparsers(dest="sub", required=True)
+        p_s = sub.add_parser("search", help="AST kalıbıyla yapısal arama yapar")
+        p_s.add_argument("pattern")
+        p_s.add_argument("--lang", default="python")
+        p_s.add_argument("--subpath", default="")
+        p_sc = sub.add_parser("scan", help="Yapısal güvenlik kurallarıyla tarar")
+        p_sc.add_argument("--subpath", default="backend/app")
+        args = parser.parse_args(argv)
+        cg = CodeGraphPlugin(root=ROOT_DIR, data_dir=ROOT_DIR / "data")
+        if args.sub == "search":
+            pl = {"pattern": args.pattern, "language": args.lang, "subpath": args.subpath}
+            return _call_or_local("codegraph", "ast_search", pl, lambda: asyncio.run(cg.invoke("ast_search", pl)))
+        pl = {"subpath": args.subpath}
+        return _call_or_local("codegraph", "ast_security_scan", pl, lambda: asyncio.run(cg.invoke("ast_security_scan", pl)))
+
+    if head == "sql-rewrite":
+        from app.sql_ast_analytics import ast_rewrite_and_transpile_sql
+
+        parser = argparse.ArgumentParser(prog="dp-cli sql-rewrite", description="SQLGlot AST güvenlik yeniden yazıcı ve lehçe çevirici")
+        parser.add_argument("sql")
+        parser.add_argument("--from-dialect", default="sqlite")
+        parser.add_argument("--to-dialect", default="sqlite")
+        args = parser.parse_args(argv)
+        pl = {"sql": args.sql, "read_dialect": args.from_dialect, "write_dialect": args.to_dialect}
+        return _call_or_local(
+            "database",
+            "rewrite_sql",
+            pl,
+            lambda: ast_rewrite_and_transpile_sql(args.sql, read_dialect=args.from_dialect, write_dialect=args.to_dialect),
+        )
+
+    if head == "duckdb":
+        from app.sql_ast_analytics import duckdb_cross_db_query
+
+        parser = argparse.ArgumentParser(prog="dp-cli duckdb", description="DuckDB çapraz-veritabanı OLAP analitik sorgu motoru")
+        parser.add_argument("sql")
+        parser.add_argument("--parquet", default=None)
+        args = parser.parse_args(argv)
+        pl = {"sql": args.sql, **({"export_parquet_name": args.parquet, "approved": True} if args.parquet else {})}
+        return _call_or_local(
+            "database",
+            "analytics_query",
+            pl,
+            lambda: duckdb_cross_db_query(ROOT_DIR / "data", args.sql, export_parquet_name=args.parquet),
+        )
+
+    if head == "fuzz":
+        from app.plugins.gateway import PluginGateway
+        from app.plugins.poc_lab import PocLabPlugin
+
+        parser = argparse.ArgumentParser(prog="dp-cli fuzz", description="Hypothesis (MPL-2.0) özellik tabanlı otomatik fuzz aracı")
+        parser.add_argument("target", nargs="?", default="scada_4_20ma_and_crc16")
+        parser.add_argument("--examples", type=int, default=100)
+        args = parser.parse_args(argv)
+        pl = {"target": args.target, "max_examples": args.examples}
+        return _call_or_local(
+            "poc_lab",
+            "run_property_fuzz",
+            pl,
+            lambda: asyncio.run(PocLabPlugin(PluginGateway(), database_path=ROOT_DIR / "data" / "poc_lab.db").invoke("run_property_fuzz", pl)),
+        )
+
+    if head == "temporal":
+        from app.plugins.memory import MemoryPlugin
+
+        parser = argparse.ArgumentParser(prog="dp-cli temporal", description="Graphiti desenli çift-zamanlı bilgi grafiği hafızası")
+        sub = parser.add_subparsers(dest="sub", required=True)
+        p_set = sub.add_parser("set", help="Zamansal gerçek ekler veya eskiyi tarihçeyle geçersizleştirir")
+        p_set.add_argument("entity")
+        p_set.add_argument("relation")
+        p_set.add_argument("value")
+        p_q = sub.add_parser("query", help="Güncel veya geçmiş bir andaki gerçekleri sorgular")
+        p_q.add_argument("--entity", default="")
+        p_q.add_argument("--as-of", default="")
+        args = parser.parse_args(argv)
+        mem = MemoryPlugin(database_path=ROOT_DIR / "data" / "memory.db")
+        if args.sub == "set":
+            pl = {"approved": True, "entity": args.entity, "relation": args.relation, "value": args.value}
+            return _call_or_local("memory", "upsert_temporal_fact", pl, lambda: asyncio.run(mem.invoke("upsert_temporal_fact", pl)))
+        pl = {"entity": args.entity, "as_of": args.as_of}
+        return _call_or_local("memory", "query_temporal_facts", pl, lambda: asyncio.run(mem.invoke("query_temporal_facts", pl)))
+
+    from app.plugins.documents import DocumentsPlugin
+
+    parser = argparse.ArgumentParser(prog="dp-cli markitdown", description="Microsoft MarkItDown belge -> Markdown dönüştürücü")
+    parser.add_argument("path")
+    args = parser.parse_args(argv)
+    fp = Path(args.path).expanduser().resolve()
+    docs = DocumentsPlugin(data_dir=ROOT_DIR / "data")
+    import base64
+
+    pl = {"filename": fp.name, "content_base64": base64.b64encode(fp.read_bytes()).decode("ascii")}
+    print(json.dumps(asyncio.run(docs.invoke("convert_markdown", pl)), ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _utf8_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
@@ -1021,6 +1151,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if head in {"steer", "antislop"}:
         return _cmd_steer(tail)
+
+    if head in {"ast", "sql-rewrite", "duckdb", "fuzz", "temporal", "markitdown"}:
+        return _cmd_advanced_engines(head, tail)
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main

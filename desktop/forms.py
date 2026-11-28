@@ -570,6 +570,17 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "project_id", "label": "SCADA proje kimliği (scada-...)", "required": True, "maxLength": 80},
             {"name": "port", "label": "Seri Port (örn: COM3 veya /dev/ttyUSB0)", "value": "COM3", "required": True, "maxLength": 40},
             {"name": "dry_run", "label": "Yalnızca komut önizlemesi yap (fiziksel karta yazma)", "type": "checkbox"}]},
+        {"title": "Canlı PyModbus TCP Sanal PLC & HMI Telemetri Döngüsü", "plugin": "scada_studio", "action": "live_modbus_roundtrip", "fields": [
+            {"name": "board_id", "label": "Hedef SCADA kartı", "type": "select", "options": [
+                "stm32_rs485_rtu", "esp32_eth_modbus_rtu", "arduino_opta_plc", "rp2040_can_rs485_io", "openplc_iec61131_softplc"]},
+            {"name": "preset", "label": "Endüstriyel şablon", "type": "select", "options": [
+                "pump_pressure_station", "thermal_oven_zone", "conveyor_reversing_drive"]},
+            {"name": "sensor_ma", "label": "Anlık 4-20mA sensör akımı", "type": "number", "value": "12", "min": 0, "max": 25, "step": "any"},
+            {"name": "e_stop_nc", "label": "E-Stop NC kapalı (sağlıklı)", "type": "checkbox"}]},
+        {"title": "Antmicro Renode (MIT) donanımsız MCU emülasyon betiği (.resc) üret", "plugin": "scada_studio", "action": "generate_renode_emulation", "fields": [
+            {"name": "board_id", "label": "Hedef SCADA kartı", "type": "select", "options": [
+                "stm32_rs485_rtu", "esp32_eth_modbus_rtu", "arduino_opta_plc", "rp2040_can_rs485_io"]},
+            {"name": "elf_path", "label": "Derlenmiş ELF yolu (opsiyonel)", "maxLength": 200}]},
     ]},
     {"id": "behavioral_steering", "label": "Model Netlik (Anti-Slop) & Yanlış-Red Denetimi", "forms": [
         {"title": "Metin üzerinde dolgu/gevezelik (Anti-Slop) ve netlik puanı ölç", "plugin": "lora_studio", "action": "score_slop", "fields": [
@@ -586,6 +597,45 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
          "approval": "Seçilen model üzerinde 6 senaryolu Yanlış-Red ve Güvenlik Tutma değerlendirmesi çalıştırılsın mı?", "fields": [
             {"name": "live_ollama", "label": "Canlı yerel Ollama modelinde çalıştır", "type": "checkbox"},
             {"name": "model", "label": "Model adı (boş = otomatik qwen2.5-coder:7b)", "maxLength": 120}]},
+    ]},
+    {"id": "advanced_engines", "label": "AST-Grep, SQLGlot/DuckDB, Zamansal Hafıza & Hypothesis Fuzz", "forms": [
+        {"title": "ast-grep (MIT) ile çok dilli yapısal AST kod arama", "plugin": "codegraph", "action": "ast_search", "fields": [
+            {"name": "pattern", "label": "AST kalıbı (örn: conn.execute($SQL) veya eval($X))", "required": True, "maxLength": 1000},
+            {"name": "language", "label": "Dil", "type": "select", "options": ["python", "javascript", "typescript", "tsx", "cpp", "html", "css"]},
+            {"name": "subpath", "label": "Alt klasör / dosya (opsiyonel)", "maxLength": 240}]},
+        {"title": "ast-grep yapısal güvenlik kural taraması (eval/exec/os.system/pickle)", "plugin": "codegraph", "action": "ast_security_scan", "fields": [
+            {"name": "subpath", "label": "Alt klasör / dosya (boş = tüm proje)", "maxLength": 240}]},
+        {"title": "ast-grep güvenli yapısal kod dönüştürme (Codemod) önizlemesi", "plugin": "codegraph", "action": "ast_rewrite_preview", "fields": [
+            {"name": "code", "label": "Kaynak kod", "type": "textarea", "required": True, "maxLength": 100_000},
+            {"name": "pattern", "label": "Eşleşecek AST kalıbı", "required": True, "maxLength": 1000},
+            {"name": "rewrite", "label": "Yeni AST şablonu", "required": True, "maxLength": 1000},
+            {"name": "language", "label": "Dil", "type": "select", "options": ["python", "javascript", "typescript", "tsx", "cpp"]}]},
+        {"title": "SQLGlot AST ile bozuk SQL sorgusunu otomatik düzelt ve lehçe çevir", "plugin": "database", "action": "rewrite_sql", "fields": [
+            {"name": "sql", "label": "SQL sorgusu", "type": "textarea", "required": True, "maxLength": 20_000},
+            {"name": "database", "label": "Şema doğrulaması için veritabanı (opsiyonel, örn: memory.db)", "maxLength": 130},
+            {"name": "read_dialect", "label": "Kaynak lehçe", "type": "select", "options": ["sqlite", "postgres", "duckdb", "mysql"]},
+            {"name": "write_dialect", "label": "Hedef lehçe", "type": "select", "options": ["sqlite", "postgres", "duckdb", "mysql"]}]},
+        {"title": "DuckDB ile tüm SQLite DB'ler üzerinde çapraz analitik sorgu & Parquet ihracı", "plugin": "database", "action": "analytics_query", "fields": [
+            {"name": "sql", "label": "DuckDB analitik SQL (örn: SELECT COUNT(*) FROM memory_db.memories)", "type": "textarea", "required": True, "maxLength": 20_000},
+            {"name": "export_parquet_name", "label": "Parquet dosya adı (opsiyonel, onay ister)", "maxLength": 64}]},
+        {"title": "Microsoft MarkItDown ile tablo koruyucu Markdown dönüşümü", "plugin": "documents", "action": "convert_markdown", "fields": [
+            {"name": "document_id", "label": "Kayıtlı belge kimliği (veya aşağıya metin/HTML girin)", "maxLength": 80},
+            {"name": "filename", "label": "Dosya adı / uzantı", "value": "tablo.html", "maxLength": 120},
+            {"name": "content_text", "label": "Ham HTML / CSV / XML içeriği (opsiyonel)", "type": "textarea", "maxLength": 50_000}]},
+        {"title": "Zamansal Hafıza (Graphiti deseni): bilgi ekle / eskiyi tarihçeyle geçersizleştir", "plugin": "memory", "action": "upsert_temporal_fact",
+         "approval": "Zamansal bilgi grafiğine yeni gerçek işlensin (varsa eski değer tarihçeyle emekliye ayrılsın) mı?", "fields": [
+            {"name": "entity", "label": "Varlık (örn: supplier:cj veya server:api)", "required": True, "maxLength": 160},
+            {"name": "relation", "label": "İlişki / özellik (örn: shipping_usd)", "required": True, "maxLength": 120},
+            {"name": "value", "label": "Güncel değer", "required": True, "maxLength": 4000},
+            {"name": "valid_from", "label": "Geçerlilik başlangıcı ISO-8601 (boş = şimdi)", "maxLength": 64}]},
+        {"title": "Zamansal Hafıza: güncel veya geçmiş bir andaki (Time-Travel) gerçekleri sorgula", "plugin": "memory", "action": "query_temporal_facts", "fields": [
+            {"name": "entity", "label": "Varlık filtresi (opsiyonel)", "maxLength": 160},
+            {"name": "relation", "label": "İlişki filtresi (opsiyonel)", "maxLength": 120},
+            {"name": "as_of", "label": "Zaman yolculuğu tarihi ISO-8601 (boş = şu anki aktif gerçekler)", "maxLength": 64}]},
+        {"title": "Hypothesis (MPL-2.0) özellik tabanlı otomatik Fuzz kanıtlama", "plugin": "poc_lab", "action": "run_property_fuzz", "fields": [
+            {"name": "target", "label": "Fuzz hedefi", "type": "select", "options": [
+                "scada_4_20ma_and_crc16", "sql_join_list_guard", "pricing_decimal_margin", "custom"]},
+            {"name": "max_examples", "label": "Üretilecek rastgele uç örnek sayısı", "type": "number", "value": "100", "min": 10, "max": 500}]},
     ]},
 ]
 

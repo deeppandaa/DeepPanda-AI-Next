@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import ast
+import difflib
 import json
 import logging
 import os
+import re
 import time
 from functools import partial
 from pathlib import Path
@@ -11,8 +13,50 @@ from typing import Any
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
+from ast_grep_py import SgRoot
 
 logger = logging.getLogger(__name__)
+
+_AST_GREP_LANG_EXTS: dict[str, tuple[str, ...]] = {
+    "python": (".py",),
+    "javascript": (".js", ".mjs", ".cjs"),
+    "typescript": (".ts",),
+    "tsx": (".tsx",),
+    "cpp": (".cpp", ".cc", ".cxx", ".hpp", ".h"),
+    "html": (".html", ".htm"),
+    "css": (".css",),
+}
+
+_BUILTIN_AST_SECURITY_RULES: tuple[dict[str, str], ...] = (
+    {
+        "rule_id": "AST-SEC-01-eval-call",
+        "language": "python",
+        "severity": "high",
+        "pattern": "eval($EXPR)",
+        "message": "Dinamik `eval(...)` çağrısı kod enjeksiyonuna yol açar; `ast.literal_eval` veya katı ayrıştırıcı kullanın.",
+    },
+    {
+        "rule_id": "AST-SEC-02-exec-call",
+        "language": "python",
+        "severity": "high",
+        "pattern": "exec($EXPR)",
+        "message": "Dinamik `exec(...)` çağrısı keyfî kod çalıştırma riski taşır.",
+    },
+    {
+        "rule_id": "AST-SEC-03-os-system",
+        "language": "python",
+        "severity": "high",
+        "pattern": "os.system($CMD)",
+        "message": "Kabuk üzerinden `os.system(...)` komutu enjeksiyona açıktır; `subprocess.run([...], shell=False)` kullanın.",
+    },
+    {
+        "rule_id": "AST-SEC-04-pickle-loads",
+        "language": "python",
+        "severity": "high",
+        "pattern": "pickle.loads($DATA)",
+        "message": "Güvenilmeyen veride `pickle.loads(...)` uzaktan kod çalıştırmaya (RCE) yol açar.",
+    },
+)
 
 
 class _GraphVisitor(ast.NodeVisitor):
@@ -76,9 +120,9 @@ class _GraphVisitor(ast.NodeVisitor):
 class CodeGraphPlugin:
     manifest = PluginManifest(
         plugin_id="codegraph",
-        display_name="Local Code Graph",
-        description="Python AST tabanlı çevrimdışı sembol ve çağrı grafı.",
-        actions=("build", "search", "path"),
+        display_name="Local Code Graph & AST-Grep",
+        description="Python AST çağrı grafı ve ast-grep (MIT) çok dilli yapısal kod arama, güvenlik taraması ve güvenli AST yeniden yazma.",
+        actions=("build", "search", "path", "ast_search", "ast_security_scan", "ast_rewrite_preview"),
     )
 
     excluded_directories = frozenset(
@@ -106,6 +150,12 @@ class CodeGraphPlugin:
             return self._search(payload)
         if action == "path":
             return self._path(payload)
+        if action == "ast_search":
+            return await run_thread(partial(self._ast_search, payload), logger)
+        if action == "ast_security_scan":
+            return await run_thread(partial(self._ast_security_scan, payload), logger)
+        if action == "ast_rewrite_preview":
+            return await run_thread(partial(self._ast_rewrite_preview, payload), logger)
         raise ValueError(f"Unsupported code graph action: {action}")
 
     def _build(self) -> dict[str, Any]:
@@ -308,3 +358,178 @@ class CodeGraphPlugin:
         if isinstance(value, bool) or not isinstance(value, int):
             raise TypeError("limit must be an integer.")
         return max(1, min(value, maximum))
+
+    def _iter_language_files(self, language: str, subpath: str = "") -> list[Path]:
+        exts = _AST_GREP_LANG_EXTS.get(language)
+        if not exts:
+            raise ValueError(f"Desteklenmeyen ast-grep dili: {language}. Seçenekler: {', '.join(_AST_GREP_LANG_EXTS)}")
+        base = self.root
+        if subpath:
+            cand = (self.root / subpath).resolve()
+            if cand != self.root and self.root not in cand.parents:
+                raise ValueError("subpath çalışma alanı dışına çıkamaz.")
+            if cand.is_file():
+                return [cand] if cand.suffix.lower() in exts else []
+            base = cand
+        if not base.is_dir():
+            return []
+        collected: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(base):
+            dirnames[:] = [d for d in sorted(dirnames) if d not in self.excluded_directories]
+            for fname in sorted(filenames):
+                if Path(fname).suffix.lower() in exts:
+                    fpath = Path(dirpath) / fname
+                    if not fpath.is_symlink() and fpath.stat().st_size <= self.max_file_bytes:
+                        collected.append(fpath)
+                        if len(collected) >= 400:
+                            return collected
+        return collected
+
+    def _ast_search(self, payload: dict[str, Any]) -> dict[str, Any]:
+        pattern = self._required_text(payload, "pattern", 1000)
+        language = str(payload.get("language") or "python").strip().lower()
+        limit = self._limit(payload.get("limit"), default=50, maximum=200)
+        inline_code = payload.get("code")
+        meta_vars = re.findall(r"\$(?:\$\$)?([A-Z][A-Z0-9_]*)", pattern)
+
+        matches_out: list[dict[str, Any]] = []
+        if isinstance(inline_code, str) and inline_code.strip():
+            sources = [("<inline>", inline_code)]
+        else:
+            subpath = str(payload.get("subpath") or "").strip()
+            sources = [
+                (p.relative_to(self.root).as_posix(), p.read_text(encoding="utf-8", errors="ignore"))
+                for p in self._iter_language_files(language, subpath)
+            ]
+
+        for rel_path, src_text in sources:
+            root = SgRoot(src_text, language).root()
+            for node in root.find_all(pattern=pattern):
+                rng = node.range()
+                captured: dict[str, str] = {}
+                for mv in meta_vars:
+                    single = node.get_match(mv)
+                    if single is not None:
+                        captured[mv] = single.text()[:200]
+                    else:
+                        multi = node.get_multiple_matches(mv)
+                        if multi:
+                            captured[mv] = ", ".join(m.text() for m in multi)[:200]
+                matches_out.append(
+                    {
+                        "path": rel_path,
+                        "line": rng.start.line + 1,
+                        "column": rng.start.column + 1,
+                        "end_line": rng.end.line + 1,
+                        "snippet": node.text()[:400],
+                        "captures": captured,
+                    }
+                )
+                if len(matches_out) >= limit:
+                    break
+            if len(matches_out) >= limit:
+                break
+
+        return {
+            "engine": "ast-grep (MIT)",
+            "language": language,
+            "pattern": pattern,
+            "count": len(matches_out),
+            "matches": matches_out,
+        }
+
+    def _ast_security_scan(self, payload: dict[str, Any]) -> dict[str, Any]:
+        inline_code = payload.get("code")
+        subpath = str(payload.get("subpath") or "").strip()
+        findings: list[dict[str, Any]] = []
+
+        if isinstance(inline_code, str) and inline_code.strip():
+            py_sources = [("<inline>", inline_code)]
+        else:
+            py_sources = [
+                (p.relative_to(self.root).as_posix(), p.read_text(encoding="utf-8", errors="ignore"))
+                for p in self._iter_language_files("python", subpath)
+            ]
+
+        for rel_path, src_text in py_sources:
+            root = SgRoot(src_text, "python").root()
+            for rule in _BUILTIN_AST_SECURITY_RULES:
+                for hit in root.find_all(pattern=rule["pattern"]):
+                    rng = hit.range()
+                    findings.append(
+                        {
+                            "rule_id": rule["rule_id"],
+                            "severity": rule["severity"],
+                            "path": rel_path,
+                            "line": rng.start.line + 1,
+                            "snippet": hit.text()[:240],
+                            "message": rule["message"],
+                        }
+                    )
+                    if len(findings) >= 200:
+                        break
+
+        return {
+            "engine": "ast-grep Structural Security Scanner (MIT)",
+            "files_scanned": len(py_sources),
+            "finding_count": len(findings),
+            "findings": findings[:200],
+        }
+
+    def _ast_rewrite_preview(self, payload: dict[str, Any]) -> dict[str, Any]:
+        code = self._required_text(payload, "code", 100_000)
+        pattern = self._required_text(payload, "pattern", 1000)
+        rewrite = str(payload.get("rewrite") or "")
+        language = str(payload.get("language") or "python").strip().lower()
+        if language not in _AST_GREP_LANG_EXTS:
+            raise ValueError(f"Desteklenmeyen dil: {language}")
+
+        root = SgRoot(code, language).root()
+        nodes = root.find_all(pattern=pattern)
+        if not nodes:
+            return {
+                "engine": "ast-grep Structural Codemod (MIT)",
+                "modified": False,
+                "replacements": 0,
+                "rewritten_code": code,
+                "diff": "",
+            }
+
+        # Apply replacements from back-to-front by byte/char span so offsets never drift!
+        meta_vars = re.findall(r"\$([A-Z][A-Z0-9_]*)", rewrite)
+        edits: list[tuple[int, int, str]] = []
+        for node in nodes:
+            rng = node.range()
+            rendered = rewrite
+            for mv in meta_vars:
+                cap = node.get_match(mv)
+                if cap is not None:
+                    rendered = rendered.replace(f"${mv}", cap.text())
+                else:
+                    multi = node.get_multiple_matches(mv)
+                    if multi:
+                        rendered = rendered.replace(f"$$${mv}", ", ".join(m.text() for m in multi))
+                        rendered = rendered.replace(f"${mv}", ", ".join(m.text() for m in multi))
+            edits.append((rng.start.index, rng.end.index, rendered))
+
+        # Byte-accurate replacement on UTF-8 encoded source
+        raw_bytes = code.encode("utf-8")
+        for start_b, end_b, rep_str in sorted(edits, key=lambda x: x[0], reverse=True):
+            raw_bytes = raw_bytes[:start_b] + rep_str.encode("utf-8") + raw_bytes[end_b:]
+        rewritten = raw_bytes.decode("utf-8")
+
+        diff_text = "".join(
+            difflib.unified_diff(
+                code.splitlines(keepends=True),
+                rewritten.splitlines(keepends=True),
+                fromfile="before",
+                tofile="after",
+            )
+        )
+        return {
+            "engine": "ast-grep Structural Codemod (MIT)",
+            "modified": rewritten != code,
+            "replacements": len(edits),
+            "rewritten_code": rewritten,
+            "diff": diff_text,
+        }

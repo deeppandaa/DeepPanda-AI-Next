@@ -35,12 +35,15 @@ class DocumentsPlugin:
     manifest = PluginManifest(
         plugin_id="documents",
         display_name="Local Documents",
-        description="Onaylı belge yükleme, sayfa/tablo/slayt zengin önizleme ve kaynaklı chunk araması.",
-        actions=("ingest", "search", "list", "asset", "preview", "rich_preview", "delete"),
+        description="Onaylı belge yükleme, MarkItDown (MIT) tablo koruyucu Markdown dönüşümü, zengin önizleme ve chunk araması.",
+        actions=("ingest", "search", "list", "asset", "preview", "rich_preview", "delete", "convert_markdown"),
     )
 
     supported_extensions: ClassVar[frozenset[str]] = frozenset(
-        {".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".txt", ".md", ".py", ".json", ".ts", ".tsx"}
+        {
+            ".pdf", ".docx", ".pptx", ".xlsx", ".xlsm", ".html", ".htm", ".csv", ".xml",
+            ".txt", ".md", ".py", ".json", ".ts", ".tsx",
+        }
     )
     max_preview_chars: ClassVar[int] = 50_000
 
@@ -75,6 +78,8 @@ class DocumentsPlugin:
             return self._rich_preview(payload)
         if action == "delete":
             return self._delete(payload)
+        if action == "convert_markdown":
+            return self._convert_markdown(payload)
         raise ValueError(f"Unsupported documents action: {action}")
 
     def _connect(self) -> sqlite3.Connection:
@@ -227,7 +232,76 @@ class DocumentsPlugin:
                 return "\n".join(rows)
             finally:
                 workbook.close()
+        if extension in {".html", ".htm", ".csv", ".xml"}:
+            md_text = self._markitdown_convert(raw, extension)
+            if md_text.strip():
+                return md_text
+            return raw.decode("utf-8-sig", errors="replace")
         return ""
+
+    @staticmethod
+    def _markitdown_convert(raw: bytes, extension: str) -> str:
+        from markitdown import MarkItDown
+
+        converter = MarkItDown()
+        result = converter.convert_stream(io.BytesIO(raw), file_extension=extension)
+        return str(result.text_content or "").strip()
+
+    def _convert_markdown(self, payload: dict[str, Any]) -> dict[str, Any]:
+        doc_id = payload.get("document_id")
+        if isinstance(doc_id, str) and doc_id.strip():
+            clean_id = self._document_id(doc_id)
+            owner = current_tenant_user_id()
+            with self._connection() as conn:
+                row = (
+                    conn.execute(
+                        "SELECT filename, relative_path, extension FROM documents WHERE document_id=? AND owner_user_id=?",
+                        (clean_id, owner),
+                    ).fetchone()
+                    if owner
+                    else conn.execute(
+                        "SELECT filename, relative_path, extension FROM documents WHERE document_id=?",
+                        (clean_id,),
+                    ).fetchone()
+                )
+            if row is None:
+                raise DocumentNotFoundError("Document was not found.")
+            target = self._stored_path(row["relative_path"])
+            raw = target.read_bytes()
+            ext = str(row["extension"])
+            filename = str(row["filename"])
+        else:
+            filename = self._text(payload.get("filename") or "document.html", "filename", 255)
+            ext = Path(filename).suffix.casefold() or ".txt"
+            if ext not in self.supported_extensions:
+                raise ValueError(f"Unsupported document type: {ext}")
+            encoded = payload.get("content_base64")
+            if isinstance(encoded, str) and encoded.strip():
+                raw = base64.b64decode(encoded, validate=True)
+            elif isinstance(payload.get("content_text"), str):
+                raw = str(payload["content_text"]).encode("utf-8")
+            else:
+                raise ValueError("document_id, content_base64 veya content_text belirtilmelidir.")
+
+        if len(raw) > self.max_upload_bytes:
+            raise ValueError("Document exceeds the size limit.")
+
+        try:
+            markdown_out = self._markitdown_convert(raw, ext)
+        except (OSError, ValueError, RuntimeError):
+            markdown_out = ""
+        if not markdown_out:
+            markdown_out = self._extract(raw, ext)
+
+        truncated = len(markdown_out) > self.max_preview_chars
+        return {
+            "engine": "Microsoft MarkItDown (MIT)",
+            "filename": filename,
+            "extension": ext,
+            "markdown": markdown_out[: self.max_preview_chars],
+            "character_count": len(markdown_out),
+            "truncated": truncated,
+        }
 
     def _chunk_text(self, text: str) -> list[tuple[int, int, str]]:
         chunks: list[tuple[int, int, str]] = []
