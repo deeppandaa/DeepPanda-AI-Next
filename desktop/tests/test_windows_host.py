@@ -517,3 +517,46 @@ class IntegrationTests(unittest.TestCase):
             widget.inputs["content"].setPlainText(text)
             self.assertEqual(widget.build_payload()["content"], text)
         self.assertTrue(all(item.get("approval") for item in HOST_FORMS if item["action"] in HOST_MUTATIONS | HOST_PRIVATE_READS))
+
+    def test_directory_list_requires_permission_and_filters_secrets(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            host = WindowsHost(root / "state")
+            sub = root / "scan_folder"
+            sub.mkdir()
+            (sub / "report.py").write_text("print(1)\n", encoding="utf-8")
+            (sub / ".env").write_text("SECRET=1\n", encoding="utf-8")
+            (sub / "private.pem").write_text("KEY\n", encoding="utf-8")
+
+            with self.assertRaises(HostError):
+                host.invoke("directory_list", {"path": str(sub)})
+
+            listed = host.invoke("directory_list", {"path": str(sub), "limit": 20, "approved": True})
+            names = [entry["name"] for entry in listed["entries"]]
+            self.assertEqual(names, ["report.py"])
+            self.assertTrue(listed["read_only"])
+
+    def test_ambiguous_check_and_run_discovers_projects_and_requests_folder_permission(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            api = Mock(spec=DesktopApiClient)
+            api.action.side_effect = [
+                {"projects": [{"project": "financial_app", "entrypoints": ["main.py"], "test_files": ["test_main.py"]}], "count": 1},
+                {"path": str(root), "entries": [{"name": "financial_app.exe", "kind": "file", "bytes": 1024}], "count": 1},
+                {"plan_id": "a" * 32, "target": {"project": "financial_app"}},
+            ]
+            api.host_action.return_value = {"passed": True, "project": "financial_app", "tests": {"tests": 3}}
+            approve = Mock(return_value=True)
+            agent = ChatAgent(api, Settings(include_vscode_mcp=False), Event(), lambda _: None, approve)
+            with patch("desktop.chat_agent.Path.home", return_value=root):
+                (root / "Desktop").mkdir(exist_ok=True)
+                results = agent._tools("bunu kontrol et çalıştır", None, "", [], [])
+            self.assertEqual(
+                [item["name"] for item in results],
+                [
+                    "api:windows_host / windows_host.project_list",
+                    "api:windows_host / windows_host.directory_list",
+                    "api:windows_host / windows_host.project_test",
+                ],
+            )
+            self.assertEqual(approve.call_count, 2)

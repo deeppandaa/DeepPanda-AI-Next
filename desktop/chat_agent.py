@@ -263,6 +263,34 @@ _DESKTOP_DELIVERY = re.compile(
     r"\b(?:masa\s*üstü\w*|masaustu\w*|desktop(?:'a|'e|\b))\b",
     re.IGNORECASE,
 )
+_EXPLICIT_PATH_OR_FILE_RE = re.compile(
+    r"(?:[A-Za-z]:[\\/]|\b[\w.-]+\.(?:py|exe|ps1|bat|cmd|json|md|txt|csv|db|sql|yaml|yml|toml|ini|log|zip|pdf|docx|xlsx)\b|"
+    r"\bprojects[\\/][a-z0-9_-]+|\bagent_sandbox[\\/])",
+    re.IGNORECASE,
+)
+_AMBIGUOUS_INSPECT_OR_RUN_RE = re.compile(
+    r"(?:\b(?:bunu|şunu|sunu|onu|dosyay[ıi]|dosya\s*kontrol\w*|uygulamay[ıi]|program[ıi]|projeyi|son\s+projeyi|"
+    r"masa\s*üstündekini|masaustundekini)\b.*?\b(?:kontrol\s+et\w*|incele\w*|bak\w*|tara\w*|çalıştır\w*|calistir\w*|test\s+et\w*|dene\w*)\b)|"
+    r"(?:^\s*(?:kontrol\s+et(?:\s+çalıştır|\s+calistir)?|çalıştır(?:\s+kontrol\s+et\w*)?|calistir(?:\s+kontrol\s+et\w*)?|"
+    r"test\s+et(?:\s+çalıştır)?)\s*[.!?]*\s*$)",
+    re.IGNORECASE | re.DOTALL,
+)
+_WANTS_EXECUTION_RE = re.compile(r"\b(?:çalıştır\w*|calistir\w*|test\s+et\w*|run\b)", re.IGNORECASE)
+
+
+def is_ambiguous_file_or_run_request(
+    message: str, files: list[dict[str, str]], previous_results: list[dict[str, Any]],
+) -> bool:
+    """Return True when the user asks to check/inspect/run 'this/file/app' without naming a file or attaching one."""
+    if files or previous_results or not message.strip() or len(message) > 300:
+        return False
+    if _EXE_NEGATION.search(message) or is_natural_exe_request(message):
+        return False
+    if _EXPLICIT_PATH_OR_FILE_RE.search(message):
+        return False
+    if re.search(r"\b(?:vs\s*code|vscode|github|copilot|docker|ollama|redis|qdrant)\b", message, re.IGNORECASE):
+        return False
+    return bool(_AMBIGUOUS_INSPECT_OR_RUN_RE.search(message))
 
 
 def is_natural_exe_request(message: str) -> bool:
@@ -660,6 +688,8 @@ class ChatAgent:
                     status="completed" if item["status"] == "completed" else "error",
                 )
             return completed
+        if is_ambiguous_file_or_run_request(message, files, previous_results):
+            return await self._discover_ambiguous_target(message, files)
         self.progress("Ajan, kayıtlı araç gruplarından uygun olanı seçiyor.")
         plugins = {
             item["id"]: item for item in await self._blocking(self.api.plugins)
@@ -725,6 +755,111 @@ class ChatAgent:
         if deferred_error is not None:
             raise deferred_error
         return completed
+
+    async def _discover_ambiguous_target(
+        self, message: str, files: list[dict[str, str]],
+    ) -> list[dict[str, Any]]:
+        """Inspect project inventory and request folder/execution permissions when target is unspecified."""
+        discovered: list[dict[str, Any]] = []
+        found_projects: list[dict[str, Any]] = []
+
+        if isinstance(self.api, DesktopApiClient):
+            self.progress("Hedef belirtilmedi; yerel projeler konumu (projects/) salt okunur kontrol ediliyor.")
+            try:
+                proj_res = await self._blocking(self._api_action, "windows_host", "project_list", {}, files)
+                found_projects = list(proj_res.get("projects") or []) if isinstance(proj_res, dict) else []
+                item = {
+                    "name": "api:windows_host / windows_host.project_list",
+                    "status": "completed",
+                    "result": compact_result(proj_res),
+                }
+            except (ApiError, ValueError, OSError) as exc:
+                item = {
+                    "name": "api:windows_host / windows_host.project_list",
+                    "status": "failed",
+                    "result": compact_result({"error": str(exc)}),
+                }
+            discovered.append(item)
+            self.progress("Proje envanteri kontrol edildi.", result=item, status="completed")
+        else:
+            self.progress("Hedef belirtilmedi; çalışma alanı (workspace) kök dizini salt okunur kontrol ediliyor.")
+            try:
+                ws_res = await self._blocking(self._api_action, "workspace", "list", {"path": "."}, files)
+                item = {"name": "api:workspace / workspace.list", "status": "completed", "result": compact_result(ws_res)}
+            except (ApiError, ValueError, OSError) as exc:
+                item = {"name": "api:workspace / workspace.list", "status": "failed", "result": compact_result({"error": str(exc)})}
+            discovered.append(item)
+
+        if isinstance(self.api, DesktopApiClient):
+            desktop_dir = Path.home() / "Desktop"
+            if desktop_dir.is_dir():
+                self.progress("Masaüstü klasöründeki dosyaları kontrol etmek için kullanıcı izni isteniyor.")
+                try:
+                    dir_res = await self._blocking(
+                        self._api_action,
+                        "windows_host",
+                        "directory_list",
+                        {"path": str(desktop_dir), "limit": 30},
+                        files,
+                    )
+                    dir_item = {
+                        "name": "api:windows_host / windows_host.directory_list",
+                        "status": "completed",
+                        "result": compact_result(dir_res),
+                    }
+                    discovered.append(dir_item)
+                    self.progress("Masaüstü konumu izinle tarandı.", result=dir_item, status="completed")
+                except ApiError as exc:
+                    denied_item = {
+                        "name": "api:windows_host / windows_host.directory_list",
+                        "status": "failed",
+                        "result": {
+                            "path": str(desktop_dir),
+                            "permission_required": True,
+                            "missing_permission": "Masaüstü klasörü okuma onayı verilmedi.",
+                            "detail": str(exc),
+                        },
+                    }
+                    discovered.append(denied_item)
+                    self.progress("Masaüstü konum tarama izni verilmedi; eksik bilgiler listelenecek.", result=denied_item, status="warning")
+
+            if len(found_projects) == 1 and _WANTS_EXECUTION_RE.search(message):
+                target_proj = str(found_projects[0]["project"])
+                self.progress(f"Bulunan tek proje ('{target_proj}') için test/çalıştırma onayı isteniyor.")
+                try:
+                    test_res = await self._blocking(
+                        self._api_action,
+                        "windows_host",
+                        "project_test",
+                        {"project": target_proj, "timeout": 30},
+                        files,
+                    )
+                    test_item = {
+                        "name": "api:windows_host / windows_host.project_test",
+                        "status": "completed" if test_res.get("passed") is True else "failed",
+                        "result": compact_result(test_res),
+                    }
+                    discovered.append(test_item)
+                    self.progress(
+                        f"'{target_proj}' proje testi tamamlandı.",
+                        result=test_item,
+                        status="completed" if test_res.get("passed") is True else "error",
+                    )
+                except ApiError as exc:
+                    run_denied = {
+                        "name": "api:windows_host / windows_host.project_test",
+                        "status": "failed",
+                        "result": {
+                            "project": target_proj,
+                            "permission_required": True,
+                            "missing_permission": f"'{target_proj}' projesini çalıştırma/test etme onayı verilmedi.",
+                            "detail": str(exc),
+                        },
+                    }
+                    discovered.append(run_denied)
+                    self.progress("Proje çalıştırma izni verilmedi; gerekli izinler listelenecek.", result=run_denied, status="warning")
+
+        return discovered
 
     async def _tool_steps(
         self, message: str, planner_model: str | None, context: str,

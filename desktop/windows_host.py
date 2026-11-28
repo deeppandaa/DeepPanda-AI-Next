@@ -563,6 +563,57 @@ class WindowsHost:
             return {"available": True, "is_administrator": self.is_admin(), "platform": platform.platform(),
                     "execution_location": "Windows Qt host", "automatic_elevation": False,
                     "actions": list(self._specs), "backup_directory": str(self.storage)}
+        if action == "project_list":
+            projects_dir = PROJECT_ROOT / "projects"
+            projects_out: list[dict[str, Any]] = []
+            if projects_dir.is_dir():
+                for child in sorted(projects_dir.iterdir(), key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True):
+                    if not child.is_dir() or child.name.startswith("."):
+                        continue
+                    py_files = sorted(p.name for p in child.glob("*.py") if p.is_file())
+                    test_files = [name for name in py_files if name.startswith("test_") or name.endswith("_test.py")]
+                    entrypoints = [name for name in ("main.py", "app.py") if name in py_files] or [
+                        name for name in py_files if name not in test_files
+                    ][:2]
+                    projects_out.append({
+                        "project": child.name,
+                        "path": str(child),
+                        "entrypoints": entrypoints,
+                        "test_files": test_files,
+                        "file_count": len(py_files),
+                    })
+            return {"projects_root": str(projects_dir), "projects": projects_out[:50], "count": len(projects_out), "read_only": True}
+        if action == "directory_list":
+            target_dir = self._directory(data["path"])
+            if not target_dir.exists() or not target_dir.is_dir():
+                raise FileNotFoundError(data["path"])
+            limit = int(data.get("limit", 50))
+            entries: list[dict[str, Any]] = []
+            secret_suffixes = {".pem", ".key", ".pfx", ".p12", ".kdbx"}
+            all_children = sorted(
+                target_dir.iterdir(),
+                key=lambda item: item.stat().st_mtime if item.exists() else 0,
+                reverse=True,
+            )
+            truncated = False
+            for child in all_children:
+                low = child.name.casefold()
+                if low == ".env" or low.startswith(".env.") or child.suffix.casefold() in secret_suffixes or _excluded(child):
+                    continue
+                if len(entries) >= limit:
+                    truncated = True
+                    break
+                try:
+                    st = child.stat()
+                    entries.append({
+                        "name": child.name,
+                        "path": str(child),
+                        "kind": "directory" if child.is_dir() else "file",
+                        "bytes": st.st_size if child.is_file() else 0,
+                    })
+                except OSError:
+                    continue
+            return {"path": str(target_dir), "entries": entries, "count": len(entries), "truncated": truncated, "read_only": True}
         if action == "file_read":
             state = self._file_state(data["path"])
             if not state["exists"]:

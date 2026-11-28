@@ -1619,6 +1619,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "offering ready source code or Otonom Yazılım Fabrikası (venture_factory) packaging here. "
                     "If no tool result was supplied, identify the exact missing input or approval and propose the "
                     "next bounded action; do not tell the user to perform work the registered tools could perform. "
+                    "NEVER output generic 'security or legal' refusals ('Üzgünüm, güvenlik ve yasal meseleler...') "
+                    "for benign file inspection, directory check, or program execution requests; instead list the "
+                    "exact missing target path/file/project name and the explicit approval-gated permissions required "
+                    "(e.g. directory_list / file_read for location inspection, project_test / python_run for execution). "
                     "Never call a vague request such as 'install everything' complete; ask for or propose an explicit "
                     "inventory. On Windows, never recommend Unix/Linux commands such as sudo, apt, apt-get, "
                     "netstat -tuln, lsof, or macOS package commands. If no fixed Windows tool is available, state "
@@ -1765,7 +1769,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         "the Qt/Web agent may run registered approval-gated Windows, browser, Shopify and installation tools "
                         "outside this completion. "
                         "You may analyze the supplied previews without claiming independent access to the original files. "
-                        "Never attempt writes, command execution, external requests, or publication."
+                        "Do not claim unexecuted writes, command execution, external requests, or publication occurred; "
+                        "if the user asks to check or run a file/project without specifying which one, NEVER refuse on "
+                        "security/legal grounds — list clearly: (1) what target info is missing (file/folder path, "
+                        "'+ Dosya / + Klasör' attachment, or project name) and (2) which explicit user permission will "
+                        "be requested to inspect the location or run it."
                     )
                 chat_payload["system_prompt"] = system_prompt
                 if request.mode == "agent" and request.tool_results:
@@ -1782,6 +1790,35 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             assistant_message = response_message.get("content") if isinstance(response_message, dict) else None
             if not isinstance(assistant_message, str) or not assistant_message.strip():
                 raise HTTPException(status_code=502, detail="Model provider returned no chat content.")
+            if (
+                not request.tool_results
+                and intent_route.get("intent") == "action_request"
+                and re.search(
+                    r"(?:güvenlik\s+ve\s+yasal|yasal\s+mesele|yardımcı\s+olamam.*?(?:komut|dosya)|"
+                    r"komut\s+çalıştırma\s+veya\s+dosya\s+erişimi\s+taleplerine\s+uygun\s+bir\s+yanıt\s+veremem)",
+                    assistant_message,
+                    re.IGNORECASE | re.DOTALL,
+                )
+            ):
+                _unsafe_req = re.search(
+                    r"\b(?:ransomware|fidye\s+yazılım\w*|keylogger|trojan|backdoor|reverse\s+shell|"
+                    r"credential\s+dump|mimikatz|rm\s+-rf\s+/|format-volume|drop\s+database)\b",
+                    request.message,
+                    re.IGNORECASE,
+                )
+                if not _unsafe_req:
+                    assistant_message = (
+                        "İsteğinizi yerine getirebilmem için aşağıdaki **eksik hedef bilgisi ve onay adımları** gereklidir:\n\n"
+                        "1. **Eksik Hedef Bilgisi:** Kontrol edilmesini veya çalıştırılmasını istediğiniz **dosya/klasör yolunu** "
+                        "yazın, alt çubuktaki **`+ Dosya` / `+ Klasör`** düğmesiyle ekleyin ya da mevcut **proje adını** "
+                        "(ör. `financial_app`) belirtin.\n"
+                        "2. **Konum Kontrolü İzni:** Masaüstü veya hedef klasörü taramak için `windows_host.directory_list` / "
+                        "`file_read` izin penceresini onaylayın.\n"
+                        "3. **Çalıştırma / Test İzni:** Python betiğini veya proje testlerini çalıştırmak için "
+                        "`windows_host.project_test` / `python_run` onay penceresini onaylayın."
+                    )
+                    if isinstance(response_message, dict):
+                        response_message["content"] = assistant_message
             if request.mode == "agent" and request.current_turn_tool_results:
                 response = apply_program_verification(response, [
                     item.model_dump(exclude_none=True)
@@ -1875,8 +1912,15 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                         for m in (m_res.get("models", []) if isinstance(m_res, dict) else [])
                                         if isinstance(m, dict)
                                     }
-                                    for preferred in ("qwen3.8:latest", "qwen2.5-coder:7b"):
-                                        if preferred in installed_names:
+                                    vram_fit_names = {
+                                        name
+                                        for name in installed_names
+                                        if name and model_routing._fits_vram_budget(name, m_res if isinstance(m_res, dict) else None)
+                                    }
+                                    # Prefer VRAM-fitting models (never thrash 8GB VRAM with a 27B/35B CPU-offloaded fallback judge)
+                                    pool = vram_fit_names or installed_names
+                                    for preferred in ("qwen2.5-coder:7b", "deepseek-coder:6.7b", "gemma:7b", "qwen3.8:latest"):
+                                        if preferred in pool:
                                             fb_model = preferred
                                             break
                                 fb_comp = LLMComparator(candidate_adapter, OllamaQwenLLMProvider(ollama_plugin))

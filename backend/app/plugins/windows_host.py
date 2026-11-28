@@ -31,6 +31,10 @@ PROJECT_FILES = {
 HOST_FORMS: list[dict[str, Any]] = [
     {"action": "status", "title": "Windows host yetenekleri / yönetici durumu", "fields": []},
     {"action": "system_info", "title": "Windows sistem bilgisi", "fields": []},
+    {"action": "project_list", "title": "Oluşturulmuş yerel Python projelerini listele (projects klasörü)", "fields": []},
+    {"action": "directory_list", "title": "Windows klasöründeki dosyaları izinle listele (masaüstü dahil)", "fields": [
+        {"name": "path", "label": "Listelenecek Windows klasörünün tam yolu (masaüstü dahil)", "required": True, "maxLength": 1024},
+        LIMIT]},
     {"action": "project_create", "title": "Tariften çok dosyalı Python projesi oluştur (projects altında; test ve README dahil)",
      "fields": [PROJECT, PROJECT_FILES,
                 {"name": "criteria",
@@ -112,7 +116,7 @@ HOST_MUTATIONS = frozenset({
     "driver_install", "driver_remove", "rollback",
 })
 HOST_READ_ONLY = frozenset(item["action"] for item in HOST_FORMS) - HOST_MUTATIONS
-HOST_PRIVATE_READS = frozenset({"file_read", "registry_read"})
+HOST_PRIVATE_READS = frozenset({"file_read", "directory_list", "registry_read"})
 
 for form in HOST_FORMS:
     form["plugin"] = "windows_host"

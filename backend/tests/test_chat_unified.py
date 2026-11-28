@@ -1263,3 +1263,25 @@ def test_stream_queue_applies_backpressure_and_cancels_waiting_producer() -> Non
         assert cancelled and produced < 500
 
     asyncio.run(exercise())
+
+
+def test_benign_ambiguous_run_request_lists_missing_target_and_permissions_instead_of_false_refusal() -> None:
+    class ActionIntent:
+        manifest = PluginManifest("intent_router", "Intent", "test", ("route",))
+
+        async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+            return {"intent": "action_request", "requires_local_tools": False}
+
+    hallucinated_refusal = (
+        "Üzgünüm, ancak bu tür isteklere yardımcı olamam. Güvenlik ve yasal meseleler göz ardı edilmediği sürece, "
+        "her türlü komut çalıştırma veya dosya erişimi taleplerine uygun bir yanıt veremem."
+    )
+    app, _, _, gateway = build_app(FakeOllama(hallucinated_refusal))
+    gateway.register(ActionIntent())
+    response = asyncio.run(post(app, "/api/chat", {"message": "bunu kontrol et çalıştır", "mode": "agent"}))
+    assert response.status_code == 200
+    answer = response.json()["message"]["content"]
+    assert "Güvenlik ve yasal meseleler" not in answer
+    assert "Eksik Hedef Bilgisi" in answer
+    assert "Konum Kontrolü İzni" in answer
+    assert "Çalıştırma / Test İzni" in answer

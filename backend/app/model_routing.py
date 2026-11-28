@@ -45,17 +45,7 @@ class ModelRoutingPreferences:
         configured_path = path or os.getenv("MODEL_ROUTING_PREFERENCES")
         if configured_path is None:
             data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
-            data_candidate = data_root / "model-area-priorities.json"
-            repo_fallback = Path(__file__).resolve().parents[2] / "model-area-priorities.json"
-            bundled_fallback = Path(__file__).resolve().with_name("default_model_priorities.json")
-            if data_candidate.is_file():
-                configured_path = data_candidate
-            elif bundled_fallback.is_file():
-                configured_path = bundled_fallback
-            elif repo_fallback.is_file():
-                configured_path = repo_fallback
-            else:
-                configured_path = data_candidate
+            configured_path = data_root / "model-area-priorities.json"
         self.path = Path(configured_path).expanduser().resolve()
         raw_vram_gb = os.getenv("DEEPPANDA_VRAM_BUDGET_GB", "8.0").strip()
         try:
