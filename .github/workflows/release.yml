@@ -19,7 +19,7 @@ jobs:
     name: Build & Package Windows Setup EXE
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Bootstrap pinned isolated Python 3.12 runtime
         shell: pwsh

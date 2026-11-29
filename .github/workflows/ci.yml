@@ -18,7 +18,7 @@ jobs:
     name: Frontend Syntax & Form Sync
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -37,7 +37,7 @@ jobs:
     name: Security Gate (Ruff, Bandit, pip-audit, Hadolint, Git Guard)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Lint Dockerfiles with Hadolint
         run: |
           docker run --rm -i hadolint/hadolint < backend/Dockerfile
@@ -70,7 +70,7 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install system libraries for PySide6 & OCR/Media
         run: |
           sudo apt-get update
