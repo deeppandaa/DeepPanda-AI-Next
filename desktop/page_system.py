@@ -23,18 +23,17 @@ from PySide6.QtWidgets import (
 
 from desktop.api import ApiError
 from desktop.config import PROJECT_ROOT, ensure_backend_importable
-
-ensure_backend_importable()
-from app.cleanup_engine import (
-    CLEANUP_CATEGORIES,
-    run_selective_cleanup,
-    scan_cleanup_categories,
-)
-
 from desktop.context import AppContext, confirm, error_text
 from desktop.host_commands import API_LOGS, COMPOSE_STATUS
 from desktop.tasks import run_background
 from desktop.widgets import StatusLabel, mono_font
+
+ensure_backend_importable()
+from app.cleanup_engine import (  # noqa: E402
+    CLEANUP_CATEGORIES,
+    run_selective_cleanup,
+    scan_cleanup_categories,
+)
 
 PRIMARY_MODEL = "qwen2.5-coder:7b"
 CARDS = [("api", "API"), ("ollama", "Ollama / Qwen 2.5"), ("cloud_providers", "Hibrit Bulut (Claude/GPT/Gemini)"),

@@ -42,7 +42,7 @@ from desktop.windows_registry import (
 )
 
 ensure_backend_importable()
-from app.plugins.windows_host import (
+from app.plugins.windows_host import (  # noqa: E402
     HOST_FORMS,
     HOST_MUTATIONS,
     HOST_PRIVATE_READS,

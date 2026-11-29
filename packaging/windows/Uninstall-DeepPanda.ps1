@@ -39,6 +39,10 @@ $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeepP
 if (Test-Path -LiteralPath $uninstallKey) {
     Remove-Item -LiteralPath $uninstallKey -Recurse -Force
 }
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if (Test-Path -LiteralPath $runKey) {
+    Remove-ItemProperty -LiteralPath $runKey -Name 'DeepPanda' -ErrorAction SilentlyContinue
+}
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\DeepPanda'
 if (Test-Path -LiteralPath $startMenu) {
     Remove-Item -LiteralPath $startMenu -Recurse -Force

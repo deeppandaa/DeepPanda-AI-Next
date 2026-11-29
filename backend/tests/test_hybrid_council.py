@@ -83,7 +83,7 @@ class JointHybridCouncilTests(unittest.IsolatedAsyncioTestCase):
         by_id = {p["id"]: p for p in catalog["providers"]}
         self.assertEqual(by_id["openai"]["model"], "gpt-4.1")
         self.assertEqual(by_id["anthropic"]["model"], "claude-sonnet-4-6")
-        self.assertEqual(by_id["gemini"]["model"], "gemini-2.5-flash")
+        self.assertEqual(by_id["gemini"]["model"], "gemini-3.5-flash")
         self.assertEqual(by_id["xai"]["model"], "grok-3")
 
         claude_res = await cloud.invoke(
@@ -287,6 +287,33 @@ class JointHybridCouncilTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(page.cloud_model.currentText(), "gpt-4.1")
         finally:
             page.deleteLater()
+
+    async def test_gemini_retired_model_404_falls_back_to_gemini_3_5_flash(self) -> None:
+        attempted: list[str] = []
+
+        def mock_gemini(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            attempted.append(body["model"])
+            if body["model"] == "gemini-2.5-flash":
+                return httpx.Response(404, json={"error": {"code": 404, "message": "retired"}})
+            return httpx.Response(
+                200,
+                json={
+                    "model": body["model"],
+                    "choices": [{"message": {"content": "FALLBACK_OK"}, "finish_reason": "stop"}],
+                },
+            )
+
+        cloud = CloudProvidersPlugin(
+            self.temp_dir / "providers_fallback.json",
+            transport=httpx.MockTransport(mock_gemini),
+        )
+        res = await cloud.invoke(
+            "chat",
+            {"provider": "gemini", "model": "gemini-2.5-flash", "message": "Ping"},
+        )
+        self.assertEqual(attempted, ["gemini-2.5-flash", "gemini-3.5-flash"])
+        self.assertEqual(res["message"]["content"], "FALLBACK_OK")
 
 
 if __name__ == "__main__":

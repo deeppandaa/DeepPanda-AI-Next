@@ -8,7 +8,7 @@
   const RECOMMENDED_MODELS = {
     anthropic: 'claude-sonnet-4-6',
     openai: 'gpt-4.1',
-    gemini: 'gemini-2.5-flash',
+    gemini: 'gemini-3.5-flash',
     deepseek: 'deepseek-chat',
     groq: 'llama-3.3-70b-versatile',
     openrouter: 'openrouter/auto',

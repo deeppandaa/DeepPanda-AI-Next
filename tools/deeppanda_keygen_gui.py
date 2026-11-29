@@ -49,21 +49,19 @@ for _cand in (str(BACKEND_DIR), str(ROOT_DIR)):
     if _cand not in sys.path:
         sys.path.insert(0, _cand)
 
-from app.plugins.licensing import LicensingPlugin
-from desktop.app import STYLE
-from desktop.config import Settings
-from tools.deeppanda_keygen import (
+from app.plugins.licensing import LicensingPlugin  # noqa: E402
+from desktop.app import STYLE  # noqa: E402
+from desktop.config import Settings  # noqa: E402
+from tools.deeppanda_keygen import (  # noqa: E402
     DEFAULT_KEYS_DIR,
     PLAN_DURATIONS,
     UNIVERSAL_MACHINE_ID,
     generate_keypair,
     issue_license,
     load_private_key,
+    main as cli_main,
     normalize_machine_id,
     verify_license_string,
-)
-from tools.deeppanda_keygen import (
-    main as cli_main,
 )
 
 LEDGER_PATH = DEFAULT_KEYS_DIR / "issued_licenses.json"

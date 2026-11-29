@@ -1,4 +1,5 @@
-import tempfile,unittest
+import tempfile
+import unittest
 from pathlib import Path
 from inventory import Inventory
 class Acceptance(unittest.TestCase):
@@ -14,7 +15,8 @@ class Acceptance(unittest.TestCase):
         self.inv.add('apple',5)
         self.assertEqual(self.inv.search('apple'),15)
     def test_negative_rejected(self):
-        with self.assertRaises(ValueError): self.inv.add('apple',-1)
+        with self.assertRaises(ValueError):
+            self.inv.add('apple',-1)
         self.assertIsNone(self.inv.search('apple'))
     def test_absent(self):
         self.assertIsNone(self.inv.search('absent'))

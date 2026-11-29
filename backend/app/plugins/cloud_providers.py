@@ -52,7 +52,7 @@ PROVIDERS: dict[str, CloudProvider] = {
         ),
         CloudProvider(
             "gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai",
-            "gemini-2.5-flash", "https://aistudio.google.com/apikey", "https://aistudio.google.com/",
+            "gemini-3.5-flash", "https://aistudio.google.com/apikey", "https://aistudio.google.com/",
             True, ("gemini", "google"),
         ),
         CloudProvider(
@@ -132,6 +132,19 @@ _ASK_VERBS = r"(sor|soralım|danış|danis|kullan|gönder|gonder|ask|ile\s+(ceva
 _KEY_PATTERN = re.compile(r"^[A-Za-z0-9._\-:/+=]{16,512}$")
 _MODEL_PATTERN = re.compile(r"^[A-Za-z0-9._\-:/@]{1,200}$")
 MAX_CONSULT_PROVIDERS = 6
+_PROVIDER_FALLBACK_MODELS: dict[str, str] = {
+    "gemini": "gemini-3.5-flash",
+}
+_RETIRED_PROVIDER_MODELS: dict[str, frozenset[str]] = {
+    "gemini": frozenset({
+        "gemini-1.5-flash",
+        "gemini-2.0-flash",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "models/gemini-2.5-flash",
+        "models/gemini-2.5-flash-lite",
+    }),
+}
 
 
 def auth_prompt(provider: CloudProvider) -> dict[str, Any]:
@@ -208,10 +221,30 @@ class CloudProvidersPlugin:
             raise ValueError("Bilinmeyen bulut sağlayıcı.")
         return PROVIDERS[provider_id]
 
+    @staticmethod
+    def _normalize_configured_model(provider: CloudProvider, candidate: str | None) -> str:
+        if not candidate:
+            return provider.default_model
+        retired = _RETIRED_PROVIDER_MODELS.get(provider.provider_id, frozenset())
+        if candidate in retired:
+            return provider.default_model
+        return candidate
+
+    @staticmethod
+    def _fallback_model(provider: CloudProvider, attempted_model: str) -> str | None:
+        fallback = _PROVIDER_FALLBACK_MODELS.get(provider.provider_id)
+        if not fallback:
+            return None
+        bare = attempted_model.removeprefix("models/")
+        if attempted_model == fallback or bare == fallback:
+            return None
+        return fallback
+
     def _credentials(self, provider: CloudProvider) -> tuple[str, str]:
         stored = self._read_store().get(provider.provider_id, {})
         key = os.getenv(f"{provider.env_prefix}_API_KEY") or stored.get("api_key", "")
-        model = stored.get("model") or os.getenv(f"{provider.env_prefix}_MODEL") or provider.default_model
+        raw_model = stored.get("model") or os.getenv(f"{provider.env_prefix}_MODEL")
+        model = self._normalize_configured_model(provider, raw_model)
         return key, model
 
     def _headers(self, provider: CloudProvider, key: str) -> dict[str, str]:
@@ -226,12 +259,13 @@ class CloudProvidersPlugin:
     def _catalog_entry(self, provider: CloudProvider, store: dict[str, dict[str, str]]) -> dict[str, Any]:
         stored = store.get(provider.provider_id, {})
         env_key = bool(os.getenv(f"{provider.env_prefix}_API_KEY"))
+        raw_model = stored.get("model") or os.getenv(f"{provider.env_prefix}_MODEL")
         return {
             "id": provider.provider_id,
             "name": provider.name,
             "configured": env_key or bool(stored.get("api_key")),
             "key_source": "env" if env_key else ("ui" if stored.get("api_key") else None),
-            "model": stored.get("model") or os.getenv(f"{provider.env_prefix}_MODEL") or provider.default_model,
+            "model": self._normalize_configured_model(provider, raw_model),
             "free_tier": provider.free_tier,
             "key_url": provider.key_url,
             "signup_url": provider.signup_url,
@@ -350,6 +384,15 @@ class CloudProvidersPlugin:
                     headers=self._headers(provider, key),
                     json={"model": model, "messages": chat_messages, "stream": False},
                 )
+                if response.status_code == 404:
+                    fallback = self._fallback_model(provider, model)
+                    if fallback:
+                        model = fallback
+                        response = await client.post(
+                            "/chat/completions",
+                            headers=self._headers(provider, key),
+                            json={"model": model, "messages": chat_messages, "stream": False},
+                        )
         return self._parse_json_chat_response(provider, model, response)
 
     def _check_response_status(self, provider: CloudProvider, model: str, status_code: int) -> None:
@@ -428,62 +471,72 @@ class CloudProvidersPlugin:
         actual_model = model
         finish_reason: str | None = "stop"
 
-        async with self._client(provider) as client, client.stream(
-            "POST", endpoint, headers=self._headers(provider, key), json=req_body
-        ) as response:
-            self._check_response_status(provider, model, response.status_code)
-            content_type = response.headers.get("content-type", "").lower()
-            if "text/event-stream" not in content_type:
-                await response.aread()
-                parsed = self._parse_json_chat_response(provider, model, response)
-                text = parsed["message"]["content"]
-                if text:
-                    await emit({"type": "token", "content": text})
-                return parsed
+        fallback = self._fallback_model(provider, model)
+        candidates = [model, *([fallback] if fallback else [])]
+        async with self._client(provider) as client:
+            for idx, candidate in enumerate(candidates):
+                req_body["model"] = candidate
+                actual_model = candidate
+                async with client.stream(
+                    "POST", endpoint, headers=self._headers(provider, key), json=req_body
+                ) as response:
+                    if response.status_code == 404 and idx + 1 < len(candidates):
+                        await response.aread()
+                        continue
+                    self._check_response_status(provider, candidate, response.status_code)
+                    content_type = response.headers.get("content-type", "").lower()
+                    if "text/event-stream" not in content_type:
+                        await response.aread()
+                        parsed = self._parse_json_chat_response(provider, candidate, response)
+                        text = parsed["message"]["content"]
+                        if text:
+                            await emit({"type": "token", "content": text})
+                        return parsed
 
-            async for raw_line in response.aiter_lines():
-                line = raw_line.strip()
-                if not line or not line.startswith("data:"):
-                    continue
-                data_str = line[5:].strip()
-                if not data_str or data_str == "[DONE]":
-                    continue
-                try:
-                    evt = json.loads(data_str)
-                except ValueError:
-                    continue
-                if not isinstance(evt, dict):
-                    continue
-                if isinstance(evt.get("model"), str) and evt["model"]:
-                    actual_model = evt["model"]
-                if provider.provider_id == "anthropic":
-                    evt_type = evt.get("type")
-                    if evt_type == "message_start" and isinstance(evt.get("message"), dict):
-                        m_name = evt["message"].get("model")
-                        if isinstance(m_name, str) and m_name:
-                            actual_model = m_name
-                    elif evt_type == "content_block_delta":
-                        delta = evt.get("delta")
-                        if isinstance(delta, dict) and delta.get("type") == "text_delta":
-                            piece = delta.get("text")
-                            if isinstance(piece, str) and piece:
-                                chunks.append(piece)
-                                await emit({"type": "token", "content": piece})
-                    elif evt_type == "message_delta" and isinstance(evt.get("delta"), dict):
-                        sr = evt["delta"].get("stop_reason")
-                        if sr:
-                            finish_reason = "stop" if sr in {"end_turn", "stop_sequence"} else str(sr)
-                else:
-                    choices = evt.get("choices")
-                    choice = choices[0] if isinstance(choices, list) and choices else None
-                    if isinstance(choice, dict):
-                        delta = choice.get("delta")
-                        piece = delta.get("content") if isinstance(delta, dict) else None
-                        if isinstance(piece, str) and piece:
-                            chunks.append(piece)
-                            await emit({"type": "token", "content": piece})
-                        if choice.get("finish_reason"):
-                            finish_reason = str(choice["finish_reason"])
+                    async for raw_line in response.aiter_lines():
+                        line = raw_line.strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            evt = json.loads(data_str)
+                        except ValueError:
+                            continue
+                        if not isinstance(evt, dict):
+                            continue
+                        if isinstance(evt.get("model"), str) and evt["model"]:
+                            actual_model = evt["model"]
+                        if provider.provider_id == "anthropic":
+                            evt_type = evt.get("type")
+                            if evt_type == "message_start" and isinstance(evt.get("message"), dict):
+                                m_name = evt["message"].get("model")
+                                if isinstance(m_name, str) and m_name:
+                                    actual_model = m_name
+                            elif evt_type == "content_block_delta":
+                                delta = evt.get("delta")
+                                if isinstance(delta, dict) and delta.get("type") == "text_delta":
+                                    piece = delta.get("text")
+                                    if isinstance(piece, str) and piece:
+                                        chunks.append(piece)
+                                        await emit({"type": "token", "content": piece})
+                            elif evt_type == "message_delta" and isinstance(evt.get("delta"), dict):
+                                sr = evt["delta"].get("stop_reason")
+                                if sr:
+                                    finish_reason = "stop" if sr in {"end_turn", "stop_sequence"} else str(sr)
+                        else:
+                            choices = evt.get("choices")
+                            choice = choices[0] if isinstance(choices, list) and choices else None
+                            if isinstance(choice, dict):
+                                delta = choice.get("delta")
+                                piece = delta.get("content") if isinstance(delta, dict) else None
+                                if isinstance(piece, str) and piece:
+                                    chunks.append(piece)
+                                    await emit({"type": "token", "content": piece})
+                                if choice.get("finish_reason"):
+                                    finish_reason = str(choice["finish_reason"])
+                    break
 
         full_text = "".join(chunks)
         if not full_text.strip():

@@ -56,12 +56,12 @@ from desktop.tool_schema import form_schema
 from desktop.windows_api import DesktopApiClient
 
 ensure_backend_importable()
-from app.chat_planning import ToolDefinition, ToolPlanRequest
-from app.plugins import mcp_bridge
-from app.plugins.autonomous_runner import consult_model
-from app.plugins.integration_errors import IntegrationUnavailableError
-from app.plugins.windows_host import HOST_MUTATIONS, HOST_PRIVATE_READS, HOST_READ_ONLY
-from app.program_verification import apply_program_verification
+from app.chat_planning import ToolDefinition, ToolPlanRequest  # noqa: E402
+from app.plugins import mcp_bridge  # noqa: E402
+from app.plugins.autonomous_runner import consult_model  # noqa: E402
+from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
+from app.plugins.windows_host import HOST_MUTATIONS, HOST_PRIVATE_READS, HOST_READ_ONLY  # noqa: E402
+from app.program_verification import apply_program_verification  # noqa: E402
 
 READ_ONLY_ACTIONS = {
     ("workspace", "list"), ("workspace", "read"), ("workspace", "preview_write"),

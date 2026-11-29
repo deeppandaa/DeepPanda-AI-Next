@@ -7,7 +7,7 @@ import sqlite3
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -39,6 +39,7 @@ class TasksPlugin:
             "record_workspace_rollback",
             "record_test_run",
             "verify",
+            "archive_stale",
         ),
     )
 
@@ -70,6 +71,8 @@ class TasksPlugin:
             return self._record_test_run(payload)
         if action == "verify":
             return self._verify(payload)
+        if action == "archive_stale":
+            return self._archive_stale(payload)
         raise ValueError(f"Unsupported tasks action: {action}")
 
     def _connect(self) -> sqlite3.Connection:
@@ -106,6 +109,10 @@ class TasksPlugin:
         if "owner_user_id" not in task_cols:
             connection.execute(
                 "ALTER TABLE task_records ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''"
+            )
+        if "archived_at" not in task_cols:
+            connection.execute(
+                "ALTER TABLE task_records ADD COLUMN archived_at TEXT NOT NULL DEFAULT ''"
             )
         connection.execute("CREATE INDEX IF NOT EXISTS idx_task_records_owner ON task_records(owner_user_id, updated_at DESC)")
         connection.execute(
@@ -544,6 +551,69 @@ class TasksPlugin:
                 "latest_passing_test_event_id": latest_passing_run["event_id"] if latest_passing_run else None,
                 "latest_workspace_change_event_id": latest_workspace_change,
             },
+        }
+
+    def _archive_stale(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise TaskApprovalRequired("Archiving stale tasks requires approved=true.")
+        raw_hours = payload.get("stale_hours", 12)
+        if isinstance(raw_hours, bool) or not isinstance(raw_hours, (int, float)) or raw_hours < 0 or raw_hours > 8760:
+            raise ValueError("stale_hours must be a number between 0 and 8760.")
+        now_dt = datetime.now(UTC)
+        now = now_dt.isoformat(timespec="seconds")
+        cutoff = (now_dt - timedelta(hours=float(raw_hours))).isoformat(timespec="seconds")
+        owner_id = current_tenant_user_id() or ""
+        archived_ids: list[str] = []
+        with self._connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT task_id, status
+                FROM task_records
+                WHERE status IN ('plan_only', 'approved', 'in_progress', 'blocked')
+                  AND updated_at <= ?
+                  AND (? = '' OR owner_user_id = ?)
+                ORDER BY updated_at ASC
+                """,
+                (cutoff, owner_id, owner_id),
+            ).fetchall()
+            for row in rows:
+                task_id = str(row["task_id"])
+                prev_status = str(row["status"])
+                connection.execute(
+                    """
+                    UPDATE task_steps
+                    SET status = 'completed',
+                        evidence = CASE
+                            WHEN evidence = '' THEN '[Arşivlendi: terk edilmiş eski görev kapatıldı]'
+                            ELSE evidence
+                        END,
+                        updated_at = ?
+                    WHERE task_id = ? AND status != 'completed'
+                    """,
+                    (now, task_id),
+                )
+                connection.execute(
+                    """
+                    UPDATE task_records
+                    SET status = 'completed', archived_at = ?, updated_at = ?
+                    WHERE task_id = ?
+                    """,
+                    (now, now, task_id),
+                )
+                self._event(
+                    connection,
+                    task_id,
+                    None,
+                    "archived_stale",
+                    {"previous_status": prev_status, "stale_hours": float(raw_hours)},
+                    now,
+                )
+                archived_ids.append(task_id)
+        return {
+            "archived_count": len(archived_ids),
+            "archived_task_ids": archived_ids,
+            "cutoff": cutoff,
+            "stale_hours": float(raw_hours),
         }
 
     @staticmethod

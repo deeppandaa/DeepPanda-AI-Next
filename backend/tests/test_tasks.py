@@ -717,6 +717,20 @@ class TasksPluginTests(unittest.TestCase):
         self.assertIn("workspace_write", [event["action"] for event in events])
         self.assertIn("workspace_rollback", [event["action"] for event in events])
 
+    def test_archive_stale_requires_approval_and_preserves_audit_trail(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            plugin = TasksPlugin(Path(directory) / "tasks.db")
+            created = asyncio.run(plugin.invoke("create", {"request": "Old task", "steps": ["Step 1"]}))
+            task_id = created["task_id"]
+            with self.assertRaises(TaskApprovalRequired):
+                asyncio.run(plugin.invoke("archive_stale", {"stale_hours": 0}))
+            archived = asyncio.run(plugin.invoke("archive_stale", {"approved": True, "stale_hours": 0}))
+            self.assertEqual(archived["archived_count"], 1)
+            self.assertEqual(archived["archived_task_ids"], [task_id])
+            fetched = asyncio.run(plugin.invoke("get", {"task_id": task_id}))["task"]
+            self.assertEqual(fetched["status"], "completed")
+            self.assertIn("archived_stale", [event["action"] for event in fetched["events"]])
+
 
 if __name__ == "__main__":
     unittest.main()

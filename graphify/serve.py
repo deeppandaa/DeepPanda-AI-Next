@@ -13,8 +13,8 @@ for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
     if candidate not in sys.path:
         sys.path.insert(0, candidate)
 
-from app.plugins.graphify import KnowledgeGraph
-from mcp.server.fastmcp import FastMCP
+from app.plugins.graphify import KnowledgeGraph  # noqa: E402
+from mcp.server.fastmcp import FastMCP  # noqa: E402
 
 mcp = FastMCP("graphify")
 _GRAPH_ARG = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else Path("graphify-out/graph.json")

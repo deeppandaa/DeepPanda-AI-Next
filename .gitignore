@@ -34,3 +34,13 @@ license.json
 trial_state.json
 watchdog_state.json
 ventures_index.json
+projects/*
+!projects/battery_gui/
+!projects/exe_smoke_demo/
+!projects/invoice_audit/
+!projects/qt_expense_panel/
+!projects/qt_number_report/
+!projects/qt_time_report/
+!projects/repair_acceptance/
+!projects/stock_generated/
+!projects/stok_demo/

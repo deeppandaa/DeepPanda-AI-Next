@@ -14,9 +14,8 @@ for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
     if candidate not in sys.path:
         sys.path.insert(0, candidate)
 
-from app.plugins.graphify import KnowledgeGraph
-
-from tools.build_local_graph import write_graph
+from app.plugins.graphify import KnowledgeGraph  # noqa: E402
+from tools.build_local_graph import write_graph  # noqa: E402
 
 
 def _load(graph_path: Path) -> tuple[KnowledgeGraph, dict[str, Any]]:

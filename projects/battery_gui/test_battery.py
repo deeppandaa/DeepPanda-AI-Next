@@ -54,7 +54,7 @@ class TestFormatStatus(unittest.TestCase):
 class TestReadStatus(unittest.TestCase):
     def test_success(self):
         import ctypes
-        from ctypes import wintypes, Structure, byref, POINTER
+        from ctypes import POINTER, Structure, wintypes
 
         class MockSps(Structure):
             _fields_ = [("ACLineStatus", wintypes.BYTE), ("BatteryFlag", wintypes.BYTE),

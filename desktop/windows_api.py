@@ -10,7 +10,7 @@ from desktop.config import ensure_backend_importable
 from desktop.windows_host import HostError, WindowsHost
 
 ensure_backend_importable()
-from app.plugins.windows_host import WindowsHostPlugin
+from app.plugins.windows_host import WindowsHostPlugin  # noqa: E402
 
 
 class DesktopApiClient(ApiClient):

@@ -1,7 +1,10 @@
-import os, sys, unittest
+import os
+import sys
+import unittest
+
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
-from PySide6.QtWidgets import QApplication
-from app import Window, ChartWidget
+from PySide6.QtWidgets import QApplication  # noqa: E402
+from app import ChartWidget, Window  # noqa: E402
 
 class TestExpensePanel(unittest.TestCase):
     @classmethod

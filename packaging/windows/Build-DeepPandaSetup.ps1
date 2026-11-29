@@ -1,6 +1,8 @@
 param(
     [string]$OutputName = 'DeepPanda-Setup.exe',
-    [string]$OutputDirectory = ''
+    [string]$OutputDirectory = '',
+    [string]$SignThumbprint = '',
+    [switch]$SignWithDevCert
 )
 
 $ErrorActionPreference = 'Stop'
@@ -167,6 +169,15 @@ try {
     )
     & $compiler @compilerArgs
     if ($LASTEXITCODE -ne 0) { throw "Setup compiler failed with exit code $LASTEXITCODE." }
+    $signScript = Join-Path $PSScriptRoot 'Manage-SigningAndStartup.ps1'
+    if ((-not [string]::IsNullOrWhiteSpace($SignThumbprint) -or $SignWithDevCert) -and (Test-Path -LiteralPath $signScript -PathType Leaf)) {
+        if (-not [string]::IsNullOrWhiteSpace($SignThumbprint)) {
+            & $signScript -Action SignBinaries -RootPath $root -CertificateThumbprint $SignThumbprint | Out-Null
+        }
+        elseif ($SignWithDevCert) {
+            & $signScript -Action SignBinaries -RootPath $root -CreateSelfSignedDevCert | Out-Null
+        }
+    }
     $hashName = [IO.Path]::GetFileNameWithoutExtension($OutputName) + '.sha256'
     Get-FileHash -LiteralPath $output -Algorithm SHA256 |
         ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($output))" } |

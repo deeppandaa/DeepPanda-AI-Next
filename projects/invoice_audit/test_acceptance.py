@@ -1,10 +1,9 @@
-import unittest
+import json
+from pathlib import Path
 import subprocess
 import sys
-import json
 import tempfile
-import os
-from pathlib import Path
+import unittest
 
 class TestAcceptance(unittest.TestCase):
 

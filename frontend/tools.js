@@ -4,790 +4,5761 @@
 (() => {
   const TOOLS = [
     {
-      id: 'windows_host', label: 'Windows host (Qt gerekir)', forms: [
-        { title: 'Windows / USB / COM / sürücü / kayıt erişimi: Qt istemcisini kullanın',
-          plugin: 'windows_host', action: 'status', fields: [] },
-      ],
+      "id": "windows_host",
+      "label": "Windows host (Qt gerekir)",
+      "forms": [
+        {
+          "title": "Windows / USB / COM / sürücü / kayıt erişimi: Qt istemcisini kullanın",
+          "plugin": "windows_host",
+          "action": "status",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'prompt-library', label: 'Şablonlar', forms: [
-        { title: 'Yerel katalog indir / yenile', plugin: 'prompt_library', action: 'sync',
-          approval: 'GitHub raw.githubusercontent.com adresinden genel prompts.chat kataloğu indirilsin ve yerel katalog yenilensin mi? Mevcut katalog değiştirilecek.', fields: [] },
-        { title: 'Yerel şablon ara (başlık)', plugin: 'prompt_library', action: 'local_search', fields: [
-          { name: 'query', label: 'Arama', maxLength: 200 },
-        ] },
-        { title: 'Çevrim içi şablon ara', plugin: 'prompt_library', action: 'online_search',
-          approval: 'Arama sorgusu prompts.chat adresine gönderilsin mi?', fields: [
-            { name: 'query', label: 'Gönderilecek sorgu', required: true, maxLength: 200 },
-          ] },
-        { title: 'Çevrim içi şablon getir', plugin: 'prompt_library', action: 'online_get',
-          approval: 'Seçilen şablon kimliği prompts.chat adresine gönderilsin mi?', fields: [
-            { name: 'id', label: 'Şablon ID', required: true, maxLength: 200 },
-          ] },
-      ],
+      "id": "multi_agent",
+      "label": "Çoklu Ajan & Ortak Hibrit Konsey",
+      "forms": [
+        {
+          "title": "Ortak hibrit konsey durumu (Claude+GPT+Gemini+Yerel)",
+          "plugin": "multi_agent",
+          "action": "hybrid_status",
+          "fields": []
+        },
+        {
+          "title": "Ortak hibrit geliştirme çalıştır (Claude+GPT+Gemini+Yerel)",
+          "plugin": "multi_agent",
+          "action": "hybrid_run",
+          "approval": "İstek Claude, GPT, Gemini ve yerel modellerden oluşan Ortak Hibrit Konsey'de çalıştırılsın mı?",
+          "fields": [
+            {
+              "name": "request",
+              "label": "Mühendislik / yazılım isteği",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 12000
+            },
+            {
+              "name": "providers",
+              "label": "Sağlayıcı filtresi (satır başına; boş = aktif tümü)",
+              "type": "lines",
+              "maxLines": 8,
+              "placeholder": "anthropic\nopenai\ngemini\nollama"
+            },
+            {
+              "name": "save_project",
+              "label": "Projeyi kaydet ve test et (opsiyonel ad, örn: hybrid_app)",
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "NEXUS uzman takım kadroları (Agency-Agents)",
+          "plugin": "multi_agent",
+          "action": "rosters",
+          "fields": []
+        },
+        {
+          "title": "NEXUS kalite döngülü uzman akışı çalıştır (Dev ↔ Reality Checker)",
+          "plugin": "multi_agent",
+          "action": "nexus_run",
+          "approval": "İstek seçilen NEXUS uzman kadrosunda otomatik Dev ↔ Reality Checker kalite döngüsüyle çalıştırılsın mı?",
+          "fields": [
+            {
+              "name": "request",
+              "label": "Mühendislik / güvenlik / ürün isteği",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 12000
+            },
+            {
+              "name": "roster",
+              "label": "NEXUS uzman kadrosu",
+              "type": "select",
+              "options": [
+                "startup_mvp",
+                "ai_code_security_audit",
+                "embedded_scada_firmware",
+                "enterprise_feature",
+                "incident_response"
+              ]
+            },
+            {
+              "name": "max_revisions",
+              "label": "Reality Checker düzeltme sınırı",
+              "type": "number",
+              "value": "2",
+              "min": 0,
+              "max": 3
+            },
+            {
+              "name": "require_code",
+              "label": "Doğrulanabilir kod bloğu zorunlu olsun",
+              "type": "checkbox"
+            },
+            {
+              "name": "model",
+              "label": "Yerel model (opsiyonel, boş = hibrit/otomatik)",
+              "maxLength": 200
+            }
+          ]
+        },
+        {
+          "title": "Reality Checker kanıt denetimi (Anti-Fantezi Kapısı)",
+          "plugin": "multi_agent",
+          "action": "reality_check",
+          "fields": [
+            {
+              "name": "candidate_text",
+              "label": "Denetlenecek aday çıktı / kod",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 60000
+            },
+            {
+              "name": "reviewer_text",
+              "label": "Önceki denetçi notu (opsiyonel)",
+              "type": "textarea",
+              "maxLength": 20000
+            },
+            {
+              "name": "roster",
+              "label": "Kadro profili",
+              "type": "select",
+              "options": [
+                "startup_mvp",
+                "ai_code_security_audit",
+                "embedded_scada_firmware",
+                "enterprise_feature",
+                "incident_response"
+              ]
+            },
+            {
+              "name": "require_code",
+              "label": "Kod bloğu zorunlu",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Yerel çoklu ajan rolleri",
+          "plugin": "multi_agent",
+          "action": "roles",
+          "fields": []
+        },
+        {
+          "title": "Yerel çoklu ajan akışı",
+          "plugin": "multi_agent",
+          "action": "run",
+          "approval": "İstek Qwen/Ollama üzerinde beş yerel ajan aşamasından geçirilsin mi? Ajanlar dosya, ağ veya araç erişimi kullanmaz.",
+          "fields": [
+            {
+              "name": "request",
+              "label": "İstek",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 6000
+            },
+            {
+              "name": "model",
+              "label": "Yerel model (boş = otomatik)"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'system', label: 'Sistem & Profiller', forms: [
-        { title: 'Donanım', plugin: 'system', action: 'hardware', fields: [] },
-        { title: 'Donanım duyarlı çalışma zamanı profilleri (Eko / Hibrit / MoE / Bulut)', plugin: 'system', action: 'runtime_profiles', fields: [] },
-        { title: 'Çalışma zamanı profilini seç veya otomatiğe döndür', plugin: 'system', action: 'select_runtime_profile',
-          approval: 'Etkin çalışma zamanı profili güncellensin mi?', fields: [
-            { name: 'profile_id', label: 'Profil', type: 'select', options: ['auto', 'eco_8gb', 'balanced_hybrid', 'turbo_moe', 'cloud_burst'] },
-          ] },
-        { title: 'Hazırlık durumu', plugin: 'system', action: 'readiness', fields: [] },
-        { title: 'Model dosyaları', plugin: 'system', action: 'model_assets', fields: [] },
-        { title: 'Ollama modeli indir', plugin: 'ollama', action: 'pull', approval: 'Model indirilsin mi? Bu işlem uzun sürebilir.', fields: [
-          { name: 'model', label: 'Model', placeholder: 'nomic-embed-text:latest', required: true, maxLength: 232, pattern: '[A-Za-z0-9][A-Za-z0-9._/-]{0,150}(:[A-Za-z0-9._-]{1,80})?' },
-        ] },
-      ],
+      "id": "memory",
+      "label": "Hafıza",
+      "forms": [
+        {
+          "title": "Hafızada ara",
+          "plugin": "memory",
+          "action": "search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama",
+              "required": true,
+              "maxLength": 500
+            },
+            {
+              "name": "project",
+              "label": "Proje"
+            },
+            {
+              "name": "category",
+              "label": "Kategori"
+            },
+            {
+              "name": "source",
+              "label": "Kaynak"
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "20",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Anlamsal (semantik) bellek araması",
+          "plugin": "memory",
+          "action": "semantic_search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Anlamsal sorgu / hata tanımı",
+              "required": true,
+              "maxLength": 500
+            },
+            {
+              "name": "project",
+              "label": "Proje"
+            },
+            {
+              "name": "category",
+              "label": "Kategori"
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "10",
+              "min": 1,
+              "max": 50
+            }
+          ]
+        },
+        {
+          "title": "Deneyim reçetesi (Playbook) kaydet",
+          "plugin": "memory",
+          "action": "save_playbook",
+          "approval": "Bu çözüm reçetesi (playbook) kalıcı hafızaya kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Reçete başlığı",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "domain",
+              "label": "Alan (örn: ecommerce, testing)",
+              "value": "general",
+              "maxLength": 80
+            },
+            {
+              "name": "trigger_pattern",
+              "label": "Tetikleyici hata / senaryo kalıbı",
+              "required": true,
+              "maxLength": 500
+            },
+            {
+              "name": "steps",
+              "label": "Doğrulanmış adımlar (satır başına bir)",
+              "type": "lines",
+              "required": true,
+              "maxLines": 20
+            },
+            {
+              "name": "constraints",
+              "label": "Kısıtlar (satır başına bir)",
+              "type": "lines",
+              "maxLines": 20
+            }
+          ]
+        },
+        {
+          "title": "Playbook reçetelerini listele",
+          "plugin": "memory",
+          "action": "list_playbooks",
+          "fields": [
+            {
+              "name": "domain",
+              "label": "Alan filtresi"
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "25",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Senaryoya uygun Playbook eşleştir",
+          "plugin": "memory",
+          "action": "match_playbook",
+          "fields": [
+            {
+              "name": "scenario",
+              "label": "Karşılaşılan hata veya hedef",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 1000
+            },
+            {
+              "name": "domain",
+              "label": "Alan (opsiyonel)"
+            }
+          ]
+        },
+        {
+          "title": "Qdrant + nomic-embed vektör hafıza durumu",
+          "plugin": "memory",
+          "action": "vector_status",
+          "fields": []
+        },
+        {
+          "title": "Mevcut hafızayı Qdrant vektör indeksine aktar",
+          "plugin": "memory",
+          "action": "vector_reindex",
+          "approval": "SQLite hafıza ve playbook kayıtları Qdrant vektör koleksiyonlarına yeniden indekslensin mi?",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Maksimum kayıt",
+              "type": "number",
+              "value": "500",
+              "min": 1,
+              "max": 2000
+            }
+          ]
+        },
+        {
+          "title": "Zaman çizelgesi",
+          "plugin": "memory",
+          "action": "timeline",
+          "fields": [
+            {
+              "name": "project",
+              "label": "Proje"
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "20",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Kategoriler / projeler",
+          "plugin": "memory",
+          "action": "taxonomy",
+          "fields": []
+        },
+        {
+          "title": "Not kaydet",
+          "plugin": "memory",
+          "action": "remember",
+          "approval": "Bu not kalıcı hafızaya kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Başlık",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "project",
+              "label": "Proje"
+            },
+            {
+              "name": "category",
+              "label": "Kategori",
+              "value": "general"
+            },
+            {
+              "name": "content",
+              "label": "İçerik",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 20000
+            }
+          ]
+        },
+        {
+          "title": "Öğrenme önerileri",
+          "plugin": "memory",
+          "action": "proposals",
+          "fields": []
+        },
+        {
+          "title": "Öneriyi hafızaya kaydet",
+          "plugin": "memory",
+          "action": "approve_proposal",
+          "approval": "Bu öneri kalıcı hafızaya kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "proposal_id",
+              "label": "Öneri ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Öneriyi reddet",
+          "plugin": "memory",
+          "action": "reject_proposal",
+          "fields": [
+            {
+              "name": "proposal_id",
+              "label": "Öneri ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Kaynağı önizle",
+          "plugin": "memory",
+          "action": "preview_source",
+          "fields": [
+            {
+              "name": "source",
+              "label": "Kaynak",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Kaynağı sil",
+          "plugin": "memory",
+          "action": "delete_source",
+          "approval": "Bu kaynağa ait tüm hafıza kayıtları silinsin mi?",
+          "fields": [
+            {
+              "name": "source",
+              "label": "Kaynak",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Hafızayı dışa aktar",
+          "plugin": "memory",
+          "action": "export",
+          "approval": "Hafıza dışa aktarılsın mı?",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'licensing', label: 'Lisans & Kota', forms: [
-        { title: 'Lisans durumu', plugin: 'licensing', action: 'status', fields: [] },
-        { title: 'Aylık kota ve cihaz durumu', plugin: 'licensing', action: 'quota_status', fields: [] },
-        { title: 'Anahtarı salt okunur doğrula', plugin: 'licensing', action: 'verify_only', fields: [
-          { name: 'license_key', label: 'Lisans anahtarı (VANA1...)', type: 'textarea', required: true, maxLength: 8_000 },
-        ] },
-        { title: 'Lisans etkinleştir', plugin: 'licensing', action: 'activate', approval: 'Lisans bu kuruluma etkinleştirilsin mi?', fields: [
-          { name: 'license_key', label: 'Lisans anahtarı (VANA1...)', type: 'textarea', required: true, maxLength: 8_000 },
-        ] },
-        { title: 'Lisansı kaldır', plugin: 'licensing', action: 'deactivate', approval: 'Etkin lisans bu kurulumdan kaldırılsın mı?', fields: [] },
-      ],
+      "id": "documents",
+      "label": "Belgeler",
+      "forms": [
+        {
+          "title": "Belge yükle",
+          "plugin": "documents",
+          "action": "ingest",
+          "approval": "Belge yüklensin ve dizinlensin mi?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Belge",
+              "type": "file",
+              "required": true,
+              "maxBytes": 20000000
+            }
+          ]
+        },
+        {
+          "title": "Belgeler",
+          "plugin": "documents",
+          "action": "list",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "100",
+              "min": 1,
+              "max": 500
+            }
+          ]
+        },
+        {
+          "title": "Belgelerde ara",
+          "plugin": "documents",
+          "action": "search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama",
+              "required": true,
+              "maxLength": 500
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "10",
+              "min": 1,
+              "max": 10
+            }
+          ]
+        },
+        {
+          "title": "Belge önizle",
+          "plugin": "documents",
+          "action": "preview",
+          "fields": [
+            {
+              "name": "document_id",
+              "label": "Belge ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Sayfa / slayt / tablo bazlı zengin belge önizle",
+          "plugin": "documents",
+          "action": "rich_preview",
+          "fields": [
+            {
+              "name": "document_id",
+              "label": "Belge ID (32 hex)",
+              "required": true,
+              "maxLength": 32,
+              "pattern": "[a-f0-9]{32}"
+            },
+            {
+              "name": "start_page",
+              "label": "Başlangıç sayfası",
+              "type": "number",
+              "value": "1",
+              "min": 1,
+              "max": 500
+            },
+            {
+              "name": "max_pages",
+              "label": "Sayfa / slayt sınırı",
+              "type": "number",
+              "value": "5",
+              "min": 1,
+              "max": 25
+            }
+          ]
+        },
+        {
+          "title": "Belge sil",
+          "plugin": "documents",
+          "action": "delete",
+          "approval": "Belge kalıcı olarak silinsin mi?",
+          "fields": [
+            {
+              "name": "document_id",
+              "label": "Belge ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Belgeyi bilgi tabanına dizinle",
+          "plugin": "knowledge",
+          "action": "index",
+          "approval": "Belge Qdrant bilgi tabanına dizinlensin mi?",
+          "fields": [
+            {
+              "name": "document_id",
+              "label": "Belge ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Bilgi tabanında ara",
+          "plugin": "knowledge",
+          "action": "search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama",
+              "required": true
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "5",
+              "min": 1,
+              "max": 20
+            }
+          ]
+        },
+        {
+          "title": "Bilgi tabanından kaldır",
+          "plugin": "knowledge",
+          "action": "delete",
+          "approval": "Belge bilgi tabanından kaldırılsın mı?",
+          "fields": [
+            {
+              "name": "document_id",
+              "label": "Belge ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Belge analizi (LangGraph)",
+          "plugin": "analysis",
+          "action": "run",
+          "approval": "Belge yerel modelle analiz edilsin mi?",
+          "fields": [
+            {
+              "name": "document_id",
+              "label": "Belge ID",
+              "required": true
+            },
+            {
+              "name": "question",
+              "label": "Soru",
+              "type": "textarea",
+              "required": true,
+              "value": "Mimariyi, giriş noktalarını, bağımlılıkları, güven sınırlarını ve riskleri özetle."
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = otomatik)"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'assets', label: 'Dosyalar & Önizleme', forms: [
-        { title: 'Üretilen dosyalar', plugin: 'assets', action: 'list', fields: [
-          { name: 'kind', label: 'Tür', type: 'select', options: ['', 'image', 'audio', 'video', 'report', 'document', 'other'] },
-          { name: 'limit', label: 'Sınır', type: 'number', value: '50', min: 1, max: 200, step: 1 },
-        ] },
-        { title: 'Görsel küçük resim / ses-video süre & PDF zengin önizle', plugin: 'assets', action: 'rich_preview', fields: [
-          { name: 'asset_id', label: 'Dosya ID (32 hex)', required: true, maxLength: 32, pattern: '[a-f0-9]{32}' },
-        ] },
-        { title: 'Dosya sil', plugin: 'assets', action: 'delete', approval: 'Dosya kalıcı olarak silinsin mi?', fields: [
-          { name: 'asset_id', label: 'Dosya ID', required: true, maxLength: 32, pattern: '[a-f0-9]{32}' },
-        ] },
-      ],
+      "id": "tasks",
+      "label": "Görevler",
+      "forms": [
+        {
+          "title": "Görev taslağı (plan)",
+          "plugin": "__task_draft__",
+          "action": "draft",
+          "fields": [
+            {
+              "name": "request",
+              "label": "İstek",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 4000
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = otomatik)"
+            }
+          ]
+        },
+        {
+          "title": "Görev oluştur",
+          "plugin": "tasks",
+          "action": "create",
+          "fields": [
+            {
+              "name": "request",
+              "label": "İstek",
+              "type": "textarea",
+              "required": true
+            },
+            {
+              "name": "steps",
+              "label": "Adımlar (satır başına bir)",
+              "type": "lines",
+              "required": true,
+              "maxLines": 20
+            }
+          ]
+        },
+        {
+          "title": "Görevler",
+          "plugin": "tasks",
+          "action": "list",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Görev ayrıntısı",
+          "plugin": "tasks",
+          "action": "get",
+          "fields": [
+            {
+              "name": "task_id",
+              "label": "Görev ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Görevi onayla",
+          "plugin": "tasks",
+          "action": "approve",
+          "approval": "Görev planı onaylansın mı?",
+          "fields": [
+            {
+              "name": "task_id",
+              "label": "Görev ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Adım durumu",
+          "plugin": "tasks",
+          "action": "update_step",
+          "approval": "Adım durumu güncellensin mi?",
+          "fields": [
+            {
+              "name": "task_id",
+              "label": "Görev ID",
+              "required": true
+            },
+            {
+              "name": "step_index",
+              "label": "Adım no",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 50
+            },
+            {
+              "name": "status",
+              "label": "Durum",
+              "type": "select",
+              "options": [
+                "in_progress",
+                "completed",
+                "blocked",
+                "pending"
+              ]
+            },
+            {
+              "name": "evidence",
+              "label": "Kanıt / not",
+              "type": "textarea"
+            }
+          ]
+        },
+        {
+          "title": "Görevi doğrula",
+          "plugin": "tasks",
+          "action": "verify",
+          "fields": [
+            {
+              "name": "task_id",
+              "label": "Görev ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Görevi otonom çalıştır",
+          "plugin": "autonomous_runner",
+          "action": "run",
+          "approval": "Görev otonom çalıştırılsın mı? Dosyalar yalnızca agent_sandbox içine yazılır.",
+          "fields": [
+            {
+              "name": "task_id",
+              "label": "Görev ID",
+              "required": true
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = otomatik)"
+            },
+            {
+              "name": "workspace_edits",
+              "label": "Elle düzenlemeler (JSON dizi; otomatik kod yazımı kapalıyken kullanılır)",
+              "type": "json",
+              "placeholder": "[{\"path\": \"agent_sandbox/example.py\", \"content\": \"...\"}]"
+            },
+            {
+              "name": "auto_code",
+              "label": "Otomatik kod yazımı (model dosyaları yazar, testler geçene kadar en fazla 3 deneme)",
+              "type": "checkbox"
+            },
+            {
+              "name": "test_command",
+              "label": "Davranış testi komutu (JSON dizi; yalnızca sözdizimi kontrolü yetmez, örn. [\"python\", \"-m\", \"pytest\"])",
+              "type": "json",
+              "placeholder": "[\"python\", \"-m\", \"pytest\", \"agent_sandbox/tests\"]"
+            }
+          ]
+        },
+        {
+          "title": "Otonom çalıştırma durumu",
+          "plugin": "autonomous_runner",
+          "action": "status",
+          "fields": [
+            {
+              "name": "runner_id",
+              "label": "Çalıştırma ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Çalıştırmayı iptal et",
+          "plugin": "autonomous_runner",
+          "action": "cancel",
+          "approval": "Otonom çalıştırma iptal edilsin mi?",
+          "fields": [
+            {
+              "name": "runner_id",
+              "label": "Çalıştırma ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Adım için değişiklik öner (Qwen)",
+          "plugin": "task_assistant",
+          "action": "propose_change",
+          "approval": "Yerel model bu adım için dosya değişikliği önersin mi? (dosyaya yazılmaz)",
+          "fields": [
+            {
+              "name": "task_id",
+              "label": "Görev ID",
+              "required": true
+            },
+            {
+              "name": "step_index",
+              "label": "Adım no",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 50
+            },
+            {
+              "name": "path",
+              "label": "Dosya yolu",
+              "required": true
+            },
+            {
+              "name": "context_paths",
+              "label": "Bağlam dosyaları",
+              "type": "lines",
+              "maxLines": 10
+            },
+            {
+              "name": "instruction",
+              "label": "Talimat",
+              "type": "textarea",
+              "required": true
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = otomatik)"
+            }
+          ]
+        },
+        {
+          "title": "Terk edilmiş eski görevleri arşivle ve kapat",
+          "plugin": "tasks",
+          "action": "archive_stale",
+          "approval": "Belirtilen süreden eski yarım kalan görevler denetim iziyle arşivlenip kapatılsın mı? (kayıt silinmez)",
+          "fields": [
+            {
+              "name": "stale_hours",
+              "label": "Eskilik eşiği (saat)",
+              "type": "number",
+              "value": "12",
+              "min": 0,
+              "max": 8760,
+              "step": 1
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'reports', label: 'Rapor', forms: [
-        { title: 'Rapor dışa aktar', plugin: 'reports', action: 'export', approval: 'Rapor dosyası oluşturulsun mu?', fields: [
-          { name: 'title', label: 'Başlık', value: 'DeepPanda Raporu', maxLength: 200 },
-          { name: 'format', label: 'Biçim', type: 'select', options: ['pdf', 'md'] },
-          { name: 'content', label: 'İçerik (Markdown)', type: 'textarea', maxLength: 200_000 },
-          { name: 'report', label: 'Rapor verisi (JSON)', type: 'json', maxLength: 200_000 },
-          { name: 'sources', label: 'Kaynaklar (satır başına bir)', type: 'lines', maxLines: 100, maxLineLength: 2_000 },
-        ] },
-        { title: "PDF'e ek sayfa", plugin: 'reports', action: 'append_pdf', approval: 'PDF sonuna ek eklensin mi?', fields: [
-          { name: 'file', label: 'PDF', type: 'file', accept: '.pdf', required: true, maxBytes: 20_000_000 },
-          { name: 'heading', label: 'Ek başlığı', value: 'Ek Bilgi', maxLength: 200 },
-          { name: 'addition', label: 'Ek metin', type: 'textarea', required: true, maxLength: 50_000 },
-        ] },
-      ],
+      "id": "workspace",
+      "label": "Çalışma alanı (proje içi)",
+      "forms": [
+        {
+          "title": "Proje içindeki dosyaları listele",
+          "plugin": "workspace",
+          "action": "list",
+          "fields": [
+            {
+              "name": "path",
+              "label": "Proje içi göreli klasör",
+              "value": "."
+            }
+          ]
+        },
+        {
+          "title": "Proje içindeki dosyayı oku",
+          "plugin": "workspace",
+          "action": "read",
+          "fields": [
+            {
+              "name": "path",
+              "label": "Proje içi göreli dosya yolu",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Proje içi dosyanın yazma önizlemesi",
+          "plugin": "workspace",
+          "action": "preview_write",
+          "fields": [
+            {
+              "name": "path",
+              "label": "Proje içi göreli dosya yolu",
+              "required": true
+            },
+            {
+              "name": "content",
+              "label": "Yeni içerik",
+              "type": "textarea",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Proje içi göreli yola dosya yaz (masaüstü için Windows host)",
+          "plugin": "workspace",
+          "action": "write",
+          "approval": "Dosya yazılsın mı? (yedek alınır)",
+          "fields": [
+            {
+              "name": "path",
+              "label": "Proje içi göreli yol; Windows masaüstü yolu değil",
+              "required": true
+            },
+            {
+              "name": "content",
+              "label": "İçerik",
+              "type": "textarea",
+              "required": true
+            },
+            {
+              "name": "expected_sha256",
+              "label": "Beklenen SHA-256 (önizlemeden)"
+            }
+          ]
+        },
+        {
+          "title": "Komut çalıştır",
+          "plugin": "workspace",
+          "action": "run",
+          "approval": "Komut çalışma alanında çalıştırılsın mı?",
+          "fields": [
+            {
+              "name": "command",
+              "label": "Komut",
+              "required": true
+            },
+            {
+              "name": "timeout_seconds",
+              "label": "Zaman aşımı (sn)",
+              "type": "number",
+              "value": "120",
+              "min": 1,
+              "max": 900
+            }
+          ]
+        },
+        {
+          "title": "Yedekten geri al",
+          "plugin": "workspace",
+          "action": "rollback",
+          "approval": "Dosya yedekten geri alınsın mı?",
+          "fields": [
+            {
+              "name": "backup_id",
+              "label": "Yedek ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Kod grafiği oluştur",
+          "plugin": "codegraph",
+          "action": "build",
+          "fields": []
+        },
+        {
+          "title": "Kod grafiğinde ara",
+          "plugin": "codegraph",
+          "action": "search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama",
+              "required": true
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 200
+            }
+          ]
+        },
+        {
+          "title": "Kod grafiğinde yol",
+          "plugin": "codegraph",
+          "action": "path",
+          "fields": [
+            {
+              "name": "source",
+              "label": "Kaynak",
+              "required": true
+            },
+            {
+              "name": "target",
+              "label": "Hedef",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Tanılama taraması",
+          "plugin": "diagnostics",
+          "action": "scan",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'speech', label: 'Ses', forms: [
-        { title: 'Ses durumu', plugin: 'speech', action: 'status', fields: [] },
-        { title: 'Metni seslendir', plugin: 'speech', action: 'synthesize', approval: 'Ses dosyası oluşturulsun mu?', fields: [
-          { name: 'text', label: 'Metin', type: 'textarea', required: true, maxLength: 5_000 },
-        ] },
-        { title: 'Sesi yazıya dök', plugin: 'speech', action: 'transcribe', fields: [
-          { name: 'file', label: 'Ses / video', type: 'file', accept: 'audio/*,video/*', required: true, maxBytes: 100_000_000 },
-          { name: 'language', label: 'Dil', value: 'tr', maxLength: 5, pattern: '[A-Za-z]+' },
-        ] },
-      ],
+      "id": "research",
+      "label": "Araştırma",
+      "forms": [
+        {
+          "title": "Web'de ara",
+          "plugin": "research",
+          "action": "search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama",
+              "required": true
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "5",
+              "min": 1,
+              "max": 10
+            }
+          ]
+        },
+        {
+          "title": "Kaynaklı araştırma başlat",
+          "plugin": "research",
+          "action": "start",
+          "approval": "Verilen adresler indirilip yerel modelle araştırma yapılsın mı?",
+          "fields": [
+            {
+              "name": "question",
+              "label": "Soru",
+              "type": "textarea",
+              "required": true
+            },
+            {
+              "name": "urls",
+              "label": "Adresler (satır başına bir)",
+              "type": "lines",
+              "required": true,
+              "maxLines": 10
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = otomatik)"
+            }
+          ]
+        },
+        {
+          "title": "GitHub depolarında araştır",
+          "plugin": "research",
+          "action": "start_github",
+          "approval": "GitHub depoları okunup araştırma yapılsın mı?",
+          "fields": [
+            {
+              "name": "question",
+              "label": "Soru",
+              "type": "textarea",
+              "required": true
+            },
+            {
+              "name": "repositories",
+              "label": "Depolar (owner/name)",
+              "type": "lines",
+              "required": true,
+              "maxLines": 10
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = otomatik)"
+            }
+          ]
+        },
+        {
+          "title": "GitHub deposu kaynak ağacı, AST, bağımlılık ve güvenlik analizi",
+          "plugin": "research",
+          "action": "analyze_github_code",
+          "approval": "Seçilen genel GitHub deposunun dosya ağacı ve kaynak kodları statik incelensin mi? (klonlanmaz)",
+          "fields": [
+            {
+              "name": "repository",
+              "label": "Depo (owner/repo veya https://github.com/owner/repo)",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "ref",
+              "label": "Dal / etiket (boş = varsayılan dal)",
+              "maxLength": 120
+            },
+            {
+              "name": "max_files",
+              "label": "İncelenecek maksimum dosya",
+              "type": "number",
+              "value": "6",
+              "min": 1,
+              "max": 10
+            },
+            {
+              "name": "focus_paths",
+              "label": "Öncelikli dosya yolları (satır başına)",
+              "type": "lines",
+              "maxLines": 10
+            },
+            {
+              "name": "summarize_with_model",
+              "label": "Yerel Qwen ile kaynaklı mimari özet de üret",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Araştırmayı hafızaya kaydet",
+          "plugin": "research",
+          "action": "save_to_memory",
+          "approval": "Araştırma sonucu hafızaya kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "job_id",
+              "label": "İş ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Sayfa incele (tarayıcı)",
+          "plugin": "browser",
+          "action": "inspect",
+          "approval": "Sayfa tarayıcıda açılıp incelensin mi?",
+          "fields": [
+            {
+              "name": "url",
+              "label": "Adres",
+              "type": "url",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "İkili dosya incele (PE lab)",
+          "plugin": "binary_analysis",
+          "action": "inspect",
+          "approval": "Dosya statik olarak incelensin mi? (çalıştırılmaz)",
+          "fields": [
+            {
+              "name": "file",
+              "label": "EXE/DLL/ELF",
+              "type": "file",
+              "required": true,
+              "maxBytes": 10000000
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'ocr', label: 'OCR', forms: [
-        { title: 'OCR durumu', plugin: 'ocr', action: 'status', fields: [] },
-        { title: 'Görselden metin çıkar', plugin: 'ocr', action: 'extract', fields: [
-          { name: 'file', label: 'Görsel', type: 'file', accept: 'image/*', required: true, maxBytes: 20_000_000 },
-          { name: 'language', label: 'Dil', value: 'tur+eng', maxLength: 51, pattern: '[a-z_]{3,12}(\\+[a-z_]{3,12}){0,3}' },
-        ] },
-      ],
+      "id": "repo_watch",
+      "label": "Repo izleme",
+      "forms": [
+        {
+          "title": "İzlenen depolar",
+          "plugin": "repo_watch",
+          "action": "list",
+          "fields": []
+        },
+        {
+          "title": "Depo ekle",
+          "plugin": "repo_watch",
+          "action": "add",
+          "approval": "Depo izlemeye eklensin mi?",
+          "fields": [
+            {
+              "name": "repository",
+              "label": "Depo (owner/name)",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Güncelleme kontrolü",
+          "plugin": "repo_watch",
+          "action": "check",
+          "approval": "GitHub'dan güncelleme kontrol edilsin mi?",
+          "fields": [
+            {
+              "name": "repository",
+              "label": "Depo",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "README anlık görüntüsü",
+          "plugin": "repo_watch",
+          "action": "snapshot_readme",
+          "approval": "README indirilsin mi?",
+          "fields": [
+            {
+              "name": "repository",
+              "label": "Depo",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Dosya anlık görüntüsü",
+          "plugin": "repo_watch",
+          "action": "snapshot_files",
+          "approval": "Dosyalar indirilsin mi?",
+          "fields": [
+            {
+              "name": "repository",
+              "label": "Depo",
+              "required": true
+            },
+            {
+              "name": "paths",
+              "label": "Yollar",
+              "type": "lines",
+              "required": true,
+              "maxLines": 20
+            }
+          ]
+        },
+        {
+          "title": "Depoyu kaldır",
+          "plugin": "repo_watch",
+          "action": "remove",
+          "approval": "Depo izlemeden kaldırılsın mı?",
+          "fields": [
+            {
+              "name": "repository",
+              "label": "Depo",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Otomatik kontrol durumu",
+          "plugin": "repo_watch",
+          "action": "polling_status",
+          "fields": []
+        },
+        {
+          "title": "Otomatik kontrolü ayarla",
+          "plugin": "repo_watch",
+          "action": "configure_polling",
+          "approval": "Otomatik kontrol ayarı değiştirilsin mi?",
+          "fields": [
+            {
+              "name": "enabled",
+              "label": "Etkin",
+              "type": "checkbox"
+            },
+            {
+              "name": "interval_minutes",
+              "label": "Aralık (dk)",
+              "type": "number",
+              "value": "60",
+              "min": 5,
+              "max": 1440
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'media', label: 'Medya', forms: [
-        { title: 'Medya durumu', plugin: 'media', action: 'status', fields: [] },
-        { title: 'Görsel üret', plugin: 'media', action: 'generate_image', approval: 'Yerel modelle görsel üretilsin mi?', fields: [
-          { name: 'prompt', label: 'İstem', type: 'textarea', required: true, maxLength: 2_000 },
-          { name: 'width', label: 'Genişlik', type: 'number', value: '512', min: 128, max: 768, step: 8 },
-          { name: 'height', label: 'Yükseklik', type: 'number', value: '512', min: 128, max: 768, step: 8 },
-          { name: 'steps', label: 'Adım', type: 'number', value: '20', min: 1, max: 30, step: 1 },
-        ] },
-        { title: 'Video üret (arka plan işi)', plugin: 'media', action: 'start_video', approval: 'Video üretim işi başlatılsın mı?', fields: [
-          { name: 'prompt', label: 'İstem', type: 'textarea', required: true, maxLength: 2_000 },
-          { name: 'duration_seconds', label: 'Süre (sn)', type: 'number', value: '4', min: 1, max: 10, step: 1 },
-        ] },
-        { title: 'Görsel düzenle', plugin: 'media', action: 'edit_image', approval: 'Düzenlenmiş görsel kaydedilsin mi?', fields: [
-          { name: 'file', label: 'Görsel', type: 'file', accept: 'image/*', required: true, maxBytes: 20_000_000 },
-          { name: 'operation', label: 'İşlem', type: 'select', options: ['grayscale', 'rotate', 'resize', 'flip'] },
-          { name: 'value', label: 'Değer (derece / uzun kenar pikseli; resize: 16–4096)', type: 'number', value: '0', min: 0, max: 4096, step: 1 },
-        ] },
-        { title: 'E-ticaret ürün görseli hazırla', plugin: 'media', action: 'process_product_image',
-          approval: 'Ürün görseli optimize edilip kaydedilsin mi?', fields: [
-            { name: 'file', label: 'Ürün görseli', type: 'file', accept: 'image/*', required: true, maxBytes: 20_000_000 },
-            { name: 'preset', label: 'Boyut şablonu', type: 'select', options: ['square_1080', 'portrait_4x5', 'landscape_16x9', 'thumbnail_512'] },
-            { name: 'fit_mode', label: 'Yerleşim', type: 'select', options: ['pad', 'crop'] },
-            { name: 'background_color', label: 'Arka plan rengi (HEX)', value: '#FFFFFF', maxLength: 20 },
-            { name: 'output_format', label: 'Çıktı biçimi', type: 'select', options: ['webp', 'png', 'jpeg'] },
-            { name: 'quality', label: 'Kalite (50-98)', type: 'number', value: '85', min: 50, max: 98, step: 1 },
-          ] },
-        { title: 'Video kes', plugin: 'media', action: 'edit_video', approval: 'Kesilmiş video kaydedilsin mi?', fields: [
-          { name: 'file', label: 'Video', type: 'file', accept: 'video/*', required: true, maxBytes: 300_000_000 },
-          { name: 'start_seconds', label: 'Başlangıç (sn)', type: 'number', value: '0', min: 0, max: 86_400, step: 'any' },
-          { name: 'duration_seconds', label: 'Süre (sn)', type: 'number', value: '10', min: 0.1, max: 3_600, step: 'any' },
-          { name: 'output_format', label: 'Biçim', type: 'select', options: ['mp4', 'webm'] },
-        ] },
-        { title: 'Video analizi', plugin: 'media', action: 'analyze', fields: [
-          { name: 'file', label: 'Video', type: 'file', accept: 'video/*', required: true, maxBytes: 300_000_000 },
-          { name: 'transcribe', label: 'Sesi yazıya dök', type: 'checkbox' },
-          { name: 'vision', label: 'Kareleri görsel modelle yorumla', type: 'checkbox' },
-        ] },
-      ],
+      "id": "cloud",
+      "label": "Bulut API",
+      "forms": [
+        {
+          "title": "Sağlayıcılar",
+          "plugin": "cloud_providers",
+          "action": "catalog",
+          "fields": []
+        },
+        {
+          "title": "API anahtarı kaydet",
+          "plugin": "cloud_providers",
+          "action": "save_key",
+          "fields": [
+            {
+              "name": "provider",
+              "label": "Sağlayıcı ID (örn: anthropic, openai, gemini)",
+              "required": true
+            },
+            {
+              "name": "api_key",
+              "label": "API anahtarı",
+              "type": "password",
+              "required": true
+            },
+            {
+              "name": "model",
+              "label": "Varsayılan model ID (opsiyonel)",
+              "maxLength": 200
+            }
+          ]
+        },
+        {
+          "title": "API anahtarını kaldır",
+          "plugin": "cloud_providers",
+          "action": "remove_key",
+          "approval": "Sağlayıcının kayıtlı anahtarı silinsin mi?",
+          "fields": [
+            {
+              "name": "provider",
+              "label": "Sağlayıcı ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Modeller",
+          "plugin": "cloud_providers",
+          "action": "models",
+          "fields": [
+            {
+              "name": "provider",
+              "label": "Sağlayıcı ID",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Birden çok modele danış",
+          "plugin": "cloud_providers",
+          "action": "consult",
+          "approval": "Soru seçili bulut sağlayıcılarına gönderilsin mi?",
+          "fields": [
+            {
+              "name": "providers",
+              "label": "Sağlayıcılar (satır başına)",
+              "type": "lines",
+              "required": true,
+              "maxLines": 6
+            },
+            {
+              "name": "task",
+              "label": "Görev türü",
+              "type": "select",
+              "options": [
+                "info",
+                "code",
+                "review",
+                "debug"
+              ]
+            },
+            {
+              "name": "message",
+              "label": "Soru",
+              "type": "textarea",
+              "required": true
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'evaluation', label: 'Değerlendirme', forms: [
-        { title: 'Değerlendirme çalıştır', plugin: 'evaluation', action: 'run', approval: 'Değerlendirme işi başlatılsın mı?', fields: [
-          { name: 'suite', label: 'Paket', type: 'select', options: ['unit_tests', 'intent', 'models'] },
-          { name: 'model', label: 'Model (isteğe bağlı)' },
-          { name: 'limit', label: 'Örnek sınırı', type: 'number', min: 1, max: 500, step: 1 },
-        ] },
-        { title: 'Raporlar', plugin: 'evaluation', action: 'reports', fields: [
-          { name: 'report_id', label: 'Rapor ID (boş = liste)' },
-        ] },
-      ],
+      "id": "skills",
+      "label": "Beceriler & Uzman Ajanlar (replica / agency-agents)",
+      "forms": [
+        {
+          "title": "Önerilen beceri ve ajan paketleri",
+          "plugin": "skills",
+          "action": "sources",
+          "fields": []
+        },
+        {
+          "title": "Beceri veya uzman ajan paketi kur (GitHub)",
+          "plugin": "skills",
+          "action": "install",
+          "approval": "Beceri paketi GitHub'dan indirilip /data/skills altına kurulsun mu?",
+          "fields": [
+            {
+              "name": "repo",
+              "label": "Depo",
+              "value": "msitarzewski/agency-agents",
+              "required": true
+            },
+            {
+              "name": "ref",
+              "label": "Dal/etiket",
+              "value": "main"
+            }
+          ]
+        },
+        {
+          "title": "Kurulu uzman departmanlar (Agency-Agents)",
+          "plugin": "skills",
+          "action": "divisions",
+          "fields": []
+        },
+        {
+          "title": "Beceri ve uzman ajan ara",
+          "plugin": "skills",
+          "action": "search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama (örn: reality, firmware, security)",
+              "maxLength": 200
+            },
+            {
+              "name": "division",
+              "label": "Departman filtresi (örn: engineering, security, testing)",
+              "maxLength": 80
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 500
+            }
+          ]
+        },
+        {
+          "title": "Kurulu beceriler",
+          "plugin": "skills",
+          "action": "list",
+          "fields": []
+        },
+        {
+          "title": "Beceri ayrıntısı",
+          "plugin": "skills",
+          "action": "get",
+          "fields": [
+            {
+              "name": "skill",
+              "label": "Beceri (paket:ad)",
+              "required": true,
+              "placeholder": "replica-skill:replica-recon"
+            }
+          ]
+        },
+        {
+          "title": "Beceriyi uygula (Qwen)",
+          "plugin": "skills",
+          "action": "apply",
+          "fields": [
+            {
+              "name": "skill",
+              "label": "Beceri (paket:ad)",
+              "required": true,
+              "placeholder": "replica-skill:replica-architect"
+            },
+            {
+              "name": "message",
+              "label": "İstek",
+              "type": "textarea",
+              "required": true
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = qwen2.5-coder:7b)"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'shopier', label: 'Shopier', forms: [
-        { title: 'Shopier kurulum rehberi', plugin: 'shopier', action: 'onboarding', fields: [] },
-        { title: 'Bağlantı durumu', plugin: 'shopier', action: 'status', fields: [] },
-        { title: 'Bağlantı kur', plugin: 'shopier', action: 'save_connection',
-          approval: 'Shopier token bu sunucuda 0600 izinli dosyaya kaydedilsin mi?',
-          fields: [
-            { name: 'access_token', label: 'Personal Access Token / OAuth token', type: 'password', required: true, maxLength: 512 },
-            { name: 'webhook_token', label: 'Webhook token (opsiyonel)', type: 'password', maxLength: 512 },
-          ] },
-        { title: 'Bakiye', plugin: 'shopier', action: 'balance', fields: [] },
-        { title: 'Ürünler', plugin: 'shopier', action: 'products', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: 25, min: 1, max: 100 },
-          { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
-          { name: 'stockStatus', label: 'Stok', type: 'select', options: ['', 'inStock', 'outOfStock'] },
-        ] },
-        { title: 'Siparişler', plugin: 'shopier', action: 'orders', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: 25, min: 1, max: 100 },
-          { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
-          { name: 'fulfillmentStatus', label: 'Durum', type: 'select', options: ['', 'unfulfilled', 'fulfilled'] },
-        ] },
-        { title: 'Tek sipariş detayı', plugin: 'shopier', action: 'order', fields: [
-          { name: 'order_id', label: 'Sipariş ID', required: true, maxLength: 200 },
-        ] },
-        { title: 'Siparişi tamamla (fulfilled)', plugin: 'shopier', action: 'complete_order',
-          approval: 'Seçili Shopier siparişi tamamlandı olarak işaretlensin mi?', fields: [
-            { name: 'order_id', label: 'Sipariş ID', required: true, maxLength: 200 },
-          ] },
-        { title: 'Ödemeler / payout', plugin: 'shopier', action: 'payouts', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: 25, min: 1, max: 100 },
-          { name: 'page', label: 'Sayfa', type: 'number', value: 1, min: 1 },
-        ] },
-        { title: 'Webhook olayları', plugin: 'shopier', action: 'events', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
-        ] },
-        { title: 'Sipariş için lisans üret', plugin: 'shopier', action: 'issue_license',
-          approval: 'Bu Shopier siparişi için VANA1 lisans anahtarı üretilsin mi?', fields: [
-            { name: 'order_id', label: 'Sipariş ID', required: true, maxLength: 200 },
-            { name: 'installation_id', label: 'Kurulum Kimliği (64 HEX / tireli)', required: true, maxLength: 120 },
-            { name: 'customer', label: 'Müşteri adı / e-posta', maxLength: 200 },
-            { name: 'plan', label: 'Plan', type: 'select', options: ['annual', 'lifetime', 'quarterly', 'monthly'] },
-          ] },
-        { title: 'Bağlantıyı kaldır', plugin: 'shopier', action: 'remove_connection',
-          approval: 'Shopier token bu cihazdan kaldırılacak. Devam edilsin mi?', fields: [] },
-      ],
+      "id": "byox",
+      "label": "Build Your Own X",
+      "forms": [
+        {
+          "title": "Kategoriler",
+          "plugin": "byox",
+          "action": "categories",
+          "fields": []
+        },
+        {
+          "title": "Eğitim ara",
+          "plugin": "byox",
+          "action": "search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama"
+            },
+            {
+              "name": "language",
+              "label": "Dil",
+              "placeholder": "Python"
+            },
+            {
+              "name": "category",
+              "label": "Kategori",
+              "placeholder": "Database"
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 500
+            }
+          ]
+        },
+        {
+          "title": "Öğrenme planı çıkar (Qwen)",
+          "plugin": "byox",
+          "action": "plan",
+          "fields": [
+            {
+              "name": "url",
+              "label": "Eğitim adresi (aramadan)",
+              "type": "url",
+              "required": true
+            },
+            {
+              "name": "goal",
+              "label": "Hedefim",
+              "type": "textarea"
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = otomatik)"
+            }
+          ]
+        },
+        {
+          "title": "Kataloğu yenile",
+          "plugin": "byox",
+          "action": "refresh",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'shopify', label: 'Shopify Dropshipping', forms: [
-        { title: 'Kurulum rehberi ve canlı sayfalar', plugin: 'shopify', action: 'onboarding', fields: [] },
-        { title: 'Bağlantı durumu', plugin: 'shopify', action: 'status', fields: [] },
-        { title: 'Mağaza bağlantısını kaydet', plugin: 'shopify', action: 'save_connection',
-          approval: 'Shopify bağlantı bilgileri yalnız bu sunucuda saklanacaktır. Kaydedilsin mi?',
-          fields: [
-            { name: 'shop_domain', label: 'Mağaza alanı', required: true, maxLength: 253, placeholder: 'magazaadi.myshopify.com' },
-            { name: 'access_token', label: 'Admin API access token', type: 'password', required: true, maxLength: 512 },
-            { name: 'webhook_secret', label: 'Webhook API secret', type: 'password', maxLength: 512 },
-            { name: 'api_version', label: 'API sürümü', value: '2026-10', maxLength: 16 },
-            { name: 'webhook_base_url', label: 'Public HTTPS callback ana adresi', type: 'url', maxLength: 2048, placeholder: 'https://deep-panda.example.com' },
-          ] },
-        { title: 'Bağlantıyı sınırla', plugin: 'shopify', action: 'test_connection', fields: [] },
-        { title: 'Ürünleri listele', plugin: 'shopify', action: 'list_products', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
-          { name: 'status', label: 'Durum', type: 'select', options: ['active', 'draft', 'archived'] },
-        ] },
-        { title: 'Ürün önizlemesi', plugin: 'shopify', action: 'preview_product', fields: [
-          { name: 'product', label: 'Shopify ürün JSON', type: 'json', required: true },
-        ] },
-        { title: 'Ürün oluştur', plugin: 'shopify', action: 'create_product', approval: 'Önizlenen ürün Shopify mağazasında oluşturulsun mu?', fields: [
-          { name: 'product', label: 'Shopify ürün JSON', type: 'json', required: true },
-          { name: 'idempotency_key', label: 'Tekrarsız işlem anahtarı', maxLength: 255 },
-        ] },
-        { title: 'Ürün güncelle', plugin: 'shopify', action: 'update_product', approval: 'Seçili Shopify ürünü güncellensin mi?', fields: [
-          { name: 'product_id', label: 'Ürün ID', type: 'number', required: true, min: 1 },
-          { name: 'product', label: 'Shopify ürün JSON', type: 'json', required: true },
-          { name: 'idempotency_key', label: 'Tekrarsız işlem anahtarı', maxLength: 255 },
-        ] },
-        { title: 'Stok senkronizasyonu', plugin: 'shopify', action: 'sync_inventory', approval: 'Shopify stok seviyesi bu miktara ayarlansın mı?', fields: [
-          { name: 'inventory_item_id', label: 'Inventory item ID', type: 'number', required: true, min: 1 },
-          { name: 'location_id', label: 'Location ID', type: 'number', required: true, min: 1 },
-          { name: 'available', label: 'Mevcut stok', type: 'number', required: true, min: 0, max: 1000000 },
-          { name: 'idempotency_key', label: 'Tekrarsız işlem anahtarı', maxLength: 255 },
-        ] },
-        { title: 'Siparişleri izle', plugin: 'shopify', action: 'list_orders', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
-          { name: 'financial_status', label: 'Ödeme durumu', type: 'select', options: ['paid', 'pending', 'authorized', 'partially_paid', 'refunded', 'voided'] },
-        ] },
-        { title: 'Webhook kayıt', plugin: 'shopify', action: 'register_webhooks', approval: 'Desteklenen Shopify webhookları mağazaya kaydedilsin mi?', fields: [
-          { name: 'topics', label: 'Konu başlıkları', type: 'lines', maxLines: 50 },
-        ] },
-        { title: 'Canlı Shopify olayları', plugin: 'shopify', action: 'events', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: 50, min: 1, max: 250 },
-          { name: 'topic', label: 'Konu filtresi' },
-        ] },
-        { title: 'Bağlantıyı kaldır', plugin: 'shopify', action: 'remove_connection', approval: 'Bu cihazdaki Shopify bağlantısı ve gizli anahtar kaldırılacak. Devam edilsin mi?', fields: [] },
-        { title: 'Tedarikçi bağlantısını kaydet', plugin: 'shopify', action: 'save_supplier', approval: 'Tedarikçi webhook ve HMAC sırrı kaydedilsin mi?', fields: [
-          { name: 'name', label: 'Tedarikçi adı', required: true, maxLength: 120 },
-          { name: 'webhook_url', label: 'Sipariş webhook URL', type: 'url', required: true },
-          { name: 'secret', label: 'HMAC secret', type: 'password', maxLength: 512 },
-        ] },
-        { title: 'Tedarikçi feed önizle', plugin: 'shopify', action: 'preview_supplier_feed', fields: [
-          { name: 'rows', label: 'Ürünler JSON dizisi', type: 'json' },
-          { name: 'feed_url', label: 'Public CSV/JSON feed URL', type: 'url' },
-          { name: 'margin_percent', label: 'Marj yüzdesi', type: 'number', value: 40, min: 0, max: 1000 },
-          { name: 'publish', label: 'Senkronizasyonda yayınla', type: 'checkbox' },
-        ] },
-        { title: "Feed'i Shopify'a eşle ve senkronla", plugin: 'shopify', action: 'sync_supplier_feed', approval: "Önizlenen tedarikçi ürünleri Shopify'da oluşturulsun veya güncellensin mi?", fields: [
-          { name: 'rows', label: 'Ürünler JSON dizisi', type: 'json' },
-          { name: 'feed_url', label: 'Public CSV/JSON feed URL', type: 'url' },
-          { name: 'margin_percent', label: 'Marj yüzdesi', type: 'number', value: 40, min: 0, max: 1000 },
-          { name: 'publish', label: 'Senkronizasyonda yayınla', type: 'checkbox' },
-          { name: 'idempotency_prefix', label: 'Tekrarsız batch kimliği', maxLength: 200 },
-        ] },
-        { title: 'Ödenmiş siparişleri tedarikçiye hazırla', plugin: 'shopify', action: 'supplier_order_preview', fields: [
-          { name: 'limit', label: 'Sipariş sınırı', type: 'number', value: 20, min: 1, max: 100 },
-        ] },
-        { title: 'Siparişleri tedarikçiye gönder', plugin: 'shopify', action: 'dispatch_supplier_orders', approval: 'Ödenmiş siparişlerin SKU ve miktarları tedarikçiye gönderilecek; müşteri adresi gönderilmez.', fields: [
-          { name: 'limit', label: 'Sipariş sınırı', type: 'number', value: 20, min: 1, max: 100 },
-        ] },
-        { title: 'Dropshipping otomasyon raporu', plugin: 'shopify', action: 'automation_report', fields: [] },
-      ],
+      "id": "graphify",
+      "label": "graphify",
+      "forms": [
+        {
+          "title": "Durum",
+          "plugin": "graphify",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Yerel Python AST ağacından graph.json üret / yenile",
+          "plugin": "graphify",
+          "action": "build",
+          "approval": "Çalışma alanı Python AST ağacı taranıp graphify-out/graph.json güncellensin mi?",
+          "fields": []
+        },
+        {
+          "title": "Grafik özeti",
+          "plugin": "graphify",
+          "action": "summary",
+          "fields": [
+            {
+              "name": "top",
+              "label": "En bağlantılı düğüm sayısı",
+              "type": "number",
+              "value": "15",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Düğüm ara",
+          "plugin": "graphify",
+          "action": "query",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama",
+              "required": true
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "20",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Komşular",
+          "plugin": "graphify",
+          "action": "neighbors",
+          "fields": [
+            {
+              "name": "node",
+              "label": "Düğüm",
+              "required": true
+            },
+            {
+              "name": "depth",
+              "label": "Derinlik",
+              "type": "number",
+              "value": "1",
+              "min": 1,
+              "max": 3
+            },
+            {
+              "name": "relation",
+              "label": "İlişki (isteğe bağlı)"
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 300
+            }
+          ]
+        },
+        {
+          "title": "En kısa yol",
+          "plugin": "graphify",
+          "action": "path",
+          "fields": [
+            {
+              "name": "source",
+              "label": "Kaynak",
+              "required": true
+            },
+            {
+              "name": "target",
+              "label": "Hedef",
+              "required": true
+            },
+            {
+              "name": "max_hops",
+              "label": "En fazla adım",
+              "type": "number",
+              "value": "8",
+              "min": 1,
+              "max": 20
+            }
+          ]
+        },
+        {
+          "title": "GRAPH_REPORT.md",
+          "plugin": "graphify",
+          "action": "report",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'instagram', label: 'Instagram', forms: [
-        { title: 'Instagram durumu', plugin: 'instagram', action: 'status', fields: [] },
-        { title: 'Görsel paylaş', plugin: 'instagram', action: 'publish_image', approval: 'Görsel Instagram hesabında herkese açık paylaşılsın mı?', fields: [
-          { name: 'image_url', label: 'Public HTTPS görsel URL', type: 'url', required: true, maxLength: 2_000 },
-          { name: 'caption', label: 'Açıklama', type: 'textarea', maxLength: 2_200 },
-        ] },
-        { title: 'Reel paylaş', plugin: 'instagram', action: 'publish_video', approval: 'Video Reel olarak herkese açık paylaşılsın mı?', fields: [
-          { name: 'video_url', label: 'Public HTTPS video URL', type: 'url', required: true, maxLength: 2_000 },
-          { name: 'caption', label: 'Açıklama', type: 'textarea', maxLength: 2_200 },
-        ] },
-        { title: 'Mesaj gönder', plugin: 'instagram', action: 'send_message', approval: 'Mesaj gönderilsin mi?', fields: [
-          { name: 'recipient_id', label: 'Alıcı ID', required: true, maxLength: 40, pattern: '[0-9]{1,40}' },
-          { name: 'text', label: 'Mesaj', type: 'textarea', required: true, maxLength: 2_000 },
-        ] },
-      ],
+      "id": "shopier",
+      "label": "Shopier",
+      "forms": [
+        {
+          "title": "Kurulum rehberi",
+          "plugin": "shopier",
+          "action": "onboarding",
+          "fields": []
+        },
+        {
+          "title": "Bağlantı durumu",
+          "plugin": "shopier",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Bağlantı kur",
+          "plugin": "shopier",
+          "action": "save_connection",
+          "approval": "Shopier token bu cihazda kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "access_token",
+              "label": "Personal Access Token / OAuth token",
+              "type": "password",
+              "required": true,
+              "maxLength": 512
+            },
+            {
+              "name": "webhook_token",
+              "label": "Webhook token (opsiyonel)",
+              "type": "password",
+              "maxLength": 512
+            }
+          ]
+        },
+        {
+          "title": "Bakiye",
+          "plugin": "shopier",
+          "action": "balance",
+          "fields": []
+        },
+        {
+          "title": "Ürünler",
+          "plugin": "shopier",
+          "action": "products",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "25",
+              "min": 1,
+              "max": 100
+            },
+            {
+              "name": "page",
+              "label": "Sayfa",
+              "type": "number",
+              "value": "1",
+              "min": 1
+            },
+            {
+              "name": "stockStatus",
+              "label": "Stok",
+              "type": "select",
+              "options": [
+                "",
+                "inStock",
+                "outOfStock"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Siparişler",
+          "plugin": "shopier",
+          "action": "orders",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "25",
+              "min": 1,
+              "max": 100
+            },
+            {
+              "name": "page",
+              "label": "Sayfa",
+              "type": "number",
+              "value": "1",
+              "min": 1
+            },
+            {
+              "name": "fulfillmentStatus",
+              "label": "Durum",
+              "type": "select",
+              "options": [
+                "",
+                "unfulfilled",
+                "fulfilled"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Tek sipariş detayı",
+          "plugin": "shopier",
+          "action": "order",
+          "fields": [
+            {
+              "name": "order_id",
+              "label": "Sipariş ID",
+              "required": true,
+              "maxLength": 200
+            }
+          ]
+        },
+        {
+          "title": "Siparişi tamamla (fulfilled)",
+          "plugin": "shopier",
+          "action": "complete_order",
+          "approval": "Seçili Shopier siparişi tamamlandı olarak işaretlensin mi?",
+          "fields": [
+            {
+              "name": "order_id",
+              "label": "Sipariş ID",
+              "required": true,
+              "maxLength": 200
+            }
+          ]
+        },
+        {
+          "title": "Ödemeler / payout",
+          "plugin": "shopier",
+          "action": "payouts",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "25",
+              "min": 1,
+              "max": 100
+            },
+            {
+              "name": "page",
+              "label": "Sayfa",
+              "type": "number",
+              "value": "1",
+              "min": 1
+            }
+          ]
+        },
+        {
+          "title": "Webhook olayları",
+          "plugin": "shopier",
+          "action": "events",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 250
+            }
+          ]
+        },
+        {
+          "title": "Sipariş için lisans üret",
+          "plugin": "shopier",
+          "action": "issue_license",
+          "approval": "Bu Shopier siparişi için VANA1 lisans anahtarı üretilsin mi?",
+          "fields": [
+            {
+              "name": "order_id",
+              "label": "Sipariş ID",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "installation_id",
+              "label": "Kurulum Kimliği (64 HEX / tireli)",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "customer",
+              "label": "Müşteri adı / e-posta",
+              "maxLength": 200
+            },
+            {
+              "name": "plan",
+              "label": "Plan",
+              "type": "select",
+              "options": [
+                "annual",
+                "lifetime",
+                "quarterly",
+                "monthly"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Bağlantıyı kaldır",
+          "plugin": "shopier",
+          "action": "remove_connection",
+          "approval": "Shopier token bu cihazdan kaldırılacak. Devam edilsin mi?",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'multi_agent', label: 'Ortak Hibrit Konsey', forms: [
-        { title: 'Ortak hibrit konsey durumu (Claude+GPT+Gemini+Yerel)', plugin: 'multi_agent', action: 'hybrid_status', fields: [] },
-        { title: 'Ortak hibrit geliştirme çalıştır', plugin: 'multi_agent', action: 'hybrid_run',
-          approval: 'İstek Claude, GPT, Gemini ve yerel modellerden oluşan Ortak Hibrit Konsey üzerinde çalıştırılsın mı?', fields: [
-            { name: 'request', label: 'Mühendislik / yazılım isteği', type: 'textarea', required: true, maxLength: 12_000 },
-            { name: 'providers', label: 'Sağlayıcı filtresi (satır başına; boş = aktif tümü)', type: 'lines', maxLines: 8, placeholder: 'anthropic\nopenai\ngemini\nollama' },
-            { name: 'save_project', label: 'Projeyi kaydet ve test et (opsiyonel ad, örn: hybrid_app)', maxLength: 64 },
-          ] },
-        { title: 'Yerel çoklu ajan rolleri', plugin: 'multi_agent', action: 'roles', fields: [] },
-        { title: 'Yerel çoklu ajan akışı', plugin: 'multi_agent', action: 'run',
-          approval: 'İstek Qwen/Ollama üzerinde beş yerel ajan aşamasından geçirilsin mi?', fields: [
-            { name: 'request', label: 'İstek', type: 'textarea', required: true, maxLength: 6_000 },
-            { name: 'model', label: 'Yerel model (boş = otomatik)' },
-          ] },
-      ],
+      "id": "shopify",
+      "label": "Shopify Dropshipping",
+      "forms": [
+        {
+          "title": "Kurulum rehberi ve canlı sayfalar",
+          "plugin": "shopify",
+          "action": "onboarding",
+          "fields": []
+        },
+        {
+          "title": "Bağlantı durumu",
+          "plugin": "shopify",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Mağaza bağlantısını kaydet",
+          "plugin": "shopify",
+          "action": "save_connection",
+          "approval": "Shopify bağlantı bilgileri bu bilgisayarda 0600 izinli dosyaya kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "shop_domain",
+              "label": "Mağaza alanı",
+              "required": true,
+              "placeholder": "magazaadi.myshopify.com",
+              "maxLength": 253
+            },
+            {
+              "name": "access_token",
+              "label": "Admin API access token",
+              "type": "password",
+              "required": true,
+              "maxLength": 512
+            },
+            {
+              "name": "webhook_secret",
+              "label": "Webhook API secret",
+              "type": "password",
+              "maxLength": 512
+            },
+            {
+              "name": "api_version",
+              "label": "API sürümü",
+              "value": "2026-10",
+              "maxLength": 16
+            },
+            {
+              "name": "webhook_base_url",
+              "label": "Public HTTPS callback ana adresi",
+              "placeholder": "https://deep-panda.example.com",
+              "type": "url",
+              "maxLength": 2048
+            }
+          ]
+        },
+        {
+          "title": "Bağlantıyı sınırla",
+          "plugin": "shopify",
+          "action": "test_connection",
+          "fields": []
+        },
+        {
+          "title": "Ürünleri listele",
+          "plugin": "shopify",
+          "action": "list_products",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 250
+            },
+            {
+              "name": "status",
+              "label": "Durum",
+              "type": "select",
+              "options": [
+                "active",
+                "draft",
+                "archived"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Ürün önizlemesi",
+          "plugin": "shopify",
+          "action": "preview_product",
+          "fields": [
+            {
+              "name": "product",
+              "label": "Shopify ürün JSON",
+              "type": "json",
+              "required": true,
+              "placeholder": "{\"title\":\"Örnek ürün\",\"status\":\"draft\",\"vendor\":\"Tedarikçi\",\"variants\":[{\"sku\":\"SKU-1\",\"price\":\"249.90\"}]}"
+            }
+          ]
+        },
+        {
+          "title": "Ürün oluştur",
+          "plugin": "shopify",
+          "action": "create_product",
+          "approval": "Önizlenen ürün Shopify mağazasında oluşturulsun mu?",
+          "fields": [
+            {
+              "name": "product",
+              "label": "Shopify ürün JSON",
+              "type": "json",
+              "required": true
+            },
+            {
+              "name": "idempotency_key",
+              "label": "Tekrarsız işlem anahtarı",
+              "maxLength": 255
+            }
+          ]
+        },
+        {
+          "title": "Ürün güncelle",
+          "plugin": "shopify",
+          "action": "update_product",
+          "approval": "Seçili Shopify ürünü güncellensin mi?",
+          "fields": [
+            {
+              "name": "product_id",
+              "label": "Ürün ID",
+              "type": "number",
+              "required": true,
+              "min": 1
+            },
+            {
+              "name": "product",
+              "label": "Shopify ürün JSON",
+              "type": "json",
+              "required": true
+            },
+            {
+              "name": "idempotency_key",
+              "label": "Tekrarsız işlem anahtarı",
+              "maxLength": 255
+            }
+          ]
+        },
+        {
+          "title": "Stok senkronizasyonu",
+          "plugin": "shopify",
+          "action": "sync_inventory",
+          "approval": "Shopify stok seviyesi bu miktara ayarlansın mı?",
+          "fields": [
+            {
+              "name": "inventory_item_id",
+              "label": "Inventory item ID",
+              "type": "number",
+              "required": true,
+              "min": 1
+            },
+            {
+              "name": "location_id",
+              "label": "Location ID",
+              "type": "number",
+              "required": true,
+              "min": 1
+            },
+            {
+              "name": "available",
+              "label": "Mevcut stok",
+              "type": "number",
+              "required": true,
+              "min": 0,
+              "max": 1000000
+            },
+            {
+              "name": "idempotency_key",
+              "label": "Tekrarsız işlem anahtarı",
+              "maxLength": 255
+            }
+          ]
+        },
+        {
+          "title": "Siparişleri izle",
+          "plugin": "shopify",
+          "action": "list_orders",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 250
+            },
+            {
+              "name": "financial_status",
+              "label": "Ödeme durumu",
+              "type": "select",
+              "options": [
+                "paid",
+                "pending",
+                "authorized",
+                "partially_paid",
+                "refunded",
+                "voided"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Webhook'ları kaydet",
+          "plugin": "shopify",
+          "action": "register_webhooks",
+          "approval": "Desteklenen Shopify webhook'ları mağazaya kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "topics",
+              "label": "Konu başlıkları (satır başına bir)",
+              "type": "lines",
+              "maxLines": 50
+            }
+          ]
+        },
+        {
+          "title": "Canlı Shopify olayları",
+          "plugin": "shopify",
+          "action": "events",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 250
+            },
+            {
+              "name": "topic",
+              "label": "Konu filtresi"
+            }
+          ]
+        },
+        {
+          "title": "Bağlantıyı kaldır",
+          "plugin": "shopify",
+          "action": "remove_connection",
+          "approval": "Bu cihazdaki Shopify bağlantısı ve gizli anahtar kaldırılacak. Devam edilsin mi?",
+          "fields": []
+        },
+        {
+          "title": "Tedarikçi bağlantısını kaydet",
+          "plugin": "shopify",
+          "action": "save_supplier",
+          "approval": "Tedarikçi webhook ve HMAC sırrı kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Tedarikçi adı",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "webhook_url",
+              "label": "Sipariş webhook URL",
+              "type": "url",
+              "required": true
+            },
+            {
+              "name": "secret",
+              "label": "HMAC secret",
+              "type": "password",
+              "maxLength": 512
+            }
+          ]
+        },
+        {
+          "title": "Tedarikçi feed önizle",
+          "plugin": "shopify",
+          "action": "preview_supplier_feed",
+          "fields": [
+            {
+              "name": "rows",
+              "label": "Ürünler JSON dizisi",
+              "type": "json",
+              "placeholder": "[{\"sku\":\"SUP-1\",\"title\":\"Ürün\",\"cost\":\"100\",\"stock\":25,\"image_url\":\"https://...\"}]"
+            },
+            {
+              "name": "feed_url",
+              "label": "Public CSV/JSON feed URL",
+              "type": "url"
+            },
+            {
+              "name": "margin_percent",
+              "label": "Marj yüzdesi",
+              "type": "number",
+              "value": "40",
+              "min": 0,
+              "max": 1000
+            },
+            {
+              "name": "publish",
+              "label": "Senkronizasyon sonrası yayınla",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Feed'i Shopify'a eşle ve senkronla",
+          "plugin": "shopify",
+          "action": "sync_supplier_feed",
+          "approval": "Önizlenen tedarikçi ürünleri SKU üzerinden Shopify'da oluşturulacak/güncellenecek. Devam edilsin mi?",
+          "fields": [
+            {
+              "name": "rows",
+              "label": "Ürünler JSON dizisi",
+              "type": "json"
+            },
+            {
+              "name": "feed_url",
+              "label": "Public CSV/JSON feed URL",
+              "type": "url"
+            },
+            {
+              "name": "margin_percent",
+              "label": "Marj yüzdesi",
+              "type": "number",
+              "value": "40",
+              "min": 0,
+              "max": 1000
+            },
+            {
+              "name": "publish",
+              "label": "Senkronizasyon sonrası yayınla",
+              "type": "checkbox"
+            },
+            {
+              "name": "idempotency_prefix",
+              "label": "Tekrarsız batch kimliği",
+              "maxLength": 200
+            }
+          ]
+        },
+        {
+          "title": "Ödenmiş siparişleri tedarikçiye hazırla",
+          "plugin": "shopify",
+          "action": "supplier_order_preview",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sipariş sınırı",
+              "type": "number",
+              "value": "20",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Siparişleri tedarikçiye gönder",
+          "plugin": "shopify",
+          "action": "dispatch_supplier_orders",
+          "approval": "Ödenmiş siparişlerin SKU ve miktarları tedarikçi webhook'una gönderilecek. Müşteri adresi varsayılan olarak gönderilmez. Devam edilsin mi?",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sipariş sınırı",
+              "type": "number",
+              "value": "20",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Dropshipping otomasyon raporu",
+          "plugin": "shopify",
+          "action": "automation_report",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'self_evolution', label: 'Canlı Sentezleyici', forms: [
-        { title: 'Yeni eklenti sentezle (Hot-Reload)', plugin: 'self_evolution', action: 'synthesize',
-          approval: 'Yeni Python eklentisi çalışma anında sisteme monte edilsin mi?', fields: [
-            { name: 'plugin_id', label: 'Eklenti kimliği (örn: my_tool)', required: true, maxLength: 64 },
-            { name: 'display_name', label: 'Görünen ad', maxLength: 100 },
-            { name: 'description', label: 'Açıklama', maxLength: 200 },
-            { name: 'code', label: 'Python kodu', type: 'textarea', required: true, maxLength: 100_000 },
-          ] },
-        { title: 'Sentezlenmiş eklentileri listele', plugin: 'self_evolution', action: 'list_synthesized', fields: [] },
-        { title: 'Sentezlenmiş eklentileri yeniden yükle', plugin: 'self_evolution', action: 'load_all', fields: [] },
-        { title: 'Sentezlenmiş eklentiyi kaldır', plugin: 'self_evolution', action: 'remove_synthesized',
-          approval: 'Dinamik eklenti sistemden kaldırılsın mı?', fields: [
-            { name: 'plugin_id', label: 'Eklenti kimliği', required: true, maxLength: 64 },
-          ] },
-      ],
+      "id": "self_evolution",
+      "label": "Canlı Eklenti Sentezleyici",
+      "forms": [
+        {
+          "title": "Yeni eklenti sentezle",
+          "plugin": "self_evolution",
+          "action": "synthesize",
+          "approval": "Yeni Python eklentisi çalışma anında sisteme monte edilsin mi?",
+          "fields": [
+            {
+              "name": "plugin_id",
+              "label": "Eklenti kimliği (örn: my_tool)",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "display_name",
+              "label": "Görünen ad",
+              "maxLength": 100
+            },
+            {
+              "name": "description",
+              "label": "Açıklama",
+              "maxLength": 200
+            },
+            {
+              "name": "code",
+              "label": "Python kodu",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 100000
+            }
+          ]
+        },
+        {
+          "title": "Sentezlenmiş eklentileri listele",
+          "plugin": "self_evolution",
+          "action": "list_synthesized",
+          "fields": []
+        },
+        {
+          "title": "Sentezlenmiş eklentileri yeniden yükle",
+          "plugin": "self_evolution",
+          "action": "load_all",
+          "fields": []
+        },
+        {
+          "title": "Sentezlenmiş eklentiyi kaldır",
+          "plugin": "self_evolution",
+          "action": "remove_synthesized",
+          "approval": "Dinamik eklenti sistemden kaldırılsın mı?",
+          "fields": [
+            {
+              "name": "plugin_id",
+              "label": "Eklenti kimliği",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'venture_factory', label: 'Yazılım Fabrikası', forms: [
-        { title: 'Yeni mikro-girişim oluştur', plugin: 'venture_factory', action: 'create_venture',
-          approval: 'Yeni yazılım girişimi dosyaları oluşturulsun mu?', fields: [
-            { name: 'name', label: 'Girişim kısa adı (örn: pdf_pro)', required: true, maxLength: 64 },
-            { name: 'title', label: 'Ürün başlığı', maxLength: 100 },
-            { name: 'description', label: 'Ürün açıklaması', maxLength: 500 },
-            { name: 'price_try', label: 'Fiyat (TRY)', type: 'number', value: '299', min: 1, max: 100000 },
-            { name: 'plan', label: 'Lisans planı', type: 'select', options: ['annual', 'lifetime', 'quarterly', 'monthly'] },
-            { name: 'use_ai', label: 'Ortak Hibrit AI Konseyi ile uygulama kodu üret', type: 'checkbox' },
-            { name: 'app_code', label: 'Özel Python kodu (opsiyonel)', type: 'textarea', maxLength: 100_000 },
-          ] },
-        { title: 'Girişimi paketle (ZIP)', plugin: 'venture_factory', action: 'package_venture', fields: [
-          { name: 'name', label: 'Girişim kısa adı', required: true, maxLength: 64 },
-        ] },
-        { title: 'Bağımsız tek dosya EXE derle (PyInstaller)', plugin: 'venture_factory', action: 'build_venture_exe',
-          approval: 'Girişim PyInstaller ile bağımsız .exe dosyası olarak derlensin mi?', fields: [
-            { name: 'name', label: 'Girişim kısa adı', required: true, maxLength: 64 },
-          ] },
-        { title: 'Gumroad Global USD dijital satış paketi üret', plugin: 'venture_factory', action: 'build_gumroad_bundle',
-          approval: 'Gizli dosya filtreli Gumroad USD dijital satış arşivi ve ilan metni üretilsin mi?', fields: [
-            { name: 'name', label: 'Girişim kısa adı', required: true, maxLength: 64 },
-            { name: 'price_usd', label: 'Satış fiyatı (USD)', type: 'number', value: '29', min: 1, max: 10000, step: 'any' },
-            { name: 'permalink', label: 'Gumroad kısa bağlantı kodu (opsiyonel)', maxLength: 80 },
-            { name: 'tier', label: 'Eşleşen SaaS katmanı', type: 'select', options: ['pro', 'enterprise', 'lifetime'] },
-          ] },
-        { title: 'Girişimi mağazada yayınla', plugin: 'venture_factory', action: 'publish_venture',
-          approval: 'Yazılım mağazada satışa çıkarılsın mı?', fields: [
-            { name: 'name', label: 'Girişim kısa adı', required: true, maxLength: 64 },
-            { name: 'platform', label: 'Platform', type: 'select', options: ['shopier', 'shopify', 'gumroad'] },
-          ] },
-        { title: 'Girişimleri listele', plugin: 'venture_factory', action: 'list_ventures', fields: [] },
-      ],
+      "id": "venture_factory",
+      "label": "Otonom Yazılım Fabrikası",
+      "forms": [
+        {
+          "title": "Yeni mikro-girişim oluştur",
+          "plugin": "venture_factory",
+          "action": "create_venture",
+          "approval": "Yeni yazılım girişimi dosyaları oluşturulsun mu?",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Girişim kısa adı (örn: pdf_pro)",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "title",
+              "label": "Ürün başlığı",
+              "maxLength": 100
+            },
+            {
+              "name": "description",
+              "label": "Ürün açıklaması",
+              "maxLength": 500
+            },
+            {
+              "name": "price_try",
+              "label": "Fiyat (TRY)",
+              "type": "number",
+              "value": "299",
+              "min": 1,
+              "max": 100000
+            },
+            {
+              "name": "plan",
+              "label": "Lisans planı",
+              "type": "select",
+              "options": [
+                "annual",
+                "lifetime",
+                "quarterly",
+                "monthly"
+              ]
+            },
+            {
+              "name": "use_ai",
+              "label": "Ortak Hibrit AI Konseyi ile uygulama kodu üret",
+              "type": "checkbox"
+            },
+            {
+              "name": "app_code",
+              "label": "Özel Python kodu (opsiyonel)",
+              "type": "textarea",
+              "maxLength": 100000
+            }
+          ]
+        },
+        {
+          "title": "Girişimi paketle (ZIP)",
+          "plugin": "venture_factory",
+          "action": "package_venture",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Girişim kısa adı",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Bağımsız tek dosya EXE derle (PyInstaller)",
+          "plugin": "venture_factory",
+          "action": "build_venture_exe",
+          "approval": "Girişim PyInstaller ile bağımsız .exe dosyası olarak derlensin mi?",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Girişim kısa adı",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Gumroad Global USD dijital satış paketi üret",
+          "plugin": "venture_factory",
+          "action": "build_gumroad_bundle",
+          "approval": "Gizli dosya filtreli Gumroad USD dijital satış arşivi ve ilan metni üretilsin mi?",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Girişim kısa adı",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "price_usd",
+              "label": "Satış fiyatı (USD)",
+              "type": "number",
+              "value": "29",
+              "min": 1,
+              "max": 10000,
+              "step": "any"
+            },
+            {
+              "name": "permalink",
+              "label": "Gumroad kısa bağlantı kodu (opsiyonel)",
+              "maxLength": 80
+            },
+            {
+              "name": "tier",
+              "label": "Eşleşen SaaS katmanı",
+              "type": "select",
+              "options": [
+                "pro",
+                "enterprise",
+                "lifetime"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Girişimi mağazada yayınla",
+          "plugin": "venture_factory",
+          "action": "publish_venture",
+          "approval": "Yazılım mağazada satışa çıkarılsın mı?",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Girişim kısa adı",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "platform",
+              "label": "Platform",
+              "type": "select",
+              "options": [
+                "shopier",
+                "shopify",
+                "gumroad"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Girişimleri listele",
+          "plugin": "venture_factory",
+          "action": "list_ventures",
+          "fields": []
+        },
+        {
+          "title": "NEXUS ürün, fiyatlandırma ve lansman hazırlık denetimi",
+          "plugin": "venture_factory",
+          "action": "nexus_readiness",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Girişim kısa adı",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'clean_room_clone', label: 'Tersine Mühendislik & YARA', forms: [
-        { title: 'Yerleşik + özel YARA tehdit kurallarını listele', plugin: 'binary_analysis', action: 'list_yara_rules', fields: [] },
-        { title: 'YARA kural motoruyla binary / betik tehdit taraması yap', plugin: 'binary_analysis', action: 'yara_scan',
-          approval: 'Seçilen dosya statik YARA tehdit ve kalıcılık kurallarıyla taransın mı? (çalıştırılmaz)', fields: [
-            { name: 'file', label: 'Taranacak binary / betik dosyası', type: 'file', required: true, maxBytes: 10_000_000 },
-            { name: 'inline_yara_rule', label: 'Ek anlık YARA kuralı (opsiyonel)', type: 'textarea', maxLength: 30_000 },
-          ] },
-        { title: 'Özel YARA tehdit kuralı kaydet', plugin: 'binary_analysis', action: 'save_yara_rule',
-          approval: 'Bu özel YARA kural dosyası derlenip kalıcı kurallara eklensin mi?', fields: [
-            { name: 'rule_file', label: 'Kural dosya adı (örn: custom_loader.yar)', required: true, maxLength: 80 },
-            { name: 'rule_text', label: 'YARA kural kaynağı', type: 'textarea', required: true, maxLength: 50_000 },
-          ] },
-        { title: 'Benzer uygulamalarla kıyasla & sağlamlaştırma seçenekleri', plugin: 'binary_analysis', action: 'benchmark_similar',
-          approval: 'İkili dosya parmak izi referans uygulamalarla kıyaslanıp 3 mimari seçenek çıkarılsın mı?', fields: [
-            { name: 'file', label: 'PE / ELF / Mach-O binary dosyası', type: 'file', required: true, maxBytes: 10_000_000 },
-          ] },
-        { title: 'Temiz klonlama spesifikasyonu çıkar', plugin: 'binary_analysis', action: 'reengineer_spec',
-          approval: 'Binary analiziyle temiz oda spesifikasyonu çıkarılsın mı?', fields: [
-            { name: 'file', label: 'PE / ELF / Mach-O binary dosyası', type: 'file', required: true, maxBytes: 10_000_000 },
-          ] },
-        { title: 'Seçenekli sağlamlaştırılmış Clean-Room klon üret', plugin: 'binary_analysis', action: 'clone_software',
-          approval: 'Seçilen mimariyle sağlamlaştırılmış Clean-Room klon projesi oluşturulsun mu?', fields: [
-            { name: 'file', label: 'PE / ELF / Mach-O binary dosyası', type: 'file', required: true, maxBytes: 10_000_000 },
-            { name: 'variant', label: 'Mimari seçeneği', type: 'select', options: ['auto', 'cli_hardened', 'desktop_studio', 'service_api'] },
-          ] },
-      ],
+      "id": "clean_room_clone",
+      "label": "Tersine Mühendislik, YARA & Klonlama",
+      "forms": [
+        {
+          "title": "Yerleşik + özel YARA tehdit kurallarını listele",
+          "plugin": "binary_analysis",
+          "action": "list_yara_rules",
+          "fields": []
+        },
+        {
+          "title": "YARA kural motoruyla binary / betik tehdit taraması yap",
+          "plugin": "binary_analysis",
+          "action": "yara_scan",
+          "approval": "Seçilen dosya statik YARA tehdit ve kalıcılık kurallarıyla taransın mı? (çalıştırılmaz)",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Taranacak binary / betik dosyası",
+              "type": "file",
+              "required": true,
+              "maxBytes": 10000000
+            },
+            {
+              "name": "inline_yara_rule",
+              "label": "Ek anlık YARA kuralı (opsiyonel)",
+              "type": "textarea",
+              "maxLength": 30000
+            }
+          ]
+        },
+        {
+          "title": "Özel YARA tehdit kuralı kaydet",
+          "plugin": "binary_analysis",
+          "action": "save_yara_rule",
+          "approval": "Bu özel YARA kural dosyası derlenip kalıcı kurallara eklensin mi?",
+          "fields": [
+            {
+              "name": "rule_file",
+              "label": "Kural dosya adı (örn: custom_loader.yar)",
+              "required": true,
+              "maxLength": 80
+            },
+            {
+              "name": "rule_text",
+              "label": "YARA kural kaynağı",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 50000
+            }
+          ]
+        },
+        {
+          "title": "Benzer uygulamalarla kıyasla & sağlamlaştırma seçenekleri",
+          "plugin": "binary_analysis",
+          "action": "benchmark_similar",
+          "approval": "İkili dosya parmak izi referans uygulamalarla kıyaslanıp 3 mimari seçenek çıkarılsın mı?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "PE / ELF / Mach-O binary dosyası",
+              "type": "file",
+              "required": true,
+              "maxBytes": 10000000
+            }
+          ]
+        },
+        {
+          "title": "Temiz klonlama spesifikasyonu çıkar",
+          "plugin": "binary_analysis",
+          "action": "reengineer_spec",
+          "approval": "Binary analiziyle temiz oda spesifikasyonu çıkarılsın mı?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "PE / ELF / Mach-O binary dosyası",
+              "type": "file",
+              "required": true,
+              "maxBytes": 10000000
+            }
+          ]
+        },
+        {
+          "title": "Seçenekli sağlamlaştırılmış Clean-Room klon üret",
+          "plugin": "binary_analysis",
+          "action": "clone_software",
+          "approval": "Seçilen mimariyle sağlamlaştırılmış Clean-Room klon projesi oluşturulsun mu?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "PE / ELF / Mach-O binary dosyası",
+              "type": "file",
+              "required": true,
+              "maxBytes": 10000000
+            },
+            {
+              "name": "variant",
+              "label": "Mimari seçeneği",
+              "type": "select",
+              "options": [
+                "auto",
+                "cli_hardened",
+                "desktop_studio",
+                "service_api"
+              ]
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'ktransformers', label: 'KTransformers Hibrit MoE', forms: [
-        { title: 'KTransformers sunucu, donanım ve önbellek durumu', plugin: 'ktransformers', action: 'status', fields: [] },
-        { title: 'Donanım duyarlı MoE Offload & maliyet kâr planı', plugin: 'ktransformers', action: 'hardware_plan', fields: [
-          { name: 'model_profile', label: 'MoE Model Profili', type: 'select',
-            options: ['qwen3-30b-a3b', 'smallthinker-21b-a3b', 'deepseek-v2-lite', 'glm-4.5-air-q4'] },
-          { name: 'vram_gb', label: 'GPU VRAM (GB; boş = otomatik)', type: 'number', value: '8.0', min: 1, max: 192, step: 'any' },
-          { name: 'ram_gb', label: 'Sistem RAM (GB; boş = otomatik)', type: 'number', value: '64.0', min: 4, max: 1024, step: 'any' },
-          { name: 'monthly_million_tokens', label: 'Aylık hedef milyon token (kâr hesabı)', type: 'number', value: '10', min: 0.1, max: 1000, step: 'any' },
-        ] },
-        { title: '3 katmanlı (RAM + SQLite Disk) Prefix Cache hız testi', plugin: 'ktransformers', action: 'prefix_cache_benchmark', fields: [
-          { name: 'turns', label: 'Tur sayısı', type: 'number', value: '6', min: 2, max: 30, step: 1 },
-        ] },
-        { title: 'KTransformers MoE modeline sor', plugin: 'ktransformers', action: 'chat',
-          approval: 'İstem yerel KTransformers sunucusuna gönderilsin mi?', fields: [
-            { name: 'message', label: 'İstem', type: 'textarea', required: true, maxLength: 24_000 },
-            { name: 'model', label: 'Model kimliği', value: 'qwen3-30b-a3b', maxLength: 120 },
-            { name: 'system_prompt', label: 'Sabit önek / sistem istemi (Prefix Cache)', type: 'textarea', maxLength: 8_000 },
-          ] },
-      ],
+      "id": "windows_watchdog",
+      "label": "Windows Bağışıklık Sistemi (Watchdog)",
+      "forms": [
+        {
+          "title": "Bağışıklık durumu",
+          "plugin": "windows_watchdog",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Süreci izlemeye al",
+          "plugin": "windows_watchdog",
+          "action": "watch_process",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Süreç / Servis adı",
+              "required": true,
+              "maxLength": 100
+            },
+            {
+              "name": "command",
+              "label": "Yeniden başlatma komutu",
+              "required": true,
+              "maxLength": 500
+            },
+            {
+              "name": "source_root",
+              "label": "Kaynak kod dizini",
+              "maxLength": 500
+            }
+          ]
+        },
+        {
+          "title": "Süreç izlemeyi durdur",
+          "plugin": "windows_watchdog",
+          "action": "unwatch_process",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Süreç / Servis adı",
+              "required": true,
+              "maxLength": 100
+            }
+          ]
+        },
+        {
+          "title": "Çökme olayı kaydet",
+          "plugin": "windows_watchdog",
+          "action": "report_incident",
+          "fields": [
+            {
+              "name": "process_name",
+              "label": "Süreç adı",
+              "required": true,
+              "maxLength": 100
+            },
+            {
+              "name": "exit_code",
+              "label": "Çıkış kodu",
+              "type": "number",
+              "value": "1",
+              "min": -255,
+              "max": 255
+            },
+            {
+              "name": "stderr",
+              "label": "Hata izi (Traceback)",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 3000
+            }
+          ]
+        },
+        {
+          "title": "Çöken süreci onar ve başlat",
+          "plugin": "windows_watchdog",
+          "action": "heal_incident",
+          "approval": "Koddaki hata otomatik yamalanıp süreç yeniden başlatılsın mı?",
+          "fields": [
+            {
+              "name": "incident_id",
+              "label": "Olay kimliği (inc-...)",
+              "required": true,
+              "maxLength": 100
+            }
+          ]
+        },
+        {
+          "title": "Çökme geçmişini listele",
+          "plugin": "windows_watchdog",
+          "action": "incidents",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "20",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "Süreç tablosunu şimdi kontrol et (Poll)",
+          "plugin": "windows_watchdog",
+          "action": "poll_once",
+          "fields": [
+            {
+              "name": "auto_restart",
+              "label": "Düşen süreci otomatik yeniden başlat (onay ister)",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Aktif arka plan izleyiciyi (Daemon) yapılandır",
+          "plugin": "windows_watchdog",
+          "action": "configure_daemon",
+          "approval": "Arka plan Watchdog süreç izleyicisi ayarı güncellensin mi?",
+          "fields": [
+            {
+              "name": "enabled",
+              "label": "Periyodik arka plan izleme etkin",
+              "type": "checkbox"
+            },
+            {
+              "name": "interval_seconds",
+              "label": "Tarama aralığı (sn)",
+              "type": "number",
+              "value": "30",
+              "min": 10,
+              "max": 3600
+            },
+            {
+              "name": "auto_restart",
+              "label": "Düşen süreci otomatik başlat",
+              "type": "checkbox"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'windows_watchdog', label: 'Watchdog', forms: [
-        { title: 'Bağışıklık durumu', plugin: 'windows_watchdog', action: 'status', fields: [] },
-        { title: 'Süreci izlemeye al', plugin: 'windows_watchdog', action: 'watch_process', fields: [
-          { name: 'name', label: 'Süreç / Servis adı', required: true, maxLength: 100 },
-          { name: 'command', label: 'Yeniden başlatma komutu', required: true, maxLength: 500 },
-          { name: 'source_root', label: 'Kaynak kod dizini', maxLength: 500 },
-        ] },
-        { title: 'Süreç izlemeyi durdur', plugin: 'windows_watchdog', action: 'unwatch_process', fields: [
-          { name: 'name', label: 'Süreç / Servis adı', required: true, maxLength: 100 },
-        ] },
-        { title: 'Çökme olayı kaydet', plugin: 'windows_watchdog', action: 'report_incident', fields: [
-          { name: 'process_name', label: 'Süreç adı', required: true, maxLength: 100 },
-          { name: 'exit_code', label: 'Çıkış kodu', type: 'number', value: '1', min: -255, max: 255 },
-          { name: 'stderr', label: 'Hata izi (Traceback)', type: 'textarea', required: true, maxLength: 3000 },
-        ] },
-        { title: 'Çöken süreci onar ve başlat', plugin: 'windows_watchdog', action: 'heal_incident',
-          approval: 'Koddaki hata otomatik yamalanıp süreç yeniden başlatılsın mı?', fields: [
-            { name: 'incident_id', label: 'Olay kimliği (inc-...)', required: true, maxLength: 100 },
-          ] },
-        { title: 'Çökme geçmişini listele', plugin: 'windows_watchdog', action: 'incidents', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: '20', min: 1, max: 100 },
-        ] },
-        { title: 'Süreç tablosunu şimdi kontrol et (Poll)', plugin: 'windows_watchdog', action: 'poll_once', fields: [
-          { name: 'auto_restart', label: 'Düşen süreci otomatik yeniden başlat (onay ister)', type: 'checkbox' },
-        ] },
-        { title: 'Aktif arka plan izleyiciyi (Daemon) yapılandır', plugin: 'windows_watchdog', action: 'configure_daemon',
-          approval: 'Arka plan Watchdog süreç izleyicisi ayarı güncellensin mi?', fields: [
-            { name: 'enabled', label: 'Periyodik arka plan izleme etkin', type: 'checkbox' },
-            { name: 'interval_seconds', label: 'Tarama aralığı (sn)', type: 'number', value: '30', min: 10, max: 3600, step: 1 },
-            { name: 'auto_restart', label: 'Düşen süreci otomatik başlat', type: 'checkbox' },
-          ] },
-      ],
+      "id": "scada_studio",
+      "label": "SCADA & Endüstriyel Kart Programlama",
+      "forms": [
+        {
+          "title": "Desteklenen endüstriyel SCADA kartları ve hazır şablonlar",
+          "plugin": "scada_studio",
+          "action": "board_profiles",
+          "fields": []
+        },
+        {
+          "title": "Pin ataması, 4-20mA ölçeklendirme ve Modbus register doğrulama",
+          "plugin": "scada_studio",
+          "action": "validate_io_map",
+          "fields": [
+            {
+              "name": "board_id",
+              "label": "Hedef SCADA kartı",
+              "type": "select",
+              "options": [
+                "stm32_rs485_rtu",
+                "esp32_eth_modbus_rtu",
+                "arduino_opta_plc",
+                "rp2040_can_rs485_io",
+                "openplc_iec61131_softplc"
+              ]
+            },
+            {
+              "name": "preset",
+              "label": "Endüstriyel şablon",
+              "type": "select",
+              "options": [
+                "pump_pressure_station",
+                "thermal_oven_zone",
+                "conveyor_reversing_drive"
+              ]
+            },
+            {
+              "name": "slave_id",
+              "label": "Modbus Slave ID (1..247)",
+              "type": "number",
+              "value": "1",
+              "min": 1,
+              "max": 247
+            },
+            {
+              "name": "baudrate",
+              "label": "RS-485 Baudrate",
+              "type": "number",
+              "value": "19200",
+              "min": 4800,
+              "max": 115200
+            }
+          ]
+        },
+        {
+          "title": "IEC 61131-3 ST + C++ Modbus RTU kart yazılımı üret",
+          "plugin": "scada_studio",
+          "action": "generate_firmware",
+          "fields": [
+            {
+              "name": "board_id",
+              "label": "Hedef SCADA kartı",
+              "type": "select",
+              "options": [
+                "stm32_rs485_rtu",
+                "esp32_eth_modbus_rtu",
+                "arduino_opta_plc",
+                "rp2040_can_rs485_io",
+                "openplc_iec61131_softplc"
+              ]
+            },
+            {
+              "name": "preset",
+              "label": "Endüstriyel şablon",
+              "type": "select",
+              "options": [
+                "pump_pressure_station",
+                "thermal_oven_zone",
+                "conveyor_reversing_drive"
+              ]
+            },
+            {
+              "name": "title",
+              "label": "Proje başlığı",
+              "maxLength": 160
+            },
+            {
+              "name": "slave_id",
+              "label": "Modbus Slave ID",
+              "type": "number",
+              "value": "1",
+              "min": 1,
+              "max": 247
+            },
+            {
+              "name": "baudrate",
+              "label": "RS-485 Baudrate",
+              "type": "number",
+              "value": "19200",
+              "min": 4800,
+              "max": 115200
+            },
+            {
+              "name": "scan_ms",
+              "label": "Tarama döngüsü (ms)",
+              "type": "number",
+              "value": "20",
+              "min": 2,
+              "max": 5000
+            },
+            {
+              "name": "watchdog_ms",
+              "label": "Donanım Watchdog süresi (ms)",
+              "type": "number",
+              "value": "250",
+              "min": 20,
+              "max": 10000
+            }
+          ]
+        },
+        {
+          "title": "Dijital İkiz tarama döngüsü, 4-20mA kopma ve E-Stop simülasyonu",
+          "plugin": "scada_studio",
+          "action": "simulate_scan_cycle",
+          "fields": [
+            {
+              "name": "board_id",
+              "label": "Hedef SCADA kartı",
+              "type": "select",
+              "options": [
+                "stm32_rs485_rtu",
+                "esp32_eth_modbus_rtu",
+                "arduino_opta_plc",
+                "rp2040_can_rs485_io",
+                "openplc_iec61131_softplc"
+              ]
+            },
+            {
+              "name": "preset",
+              "label": "Endüstriyel şablon",
+              "type": "select",
+              "options": [
+                "pump_pressure_station",
+                "thermal_oven_zone",
+                "conveyor_reversing_drive"
+              ]
+            },
+            {
+              "name": "steps",
+              "label": "Özel senaryo adımları (isteğe bağlı JSON dizisi)",
+              "type": "json"
+            }
+          ]
+        },
+        {
+          "title": "Modbus RTU CRC-16 ve TCP MBAP çerçeve üret / doğrula",
+          "plugin": "scada_studio",
+          "action": "modbus_frame",
+          "fields": [
+            {
+              "name": "mode",
+              "label": "İşlem kipi",
+              "type": "select",
+              "options": [
+                "build_rtu",
+                "verify_rtu"
+              ]
+            },
+            {
+              "name": "slave_id",
+              "label": "Slave ID",
+              "type": "number",
+              "value": "1",
+              "min": 1,
+              "max": 247
+            },
+            {
+              "name": "function_code",
+              "label": "Fonksiyon kodu (1,2,3,4,5,6,16)",
+              "type": "number",
+              "value": "3",
+              "min": 1,
+              "max": 16
+            },
+            {
+              "name": "address",
+              "label": "Başlangıç adresi",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 65535
+            },
+            {
+              "name": "count",
+              "label": "Okunacak register/coil sayısı",
+              "type": "number",
+              "value": "2",
+              "min": 1,
+              "max": 125
+            },
+            {
+              "name": "hex_frame",
+              "label": "Doğrulanacak ham hex çerçeve (verify_rtu için)",
+              "placeholder": "01 03 00 00 00 02 C4 0B",
+              "maxLength": 512
+            }
+          ]
+        },
+        {
+          "title": "Yerel COM / Seri portları ve gömülü derleyicileri algıla",
+          "plugin": "scada_studio",
+          "action": "detect_hardware",
+          "fields": []
+        },
+        {
+          "title": "Emniyet sertifikalı SCADA kart projesini diske hazırla",
+          "plugin": "scada_studio",
+          "action": "stage_project",
+          "approval": "Dijital İkiz emniyet doğrulaması çalıştırılıp derlenebilir SCADA kart projesi diske yazılsın mı?",
+          "fields": [
+            {
+              "name": "board_id",
+              "label": "Hedef SCADA kartı",
+              "type": "select",
+              "options": [
+                "stm32_rs485_rtu",
+                "esp32_eth_modbus_rtu",
+                "arduino_opta_plc",
+                "rp2040_can_rs485_io",
+                "openplc_iec61131_softplc"
+              ]
+            },
+            {
+              "name": "preset",
+              "label": "Endüstriyel şablon",
+              "type": "select",
+              "options": [
+                "pump_pressure_station",
+                "thermal_oven_zone",
+                "conveyor_reversing_drive"
+              ]
+            },
+            {
+              "name": "title",
+              "label": "Proje başlığı",
+              "maxLength": 160
+            }
+          ]
+        },
+        {
+          "title": "Hazırlanmış SCADA kart projelerini listele",
+          "plugin": "scada_studio",
+          "action": "list_projects",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "25",
+              "min": 1,
+              "max": 100
+            }
+          ]
+        },
+        {
+          "title": "SCADA kartına yazılım yükle (Önizleme / Onaylı Flash)",
+          "plugin": "scada_studio",
+          "action": "flash_card",
+          "approval": "Emniyet sertifikası doğrulanmış yazılım seçilen seri porttaki SCADA kartına yüklensin mi?",
+          "fields": [
+            {
+              "name": "project_id",
+              "label": "SCADA proje kimliği (scada-...)",
+              "required": true,
+              "maxLength": 80
+            },
+            {
+              "name": "port",
+              "label": "Seri Port (örn: COM3 veya /dev/ttyUSB0)",
+              "value": "COM3",
+              "required": true,
+              "maxLength": 40
+            },
+            {
+              "name": "dry_run",
+              "label": "Yalnızca komut önizlemesi yap (fiziksel karta yazma)",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Canlı PyModbus TCP Sanal PLC & HMI Telemetri Döngüsü",
+          "plugin": "scada_studio",
+          "action": "live_modbus_roundtrip",
+          "fields": [
+            {
+              "name": "board_id",
+              "label": "Hedef SCADA kartı",
+              "type": "select",
+              "options": [
+                "stm32_rs485_rtu",
+                "esp32_eth_modbus_rtu",
+                "arduino_opta_plc",
+                "rp2040_can_rs485_io",
+                "openplc_iec61131_softplc"
+              ]
+            },
+            {
+              "name": "preset",
+              "label": "Endüstriyel şablon",
+              "type": "select",
+              "options": [
+                "pump_pressure_station",
+                "thermal_oven_zone",
+                "conveyor_reversing_drive"
+              ]
+            },
+            {
+              "name": "sensor_ma",
+              "label": "Anlık 4-20mA sensör akımı",
+              "type": "number",
+              "value": "12",
+              "min": 0,
+              "max": 25,
+              "step": "any"
+            },
+            {
+              "name": "e_stop_nc",
+              "label": "E-Stop NC kapalı (sağlıklı)",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Antmicro Renode (MIT) donanımsız MCU emülasyon betiği (.resc) üret",
+          "plugin": "scada_studio",
+          "action": "generate_renode_emulation",
+          "fields": [
+            {
+              "name": "board_id",
+              "label": "Hedef SCADA kartı",
+              "type": "select",
+              "options": [
+                "stm32_rs485_rtu",
+                "esp32_eth_modbus_rtu",
+                "arduino_opta_plc",
+                "rp2040_can_rs485_io"
+              ]
+            },
+            {
+              "name": "elf_path",
+              "label": "Derlenmiş ELF yolu (opsiyonel)",
+              "maxLength": 200
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'gemini_cli', label: 'Gemini CLI', forms: [
-        { title: 'Gemini CLI kurulum ve kimlik durumu', plugin: 'gemini_cli', action: 'status', fields: [] },
-        { title: 'Salt okunur görev planla (Gemini CLI)', plugin: 'gemini_cli', action: 'plan_task',
-          approval: 'İstek yerel Gemini CLI üzerinden Google Gemini servisine gönderilsin mi? (yalnız plan modu)', fields: [
-            { name: 'prompt', label: 'Görev / analiz istemi', type: 'textarea', required: true, maxLength: 24_000 },
-            { name: 'model', label: 'Model (boş = varsayılan)', placeholder: 'gemini-2.5-pro', maxLength: 120 },
-            { name: 'subdir', label: 'Çalışma alanı alt klasörü (opsiyonel)', placeholder: 'backend', maxLength: 260 },
-          ] },
-        { title: 'Headless Gemini CLI istemi çalıştır', plugin: 'gemini_cli', action: 'run_prompt',
-          approval: 'Gemini CLI çalıştırılsın mı? Düzenleme kutusu işaretliyse çalışma alanında dosya değiştirebilir.', fields: [
-            { name: 'prompt', label: 'İstem', type: 'textarea', required: true, maxLength: 24_000 },
-            { name: 'model', label: 'Model (opsiyonel)', placeholder: 'gemini-2.5-flash', maxLength: 120 },
-            { name: 'subdir', label: 'Alt klasör (opsiyonel)', maxLength: 260 },
-            { name: 'allow_edits', label: 'Dosya düzenlemeye izin ver (auto_edit)', type: 'checkbox' },
-            { name: 'timeout_seconds', label: 'Zaman aşımı (sn)', type: 'number', value: '120', min: 10, max: 300, step: 1 },
-          ] },
-      ],
+      "id": "behavioral_steering",
+      "label": "Model Netlik (Anti-Slop) & Yanlış-Red Denetimi",
+      "forms": [
+        {
+          "title": "Metin üzerinde dolgu/gevezelik (Anti-Slop) ve netlik puanı ölç",
+          "plugin": "lora_studio",
+          "action": "score_slop",
+          "fields": [
+            {
+              "name": "text",
+              "label": "Model yanıtı / metin",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 20000
+            }
+          ]
+        },
+        {
+          "title": "Metin veya LoRA JSONL veri setinden gereksiz dolgu cümlelerini temizle",
+          "plugin": "lora_studio",
+          "action": "clean_slop",
+          "fields": [
+            {
+              "name": "text",
+              "label": "Tekil metin (veya boş bırakıp veri seti adı girin)",
+              "type": "textarea",
+              "maxLength": 20000
+            },
+            {
+              "name": "dataset_name",
+              "label": "LoRA veri seti adı (opsiyonel)",
+              "maxLength": 64
+            },
+            {
+              "name": "save_as",
+              "label": "Kaydedilecek yeni veri seti adı (opsiyonel, onay ister)",
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Clean-Room DPO karşıt eğitim çiftlerini (Chosen / Rejected) üret",
+          "plugin": "lora_studio",
+          "action": "export_dpo_pairs",
+          "fields": [
+            {
+              "name": "dataset_name",
+              "label": "Çıktı veri seti adı",
+              "value": "deeppanda_antislop_dpo",
+              "maxLength": 64
+            },
+            {
+              "name": "base_model",
+              "label": "Hedef temel model",
+              "value": "Qwen/Qwen2.5-Coder-7B-Instruct",
+              "maxLength": 160
+            },
+            {
+              "name": "dry_run",
+              "label": "Yalnızca önizle (diske yazma)",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Meşru mühendislik görevlerinde Yanlış-Red (False-Refusal) & güvenlik tutma testi",
+          "plugin": "redteam_eval",
+          "action": "run_over_refusal_eval",
+          "approval": "Seçilen model üzerinde 6 senaryolu Yanlış-Red ve Güvenlik Tutma değerlendirmesi çalıştırılsın mı?",
+          "fields": [
+            {
+              "name": "live_ollama",
+              "label": "Canlı yerel Ollama modelinde çalıştır",
+              "type": "checkbox"
+            },
+            {
+              "name": "model",
+              "label": "Model adı (boş = otomatik qwen2.5-coder:7b)",
+              "maxLength": 120
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'agentic_core', label: 'Agentic Çekirdek & Politika', forms: [
-        { title: 'Otonom çekirdek durumu', plugin: 'agentic_core', action: 'status', fields: [] },
-        { title: 'İzin politikası matrisi', plugin: 'agentic_core', action: 'policy_matrix', fields: [] },
-        { title: 'Eylem risk seviyesini değerlendir', plugin: 'agentic_core', action: 'evaluate_policy', fields: [
-          { name: 'plugin_id', label: 'Eklenti ID', required: true, maxLength: 80, placeholder: 'shopify_cj' },
-          { name: 'action', label: 'Eylem', required: true, maxLength: 80, placeholder: 'create_cj_order' },
-        ] },
-        { title: 'Denetçi (Supervisor / Critic) kontrolü', plugin: 'agentic_core', action: 'critic_review', fields: [
-          { name: 'plugin_id', label: 'Eklenti ID', required: true, maxLength: 80 },
-          { name: 'action', label: 'Eylem', required: true, maxLength: 80 },
-          { name: 'step_payload', label: 'Adım verisi (JSON)', type: 'json' },
-          { name: 'replan_count', label: 'Yeniden planlama sayısı', type: 'number', value: '0', min: 0, max: 10, step: 1 },
-        ] },
-        { title: 'Hedefi alt görevlere ayrıştır (Playbook destekli)', plugin: 'agentic_core', action: 'decompose_goal', fields: [
-          { name: 'goal', label: 'Üst hedef', type: 'textarea', required: true, maxLength: 4_000 },
-        ] },
-        { title: 'Başarısız adımı dinamik yeniden planla', plugin: 'agentic_core', action: 'replan_goal', fields: [
-          { name: 'goal_id', label: 'Hedef ID (goal-...)', required: true, maxLength: 64 },
-          { name: 'failed_step_id', label: 'Başarısız adım ID (örn: step-2)', required: true, maxLength: 64 },
-          { name: 'failure_evidence', label: 'Hata kanıtı / çıktı', type: 'textarea', required: true, maxLength: 4_000 },
-        ] },
-        { title: 'Olay tetikleyicisi kaydet', plugin: 'agentic_core', action: 'register_trigger',
-          approval: 'Bu olay tetikleyicisi kalıcı olarak kaydedilsin mi?', fields: [
-            { name: 'name', label: 'Kural adı', required: true, maxLength: 120 },
-            { name: 'event_type', label: 'Olay tipi', type: 'select',
-              options: ['order_received', 'test_broken', 'stock_or_price_changed', 'job_failed', 'quota_low', 'webhook_invalid', 'custom_signal'] },
-            { name: 'target_plugin', label: 'Hedef eklenti', required: true, maxLength: 80, placeholder: 'notifications' },
-            { name: 'target_action', label: 'Hedef eylem', required: true, maxLength: 80, placeholder: 'send_alert' },
-            { name: 'static_payload', label: 'Sabit parametreler (JSON)', type: 'json' },
-          ] },
-        { title: 'Tetikleyiciler ve bekleyen onaylar', plugin: 'agentic_core', action: 'list_triggers', fields: [] },
-        { title: 'Olay sinyali gönder (Event Bus)', plugin: 'agentic_core', action: 'emit_event', fields: [
-          { name: 'event_type', label: 'Olay tipi', type: 'select',
-            options: ['order_received', 'test_broken', 'stock_or_price_changed', 'job_failed', 'quota_low', 'webhook_invalid', 'custom_signal'] },
-          { name: 'source', label: 'Kaynak', value: 'manual_test', maxLength: 120 },
-          { name: 'data', label: 'Olay verisi (JSON)', type: 'json' },
-        ] },
-        { title: 'Onay kuyruğundaki eylemi çalıştır', plugin: 'agentic_core', action: 'approve_queued_action',
-          approval: 'Kuyruktaki yüksek riskli eylem onaylanıp çalıştırılsın mı?', fields: [
-            { name: 'queue_id', label: 'Kuyruk ID (apq-...)', required: true, maxLength: 64 },
-          ] },
-        { title: 'Onay kuyruğundaki eylemi reddet', plugin: 'agentic_core', action: 'reject_queued_action',
-          approval: 'Seçili eylem onay kuyruğundan reddedilsin mi?', fields: [
-            { name: 'queue_id', label: 'Kuyruk ID (apq-...)', required: true, maxLength: 64 },
-            { name: 'reason', label: 'Reddetme nedeni', value: 'Kullanıcı tarafından reddedildi.', maxLength: 500 },
-          ] },
-        { title: 'Zamanlanmış otonom görev kaydet (Cron)', plugin: 'agentic_core', action: 'register_schedule',
-          approval: 'Bu periyodik otonom görev kaydedilsin mi? (Yüksek riskli hedefler yine onay kuyruğuna düşer)', fields: [
-            { name: 'name', label: 'Görev adı', required: true, maxLength: 120 },
-            { name: 'interval_seconds', label: 'Tekrar aralığı (saniye)', type: 'number', value: '1800', min: 30, max: 604800, step: 1 },
-            { name: 'target_plugin', label: 'Hedef eklenti', required: true, maxLength: 80, placeholder: 'shopify_cj' },
-            { name: 'target_action', label: 'Hedef eylem', required: true, maxLength: 80, placeholder: 'status' },
-            { name: 'static_payload', label: 'Sabit parametreler (JSON)', type: 'json' },
-            { name: 'run_immediately', label: 'Hemen vadesi gelmiş say', type: 'checkbox' },
-          ] },
-        { title: 'Zamanlanmış görevleri listele', plugin: 'agentic_core', action: 'list_schedules', fields: [] },
-        { title: 'Vadesi gelen zamanlanmış görevleri çalıştır', plugin: 'agentic_core', action: 'run_due_schedules', fields: [] },
-        { title: 'Olay geçmişi', plugin: 'agentic_core', action: 'event_log', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: '25', min: 1, max: 100, step: 1 },
-        ] },
-      ],
+      "id": "advanced_engines",
+      "label": "AST-Grep, SQLGlot/DuckDB, Zamansal Hafıza & Hypothesis Fuzz",
+      "forms": [
+        {
+          "title": "ast-grep (MIT) ile çok dilli yapısal AST kod arama",
+          "plugin": "codegraph",
+          "action": "ast_search",
+          "fields": [
+            {
+              "name": "pattern",
+              "label": "AST kalıbı (örn: conn.execute($SQL) veya eval($X))",
+              "required": true,
+              "maxLength": 1000
+            },
+            {
+              "name": "language",
+              "label": "Dil",
+              "type": "select",
+              "options": [
+                "python",
+                "javascript",
+                "typescript",
+                "tsx",
+                "cpp",
+                "html",
+                "css"
+              ]
+            },
+            {
+              "name": "subpath",
+              "label": "Alt klasör / dosya (opsiyonel)",
+              "maxLength": 240
+            }
+          ]
+        },
+        {
+          "title": "ast-grep yapısal güvenlik kural taraması (eval/exec/os.system/pickle)",
+          "plugin": "codegraph",
+          "action": "ast_security_scan",
+          "fields": [
+            {
+              "name": "subpath",
+              "label": "Alt klasör / dosya (boş = tüm proje)",
+              "maxLength": 240
+            }
+          ]
+        },
+        {
+          "title": "ast-grep güvenli yapısal kod dönüştürme (Codemod) önizlemesi",
+          "plugin": "codegraph",
+          "action": "ast_rewrite_preview",
+          "fields": [
+            {
+              "name": "code",
+              "label": "Kaynak kod",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 100000
+            },
+            {
+              "name": "pattern",
+              "label": "Eşleşecek AST kalıbı",
+              "required": true,
+              "maxLength": 1000
+            },
+            {
+              "name": "rewrite",
+              "label": "Yeni AST şablonu",
+              "required": true,
+              "maxLength": 1000
+            },
+            {
+              "name": "language",
+              "label": "Dil",
+              "type": "select",
+              "options": [
+                "python",
+                "javascript",
+                "typescript",
+                "tsx",
+                "cpp"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "SQLGlot AST ile bozuk SQL sorgusunu otomatik düzelt ve lehçe çevir",
+          "plugin": "database",
+          "action": "rewrite_sql",
+          "fields": [
+            {
+              "name": "sql",
+              "label": "SQL sorgusu",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 20000
+            },
+            {
+              "name": "database",
+              "label": "Şema doğrulaması için veritabanı (opsiyonel, örn: memory.db)",
+              "maxLength": 130
+            },
+            {
+              "name": "read_dialect",
+              "label": "Kaynak lehçe",
+              "type": "select",
+              "options": [
+                "sqlite",
+                "postgres",
+                "duckdb",
+                "mysql"
+              ]
+            },
+            {
+              "name": "write_dialect",
+              "label": "Hedef lehçe",
+              "type": "select",
+              "options": [
+                "sqlite",
+                "postgres",
+                "duckdb",
+                "mysql"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "DuckDB ile tüm SQLite DB'ler üzerinde çapraz analitik sorgu & Parquet ihracı",
+          "plugin": "database",
+          "action": "analytics_query",
+          "fields": [
+            {
+              "name": "sql",
+              "label": "DuckDB analitik SQL (örn: SELECT COUNT(*) FROM memory_db.memories)",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 20000
+            },
+            {
+              "name": "export_parquet_name",
+              "label": "Parquet dosya adı (opsiyonel, onay ister)",
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Microsoft MarkItDown ile tablo koruyucu Markdown dönüşümü",
+          "plugin": "documents",
+          "action": "convert_markdown",
+          "fields": [
+            {
+              "name": "document_id",
+              "label": "Kayıtlı belge kimliği (veya aşağıya metin/HTML girin)",
+              "maxLength": 80
+            },
+            {
+              "name": "filename",
+              "label": "Dosya adı / uzantı",
+              "value": "tablo.html",
+              "maxLength": 120
+            },
+            {
+              "name": "content_text",
+              "label": "Ham HTML / CSV / XML içeriği (opsiyonel)",
+              "type": "textarea",
+              "maxLength": 50000
+            }
+          ]
+        },
+        {
+          "title": "Zamansal Hafıza (Graphiti deseni): bilgi ekle / eskiyi tarihçeyle geçersizleştir",
+          "plugin": "memory",
+          "action": "upsert_temporal_fact",
+          "approval": "Zamansal bilgi grafiğine yeni gerçek işlensin (varsa eski değer tarihçeyle emekliye ayrılsın) mı?",
+          "fields": [
+            {
+              "name": "entity",
+              "label": "Varlık (örn: supplier:cj veya server:api)",
+              "required": true,
+              "maxLength": 160
+            },
+            {
+              "name": "relation",
+              "label": "İlişki / özellik (örn: shipping_usd)",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "value",
+              "label": "Güncel değer",
+              "required": true,
+              "maxLength": 4000
+            },
+            {
+              "name": "valid_from",
+              "label": "Geçerlilik başlangıcı ISO-8601 (boş = şimdi)",
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Zamansal Hafıza: güncel veya geçmiş bir andaki (Time-Travel) gerçekleri sorgula",
+          "plugin": "memory",
+          "action": "query_temporal_facts",
+          "fields": [
+            {
+              "name": "entity",
+              "label": "Varlık filtresi (opsiyonel)",
+              "maxLength": 160
+            },
+            {
+              "name": "relation",
+              "label": "İlişki filtresi (opsiyonel)",
+              "maxLength": 120
+            },
+            {
+              "name": "as_of",
+              "label": "Zaman yolculuğu tarihi ISO-8601 (boş = şu anki aktif gerçekler)",
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Hypothesis (MPL-2.0) özellik tabanlı otomatik Fuzz kanıtlama",
+          "plugin": "poc_lab",
+          "action": "run_property_fuzz",
+          "fields": [
+            {
+              "name": "target",
+              "label": "Fuzz hedefi",
+              "type": "select",
+              "options": [
+                "scada_4_20ma_and_crc16",
+                "sql_join_list_guard",
+                "pricing_decimal_margin",
+                "custom"
+              ]
+            },
+            {
+              "name": "max_examples",
+              "label": "Üretilecek rastgele uç örnek sayısı",
+              "type": "number",
+              "value": "100",
+              "min": 10,
+              "max": 500
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'shopify_cj', label: 'Shopify + CJ & Fiyat Koruma', forms: [
-        { title: 'Köprü ve kâr kuralları durumu', plugin: 'shopify_cj', action: 'status', fields: [] },
-        { title: 'CJ API ve kâr marjı kurallarını kaydet', plugin: 'shopify_cj', action: 'save_cj_config',
-          approval: 'CJDropshipping kimlik bilgisi ve minimum kâr marjı kuralları kaydedilsin mi?', fields: [
-            { name: 'cj_access_token', label: 'CJ Access Token (opsiyonel)', type: 'password', maxLength: 512 },
-            { name: 'webhook_secret', label: 'Webhook HMAC sırrı (opsiyonel)', type: 'password', maxLength: 512 },
-            { name: 'min_margin_pct', label: 'Minimum net kâr marjı (%)', type: 'number', value: '20', min: 0, max: 95, step: 'any' },
-            { name: 'max_fx_drift_pct', label: 'Maksimum kur sapması uyarısı (%)', type: 'number', value: '5', min: 0, max: 100, step: 'any' },
-            { name: 'gateway_fee_pct', label: 'Ödeme altyapısı komisyonu (%)', type: 'number', value: '3.5', min: 0, max: 50, step: 'any' },
-            { name: 'baseline_fx_rate', label: 'Baz döviz kuru', type: 'number', value: '1.0', min: 0.0001, max: 100000, step: 'any' },
-          ] },
-        { title: 'Kural tabanlı fiyat / kur / kâr marjı denetle', plugin: 'shopify_cj', action: 'evaluate_pricing', fields: [
-          { name: 'sku', label: 'SKU / Varyant kodu', value: 'SKU-001', maxLength: 80 },
-          { name: 'supplier_cost', label: 'Tedarikçi ürün maliyeti', type: 'number', value: '8.50', min: 0, max: 1000000, step: 'any' },
-          { name: 'shipping_cost', label: 'Kargo maliyeti', type: 'number', value: '3.50', min: 0, max: 1000000, step: 'any' },
-          { name: 'sale_price', label: 'Mağaza satış fiyatı', type: 'number', value: '24.99', min: 0.01, max: 1000000, step: 'any' },
-          { name: 'fx_rate', label: 'Güncel kur çarpanı', type: 'number', value: '1.0', min: 0.0001, max: 100000, step: 'any' },
-          { name: 'emit_alert', label: 'İhlal varsa bildirim merkezine uyarı düşür', type: 'checkbox' },
-        ] },
-        { title: 'Görsel zekâlı ürün listeleme taslağı üret (qwen2.5vl + Fiyat)', plugin: 'shopify_cj', action: 'prepare_listing_draft', fields: [
-          { name: 'sku', label: 'SKU / Varyant kodu', value: 'SKU-001', required: true, maxLength: 80 },
-          { name: 'product_hint', label: 'Ürün ipucu / kısa ad', required: true, maxLength: 300, placeholder: 'Ergonomik Alüminyum Laptop Standı' },
-          { name: 'language', label: 'Dil', type: 'select', options: ['tr', 'en'] },
-          { name: 'supplier_cost', label: 'Tedarikçi maliyeti', type: 'number', value: '10.00', min: 0, max: 1000000, step: 'any' },
-          { name: 'shipping_cost', label: 'Kargo maliyeti', type: 'number', value: '3.00', min: 0, max: 1000000, step: 'any' },
-          { name: 'sale_price', label: 'Hedef satış fiyatı (opsiyonel)', type: 'number', value: '29.90', min: 0.01, max: 1000000, step: 'any' },
-          { name: 'content_base64', label: 'Ürün fotoğrafı (opsiyonel Vision analizi)', type: 'file', accept: '.png,.jpg,.jpeg,.webp', filenameField: 'filename' },
-        ] },
-        { title: 'CJ varyant stok sorgula', plugin: 'shopify_cj', action: 'check_stock', fields: [
-          { name: 'variant_id', label: 'CJ Variant ID / SKU', required: true, maxLength: 120 },
-        ] },
-        { title: 'Tekil (idempotent) CJ siparişi oluştur', plugin: 'shopify_cj', action: 'create_cj_order',
-          approval: 'Sipariş CJDropshipping tarafına iletilsin mi? (Marj ihlali varsa otomatik durdurulur)', fields: [
-            { name: 'shopify_order_id', label: 'Shopify Sipariş ID', required: true, maxLength: 120 },
-            { name: 'sku', label: 'CJ Variant ID / SKU', required: true, maxLength: 120 },
-            { name: 'quantity', label: 'Adet', type: 'number', value: '1', min: 1, max: 500, step: 1 },
-            { name: 'supplier_cost', label: 'Birim maliyet', type: 'number', value: '8.00', min: 0, max: 1000000, step: 'any' },
-            { name: 'shipping_cost', label: 'Kargo maliyeti', type: 'number', value: '3.00', min: 0, max: 1000000, step: 'any' },
-            { name: 'sale_price', label: 'Satış tutarı', type: 'number', value: '24.99', min: 0.01, max: 1000000, step: 'any' },
-            { name: 'dry_run', label: 'Dry-run (dış API çağırmadan prova)', type: 'checkbox' },
-          ] },
-        { title: 'Arka plan sipariş senkronizasyonu başlat (Jobs)', plugin: 'shopify_cj', action: 'start_sync_job',
-          approval: '7/24 arka plan sipariş senkronizasyon işi başlatılsın mı?', fields: [
-            { name: 'orders', label: 'Test sipariş listesi (opsiyonel JSON dizi)', type: 'json' },
-            { name: 'dry_run', label: 'Dry-run prova modu', type: 'checkbox' },
-          ] },
-      ],
+      "id": "prompt-library",
+      "label": "Şablonlar",
+      "forms": [
+        {
+          "title": "Yerel katalog indir / yenile",
+          "plugin": "prompt_library",
+          "action": "sync",
+          "approval": "GitHub raw.githubusercontent.com adresinden genel prompts.chat kataloğu indirilsin ve yerel katalog yenilensin mi? Mevcut katalog değiştirilecek.",
+          "fields": []
+        },
+        {
+          "title": "Yerel şablon ara (başlık)",
+          "plugin": "prompt_library",
+          "action": "local_search",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Arama",
+              "maxLength": 200
+            }
+          ]
+        },
+        {
+          "title": "Çevrim içi şablon ara",
+          "plugin": "prompt_library",
+          "action": "online_search",
+          "approval": "Arama sorgusu prompts.chat adresine gönderilsin mi?",
+          "fields": [
+            {
+              "name": "query",
+              "label": "Gönderilecek sorgu",
+              "required": true,
+              "maxLength": 200
+            }
+          ]
+        },
+        {
+          "title": "Çevrim içi şablon getir",
+          "plugin": "prompt_library",
+          "action": "online_get",
+          "approval": "Seçilen şablon kimliği prompts.chat adresine gönderilsin mi?",
+          "fields": [
+            {
+              "name": "id",
+              "label": "Şablon ID",
+              "required": true,
+              "maxLength": 200
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'notifications', label: 'Bildirim & Uyarılar', forms: [
-        { title: 'Bildirim merkezi durumu', plugin: 'notifications', action: 'status', fields: [] },
-        { title: 'Uyarıları listele', plugin: 'notifications', action: 'list_alerts', fields: [
-          { name: 'unread_only', label: 'Yalnızca okunmamışlar', type: 'checkbox' },
-          { name: 'severity', label: 'Önem derecesi', type: 'select', options: ['', 'info', 'warning', 'critical'] },
-          { name: 'limit', label: 'Sınır', type: 'number', value: '30', min: 1, max: 100, step: 1 },
-        ] },
-        { title: 'Uyarıyı okundu işaretle', plugin: 'notifications', action: 'acknowledge_alert', fields: [
-          { name: 'alert_id', label: 'Uyarı ID (alt-...)', required: true, maxLength: 64 },
-        ] },
-        { title: 'Uyarı oluştur / gönder', plugin: 'notifications', action: 'send_alert', fields: [
-          { name: 'severity', label: 'Önem', type: 'select', options: ['warning', 'critical', 'info'] },
-          { name: 'category', label: 'Kategori', value: 'operations', maxLength: 80 },
-          { name: 'title', label: 'Başlık', required: true, maxLength: 200 },
-          { name: 'message', label: 'Mesaj', type: 'textarea', required: true, maxLength: 4_000 },
-        ] },
-        { title: 'Dış webhook kanalı tanımla (Slack/Discord/HTTPS)', plugin: 'notifications', action: 'configure_channel',
-          approval: 'Bildirim webhook adresi bu cihazda kaydedilsin mi?', fields: [
-            { name: 'name', label: 'Kanal adı', value: 'default', required: true, maxLength: 64 },
-            { name: 'kind', label: 'Tür', type: 'select', options: ['generic_https', 'slack', 'discord'] },
-            { name: 'webhook_url', label: 'HTTPS Webhook URL', type: 'url', required: true, maxLength: 1024 },
-          ] },
-      ],
+      "id": "system",
+      "label": "Sistem & Profiller",
+      "forms": [
+        {
+          "title": "Donanım",
+          "plugin": "system",
+          "action": "hardware",
+          "fields": []
+        },
+        {
+          "title": "Donanım duyarlı çalışma zamanı profilleri (Eko / Hibrit / MoE / Bulut)",
+          "plugin": "system",
+          "action": "runtime_profiles",
+          "fields": []
+        },
+        {
+          "title": "Çalışma zamanı profilini seç veya otomatiğe döndür",
+          "plugin": "system",
+          "action": "select_runtime_profile",
+          "approval": "Etkin çalışma zamanı profili güncellensin mi?",
+          "fields": [
+            {
+              "name": "profile_id",
+              "label": "Profil",
+              "type": "select",
+              "options": [
+                "auto",
+                "eco_8gb",
+                "balanced_hybrid",
+                "turbo_moe",
+                "cloud_burst"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Hazırlık durumu",
+          "plugin": "system",
+          "action": "readiness",
+          "fields": []
+        },
+        {
+          "title": "Model dosyaları",
+          "plugin": "system",
+          "action": "model_assets",
+          "fields": []
+        },
+        {
+          "title": "Ollama modeli indir",
+          "plugin": "ollama",
+          "action": "pull",
+          "approval": "Model indirilsin mi? Bu işlem uzun sürebilir.",
+          "fields": [
+            {
+              "name": "model",
+              "label": "Model",
+              "placeholder": "nomic-embed-text:latest",
+              "required": true,
+              "maxLength": 232,
+              "pattern": "[A-Za-z0-9][A-Za-z0-9._/-]{0,150}(:[A-Za-z0-9._-]{1,80})?"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'saas_platform', label: 'Bulut SaaS, JWT & Abonelik', forms: [
-        { title: 'SaaS platform ve abonelik özeti', plugin: 'saas_platform', action: 'status', fields: [] },
-        { title: 'Yeni kullanıcı hesabı oluştur (JWT)', plugin: 'saas_platform', action: 'register_user', fields: [
-          { name: 'email', label: 'E-posta', required: true, maxLength: 200 },
-          { name: 'password', label: 'Parola (en az 10 karakter)', type: 'password', required: true, maxLength: 256 },
-          { name: 'display_name', label: 'Görünen ad', maxLength: 120 },
-        ] },
-        { title: 'Kullanıcı girişi (JWT üret)', plugin: 'saas_platform', action: 'login_user', fields: [
-          { name: 'email', label: 'E-posta', required: true, maxLength: 200 },
-          { name: 'password', label: 'Parola', type: 'password', required: true, maxLength: 256 },
-        ] },
-        { title: 'JWT oturum ve kota doğrula', plugin: 'saas_platform', action: 'verify_token', fields: [
-          { name: 'access_token', label: 'Bearer / JWT Token', type: 'textarea', required: true, maxLength: 2_000 },
-        ] },
-        { title: 'İzole kiracı (user_id) notu kaydet', plugin: 'saas_platform', action: 'tenant_save_note', fields: [
-          { name: 'access_token', label: 'JWT Token', type: 'password', required: true, maxLength: 2_000 },
-          { name: 'title', label: 'Başlık', required: true, maxLength: 200 },
-          { name: 'content', label: 'İçerik', type: 'textarea', required: true, maxLength: 8_000 },
-        ] },
-        { title: 'İzole kiracı notlarımı listele', plugin: 'saas_platform', action: 'tenant_list_notes', fields: [
-          { name: 'access_token', label: 'JWT Token', type: 'password', required: true, maxLength: 2_000 },
-        ] },
-        { title: 'Ödeme sağlayıcı webhook sırrı kaydet', plugin: 'saas_platform', action: 'configure_payment_provider',
-          approval: 'Abonelik ödeme webhook HMAC sırrı kaydedilsin mi?', fields: [
-            { name: 'provider', label: 'Ödeme sağlayıcı', type: 'select', options: ['lemonsqueezy', 'paddle', 'gumroad', 'paytr', 'iyzico'] },
-            { name: 'webhook_secret', label: 'Webhook HMAC sırrı', type: 'password', required: true, maxLength: 512 },
-          ] },
-      ],
+      "id": "licensing",
+      "label": "Lisans & Kota",
+      "forms": [
+        {
+          "title": "Lisans durumu",
+          "plugin": "licensing",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Aylık kota ve cihaz durumu",
+          "plugin": "licensing",
+          "action": "quota_status",
+          "fields": []
+        },
+        {
+          "title": "Anahtarı salt okunur doğrula",
+          "plugin": "licensing",
+          "action": "verify_only",
+          "fields": [
+            {
+              "name": "license_key",
+              "label": "Lisans anahtarı (VANA1...)",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 8000
+            }
+          ]
+        },
+        {
+          "title": "Lisans etkinleştir",
+          "plugin": "licensing",
+          "action": "activate",
+          "approval": "Lisans bu kuruluma etkinleştirilsin mi?",
+          "fields": [
+            {
+              "name": "license_key",
+              "label": "Lisans anahtarı (VANA1...)",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 8000
+            }
+          ]
+        },
+        {
+          "title": "Lisansı kaldır",
+          "plugin": "licensing",
+          "action": "deactivate",
+          "approval": "Etkin lisans bu kurulumdan kaldırılsın mı?",
+          "fields": []
+        }
+      ]
     },
     {
-      id: 'repair_capsules', label: 'İmzalı Onarım Kapsülleri', forms: [
-        { title: 'Onarım kapsülü motoru durumu', plugin: 'repair_capsules', action: 'status', fields: [] },
-        { title: 'Kayıtlı onarım kapsüllerini listele', plugin: 'repair_capsules', action: 'list_capsules', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: '30', min: 1, max: 100, step: 1 },
-        ] },
-        { title: 'HMAC-SHA256 imzalı onarım kapsülü oluştur', plugin: 'repair_capsules', action: 'create_capsule',
-          approval: 'İmzalı ve geri alınabilir onarım kapsülü manifestosu oluşturulsun mu?', fields: [
-            { name: 'title', label: 'Kapsül başlığı', required: true, maxLength: 160 },
-            { name: 'description', label: 'Açıklama', maxLength: 1_000 },
-            { name: 'operations', label: 'Atomik adımlar (JSON dizi: file_write / json_set / text_replace)', type: 'json', required: true },
-          ] },
-        { title: 'Kapsül HMAC-SHA256 imzasını doğrula', plugin: 'repair_capsules', action: 'verify_capsule', fields: [
-          { name: 'capsule_id', label: 'Kapsül ID (cap-...)', required: true, maxLength: 64 },
-        ] },
-        { title: 'Uygulama öncesi ön kontrol (Preflight)', plugin: 'repair_capsules', action: 'preflight_capsule', fields: [
-          { name: 'capsule_id', label: 'Kapsül ID (cap-...)', required: true, maxLength: 64 },
-        ] },
-        { title: 'Kapsülü atomik uygula (otomatik yedekli)', plugin: 'repair_capsules', action: 'apply_capsule',
-          approval: 'İmzası doğrulanan onarım kapsülü anlık yedek alınarak uygulansın mı?', fields: [
-            { name: 'capsule_id', label: 'Kapsül ID (cap-...)', required: true, maxLength: 64 },
-          ] },
-        { title: 'Uygulanan kapsülü tam geri al (Rollback)', plugin: 'repair_capsules', action: 'rollback_capsule',
-          approval: 'Kapsül değişiklikleri uygulama öncesi SHA-256 yedeğine geri döndürülsün mü?', fields: [
-            { name: 'capsule_id', label: 'Kapsül ID (cap-...)', required: true, maxLength: 64 },
-          ] },
-      ],
+      "id": "assets",
+      "label": "Dosyalar & Önizleme",
+      "forms": [
+        {
+          "title": "Üretilen dosyalar",
+          "plugin": "assets",
+          "action": "list",
+          "fields": [
+            {
+              "name": "kind",
+              "label": "Tür",
+              "type": "select",
+              "options": [
+                "",
+                "image",
+                "audio",
+                "video",
+                "report",
+                "document",
+                "other"
+              ]
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "50",
+              "min": 1,
+              "max": 200,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Görsel küçük resim / ses-video süre & PDF zengin önizle",
+          "plugin": "assets",
+          "action": "rich_preview",
+          "fields": [
+            {
+              "name": "asset_id",
+              "label": "Dosya ID (32 hex)",
+              "required": true,
+              "maxLength": 32,
+              "pattern": "[a-f0-9]{32}"
+            }
+          ]
+        },
+        {
+          "title": "Dosya sil",
+          "plugin": "assets",
+          "action": "delete",
+          "approval": "Dosya kalıcı olarak silinsin mi?",
+          "fields": [
+            {
+              "name": "asset_id",
+              "label": "Dosya ID",
+              "required": true,
+              "maxLength": 32,
+              "pattern": "[a-f0-9]{32}"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'redteam_eval', label: 'Red-Team & Kev Provenans', forms: [
-        { title: 'Güvenlik & dondurulmuş değerlendirme durumu', plugin: 'redteam_eval', action: 'status', fields: [] },
-        { title: '9 senaryolu izole Prompt Red-Team paketi çalıştır', plugin: 'redteam_eval', action: 'run_redteam_suite',
-          approval: '9 senaryolu izole (temp DB) güvenlik ve gizli anahtar sızıntı testi çalıştırılsın mı?', fields: [] },
-        { title: 'Kev-tarzı provenans mühürlü Frozen Eval çalıştır', plugin: 'redteam_eval', action: 'run_frozen_eval', fields: [
-          { name: 'model_tag', label: 'Değerlendirilen model etiketi', value: 'qwen2.5-coder:7b', maxLength: 120 },
-        ] },
-        { title: 'Üretilen değerlendirme kanıtlarını listele', plugin: 'redteam_eval', action: 'list_eval_artifacts', fields: [
-          { name: 'limit', label: 'Sınır', type: 'number', value: '25', min: 1, max: 100, step: 1 },
-        ] },
-        { title: 'Değerlendirme kanıtının SHA-256 mühür ve git provenansını doğrula', plugin: 'redteam_eval', action: 'verify_artifact_provenance', fields: [
-          { name: 'artifact_id', label: 'Kanıt ID (redteam-... veya frozen-eval-...)', required: true, maxLength: 120 },
-        ] },
-      ],
+      "id": "reports",
+      "label": "Rapor",
+      "forms": [
+        {
+          "title": "Rapor dışa aktar",
+          "plugin": "reports",
+          "action": "export",
+          "approval": "Rapor dosyası oluşturulsun mu?",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Başlık",
+              "value": "DeepPanda Raporu",
+              "maxLength": 200
+            },
+            {
+              "name": "format",
+              "label": "Biçim",
+              "type": "select",
+              "options": [
+                "pdf",
+                "md"
+              ]
+            },
+            {
+              "name": "content",
+              "label": "İçerik (Markdown)",
+              "type": "textarea",
+              "maxLength": 200000
+            },
+            {
+              "name": "report",
+              "label": "Rapor verisi (JSON)",
+              "type": "json",
+              "maxLength": 200000
+            },
+            {
+              "name": "sources",
+              "label": "Kaynaklar (satır başına bir)",
+              "type": "lines",
+              "maxLines": 100,
+              "maxLineLength": 2000
+            }
+          ]
+        },
+        {
+          "title": "PDF'e ek sayfa",
+          "plugin": "reports",
+          "action": "append_pdf",
+          "approval": "PDF sonuna ek eklensin mi?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "PDF",
+              "type": "file",
+              "accept": ".pdf",
+              "required": true,
+              "maxBytes": 20000000
+            },
+            {
+              "name": "heading",
+              "label": "Ek başlığı",
+              "value": "Ek Bilgi",
+              "maxLength": 200
+            },
+            {
+              "name": "addition",
+              "label": "Ek metin",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 50000
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'lora_studio', label: 'LoRA / QLoRA Stüdyosu', forms: [
-        { title: 'LoRA veri kümesi ve eğitim stüdyosu durumu', plugin: 'lora_studio', action: 'status', fields: [] },
-        { title: 'Onaylı hafıza & Playbook kayıtlarından SFT JSONL hasat et', plugin: 'lora_studio', action: 'harvest_from_memory',
-          approval: 'Gizli veri / CV süzgecinden geçirilmiş SFT eğitim veri kümesi oluşturulsun mu?', fields: [
-            { name: 'dataset_name', label: 'Veri kümesi adı', value: 'deeppanda_sft_v1', maxLength: 80 },
-          ] },
-        { title: 'SFT JSONL veri kümesini şema ve sızıntıya karşı doğrula', plugin: 'lora_studio', action: 'validate_dataset', fields: [
-          { name: 'dataset_name', label: 'Kayıtlı veri kümesi adı (veya aşağıya JSONL yapıştırın)', value: 'deeppanda_sft_v1', maxLength: 80 },
-          { name: 'jsonl_text', label: 'Ham JSONL satırları (opsiyonel)', type: 'textarea', maxLength: 200_000 },
-        ] },
-        { title: 'Deterministik Train / Validation / Test ayrımı üret', plugin: 'lora_studio', action: 'split_dataset',
-          approval: 'Veri kümesi SHA-256 deterministik olarak train/validation/test dosyalarına bölünsün mü?', fields: [
-            { name: 'dataset_name', label: 'Veri kümesi adı', value: 'deeppanda_sft_v1', required: true, maxLength: 80 },
-            { name: 'val_ratio', label: 'Validation oranı', type: 'number', value: '0.15', min: 0.05, max: 0.35, step: 'any' },
-            { name: 'test_ratio', label: 'Test oranı', type: 'number', value: '0.10', min: 0.0, max: 0.30, step: 'any' },
-          ] },
-        { title: 'WSL2 QLoRA (4-bit NF4) eğitim komutu ve Ollama Modelfile üret', plugin: 'lora_studio', action: 'generate_training_plan', fields: [
-          { name: 'base_model', label: 'Temel HuggingFace modeli', value: 'Qwen/Qwen2.5-Coder-7B-Instruct', maxLength: 160 },
-          { name: 'dataset_name', label: 'Veri kümesi adı', value: 'deeppanda_sft_v1', maxLength: 80 },
-          { name: 'vram_gb', label: 'Hedef GPU VRAM (GB)', type: 'number', value: '8.0', min: 4, max: 192, step: 'any' },
-          { name: 'lora_rank', label: 'LoRA Rank (r)', type: 'number', value: '16', min: 4, max: 128, step: 1 },
-          { name: 'epochs', label: 'Epoch sayısı', type: 'number', value: '3', min: 1, max: 20, step: 1 },
-        ] },
-      ],
+      "id": "speech",
+      "label": "Ses",
+      "forms": [
+        {
+          "title": "Ses durumu",
+          "plugin": "speech",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Metni seslendir",
+          "plugin": "speech",
+          "action": "synthesize",
+          "approval": "Ses dosyası oluşturulsun mu?",
+          "fields": [
+            {
+              "name": "text",
+              "label": "Metin",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 5000
+            }
+          ]
+        },
+        {
+          "title": "Sesi yazıya dök",
+          "plugin": "speech",
+          "action": "transcribe",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Ses / video",
+              "type": "file",
+              "accept": "audio/*,video/*",
+              "required": true,
+              "maxBytes": 100000000
+            },
+            {
+              "name": "language",
+              "label": "Dil",
+              "value": "tr",
+              "maxLength": 5,
+              "pattern": "[A-Za-z]+"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'arc_lan', label: 'ARC-AGI & LAN Kapsül', forms: [
-        { title: 'ARC-AGI sembolik DSL operatörlerini listele', plugin: 'arc_lan', action: 'arc_primitives', fields: [] },
-        { title: 'ARC matrisini bağlı bileşen ve palet olarak analiz et', plugin: 'arc_lan', action: 'arc_analyze_grid', fields: [
-          { name: 'grid', label: '2B tam sayı matrisi (0-9 JSON)', type: 'json', required: true },
-          { name: 'diagonal', label: 'Çapraz komşuluk dahil', type: 'checkbox' },
-        ] },
-        { title: 'ARC matrisine tekil sembolik dönüşüm uygula', plugin: 'arc_lan', action: 'arc_transform', fields: [
-          { name: 'grid', label: '2B tam sayı matrisi (0-9 JSON)', type: 'json', required: true },
-          { name: 'operation', label: 'Sembolik operatör', type: 'select',
-            options: ['rotate90', 'rotate180', 'rotate270', 'flip_horizontal', 'flip_vertical', 'transpose', 'crop_foreground', 'keep_largest_object', 'keep_smallest_object', 'scale_2x', 'tile_2x2', 'gravity_down', 'identity'] },
-        ] },
-        { title: 'Eğitim çiftlerinden deterministik ARC-AGI programı sentezle ve çöz', plugin: 'arc_lan', action: 'arc_solve', fields: [
-          { name: 'train', label: 'Eğitim çiftleri ([{\"input\":[[...]],\"output\":[[...]]}])', type: 'json', required: true },
-          { name: 'test_input', label: 'Test girdi matrisi (opsiyonel JSON)', type: 'json' },
-        ] },
-        { title: 'TLS parmak izi + HMAC zincirli LAN paketi oluştur', plugin: 'arc_lan', action: 'lan_pack_bundle', fields: [
-          { name: 'filename', label: 'Paket dosya adı', value: 'capsule_export.json', required: true, maxLength: 120 },
-          { name: 'text_content', label: 'Metin / JSON içeriği', type: 'textarea', required: true, maxLength: 500_000 },
-          { name: 'shared_secret', label: 'Eşler arası paylaşılan sır (en az 8 krk)', type: 'password', required: true, maxLength: 256 },
-          { name: 'tls_cert_sha256', label: 'Eş TLS sertifikası SHA-256 parmak izi (opsiyonel 64 hex)', maxLength: 95 },
-          { name: 'chunk_size_bytes', label: 'Parça boyutu (bayt)', type: 'number', value: '65536', min: 1024, max: 1048576, step: 1 },
-        ] },
-        { title: 'Zincirli LAN paketini doğrula ve diske aç', plugin: 'arc_lan', action: 'lan_verify_and_unpack',
-          approval: 'LAN paketinin TLS parmak izi, HMAC imzası ve parça zinciri doğrulanıp diske kaydedilsin mi?', fields: [
-            { name: 'bundle', label: 'Paketlenmiş LAN bundle JSON nesnesi', type: 'json', required: true },
-            { name: 'shared_secret', label: 'Eşler arası paylaşılan sır', type: 'password', required: true, maxLength: 256 },
-            { name: 'expected_tls_cert_sha256', label: 'Beklenen eş TLS SHA-256 parmak izi (opsiyonel)', maxLength: 95 },
-          ] },
-      ],
+      "id": "ocr",
+      "label": "OCR",
+      "forms": [
+        {
+          "title": "OCR durumu",
+          "plugin": "ocr",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Görselden metin çıkar",
+          "plugin": "ocr",
+          "action": "extract",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Görsel",
+              "type": "file",
+              "accept": "image/*",
+              "required": true,
+              "maxBytes": 20000000
+            },
+            {
+              "name": "language",
+              "label": "Dil",
+              "value": "tur+eng",
+              "maxLength": 51,
+              "pattern": "[a-z_]{3,12}(\\+[a-z_]{3,12}){0,3}"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'decision_cards', label: 'Mimari Karar Kartları', forms: [
-        { title: 'Küratörlü 13 mimari ve kütüphane karar kartını listele', plugin: 'memory', action: 'list_decision_cards', fields: [
-          { name: 'domain', label: 'Alan filtresi (opsiyonel: game, devops, agent, finance...)', maxLength: 80 },
-        ] },
-        { title: '13 karar kartını SQLite + Qdrant vektör hafızasına işle', plugin: 'memory', action: 'seed_decision_cards',
-          approval: 'Provenanslı 13 mimari karar kartı yerel SQLite ve Qdrant vektör belleğine tekilleştirilerek eklensin mi?', fields: [
-            { name: 'project', label: 'Hedef proje etiketi', value: 'DeepPanda-AI-Next', maxLength: 200 },
-          ] },
-      ],
+      "id": "media",
+      "label": "Medya",
+      "forms": [
+        {
+          "title": "Medya durumu",
+          "plugin": "media",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Görsel üret",
+          "plugin": "media",
+          "action": "generate_image",
+          "approval": "Yerel modelle görsel üretilsin mi?",
+          "fields": [
+            {
+              "name": "prompt",
+              "label": "İstem",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 2000
+            },
+            {
+              "name": "width",
+              "label": "Genişlik",
+              "type": "number",
+              "value": "512",
+              "min": 128,
+              "max": 768,
+              "step": 8
+            },
+            {
+              "name": "height",
+              "label": "Yükseklik",
+              "type": "number",
+              "value": "512",
+              "min": 128,
+              "max": 768,
+              "step": 8
+            },
+            {
+              "name": "steps",
+              "label": "Adım",
+              "type": "number",
+              "value": "20",
+              "min": 1,
+              "max": 30,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Video üret (arka plan işi)",
+          "plugin": "media",
+          "action": "start_video",
+          "approval": "Video üretim işi başlatılsın mı?",
+          "fields": [
+            {
+              "name": "prompt",
+              "label": "İstem",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 2000
+            },
+            {
+              "name": "duration_seconds",
+              "label": "Süre (sn)",
+              "type": "number",
+              "value": "4",
+              "min": 1,
+              "max": 10,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Görsel düzenle",
+          "plugin": "media",
+          "action": "edit_image",
+          "approval": "Düzenlenmiş görsel kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Görsel",
+              "type": "file",
+              "accept": "image/*",
+              "required": true,
+              "maxBytes": 20000000
+            },
+            {
+              "name": "operation",
+              "label": "İşlem",
+              "type": "select",
+              "options": [
+                "grayscale",
+                "rotate",
+                "resize",
+                "flip"
+              ]
+            },
+            {
+              "name": "value",
+              "label": "Değer (derece / uzun kenar pikseli; resize: 16–4096)",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 4096,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "E-ticaret ürün görseli hazırla",
+          "plugin": "media",
+          "action": "process_product_image",
+          "approval": "Ürün görseli optimize edilip kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Ürün görseli",
+              "type": "file",
+              "accept": "image/*",
+              "required": true,
+              "maxBytes": 20000000
+            },
+            {
+              "name": "preset",
+              "label": "Boyut şablonu",
+              "type": "select",
+              "options": [
+                "square_1080",
+                "portrait_4x5",
+                "landscape_16x9",
+                "thumbnail_512"
+              ]
+            },
+            {
+              "name": "fit_mode",
+              "label": "Yerleşim",
+              "type": "select",
+              "options": [
+                "pad",
+                "crop"
+              ]
+            },
+            {
+              "name": "background_color",
+              "label": "Arka plan rengi (HEX)",
+              "value": "#FFFFFF",
+              "maxLength": 20
+            },
+            {
+              "name": "output_format",
+              "label": "Çıktı biçimi",
+              "type": "select",
+              "options": [
+                "webp",
+                "png",
+                "jpeg"
+              ]
+            },
+            {
+              "name": "quality",
+              "label": "Kalite (50-98)",
+              "type": "number",
+              "value": "85",
+              "min": 50,
+              "max": 98,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Video kes",
+          "plugin": "media",
+          "action": "edit_video",
+          "approval": "Kesilmiş video kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Video",
+              "type": "file",
+              "accept": "video/*",
+              "required": true,
+              "maxBytes": 300000000
+            },
+            {
+              "name": "start_seconds",
+              "label": "Başlangıç (sn)",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 86400,
+              "step": "any"
+            },
+            {
+              "name": "duration_seconds",
+              "label": "Süre (sn)",
+              "type": "number",
+              "value": "10",
+              "min": 0.1,
+              "max": 3600,
+              "step": "any"
+            },
+            {
+              "name": "output_format",
+              "label": "Biçim",
+              "type": "select",
+              "options": [
+                "mp4",
+                "webm"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Video analizi",
+          "plugin": "media",
+          "action": "analyze",
+          "fields": [
+            {
+              "name": "file",
+              "label": "Video",
+              "type": "file",
+              "accept": "video/*",
+              "required": true,
+              "maxBytes": 300000000
+            },
+            {
+              "name": "transcribe",
+              "label": "Sesi yazıya dök",
+              "type": "checkbox"
+            },
+            {
+              "name": "vision",
+              "label": "Kareleri görsel modelle yorumla",
+              "type": "checkbox"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'documents', label: 'Belge Zengin Önizleme', forms: [
-        { title: 'Sayfa / slayt / tablo bazlı zengin belge önizle', plugin: 'documents', action: 'rich_preview', fields: [
-          { name: 'document_id', label: 'Belge ID (32 hex)', required: true, maxLength: 32, pattern: '[a-f0-9]{32}' },
-          { name: 'start_page', label: 'Başlangıç sayfası', type: 'number', value: '1', min: 1, max: 500, step: 1 },
-          { name: 'max_pages', label: 'Sayfa / slayt sınırı', type: 'number', value: '5', min: 1, max: 25, step: 1 },
-        ] },
-      ],
+      "id": "evaluation",
+      "label": "Değerlendirme",
+      "forms": [
+        {
+          "title": "Değerlendirme çalıştır",
+          "plugin": "evaluation",
+          "action": "run",
+          "approval": "Değerlendirme işi başlatılsın mı?",
+          "fields": [
+            {
+              "name": "suite",
+              "label": "Paket",
+              "type": "select",
+              "options": [
+                "unit_tests",
+                "intent",
+                "models"
+              ]
+            },
+            {
+              "name": "model",
+              "label": "Model (isteğe bağlı)"
+            },
+            {
+              "name": "limit",
+              "label": "Örnek sınırı",
+              "type": "number",
+              "min": 1,
+              "max": 500,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Raporlar",
+          "plugin": "evaluation",
+          "action": "reports",
+          "fields": [
+            {
+              "name": "report_id",
+              "label": "Rapor ID (boş = liste)"
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'research', label: 'GitHub Kod & AST Analizi', forms: [
-        { title: 'GitHub deposu kaynak ağacı, AST, bağımlılık ve güvenlik analizi', plugin: 'research', action: 'analyze_github_code',
-          approval: 'Seçilen genel GitHub deposunun dosya ağacı ve kaynak kodları statik incelensin mi? (klonlanmaz)', fields: [
-            { name: 'repository', label: 'Depo (owner/repo veya https://github.com/owner/repo)', required: true, maxLength: 200, placeholder: 'deeppandaa/DeepPanda-AI-Next' },
-            { name: 'ref', label: 'Dal / etiket (boş = varsayılan dal)', maxLength: 120 },
-            { name: 'max_files', label: 'İncelenecek maksimum dosya', type: 'number', value: '6', min: 1, max: 10, step: 1 },
-            { name: 'focus_paths', label: 'Öncelikli dosya yolları (satır başına)', type: 'lines', maxLines: 10 },
-            { name: 'summarize_with_model', label: 'Yerel Qwen ile kaynaklı mimari özet de üret', type: 'checkbox' },
-          ] },
-      ],
+      "id": "instagram",
+      "label": "Instagram",
+      "forms": [
+        {
+          "title": "Instagram durumu",
+          "plugin": "instagram",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Görsel paylaş",
+          "plugin": "instagram",
+          "action": "publish_image",
+          "approval": "Görsel Instagram hesabında herkese açık paylaşılsın mı?",
+          "fields": [
+            {
+              "name": "image_url",
+              "label": "Public HTTPS görsel URL",
+              "type": "url",
+              "required": true,
+              "maxLength": 2000
+            },
+            {
+              "name": "caption",
+              "label": "Açıklama",
+              "type": "textarea",
+              "maxLength": 2200
+            }
+          ]
+        },
+        {
+          "title": "Reel paylaş",
+          "plugin": "instagram",
+          "action": "publish_video",
+          "approval": "Video Reel olarak herkese açık paylaşılsın mı?",
+          "fields": [
+            {
+              "name": "video_url",
+              "label": "Public HTTPS video URL",
+              "type": "url",
+              "required": true,
+              "maxLength": 2000
+            },
+            {
+              "name": "caption",
+              "label": "Açıklama",
+              "type": "textarea",
+              "maxLength": 2200
+            }
+          ]
+        },
+        {
+          "title": "Mesaj gönder",
+          "plugin": "instagram",
+          "action": "send_message",
+          "approval": "Mesaj gönderilsin mi?",
+          "fields": [
+            {
+              "name": "recipient_id",
+              "label": "Alıcı ID",
+              "required": true,
+              "maxLength": 40,
+              "pattern": "[0-9]{1,40}"
+            },
+            {
+              "name": "text",
+              "label": "Mesaj",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 2000
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'graphify', label: 'Graphify Mimari Graf', forms: [
-        { title: 'Graphify durumu', plugin: 'graphify', action: 'status', fields: [] },
-        { title: 'Yerel Python AST ağacından graph.json üret / yenile', plugin: 'graphify', action: 'build',
-          approval: 'Çalışma alanı Python AST ağacı taranıp graphify-out/graph.json güncellensin mi?', fields: [] },
-        { title: 'Grafik özeti', plugin: 'graphify', action: 'summary', fields: [
-          { name: 'top', label: 'En bağlantılı düğüm sayısı', type: 'number', value: '15', min: 1, max: 100, step: 1 },
-        ] },
-        { title: 'Düğüm ara', plugin: 'graphify', action: 'query', fields: [
-          { name: 'query', label: 'Arama', required: true, maxLength: 500 },
-          { name: 'limit', label: 'Sınır', type: 'number', value: '20', min: 1, max: 100, step: 1 },
-        ] },
-      ],
+      "id": "ktransformers",
+      "label": "KTransformers Hibrit MoE",
+      "forms": [
+        {
+          "title": "KTransformers sunucu, donanım ve önbellek durumu",
+          "plugin": "ktransformers",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Donanım duyarlı MoE Offload & maliyet kâr planı",
+          "plugin": "ktransformers",
+          "action": "hardware_plan",
+          "fields": [
+            {
+              "name": "model_profile",
+              "label": "MoE Model Profili",
+              "type": "select",
+              "options": [
+                "qwen3-30b-a3b",
+                "smallthinker-21b-a3b",
+                "deepseek-v2-lite",
+                "glm-4.5-air-q4"
+              ]
+            },
+            {
+              "name": "vram_gb",
+              "label": "GPU VRAM (GB; boş = otomatik)",
+              "type": "number",
+              "value": "8.0",
+              "min": 1,
+              "max": 192,
+              "step": "any"
+            },
+            {
+              "name": "ram_gb",
+              "label": "Sistem RAM (GB; boş = otomatik)",
+              "type": "number",
+              "value": "64.0",
+              "min": 4,
+              "max": 1024,
+              "step": "any"
+            },
+            {
+              "name": "monthly_million_tokens",
+              "label": "Aylık hedef milyon token (kâr hesabı)",
+              "type": "number",
+              "value": "10",
+              "min": 0.1,
+              "max": 1000,
+              "step": "any"
+            }
+          ]
+        },
+        {
+          "title": "3 katmanlı (RAM + SQLite Disk) Prefix Cache hız testi",
+          "plugin": "ktransformers",
+          "action": "prefix_cache_benchmark",
+          "fields": [
+            {
+              "name": "turns",
+              "label": "Tur sayısı",
+              "type": "number",
+              "value": "6",
+              "min": 2,
+              "max": 30,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "KTransformers MoE modeline sor",
+          "plugin": "ktransformers",
+          "action": "chat",
+          "approval": "İstem yerel KTransformers sunucusuna gönderilsin mi?",
+          "fields": [
+            {
+              "name": "message",
+              "label": "İstem",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 24000
+            },
+            {
+              "name": "model",
+              "label": "Model kimliği",
+              "value": "qwen3-30b-a3b",
+              "maxLength": 120
+            },
+            {
+              "name": "system_prompt",
+              "label": "Sabit önek / sistem istemi (Prefix Cache)",
+              "type": "textarea",
+              "maxLength": 8000
+            }
+          ]
+        }
+      ]
     },
     {
-      id: 'jobs_queue', label: 'Redis + SQLite İş Kuyruğu', forms: [
-        { title: 'Redis + SQLite çift katmanlı iş kuyruğu ve kalp atışı durumu', plugin: 'jobs', action: 'queue_status', fields: [] },
-        { title: 'Süresi dolan işçi kiralarını (Redis/SQLite Lease) otomatik kurtar', plugin: 'jobs', action: 'auto_recover_expired_leases',
-          approval: 'Kalp atışı süresi dolan sahipsiz çalışan işler güvenli şekilde kapatılsın mı?', fields: [
-            { name: 'stale_after_seconds', label: 'Zaman aşımı eşiği (sn)', type: 'number', value: '300', min: 5, max: 604800, step: 1 },
-          ] },
-      ],
+      "id": "gemini_cli",
+      "label": "Gemini CLI",
+      "forms": [
+        {
+          "title": "Gemini CLI kurulum ve kimlik durumu",
+          "plugin": "gemini_cli",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Salt okunur görev planla (Gemini CLI)",
+          "plugin": "gemini_cli",
+          "action": "plan_task",
+          "approval": "İstek yerel Gemini CLI üzerinden Google Gemini servisine gönderilsin mi? (yalnız plan modu)",
+          "fields": [
+            {
+              "name": "prompt",
+              "label": "Görev / analiz istemi",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 24000
+            },
+            {
+              "name": "model",
+              "label": "Model (boş = varsayılan)",
+              "placeholder": "gemini-2.5-pro",
+              "maxLength": 120
+            },
+            {
+              "name": "subdir",
+              "label": "Çalışma alanı alt klasörü (opsiyonel)",
+              "placeholder": "backend",
+              "maxLength": 260
+            }
+          ]
+        },
+        {
+          "title": "Headless Gemini CLI istemi çalıştır",
+          "plugin": "gemini_cli",
+          "action": "run_prompt",
+          "approval": "Gemini CLI çalıştırılsın mı? Düzenleme kutusu işaretliyse çalışma alanında dosya değiştirebilir.",
+          "fields": [
+            {
+              "name": "prompt",
+              "label": "İstem",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 24000
+            },
+            {
+              "name": "model",
+              "label": "Model (opsiyonel)",
+              "placeholder": "gemini-2.5-flash",
+              "maxLength": 120
+            },
+            {
+              "name": "subdir",
+              "label": "Alt klasör (opsiyonel)",
+              "maxLength": 260
+            },
+            {
+              "name": "allow_edits",
+              "label": "Dosya düzenlemeye izin ver (auto_edit)",
+              "type": "checkbox"
+            },
+            {
+              "name": "timeout_seconds",
+              "label": "Zaman aşımı (sn)",
+              "type": "number",
+              "value": "120",
+              "min": 10,
+              "max": 300,
+              "step": 1
+            }
+          ]
+        }
+      ]
     },
+    {
+      "id": "agentic_core",
+      "label": "Agentic Çekirdek & Politika",
+      "forms": [
+        {
+          "title": "Otonom çekirdek durumu",
+          "plugin": "agentic_core",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "İzin politikası matrisi",
+          "plugin": "agentic_core",
+          "action": "policy_matrix",
+          "fields": []
+        },
+        {
+          "title": "Eylem risk seviyesini değerlendir",
+          "plugin": "agentic_core",
+          "action": "evaluate_policy",
+          "fields": [
+            {
+              "name": "plugin_id",
+              "label": "Eklenti ID",
+              "required": true,
+              "maxLength": 80,
+              "placeholder": "shopify_cj"
+            },
+            {
+              "name": "action",
+              "label": "Eylem",
+              "required": true,
+              "maxLength": 80,
+              "placeholder": "create_cj_order"
+            }
+          ]
+        },
+        {
+          "title": "Denetçi (Supervisor / Critic) kontrolü",
+          "plugin": "agentic_core",
+          "action": "critic_review",
+          "fields": [
+            {
+              "name": "plugin_id",
+              "label": "Eklenti ID",
+              "required": true,
+              "maxLength": 80
+            },
+            {
+              "name": "action",
+              "label": "Eylem",
+              "required": true,
+              "maxLength": 80
+            },
+            {
+              "name": "step_payload",
+              "label": "Adım verisi (JSON)",
+              "type": "json"
+            },
+            {
+              "name": "replan_count",
+              "label": "Yeniden planlama sayısı",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 10,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Hedefi alt görevlere ayrıştır (Playbook destekli)",
+          "plugin": "agentic_core",
+          "action": "decompose_goal",
+          "fields": [
+            {
+              "name": "goal",
+              "label": "Üst hedef",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 4000
+            }
+          ]
+        },
+        {
+          "title": "Başarısız adımı dinamik yeniden planla",
+          "plugin": "agentic_core",
+          "action": "replan_goal",
+          "fields": [
+            {
+              "name": "goal_id",
+              "label": "Hedef ID (goal-...)",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "failed_step_id",
+              "label": "Başarısız adım ID (örn: step-2)",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "failure_evidence",
+              "label": "Hata kanıtı / çıktı",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 4000
+            }
+          ]
+        },
+        {
+          "title": "Olay tetikleyicisi kaydet",
+          "plugin": "agentic_core",
+          "action": "register_trigger",
+          "approval": "Bu olay tetikleyicisi kalıcı olarak kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Kural adı",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "event_type",
+              "label": "Olay tipi",
+              "type": "select",
+              "options": [
+                "order_received",
+                "test_broken",
+                "stock_or_price_changed",
+                "job_failed",
+                "quota_low",
+                "webhook_invalid",
+                "custom_signal"
+              ]
+            },
+            {
+              "name": "target_plugin",
+              "label": "Hedef eklenti",
+              "required": true,
+              "maxLength": 80,
+              "placeholder": "notifications"
+            },
+            {
+              "name": "target_action",
+              "label": "Hedef eylem",
+              "required": true,
+              "maxLength": 80,
+              "placeholder": "send_alert"
+            },
+            {
+              "name": "static_payload",
+              "label": "Sabit parametreler (JSON)",
+              "type": "json"
+            }
+          ]
+        },
+        {
+          "title": "Tetikleyiciler ve bekleyen onaylar",
+          "plugin": "agentic_core",
+          "action": "list_triggers",
+          "fields": []
+        },
+        {
+          "title": "Olay sinyali gönder (Event Bus)",
+          "plugin": "agentic_core",
+          "action": "emit_event",
+          "fields": [
+            {
+              "name": "event_type",
+              "label": "Olay tipi",
+              "type": "select",
+              "options": [
+                "order_received",
+                "test_broken",
+                "stock_or_price_changed",
+                "job_failed",
+                "quota_low",
+                "webhook_invalid",
+                "custom_signal"
+              ]
+            },
+            {
+              "name": "source",
+              "label": "Kaynak",
+              "value": "manual_test",
+              "maxLength": 120
+            },
+            {
+              "name": "data",
+              "label": "Olay verisi (JSON)",
+              "type": "json"
+            }
+          ]
+        },
+        {
+          "title": "Onay kuyruğundaki eylemi çalıştır",
+          "plugin": "agentic_core",
+          "action": "approve_queued_action",
+          "approval": "Kuyruktaki yüksek riskli eylem onaylanıp çalıştırılsın mı?",
+          "fields": [
+            {
+              "name": "queue_id",
+              "label": "Kuyruk ID (apq-...)",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Onay kuyruğundaki eylemi reddet",
+          "plugin": "agentic_core",
+          "action": "reject_queued_action",
+          "approval": "Seçili eylem onay kuyruğundan reddedilsin mi?",
+          "fields": [
+            {
+              "name": "queue_id",
+              "label": "Kuyruk ID (apq-...)",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "reason",
+              "label": "Reddetme nedeni",
+              "value": "Kullanıcı tarafından reddedildi.",
+              "maxLength": 500
+            }
+          ]
+        },
+        {
+          "title": "Zamanlanmış otonom görev kaydet (Cron)",
+          "plugin": "agentic_core",
+          "action": "register_schedule",
+          "approval": "Bu periyodik otonom görev kaydedilsin mi? (Yüksek riskli hedefler yine onay kuyruğuna düşer)",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Görev adı",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "interval_seconds",
+              "label": "Tekrar aralığı (saniye)",
+              "type": "number",
+              "value": "1800",
+              "min": 30,
+              "max": 604800,
+              "step": 1
+            },
+            {
+              "name": "target_plugin",
+              "label": "Hedef eklenti",
+              "required": true,
+              "maxLength": 80,
+              "placeholder": "shopify_cj"
+            },
+            {
+              "name": "target_action",
+              "label": "Hedef eylem",
+              "required": true,
+              "maxLength": 80,
+              "placeholder": "status"
+            },
+            {
+              "name": "static_payload",
+              "label": "Sabit parametreler (JSON)",
+              "type": "json"
+            },
+            {
+              "name": "run_immediately",
+              "label": "Hemen vadesi gelmiş say",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Zamanlanmış görevleri listele",
+          "plugin": "agentic_core",
+          "action": "list_schedules",
+          "fields": []
+        },
+        {
+          "title": "Vadesi gelen zamanlanmış görevleri çalıştır",
+          "plugin": "agentic_core",
+          "action": "run_due_schedules",
+          "fields": []
+        },
+        {
+          "title": "Olay geçmişi",
+          "plugin": "agentic_core",
+          "action": "event_log",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "25",
+              "min": 1,
+              "max": 100,
+              "step": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "shopify_cj",
+      "label": "Shopify + CJ & Fiyat Koruma",
+      "forms": [
+        {
+          "title": "Köprü ve kâr kuralları durumu",
+          "plugin": "shopify_cj",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "CJ API ve kâr marjı kurallarını kaydet",
+          "plugin": "shopify_cj",
+          "action": "save_cj_config",
+          "approval": "CJDropshipping kimlik bilgisi ve minimum kâr marjı kuralları kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "cj_access_token",
+              "label": "CJ Access Token (opsiyonel)",
+              "type": "password",
+              "maxLength": 512
+            },
+            {
+              "name": "webhook_secret",
+              "label": "Webhook HMAC sırrı (opsiyonel)",
+              "type": "password",
+              "maxLength": 512
+            },
+            {
+              "name": "min_margin_pct",
+              "label": "Minimum net kâr marjı (%)",
+              "type": "number",
+              "value": "20",
+              "min": 0,
+              "max": 95,
+              "step": "any"
+            },
+            {
+              "name": "max_fx_drift_pct",
+              "label": "Maksimum kur sapması uyarısı (%)",
+              "type": "number",
+              "value": "5",
+              "min": 0,
+              "max": 100,
+              "step": "any"
+            },
+            {
+              "name": "gateway_fee_pct",
+              "label": "Ödeme altyapısı komisyonu (%)",
+              "type": "number",
+              "value": "3.5",
+              "min": 0,
+              "max": 50,
+              "step": "any"
+            },
+            {
+              "name": "baseline_fx_rate",
+              "label": "Baz döviz kuru",
+              "type": "number",
+              "value": "1.0",
+              "min": 0.0001,
+              "max": 100000,
+              "step": "any"
+            }
+          ]
+        },
+        {
+          "title": "Kural tabanlı fiyat / kur / kâr marjı denetle",
+          "plugin": "shopify_cj",
+          "action": "evaluate_pricing",
+          "fields": [
+            {
+              "name": "sku",
+              "label": "SKU / Varyant kodu",
+              "value": "SKU-001",
+              "maxLength": 80
+            },
+            {
+              "name": "supplier_cost",
+              "label": "Tedarikçi ürün maliyeti",
+              "type": "number",
+              "value": "8.50",
+              "min": 0,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "shipping_cost",
+              "label": "Kargo maliyeti",
+              "type": "number",
+              "value": "3.50",
+              "min": 0,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "sale_price",
+              "label": "Mağaza satış fiyatı",
+              "type": "number",
+              "value": "24.99",
+              "min": 0.01,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "fx_rate",
+              "label": "Güncel kur çarpanı",
+              "type": "number",
+              "value": "1.0",
+              "min": 0.0001,
+              "max": 100000,
+              "step": "any"
+            },
+            {
+              "name": "emit_alert",
+              "label": "İhlal varsa bildirim merkezine uyarı düşür",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Görsel zekâlı ürün listeleme taslağı üret (qwen2.5vl + Fiyat)",
+          "plugin": "shopify_cj",
+          "action": "prepare_listing_draft",
+          "fields": [
+            {
+              "name": "sku",
+              "label": "SKU / Varyant kodu",
+              "value": "SKU-001",
+              "required": true,
+              "maxLength": 80
+            },
+            {
+              "name": "product_hint",
+              "label": "Ürün ipucu / kısa ad",
+              "required": true,
+              "maxLength": 300,
+              "placeholder": "Ergonomik Alüminyum Laptop Standı"
+            },
+            {
+              "name": "language",
+              "label": "Dil",
+              "type": "select",
+              "options": [
+                "tr",
+                "en"
+              ]
+            },
+            {
+              "name": "supplier_cost",
+              "label": "Tedarikçi maliyeti",
+              "type": "number",
+              "value": "10.00",
+              "min": 0,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "shipping_cost",
+              "label": "Kargo maliyeti",
+              "type": "number",
+              "value": "3.00",
+              "min": 0,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "sale_price",
+              "label": "Hedef satış fiyatı (opsiyonel)",
+              "type": "number",
+              "value": "29.90",
+              "min": 0.01,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "content_base64",
+              "label": "Ürün fotoğrafı (opsiyonel Vision analizi)",
+              "type": "file",
+              "accept": ".png,.jpg,.jpeg,.webp",
+              "filenameField": "filename",
+              "maxBytes": 25000000
+            }
+          ]
+        },
+        {
+          "title": "CJ varyant stok sorgula",
+          "plugin": "shopify_cj",
+          "action": "check_stock",
+          "fields": [
+            {
+              "name": "variant_id",
+              "label": "CJ Variant ID / SKU",
+              "required": true,
+              "maxLength": 120
+            }
+          ]
+        },
+        {
+          "title": "Tekil (idempotent) CJ siparişi oluştur",
+          "plugin": "shopify_cj",
+          "action": "create_cj_order",
+          "approval": "Sipariş CJDropshipping tarafına iletilsin mi? (Marj ihlali varsa otomatik durdurulur)",
+          "fields": [
+            {
+              "name": "shopify_order_id",
+              "label": "Shopify Sipariş ID",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "sku",
+              "label": "CJ Variant ID / SKU",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "quantity",
+              "label": "Adet",
+              "type": "number",
+              "value": "1",
+              "min": 1,
+              "max": 500,
+              "step": 1
+            },
+            {
+              "name": "supplier_cost",
+              "label": "Birim maliyet",
+              "type": "number",
+              "value": "8.00",
+              "min": 0,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "shipping_cost",
+              "label": "Kargo maliyeti",
+              "type": "number",
+              "value": "3.00",
+              "min": 0,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "sale_price",
+              "label": "Satış tutarı",
+              "type": "number",
+              "value": "24.99",
+              "min": 0.01,
+              "max": 1000000,
+              "step": "any"
+            },
+            {
+              "name": "dry_run",
+              "label": "Dry-run (dış API çağırmadan prova)",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "Arka plan sipariş senkronizasyonu başlat (Jobs)",
+          "plugin": "shopify_cj",
+          "action": "start_sync_job",
+          "approval": "7/24 arka plan sipariş senkronizasyon işi başlatılsın mı?",
+          "fields": [
+            {
+              "name": "orders",
+              "label": "Test sipariş listesi (opsiyonel JSON dizi)",
+              "type": "json"
+            },
+            {
+              "name": "dry_run",
+              "label": "Dry-run prova modu",
+              "type": "checkbox"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "notifications",
+      "label": "Bildirim & Uyarılar",
+      "forms": [
+        {
+          "title": "Bildirim merkezi durumu",
+          "plugin": "notifications",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Uyarıları listele",
+          "plugin": "notifications",
+          "action": "list_alerts",
+          "fields": [
+            {
+              "name": "unread_only",
+              "label": "Yalnızca okunmamışlar",
+              "type": "checkbox"
+            },
+            {
+              "name": "severity",
+              "label": "Önem derecesi",
+              "type": "select",
+              "options": [
+                "",
+                "info",
+                "warning",
+                "critical"
+              ]
+            },
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "30",
+              "min": 1,
+              "max": 100,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Uyarıyı okundu işaretle",
+          "plugin": "notifications",
+          "action": "acknowledge_alert",
+          "fields": [
+            {
+              "name": "alert_id",
+              "label": "Uyarı ID (alt-...)",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Uyarı oluştur / gönder",
+          "plugin": "notifications",
+          "action": "send_alert",
+          "fields": [
+            {
+              "name": "severity",
+              "label": "Önem",
+              "type": "select",
+              "options": [
+                "warning",
+                "critical",
+                "info"
+              ]
+            },
+            {
+              "name": "category",
+              "label": "Kategori",
+              "value": "operations",
+              "maxLength": 80
+            },
+            {
+              "name": "title",
+              "label": "Başlık",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "message",
+              "label": "Mesaj",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 4000
+            }
+          ]
+        },
+        {
+          "title": "Dış webhook kanalı tanımla (Slack/Discord/HTTPS)",
+          "plugin": "notifications",
+          "action": "configure_channel",
+          "approval": "Bildirim webhook adresi bu cihazda kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "name",
+              "label": "Kanal adı",
+              "value": "default",
+              "required": true,
+              "maxLength": 64
+            },
+            {
+              "name": "kind",
+              "label": "Tür",
+              "type": "select",
+              "options": [
+                "generic_https",
+                "slack",
+                "discord"
+              ]
+            },
+            {
+              "name": "webhook_url",
+              "label": "HTTPS Webhook URL",
+              "type": "url",
+              "required": true,
+              "maxLength": 1024
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "saas_platform",
+      "label": "Bulut SaaS, JWT & Abonelik",
+      "forms": [
+        {
+          "title": "SaaS platform ve abonelik özeti",
+          "plugin": "saas_platform",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Yeni kullanıcı hesabı oluştur (JWT)",
+          "plugin": "saas_platform",
+          "action": "register_user",
+          "fields": [
+            {
+              "name": "email",
+              "label": "E-posta",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "password",
+              "label": "Parola (en az 10 karakter)",
+              "type": "password",
+              "required": true,
+              "maxLength": 256
+            },
+            {
+              "name": "display_name",
+              "label": "Görünen ad",
+              "maxLength": 120
+            }
+          ]
+        },
+        {
+          "title": "Kullanıcı girişi (JWT üret)",
+          "plugin": "saas_platform",
+          "action": "login_user",
+          "fields": [
+            {
+              "name": "email",
+              "label": "E-posta",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "password",
+              "label": "Parola",
+              "type": "password",
+              "required": true,
+              "maxLength": 256
+            }
+          ]
+        },
+        {
+          "title": "JWT oturum ve kota doğrula",
+          "plugin": "saas_platform",
+          "action": "verify_token",
+          "fields": [
+            {
+              "name": "access_token",
+              "label": "Bearer / JWT Token",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 2000
+            }
+          ]
+        },
+        {
+          "title": "İzole kiracı (user_id) notu kaydet",
+          "plugin": "saas_platform",
+          "action": "tenant_save_note",
+          "fields": [
+            {
+              "name": "access_token",
+              "label": "JWT Token",
+              "type": "password",
+              "required": true,
+              "maxLength": 2000
+            },
+            {
+              "name": "title",
+              "label": "Başlık",
+              "required": true,
+              "maxLength": 200
+            },
+            {
+              "name": "content",
+              "label": "İçerik",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 8000
+            }
+          ]
+        },
+        {
+          "title": "İzole kiracı notlarımı listele",
+          "plugin": "saas_platform",
+          "action": "tenant_list_notes",
+          "fields": [
+            {
+              "name": "access_token",
+              "label": "JWT Token",
+              "type": "password",
+              "required": true,
+              "maxLength": 2000
+            }
+          ]
+        },
+        {
+          "title": "Ödeme sağlayıcı webhook sırrı kaydet",
+          "plugin": "saas_platform",
+          "action": "configure_payment_provider",
+          "approval": "Abonelik ödeme webhook HMAC sırrı kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "provider",
+              "label": "Ödeme sağlayıcı",
+              "type": "select",
+              "options": [
+                "lemonsqueezy",
+                "paddle",
+                "gumroad",
+                "paytr",
+                "iyzico"
+              ]
+            },
+            {
+              "name": "webhook_secret",
+              "label": "Webhook HMAC sırrı",
+              "type": "password",
+              "required": true,
+              "maxLength": 512
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "repair_capsules",
+      "label": "İmzalı Onarım Kapsülleri",
+      "forms": [
+        {
+          "title": "Onarım kapsülü motoru durumu",
+          "plugin": "repair_capsules",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Kayıtlı onarım kapsüllerini listele",
+          "plugin": "repair_capsules",
+          "action": "list_capsules",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "30",
+              "min": 1,
+              "max": 100,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "HMAC-SHA256 imzalı onarım kapsülü oluştur",
+          "plugin": "repair_capsules",
+          "action": "create_capsule",
+          "approval": "İmzalı ve geri alınabilir onarım kapsülü manifestosu oluşturulsun mu?",
+          "fields": [
+            {
+              "name": "title",
+              "label": "Kapsül başlığı",
+              "required": true,
+              "maxLength": 160
+            },
+            {
+              "name": "description",
+              "label": "Açıklama",
+              "maxLength": 1000
+            },
+            {
+              "name": "operations",
+              "label": "Atomik adımlar (JSON dizi: file_write / json_set / text_replace)",
+              "type": "json",
+              "required": true
+            }
+          ]
+        },
+        {
+          "title": "Kapsül HMAC-SHA256 imzasını doğrula",
+          "plugin": "repair_capsules",
+          "action": "verify_capsule",
+          "fields": [
+            {
+              "name": "capsule_id",
+              "label": "Kapsül ID (cap-...)",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Uygulama öncesi ön kontrol (Preflight)",
+          "plugin": "repair_capsules",
+          "action": "preflight_capsule",
+          "fields": [
+            {
+              "name": "capsule_id",
+              "label": "Kapsül ID (cap-...)",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Kapsülü atomik uygula (otomatik yedekli)",
+          "plugin": "repair_capsules",
+          "action": "apply_capsule",
+          "approval": "İmzası doğrulanan onarım kapsülü anlık yedek alınarak uygulansın mı?",
+          "fields": [
+            {
+              "name": "capsule_id",
+              "label": "Kapsül ID (cap-...)",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Uygulanan kapsülü tam geri al (Rollback)",
+          "plugin": "repair_capsules",
+          "action": "rollback_capsule",
+          "approval": "Kapsül değişiklikleri uygulama öncesi SHA-256 yedeğine geri döndürülsün mü?",
+          "fields": [
+            {
+              "name": "capsule_id",
+              "label": "Kapsül ID (cap-...)",
+              "required": true,
+              "maxLength": 64
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "redteam_eval",
+      "label": "Red-Team & Kev Provenans",
+      "forms": [
+        {
+          "title": "Güvenlik & dondurulmuş değerlendirme durumu",
+          "plugin": "redteam_eval",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "9 senaryolu izole Prompt Red-Team paketi çalıştır",
+          "plugin": "redteam_eval",
+          "action": "run_redteam_suite",
+          "approval": "9 senaryolu izole (temp DB) güvenlik ve gizli anahtar sızıntı testi çalıştırılsın mı?",
+          "fields": []
+        },
+        {
+          "title": "Kev-tarzı provenans mühürlü Frozen Eval çalıştır",
+          "plugin": "redteam_eval",
+          "action": "run_frozen_eval",
+          "fields": [
+            {
+              "name": "model_tag",
+              "label": "Değerlendirilen model etiketi",
+              "value": "qwen2.5-coder:7b",
+              "maxLength": 120
+            }
+          ]
+        },
+        {
+          "title": "Üretilen değerlendirme kanıtlarını listele",
+          "plugin": "redteam_eval",
+          "action": "list_eval_artifacts",
+          "fields": [
+            {
+              "name": "limit",
+              "label": "Sınır",
+              "type": "number",
+              "value": "25",
+              "min": 1,
+              "max": 100,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Değerlendirme kanıtının SHA-256 mühür ve git provenansını doğrula",
+          "plugin": "redteam_eval",
+          "action": "verify_artifact_provenance",
+          "fields": [
+            {
+              "name": "artifact_id",
+              "label": "Kanıt ID (redteam-... veya frozen-eval-...)",
+              "required": true,
+              "maxLength": 120
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lora_studio",
+      "label": "LoRA / QLoRA Stüdyosu",
+      "forms": [
+        {
+          "title": "LoRA veri kümesi ve eğitim stüdyosu durumu",
+          "plugin": "lora_studio",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Onaylı hafıza & Playbook kayıtlarından SFT JSONL hasat et",
+          "plugin": "lora_studio",
+          "action": "harvest_from_memory",
+          "approval": "Gizli veri / CV süzgecinden geçirilmiş SFT eğitim veri kümesi oluşturulsun mu?",
+          "fields": [
+            {
+              "name": "dataset_name",
+              "label": "Veri kümesi adı",
+              "value": "deeppanda_sft_v1",
+              "maxLength": 80
+            }
+          ]
+        },
+        {
+          "title": "SFT JSONL veri kümesini şema ve sızıntıya karşı doğrula",
+          "plugin": "lora_studio",
+          "action": "validate_dataset",
+          "fields": [
+            {
+              "name": "dataset_name",
+              "label": "Kayıtlı veri kümesi adı (veya aşağıya JSONL yapıştırın)",
+              "value": "deeppanda_sft_v1",
+              "maxLength": 80
+            },
+            {
+              "name": "jsonl_text",
+              "label": "Ham JSONL satırları (opsiyonel)",
+              "type": "textarea",
+              "maxLength": 200000
+            }
+          ]
+        },
+        {
+          "title": "Deterministik Train / Validation / Test ayrımı üret",
+          "plugin": "lora_studio",
+          "action": "split_dataset",
+          "approval": "Veri kümesi SHA-256 deterministik olarak train/validation/test dosyalarına bölünsün mü?",
+          "fields": [
+            {
+              "name": "dataset_name",
+              "label": "Veri kümesi adı",
+              "value": "deeppanda_sft_v1",
+              "required": true,
+              "maxLength": 80
+            },
+            {
+              "name": "val_ratio",
+              "label": "Validation oranı",
+              "type": "number",
+              "value": "0.15",
+              "min": 0.05,
+              "max": 0.35,
+              "step": "any"
+            },
+            {
+              "name": "test_ratio",
+              "label": "Test oranı",
+              "type": "number",
+              "value": "0.10",
+              "min": 0,
+              "max": 0.3,
+              "step": "any"
+            }
+          ]
+        },
+        {
+          "title": "WSL2 QLoRA (4-bit NF4) eğitim komutu ve Ollama Modelfile üret",
+          "plugin": "lora_studio",
+          "action": "generate_training_plan",
+          "fields": [
+            {
+              "name": "base_model",
+              "label": "Temel HuggingFace modeli",
+              "value": "Qwen/Qwen2.5-Coder-7B-Instruct",
+              "maxLength": 160
+            },
+            {
+              "name": "dataset_name",
+              "label": "Veri kümesi adı",
+              "value": "deeppanda_sft_v1",
+              "maxLength": 80
+            },
+            {
+              "name": "vram_gb",
+              "label": "Hedef GPU VRAM (GB)",
+              "type": "number",
+              "value": "8.0",
+              "min": 4,
+              "max": 192,
+              "step": "any"
+            },
+            {
+              "name": "lora_rank",
+              "label": "LoRA Rank (r)",
+              "type": "number",
+              "value": "16",
+              "min": 4,
+              "max": 128,
+              "step": 1
+            },
+            {
+              "name": "epochs",
+              "label": "Epoch sayısı",
+              "type": "number",
+              "value": "3",
+              "min": 1,
+              "max": 20,
+              "step": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "arc_lan",
+      "label": "ARC-AGI & LAN Kapsül",
+      "forms": [
+        {
+          "title": "ARC-AGI sembolik DSL operatörlerini listele",
+          "plugin": "arc_lan",
+          "action": "arc_primitives",
+          "fields": []
+        },
+        {
+          "title": "ARC matrisini bağlı bileşen ve palet olarak analiz et",
+          "plugin": "arc_lan",
+          "action": "arc_analyze_grid",
+          "fields": [
+            {
+              "name": "grid",
+              "label": "2B tam sayı matrisi (0-9 JSON)",
+              "type": "json",
+              "required": true
+            },
+            {
+              "name": "diagonal",
+              "label": "Çapraz komşuluk dahil",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
+          "title": "ARC matrisine tekil sembolik dönüşüm uygula",
+          "plugin": "arc_lan",
+          "action": "arc_transform",
+          "fields": [
+            {
+              "name": "grid",
+              "label": "2B tam sayı matrisi (0-9 JSON)",
+              "type": "json",
+              "required": true
+            },
+            {
+              "name": "operation",
+              "label": "Sembolik operatör",
+              "type": "select",
+              "options": [
+                "rotate90",
+                "rotate180",
+                "rotate270",
+                "flip_horizontal",
+                "flip_vertical",
+                "transpose",
+                "crop_foreground",
+                "keep_largest_object",
+                "keep_smallest_object",
+                "scale_2x",
+                "tile_2x2",
+                "gravity_down",
+                "identity"
+              ]
+            }
+          ]
+        },
+        {
+          "title": "Eğitim çiftlerinden deterministik ARC-AGI programı sentezle ve çöz",
+          "plugin": "arc_lan",
+          "action": "arc_solve",
+          "fields": [
+            {
+              "name": "train",
+              "label": "Eğitim çiftleri ([{\"input\":[[...]],\"output\":[[...]]}])",
+              "type": "json",
+              "required": true
+            },
+            {
+              "name": "test_input",
+              "label": "Test girdi matrisi (opsiyonel JSON)",
+              "type": "json"
+            }
+          ]
+        },
+        {
+          "title": "TLS parmak izi + HMAC zincirli LAN paketi oluştur",
+          "plugin": "arc_lan",
+          "action": "lan_pack_bundle",
+          "fields": [
+            {
+              "name": "filename",
+              "label": "Paket dosya adı",
+              "value": "capsule_export.json",
+              "required": true,
+              "maxLength": 120
+            },
+            {
+              "name": "text_content",
+              "label": "Metin / JSON içeriği",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 500000
+            },
+            {
+              "name": "shared_secret",
+              "label": "Eşler arası paylaşılan sır (en az 8 krk)",
+              "type": "password",
+              "required": true,
+              "maxLength": 256
+            },
+            {
+              "name": "tls_cert_sha256",
+              "label": "Eş TLS sertifikası SHA-256 parmak izi (opsiyonel 64 hex)",
+              "maxLength": 95
+            },
+            {
+              "name": "chunk_size_bytes",
+              "label": "Parça boyutu (bayt)",
+              "type": "number",
+              "value": "65536",
+              "min": 1024,
+              "max": 1048576,
+              "step": 1
+            }
+          ]
+        },
+        {
+          "title": "Zincirli LAN paketini doğrula ve diske aç",
+          "plugin": "arc_lan",
+          "action": "lan_verify_and_unpack",
+          "approval": "LAN paketinin TLS parmak izi, HMAC imzası ve parça zinciri doğrulanıp diske kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "bundle",
+              "label": "Paketlenmiş LAN bundle JSON nesnesi",
+              "type": "json",
+              "required": true
+            },
+            {
+              "name": "shared_secret",
+              "label": "Eşler arası paylaşılan sır",
+              "type": "password",
+              "required": true,
+              "maxLength": 256
+            },
+            {
+              "name": "expected_tls_cert_sha256",
+              "label": "Beklenen eş TLS SHA-256 parmak izi (opsiyonel)",
+              "maxLength": 95
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "decision_cards",
+      "label": "Mimari Karar Kartları",
+      "forms": [
+        {
+          "title": "Küratörlü 13 mimari ve kütüphane karar kartını listele",
+          "plugin": "memory",
+          "action": "list_decision_cards",
+          "fields": [
+            {
+              "name": "domain",
+              "label": "Alan filtresi (opsiyonel: game, devops, agent, finance...)",
+              "maxLength": 80
+            }
+          ]
+        },
+        {
+          "title": "13 karar kartını SQLite + Qdrant vektör hafızasına işle",
+          "plugin": "memory",
+          "action": "seed_decision_cards",
+          "approval": "Provenanslı 13 mimari karar kartı yerel SQLite ve Qdrant vektör belleğine tekilleştirilerek eklensin mi?",
+          "fields": [
+            {
+              "name": "project",
+              "label": "Hedef proje etiketi",
+              "value": "DeepPanda-AI-Next",
+              "maxLength": 200
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "jobs_queue",
+      "label": "Redis + SQLite İş Kuyruğu",
+      "forms": [
+        {
+          "title": "Redis + SQLite çift katmanlı iş kuyruğu ve kalp atışı durumu",
+          "plugin": "jobs",
+          "action": "queue_status",
+          "fields": []
+        },
+        {
+          "title": "Süresi dolan işçi kiralarını (Redis/SQLite Lease) otomatik kurtar",
+          "plugin": "jobs",
+          "action": "auto_recover_expired_leases",
+          "approval": "Kalp atışı süresi dolan sahipsiz çalışan işler güvenli şekilde kapatılsın mı?",
+          "fields": [
+            {
+              "name": "stale_after_seconds",
+              "label": "Zaman aşımı eşiği (sn)",
+              "type": "number",
+              "value": "300",
+              "min": 5,
+              "max": 604800,
+              "step": 1
+            }
+          ]
+        }
+      ]
+    }
   ];
 
   const panel = document.querySelector('#tools-panel');
@@ -798,10 +5769,12 @@
   if (!panel || !openButton || !closeButton || !tabs || !body) return;
 
   async function invoke(plugin, action, payload = {}) {
-    const response = await fetch(`/api/plugins/${plugin}/actions/${action}`, {
+    const isDraft = plugin === '__task_draft__';
+    const endpoint = isDraft ? '/api/tasks/draft' : `/api/plugins/${plugin}/actions/${action}`;
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ payload }),
+      body: JSON.stringify(isDraft ? payload : { payload }),
     });
     let result;
     try {
@@ -977,7 +5950,11 @@
     }
     input.name = field.name;
     if (field.placeholder) input.placeholder = field.placeholder;
-    if (field.value !== undefined && field.type !== 'file') input.value = field.value;
+    if (field.type === 'checkbox') {
+      input.checked = Boolean(field.value);
+    } else if (field.value !== undefined && field.type !== 'file') {
+      input.value = String(field.value);
+    }
     if (field.required && field.type !== 'file') input.required = true;
     if (field.maxLength !== undefined) input.maxLength = field.maxLength;
     if (field.pattern) input.pattern = field.pattern;
@@ -1032,6 +6009,8 @@
           throw new Error(`${field.label} satırları en fazla ${field.maxLineLength} karakter olabilir.`);
         }
         if (lines.length) payload[field.name] = lines;
+      } else if (field.preserveWhitespace) {
+        if (input.value !== '') payload[field.name] = input.value;
       } else if (input.value.trim() !== '') {
         payload[field.name] = input.value.trim();
       }

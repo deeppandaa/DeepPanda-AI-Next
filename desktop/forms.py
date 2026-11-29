@@ -205,6 +205,10 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "context_paths", "label": "Bağlam dosyaları", "type": "lines", "maxLines": 10},
             {"name": "instruction", "label": "Talimat", "type": "textarea", "required": True},
             {"name": "model", "label": "Model (boş = otomatik)"}]},
+        {"title": "Terk edilmiş eski görevleri arşivle ve kapat", "plugin": "tasks", "action": "archive_stale",
+         "approval": "Belirtilen süreden eski yarım kalan görevler denetim iziyle arşivlenip kapatılsın mı? (kayıt silinmez)",
+         "fields": [
+            {"name": "stale_hours", "label": "Eskilik eşiği (saat)", "type": "number", "value": "12", "min": 0, "max": 8760, "step": 1}]},
     ]},
     {"id": "workspace", "label": "Çalışma alanı (proje içi)", "forms": [
         {"title": "Proje içindeki dosyaları listele", "plugin": "workspace", "action": "list", "fields": [

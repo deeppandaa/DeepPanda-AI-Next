@@ -23,11 +23,10 @@ for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
     if candidate not in sys.path:
         sys.path.insert(0, candidate)
 
-from app.plugins import mcp_bridge
-from app.plugins.integration_errors import IntegrationUnavailableError
-
-from desktop.config import Settings
-from desktop.page_mcp import ensure_github_token, prepare_server
+from app.plugins import mcp_bridge  # noqa: E402
+from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
+from desktop.config import Settings  # noqa: E402
+from desktop.page_mcp import ensure_github_token, prepare_server  # noqa: E402
 
 
 def _utf8_stdio() -> None:
@@ -1250,6 +1249,32 @@ def main(argv: list[str] | None = None) -> int:
 
     if head in {"agency", "nexus"}:
         return _cmd_agency(tail)
+
+    if head in {"startup", "signing", "authenticode"}:
+        ps_script = ROOT_DIR / "packaging" / "windows" / "Manage-SigningAndStartup.ps1"
+        sub = tail[0].lower() if tail else "status"
+        action_map = {
+            "status": ["Status"],
+            "enable": ["EnableStartup"],
+            "disable": ["DisableStartup"],
+            "sign-dev": ["SignBinaries", "-CreateSelfSignedDevCert"],
+        }
+        ps_args = action_map.get(sub, ["Status"])
+        extra = tail[1:] if tail else []
+        return _run_passthrough(
+            [
+                "powershell.exe",
+                "-NoLogo",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(ps_script),
+                "-Action",
+                *ps_args,
+                *extra,
+            ]
+        )
 
     if head in {"tracer", "recovery"}:
         from tools.install_tracer import main as tracer_main
