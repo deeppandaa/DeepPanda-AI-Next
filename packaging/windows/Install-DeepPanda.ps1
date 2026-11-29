@@ -39,6 +39,33 @@ try {
         throw "Hedef klasor zaten var ve DeepPanda kurulumu olarak isaretli degil; uzerine yazmiyorum: $installRoot"
     }
 
+    $isUpgrade = Test-Path -LiteralPath $marker -PathType Leaf
+    $previousPayloadHash = $null
+    if ($isUpgrade) {
+        try {
+            $oldManifest = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
+            if ($oldManifest -and $oldManifest.payload_sha256) {
+                $previousPayloadHash = [string]$oldManifest.payload_sha256
+            }
+        }
+        catch {
+            $previousPayloadHash = $null
+        }
+    }
+
+    # Stop any running DeepPanda executables/interpreters inside installRoot so upgrades never hit file locks
+    if (Test-Path -LiteralPath $installRoot -PathType Container) {
+        Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object {
+                $_.ProcessId -ne $PID -and
+                $_.Name -in @('DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe', 'python.exe', 'pythonw.exe') -and
+                $_.ExecutablePath -and
+                $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)
+            } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Milliseconds 300
+    }
+
     $archiveHandle = [System.IO.Compression.ZipFile]::OpenRead($archive)
     try {
         $required = [long](($archiveHandle.Entries | Measure-Object -Property Length -Sum).Sum)
@@ -95,11 +122,20 @@ try {
     & (Join-Path $installRoot 'install-desktop.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Python/Qt ortami hazirlanamadi (cikis kodu $LASTEXITCODE)." }
 
+    $venvPython = Join-Path $installRoot '.venv\Scripts\python.exe'
+    $graphBuilder = Join-Path $installRoot 'tools\build_local_graph.py'
+    if ((Test-Path -LiteralPath $venvPython -PathType Leaf) -and (Test-Path -LiteralPath $graphBuilder -PathType Leaf)) {
+        & $venvPython $graphBuilder --root $installRoot | Out-Null
+    }
+
+    $appVersion = '1.2.0'
     $manifest = [ordered]@{
         product = 'DeepPanda'
-        version = '1.0.0'
+        version = $appVersion
+        install_mode = if ($isUpgrade) { 'upgrade' } else { 'fresh_install' }
         installed_utc = [DateTime]::UtcNow.ToString('o')
         payload_sha256 = $actualHash
+        previous_payload_sha256 = $previousPayloadHash
     }
     $manifest | ConvertTo-Json | Set-Content -LiteralPath $marker -Encoding UTF8
 
@@ -138,12 +174,20 @@ try {
         }
     }
 
+    $urlContent = "[InternetShortcut]`r`nURL=http://127.0.0.1:8788/`r`nIconIndex=13`r`nIconFile=$env:SystemRoot\System32\shell32.dll`r`n"
+    foreach ($urlDest in @(
+        (Join-Path $startMenu 'DeepPanda Web Studio (Tarayici).url'),
+        (Join-Path $installRoot 'dist\DeepPanda Web Studio (Tarayici).url')
+    )) {
+        Set-Content -LiteralPath $urlDest -Value $urlContent -Encoding ASCII
+    }
+
     $uninstaller = Join-Path $installRoot 'packaging\windows\Uninstall-DeepPanda.ps1'
     $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeepPanda'
     New-Item -Path $uninstallKey -Force | Out-Null
     $properties = @{
         DisplayName = 'DeepPanda'
-        DisplayVersion = '1.0.0'
+        DisplayVersion = $appVersion
         Publisher = 'DeepPanda'
         InstallLocation = $installRoot
         DisplayIcon = (Join-Path $installRoot 'dist\DeepPanda.exe')
@@ -161,7 +205,8 @@ try {
     }
     Remove-Item -LiteralPath $progressMarker -Force
 
-    $message = "DeepPanda kuruldu.`r`n`r`nBaslat menusu: DeepPanda`r`nKurulum konumu: $installRoot`r`n`r`nQt istemcisi yerel API'ye baglanir. Docker/API servisleri bu kurulumda otomatik baslatilmadi."
+    $verb = if ($isUpgrade) { "guncellendi (v$appVersion)" } else { "kuruldu (v$appVersion)" }
+    $message = "DeepPanda $verb.`r`n`r`nBaslat menusu: DeepPanda`r`nKurulum konumu: $installRoot`r`n`r`nQt istemcisi ve Web Studio yerel API'ye baglanmaya hazir."
     if ($Quiet) {
         Write-Output $message
     }
