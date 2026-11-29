@@ -38,7 +38,11 @@ function Get-TargetBinaries([string]$BaseRoot) {
         (Join-Path $BaseRoot 'dist\DeepPanda-CLI.exe'),
         (Join-Path $BaseRoot 'DeepPanda-CLI.exe'),
         (Join-Path $BaseRoot 'dist\DeepPanda-Setup.exe'),
-        (Join-Path $BaseRoot 'dist\DeepPanda-License-Studio.exe')
+        (Join-Path $BaseRoot 'dist\DeepPanda-License-Studio.exe'),
+        (Join-Path $BaseRoot 'DeepPanda.exe'),
+        (Join-Path $BaseRoot 'DeepPanda-Web.exe'),
+        (Join-Path $BaseRoot 'DeepPanda-Setup.exe'),
+        (Join-Path $BaseRoot 'DeepPanda-License-Studio.exe')
     )
     $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $list = [System.Collections.Generic.List[string]]::new()

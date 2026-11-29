@@ -1,6 +1,6 @@
 # Güvenlik Tarama ve Derin Denetim Raporu
 
-**Tarih:** 30 Kasım 2026 · **Sürüm:** v1.2.2 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, bağımlılıklar `.venv` ve `tools/node_modules`, Dockerfile'lar, derlenmiş EXE başlatıcılar).
+**Tarih:** 30 Kasım 2026 · **Sürüm:** v1.2.3 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, bağımlılıklar `.venv`, Docker `api` çalışma zamanı ve `tools/node_modules`, sabitlenmiş Dockerfile'lar, derlenmiş tüm EXE başlatıcılar ve `DeepPanda-Setup.exe`).
 
 Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 
@@ -13,11 +13,11 @@ Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 | Node.js & MCP entegrasyon kapısı | **16/16 test geçti**, 5 MCP sunucusu canlı doğrulandı (`331` araç) |
 | Ruff hata/bug deseni taraması (`F,E9,B`) | **0 bulgu** |
 | Bandit SAST (`59.055` kod satırı) | **0 HIGH**, 45 MEDIUM, 97 LOW |
-| Python bağımlılık denetimi (`pip-audit`) | **133 paket, 0 bilinen açık** (`pip 26.3`, `defusedxml>=0.7,<1`) |
+| Python bağımlılık denetimi (`pip-audit`) | **`.venv`: 133 paket, 0 açık** · **Docker `api`: 104 paket, 0 açık** (`pip 26.3`, güçlendirilmiş sürüm alt sınırları) |
 | Node.js bağımlılık denetimi (`npm audit`) | **0 CRITICAL, 0 HIGH** (`rea-agents` `6.8.0` → `6.10.1` yükseltildi; kalan 3 moderate kayıt yama yayınlanmamış dolaylı `frida -> minimatch` zinciridir) |
-| Dockerfile lint (`hadolint`) | 0 hata (1 kabul edilen uyarı `DL3008`, 1 bilgi `DL3066`) |
+| Dockerfile taban sabitleme & `hadolint` | `python:3.12.16-slim-trixie` ve `nginx:1.30.7-alpine3.24-slim` tam yama sürümüne sabitlendi; **0 hata** (`api` ve `web` imajları yeniden derlenip canlı doğrulandı) |
 | Git depo hijyeni | Yanlışlıkla izlenen 18 MB `_arsiv/_kurtarma-arsivi.zip` Git indeksinden çıkarıldı (`git rm --cached`), yerel dosya korundu; kaynakta sızmış gizli anahtar **0** |
-| Authenticode imzası | Güncellenen başlatıcılar yeniden derlenip `8072E0FAD0210A9869E8DE501959A96CD88D16F2` geliştirici sertifikasıyla imzalandı |
+| Authenticode imzası | Tüm başlatıcılar (`DeepPanda.exe`, `DeepPanda-Web.exe`, `DeepPanda-CLI.exe`, `DeepPanda-License-Studio.exe`) ve `DeepPanda-Setup.exe` güncel koddan yeniden derlenip `8072E0FAD0210A9869E8DE501959A96CD88D16F2` geliştirici sertifikasıyla SHA-256 imzalandı |
 
 ---
 
@@ -70,7 +70,4 @@ pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_a
 ## 3. Operatör Notları ve Kalan Dış Gereksinimler
 
 > [!WARNING]
-> **Kod İmzalama Sertifikası:** `dist\` altındaki çalıştırılabilir dosyalar yerel geliştirici sertifikasıyla (`8072E0FAD0210A9869E8DE501959A96CD88D16F2`) imzalıdır. Kamuya açık Windows dağıtımlarında SmartScreen uyarısı almamak için kurumsal OV/EV kod imzalama sertifikası ve zaman damgası sunucusu (`-CertificateThumbprint` + `-TimestampServer`) kullanılmalıdır.
-
-> [!NOTE]
-> **Docker API İmajı Yenileme:** Arka uç kod ve bağımlılık güncellemelerinin çalışan Docker konteynerine yansıması için `docker compose build --no-cache api && docker compose up -d api web` komutunu çalıştırın.
+> **Kod İmzalama Sertifikası:** `dist\` ve kök dizin altındaki çalıştırılabilir dosyalar yerel geliştirici sertifikasıyla (`8072E0FAD0210A9869E8DE501959A96CD88D16F2`) SHA-256 imzalıdır (yerel kök güven deposuna eklenmediği sürece Windows zincir durumu `UnknownError` döner). Kamuya açık Windows dağıtımlarında SmartScreen güveni için kurumsal OV/EV kod imzalama sertifikası ve zaman damgası sunucusu (`-CertificateThumbprint` + `-TimestampServer`) kullanılmalıdır.

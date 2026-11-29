@@ -1,4 +1,4 @@
-# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.2)
+# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.3)
 
 Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
 

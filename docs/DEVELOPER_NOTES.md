@@ -18,10 +18,11 @@
 6. **C# Başlatıcılarda Pipe Kilitlenmesi (`Deadlock`):** `RedirectStandardOutput = true` ve `RedirectStandardError = true` açıkken senkron `ReadToEnd()` çağrısı, alt süreç diğer akışta 4 KB tamponunu doldurduğunda kilitlenir. Tüm C# başlatıcılar (`DeepPandaLauncher`, `DeepPandaWebLauncher`, `DeepPandaKeygenLauncher`) asenkron `BeginOutputReadLine`/`BeginErrorReadLine` ve ters eğik çizgi güvenli `QuoteArg` yapısına geçirildi.
 7. **Çevrimdışı Paketleme Sınırı:** `Build-OfflineBundle.ps1` yalnızca model ağırlıklarını (`ollama_data`) arşivlemeli; geliştirici makinesinin canlı `ai_data`, `qdrant_data` ve `redis_data` birimlerini (API anahtarları, lisanslar, oturumlar) asla taşınabilir pakete dahil etmemelidir.
 
-### 3. Doğrulama Özeti (`v1.2.2`)
+### 3. Doğrulama Özeti (`v1.2.3`)
 - **Python + Qt Testleri:** `842 passed, 1 skipped` (`1.209` alt test, 0 hata).
 - **Node & MCP Testleri:** `16 passed, 0 failed`; 5 MCP sunucusu canlı protokol doğrulamasından geçti (`rea-agents` `6.10.1`).
-- **Statik & Bağımlılık Taramaları:** Ruff (`F,E9,B`) **0 hata**, Bandit **0 HIGH** (`59.055` LOC), `pip-audit` **0 açık** (`133` paket), `npm audit` **0 HIGH/CRITICAL**.
+- **Statik & Bağımlılık Taramaları:** Ruff (`F,E9,B`) **0 hata**, Bandit **0 HIGH** (`59.055` LOC), `pip-audit` **`.venv` (133 paket): 0 açık** ve **Docker `api` (104 paket): 0 açık**, `npm audit` **0 HIGH/CRITICAL**.
+- **Konteyner ve İkili Doğrulama:** `backend/Dockerfile` (`python:3.12.16-slim-trixie`) ve `frontend/Dockerfile` (`nginx:1.30.7-alpine3.24-slim`) tam yama sürümlerine sabitlendi; `deeppanda-ai-next-api:latest` ve `deeppanda-ai-next-web:latest` yeniden derlenip `7/7` başlangıç sağlığı ve Nginx CSP başlıklarıyla doğrulandı; 5 Windows başlatıcısı/kurucusu (`DeepPanda-Setup.exe` dahil) yeniden derlenip imzalandı.
 - **Depo Hijyeni:** `.gitignore` içinde olmasına rağmen geçmişte indekse eklenmiş `_arsiv/_kurtarma-arsivi.zip` (18 MB) `git rm --cached` ile Git takibinden çıkarıldı; `desktop/tool_forms.json` (`280` form) ve `graphify-out/graph.json` (`346` kaynak dosya, `5.243` sembol) güncellendi.
 
 ---
@@ -57,6 +58,6 @@
 | Konu | Durum / Not |
 |---|---|
 | Gerçek kod imzalama sertifikası | Yerel geliştirici sertifikası (`8072E0FAD0210A9869E8DE501959A96CD88D16F2`) aktif; SmartScreen güveni için kurumsal OV/EV sertifikası gerekir. |
-| Docker imaj yenileme | Çalışan konteynerin `v1.2.2` kodunu alması için `docker compose build --no-cache api web && docker compose --profile web up -d api web` çalıştırılmalıdır. |
+| Docker imaj yenileme | Tamamlandı (`v1.2.3`): `deeppanda-ai-next-api:latest` (`python:3.12.16-slim-trixie`) ve `deeppanda-ai-next-web:latest` (`nginx:1.30.7-alpine3.24-slim`) yeniden derlenip canlı doğrulandı. |
 | `frida -> minimatch` dolaylı uyarısı | `rea-agents@6.10.1` altındaki `frida` bağımlılığında 3 moderate kayıt üst paket güncellemesi beklemektedir (`HIGH`/`CRITICAL`: 0). |
 | `offscreen` yerleşim testi | Gerçek Windows Segoe UI yazı tipi ölçümü gerektirdiğinden `offscreen` modda bilerek atlanır (`1 skipped`). |
