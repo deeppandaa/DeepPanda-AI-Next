@@ -76,7 +76,7 @@ jobs:
           Write-Host "Verified $exe ($((Get-Item -LiteralPath $exe).Length) bytes) SHA256=$actual"
 
       - name: Upload installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DeepPanda-Windows-Installer
           path: |
