@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -287,7 +288,22 @@ def _evaluate_condition(condition: str, matched_ids: set[str], all_ids: list[str
         expr = re.sub(re.escape(ident) + r"(?![a-z0-9_])", val, expr)
     if not re.fullmatch(r"[TrueFalsandot()\s]+", expr):
         return False
-    return bool(eval(expr, {"__builtins__": {}}, {}))
+    try:
+        return _eval_bool_ast(ast.parse(expr, mode="eval").body)
+    except (SyntaxError, ValueError):
+        return False
+
+
+def _eval_bool_ast(node: ast.AST) -> bool:
+    """Evaluate only True/False literals combined with and/or/not (no eval())."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, bool):
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return not _eval_bool_ast(node.operand)
+    if isinstance(node, ast.BoolOp):
+        values = [_eval_bool_ast(v) for v in node.values]
+        return all(values) if isinstance(node.op, ast.And) else any(values)
+    raise ValueError("unsupported YARA condition expression")
 
 
 def scan_bytes_with_yara(raw: bytes, rules: list[CompiledYaraRule]) -> list[dict[str, Any]]:

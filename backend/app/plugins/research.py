@@ -17,7 +17,7 @@ from functools import partial
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
-from xml.etree import ElementTree
+from defusedxml import ElementTree
 
 import httpx
 from app.model_routing import ModelRoutingPreferences

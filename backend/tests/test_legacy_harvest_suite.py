@@ -380,19 +380,19 @@ class LegacyHarvestCapabilitiesTests(unittest.TestCase):
             mem = MemoryPlugin(database_path=tmp_p / "mem.db", qdrant_url="", ollama_base_url="")
 
             listed = asyncio.run(mem.invoke("list_decision_cards", {}))
-            self.assertEqual(listed["count"], 13)
+            self.assertEqual(listed["count"], 14)
             self.assertTrue(all(not c["seeded_in_memory"] for c in listed["cards"]))
 
             with self.assertRaises(MemoryWriteApprovalRequired):
                 asyncio.run(mem.invoke("seed_decision_cards", {}))
 
             seeded1 = asyncio.run(mem.invoke("seed_decision_cards", {"approved": True}))
-            self.assertEqual(seeded1["inserted"], 13)
+            self.assertEqual(seeded1["inserted"], 14)
             self.assertEqual(seeded1["already_present"], 0)
 
             seeded2 = asyncio.run(mem.invoke("seed_decision_cards", {"approved": True}))
             self.assertEqual(seeded2["inserted"], 0)
-            self.assertEqual(seeded2["already_present"], 13)
+            self.assertEqual(seeded2["already_present"], 14)
 
             godot_hit = asyncio.run(mem.invoke("search", {"query": "Godot", "category": "library_knowledge"}))
             self.assertEqual(len(godot_hit["memories"]), 1)

@@ -1,0 +1,56 @@
+{
+    "action":  "SignBinaries",
+    "root":  "F:\\DeepPanda Agentic Al",
+    "startup_enabled":  false,
+    "startup_command":  null,
+    "binaries":  [
+                     {
+                         "name":  "DeepPanda.exe",
+                         "path":  "F:\\DeepPanda Agentic Al\\dist\\DeepPanda.exe",
+                         "status":  "UnknownError",
+                         "signer":  "CN=DeepPanda Local Code Signing",
+                         "thumbprint":  "8072E0FAD0210A9869E8DE501959A96CD88D16F2",
+                         "valid_until":  "2029-11-29T22:40:47.0000000+03:00"
+                     },
+                     {
+                         "name":  "DeepPanda-Web.exe",
+                         "path":  "F:\\DeepPanda Agentic Al\\dist\\DeepPanda-Web.exe",
+                         "status":  "UnknownError",
+                         "signer":  "CN=DeepPanda Local Code Signing",
+                         "thumbprint":  "8072E0FAD0210A9869E8DE501959A96CD88D16F2",
+                         "valid_until":  "2029-11-29T22:40:47.0000000+03:00"
+                     },
+                     {
+                         "name":  "DeepPanda-CLI.exe",
+                         "path":  "F:\\DeepPanda Agentic Al\\dist\\DeepPanda-CLI.exe",
+                         "status":  "UnknownError",
+                         "signer":  "CN=DeepPanda Local Code Signing",
+                         "thumbprint":  "8072E0FAD0210A9869E8DE501959A96CD88D16F2",
+                         "valid_until":  "2029-11-29T22:40:47.0000000+03:00"
+                     },
+                     {
+                         "name":  "DeepPanda-CLI.exe",
+                         "path":  "F:\\DeepPanda Agentic Al\\DeepPanda-CLI.exe",
+                         "status":  "UnknownError",
+                         "signer":  "CN=DeepPanda Local Code Signing",
+                         "thumbprint":  "8072E0FAD0210A9869E8DE501959A96CD88D16F2",
+                         "valid_until":  "2029-11-29T22:40:47.0000000+03:00"
+                     },
+                     {
+                         "name":  "DeepPanda-Setup.exe",
+                         "path":  "F:\\DeepPanda Agentic Al\\dist\\DeepPanda-Setup.exe",
+                         "status":  "UnknownError",
+                         "signer":  "CN=DeepPanda Local Code Signing",
+                         "thumbprint":  "8072E0FAD0210A9869E8DE501959A96CD88D16F2",
+                         "valid_until":  "2029-11-29T22:40:47.0000000+03:00"
+                     },
+                     {
+                         "name":  "DeepPanda-License-Studio.exe",
+                         "path":  "F:\\DeepPanda Agentic Al\\dist\\DeepPanda-License-Studio.exe",
+                         "status":  "UnknownError",
+                         "signer":  "CN=DeepPanda Local Code Signing",
+                         "thumbprint":  "8072E0FAD0210A9869E8DE501959A96CD88D16F2",
+                         "valid_until":  "2029-11-29T22:40:47.0000000+03:00"
+                     }
+                 ]
+}

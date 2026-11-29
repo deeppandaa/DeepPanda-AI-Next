@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -115,9 +116,14 @@ class WindowsWatchdogPlugin:
 
     @staticmethod
     def _default_spawn(command: str, cwd: Path | None) -> None:
+        # Never use a shell: a registered command containing &, |, > or ; must not be able
+        # to chain extra commands. Users who really need a shell can register `cmd /c ...`.
+        argv = [part.strip('"') for part in shlex.split(command, posix=os.name != "nt")]
+        if not argv:
+            return
         subprocess.Popen(
-            command,
-            shell=True,
+            argv,
+            shell=False,
             cwd=cwd,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,

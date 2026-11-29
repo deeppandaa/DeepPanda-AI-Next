@@ -1105,6 +1105,14 @@ Eski LocalQwenAgent ile AI-Next arasındaki tam karşılaştırma [CAPABILITY_CO
 | Redis + SQLite İş Kuyruğu & Kira | `POST /api/plugins/jobs/actions/{queue_status,dequeue_next,heartbeat,auto_recover_expired_leases}` | SQLite `jobs.db` kalıcılığını koruyarak Redis RESP2 `LPUSH`/`RPOP` kuyruğu, `PX` milisaniye işçi kalp atışı kirası ve süresi dolan (`PTTL == -2`) sahipsiz işleri otomatik kurtarma sunar |
 | Zengin Belge/Medya Önizleme & Graphify | `POST /api/plugins/documents/actions/rich_preview`, `POST /api/plugins/assets/actions/rich_preview`, `POST /api/plugins/graphify/actions/build` | Sayfa bazlı PDF/slayt/tablo önizleme, satır içi PNG küçük resim (`thumbnail_data_url`) + ses/video süre analizi ve buluta kod göndermeden yerel AST'den `graphify-out/graph.json` (`5.000+` düğüm) üretimi |
 
+## Kurulum, güvenlik taraması ve imzalama
+
+- Adım adım kurulum, Docker yeniden derleme ve imzalama komutları: [INSTALL.md](INSTALL.md).
+- Bandit, pip-audit, hadolint, test ve imzalama sonuçları: [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) (ham çıktılar `security_reports\`).
+- Denetim olayı, dersler ve açık işler: [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md).
+
+Güncel durum (v1.2.1): **842 test geçti, 1 atlandı**; Bandit **0 HIGH**; pip-audit **0 bilinen açık**. Depoyu tarayan otomatik düzeltme betikleri `.venv`, `.tools` ve `runtimes` klasörlerini hariç tutmalıdır.
+
 ## Test
 
 ```powershell
@@ -1119,6 +1127,8 @@ $env:QT_QPA_PLATFORM='offscreen'
 Remove-Item Env:\QT_QPA_PLATFORM
 ```
 
+> `offscreen` platformunda pencere genişliği (1024 px) yerleşim testi bilerek atlanır; Segoe UI olmadan ölçüm şişer. Bu test gerçek Windows platformunda çalışır. Doğrudan pytest için depo kökünden `PYTHONPATH="backend;."` kullanın.
+
 Çalıştırıcı önce 10 sn ile sınırlı bir `asyncio` açılış kontrolü, ardından varsayılan 300 sn toplam süre sınırıyla pytest çalıştırır. Takılan alt süreç durdurulur, zaman aşımı **124** çıkış koduyla bildirilir; pytest hata kodları korunur. `--preflight-timeout` ve `--timeout` ile süreler değiştirilebilir. Geçici dosyalar/önbellek proje içindeki `_tmp` altında kalır. Pytest ve ilgili backend/desktop bağımlılıkları proje `.venv` ortamında kurulu olmalıdır; çalıştırıcı paket kurmaz.
 
 Windows'ta stack trace `socket._fallback_socketpair → accept` gösteriyorsa test gövdesinden önce yerel loopback bağlantısı takılmıştır. Bu durum bekleme süresini büyüterek çözülmez; çalışma ortamının sandbox/firewall loopback izinleri düzeltilmelidir. Çalıştırıcı izin değiştirmez ve başarısız ön kontrolden sonra testleri geçti saymaz.
@@ -1127,4 +1137,4 @@ Birleşik sohbetin önceki regresyonu: **316 Python/Qt testi ve 265 alt test** g
 
 Birleşik sohbet dağıtımının uçtan uca kontrolü de geçti: ajan gerçek `ollama.models` çağrısını yaptı ve yanıt modelinde özetledi; aynı çağrı tekrar yürütülmedi. Yazmanın reddedilmesi, diff/hash ile onaylı yazılması ve geri alınması doğrulandı. Gerçek ilk token sonrasında kesilen akış oturuma yarım tur kaydetmedi. Native Windows Qt'de beş sohbet profili, 107 form, gerçek gönderim, ekrandaki `4` yanıtı ve iki kayıtlı mesaj kontrol edildi; güncel normal uygulama açık bırakıldı. Yalnız test oturumları/geçici dosyaları temizlendi. Altı modelin ad/digest/boyut değerleri, mevcut named volume'lar, şifreleme anahtarı ve 603/776 eski hafıza kayıt/parça sayıları yeniden doğrulandı.
 
-**Kasım 2026 Tam Yol Haritası (Wave 1 + Wave 2) ve Kurulum Paketi Doğrulaması: 764 Python/Qt testi + 1.103 alt test, 16 Node testi ve tüm değiştirilen/eklenen modüllerde `ruff check` + `node --check` 0 hatayla geçti.** `55` aktif arka uç eklentisi, `279` masaüstü araç formu (`248` genel + `31` Windows host), Web Studio `33` grup (`172` form), GitHub tam depo kod/AST/bağımlılık/güvenlik analizi (`research.analyze_github_code`), donanım duyarlı çalışma profilleri (`eco_8gb`, `balanced_hybrid`, `turbo_moe`, `cloud_burst`), Redis + SQLite çift katmanlı iş kuyruğu ve `PX` kalp atışı (`jobs.queue_status`, `jobs.dequeue_next`, `jobs.auto_recover_expired_leases`), zengin PDF/ofis/medya önizleme (`documents.rich_preview`, `assets.rich_preview`), yerel AST mimari graf üreticisi (`graphify.build` → `312` dosya, `5.007` düğüm, `5.581` kenar), saf Python YARA tarayıcısı, `repair_capsules`, Gumroad USD, `redteam_eval`, `lora_studio`, `arc_lan`, Qdrant vektör indeksli `13` karar kartı ve güncel `dist\DeepPanda-Setup.exe` kurulum paketi Web Studio (`:8788`) ile Qt Masaüstü istemcisinde uçtan uca 0 hatayla doğrulandı.
+**Kasım 2026 Tam Yol Haritası (Wave 1 + Wave 2) ve Kurulum Paketi Doğrulaması: 764 Python/Qt testi + 1.103 alt test, 16 Node testi ve tüm değiştirilen/eklenen modüllerde `ruff check` + `node --check` 0 hatayla geçti.** `55` aktif arka uç eklentisi, `279` masaüstü araç formu (`248` genel + `31` Windows host), Web Studio `33` grup (`172` form), GitHub tam depo kod/AST/bağımlılık/güvenlik analizi (`research.analyze_github_code`), donanım duyarlı çalışma profilleri (`eco_8gb`, `balanced_hybrid`, `turbo_moe`, `cloud_burst`), Redis + SQLite çift katmanlı iş kuyruğu ve `PX` kalp atışı (`jobs.queue_status`, `jobs.dequeue_next`, `jobs.auto_recover_expired_leases`), zengin PDF/ofis/medya önizleme (`documents.rich_preview`, `assets.rich_preview`), yerel AST mimari graf üreticisi (`graphify.build` → `312` dosya, `5.007` düğüm, `5.581` kenar), saf Python YARA tarayıcısı, `repair_capsules`, Gumroad USD, `redteam_eval`, `lora_studio`, `arc_lan`, Qdrant vektör indeksli `14` karar kartı ve güncel `dist\DeepPanda-Setup.exe` kurulum paketi Web Studio (`:8788`) ile Qt Masaüstü istemcisinde uçtan uca 0 hatayla doğrulandı.

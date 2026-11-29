@@ -12,7 +12,7 @@ import tarfile
 import zipfile
 from pathlib import PurePosixPath
 from typing import Any
-from xml.etree.ElementTree import ParseError
+from defusedxml.ElementTree import ParseError
 
 from app.plugins.binary_analysis import BinaryAnalysisApprovalRequired
 from app.plugins.contracts import PluginManifest

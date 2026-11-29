@@ -107,6 +107,11 @@ class SettingsLicenseAndLayoutTests(unittest.TestCase):
         self.assertEqual(self.page.nvidia_key.echoMode(), QLineEdit.EchoMode.Password)
 
     def test_all_nine_tabs_fit_within_1024px_without_horizontal_overflow(self) -> None:
+        # The headless "offscreen" Qt platform has no Segoe UI, so its wider fallback font
+        # inflates every size hint. Another test module may start the shared QApplication
+        # with `-platform offscreen`, which would make this metric check order-dependent.
+        if self.app.platformName() == "offscreen":
+            self.skipTest("Layout metrics need real font metrics (Segoe UI); offscreen platform is active.")
         with tempfile.TemporaryDirectory() as tmp:
             ctx = AppContext(Settings())
             ctx.ui_settings = QSettings(str(Path(tmp) / "ui.ini"), QSettings.Format.IniFormat)
