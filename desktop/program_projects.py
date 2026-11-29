@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import tempfile
 import time
 import uuid
@@ -648,17 +649,27 @@ class ProgramProjects:
                     desktop_target = self.desktop_directory() / (name + ".exe")
                     if desktop_target.is_symlink() or desktop_target.is_junction() or desktop_target.is_dir():
                         raise ValueError("Masaüstü hedef yolu klasör veya bağlantı/junction olamaz.")
-                    self.atomic(desktop_target, exe.read_bytes())
-                    copied_sha = hashlib.sha256(desktop_target.read_bytes()).hexdigest()
-                    if copied_sha != result["executable_sha256"]:
+                    try:
+                        if desktop_target.exists():
+                            bak = desktop_target.with_name(f"{name}.prev.exe.bak")
+                            if not bak.exists():
+                                shutil.copy2(desktop_target, bak)
+                        self.atomic(desktop_target, exe.read_bytes())
+                        copied_sha = hashlib.sha256(desktop_target.read_bytes()).hexdigest()
+                        if copied_sha != result["executable_sha256"]:
+                            result.update(
+                                packaged=False,
+                                delivery_error="Masaüstüne kopyalanan EXE hash doğrulamasını geçemedi.",
+                            )
+                        else:
+                            result.update(
+                                desktop_executable=str(desktop_target),
+                                desktop_sha256=copied_sha,
+                            )
+                    except OSError as exc:
                         result.update(
                             packaged=False,
-                            delivery_error="Masaüstüne kopyalanan EXE hash doğrulamasını geçemedi.",
-                        )
-                    else:
-                        result.update(
-                            desktop_executable=str(desktop_target),
-                            desktop_sha256=copied_sha,
+                            delivery_error=f"Masaüstüne EXE yazılamadı ({exc}).",
                         )
         output.parent.mkdir(parents=True, exist_ok=True)
         self.atomic(output.with_suffix(".json"), json.dumps(result, ensure_ascii=False).encode("utf-8"))

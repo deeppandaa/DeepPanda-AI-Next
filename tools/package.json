@@ -11,7 +11,7 @@
     "@modelcontextprotocol/server-sequential-thinking": "2.1.1",
     "@playwright/mcp": "0.0.84",
     "chrome-devtools-mcp": "1.12.0",
-    "rea-agents": "6.8.0"
+    "rea-agents": "6.10.1"
   },
   "deeppanda": {
     "nodeVersion": "24.22.2",

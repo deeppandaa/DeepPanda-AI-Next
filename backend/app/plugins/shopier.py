@@ -282,6 +282,8 @@ class ShopierPlugin:
         event_id = payload.get("event_id")
         if not isinstance(raw_base64, str) or not isinstance(signature, str):
             raise ShopierWebhookError("Webhook gövdesi ve imzası gerekir.")
+        if len(raw_base64) > 1_400_000:
+            raise ShopierWebhookError("Webhook gövdesi 1 MiB sınırını aşıyor.")
         try:
             raw = base64.b64decode(raw_base64, validate=True)
         except ValueError as exc:
@@ -303,7 +305,7 @@ class ShopierPlugin:
             body = json.loads(raw)
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise ShopierWebhookError("Shopier webhook geçerli JSON değil.") from exc
-        with closing(sqlite3.connect(self.database_path)) as connection:
+        with self._lock, closing(sqlite3.connect(self.database_path, timeout=5)) as connection:
             connection.execute(
                 "INSERT OR IGNORE INTO webhook_events(id, event_type, received_at, payload_json) "
                 "VALUES (?, ?, ?, ?)",
@@ -313,18 +315,23 @@ class ShopierPlugin:
             connection.commit()
 
         issued_license: dict[str, Any] | None = None
+        norm_event = event_type.strip().lower()
+        is_paid_event = norm_event in {"order.paid", "order.created", "orders.paid", "orders.created"} and not any(
+            neg in norm_event for neg in ("refund", "cancel", "fail", "void")
+        )
         possible_install_id = body.get("installation_id") or body.get("custom_field") or body.get("buyer_notes")
-        if isinstance(possible_install_id, str) and len(possible_install_id.replace("-", "").strip()) == 64:
+        if is_paid_event and isinstance(possible_install_id, str) and len(possible_install_id.replace("-", "").strip()) == 64:
             customer_name = body.get("buyer_name") or body.get("customer_email") or "Shopier Buyer"
             plan = body.get("plan") or "annual"
             try:
-                issued_license = self._issue_license({
+                full_issued = self._issue_license({
                     "approved": True,
                     "order_id": event_id.strip(),
                     "installation_id": possible_install_id,
                     "customer": customer_name,
                     "plan": plan,
                 })
+                issued_license = {k: v for k, v in full_issued.items() if k != "license_key"}
             except (ShopierConfigurationError, ShopierApprovalRequired, TypeError, ValueError, OSError):
                 issued_license = None
 

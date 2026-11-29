@@ -422,9 +422,13 @@ class LoraStudioPlugin:
         }
 
     def _generate_training_plan(self, payload: dict[str, Any]) -> dict[str, Any]:
+        import shlex
+
         base_model = str(payload.get("base_model") or "Qwen/Qwen2.5-Coder-7B-Instruct").strip()[:160]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}", base_model):
+            raise ValueError("base_model geçersiz karakterler içeriyor.")
         vram_gb = float(payload.get("vram_gb") or 8.0)
-        ds_name = str(payload.get("dataset_name") or "deeppanda_agent_sft").strip()
+        ds_name, _ = self._safe_dataset_path(str(payload.get("dataset_name") or "deeppanda_agent_sft"))
 
         use_4bit = vram_gb <= 16.0
         lora_rank = 16 if vram_gb >= 8.0 else 8
@@ -433,15 +437,16 @@ class LoraStudioPlugin:
 
         wsl_command = (
             f"python -m trl sft "
-            f"--model_name_or_path {base_model} "
-            f"--dataset_name splits/{ds_name}/train.jsonl "
+            f"--model_name_or_path {shlex.quote(base_model)} "
+            f"--dataset_name {shlex.quote(f'splits/{ds_name}/train.jsonl')} "
             f"--use_peft --lora_r {lora_rank} --lora_alpha {lora_rank * 2} "
             f"{'--load_in_4bit ' if use_4bit else ''}"
             f"--per_device_train_batch_size 1 --gradient_accumulation_steps 8 "
-            f"--max_seq_length {max_seq} --bf16 --output_dir outputs/{adapter_name}"
+            f"--max_seq_length {max_seq} --bf16 --output_dir {shlex.quote(f'outputs/{adapter_name}')}"
         )
+        safe_from = re.sub(r"[^a-z0-9._:-]+", "", base_model.split("/")[-1].lower()) or "qwen2.5-coder"
         ollama_modelfile = (
-            f"FROM {base_model.split('/')[-1].lower()}\n"
+            f"FROM {safe_from}\n"
             f"ADAPTER ./outputs/{adapter_name}\n"
             'PARAMETER temperature 0.2\n'
             'SYSTEM "Sen DeepPanda onay ve politika duyarlı otonom mühendislik ajanısın."\n'
@@ -521,24 +526,26 @@ class LoraStudioPlugin:
         }
 
     def _export_dpo_pairs(self, payload: dict[str, Any]) -> dict[str, Any]:
+        import shlex
+
         dry_run = payload.get("dry_run", True) is not False
         if not dry_run and payload.get("approved") is not True:
             raise LoraStudioApprovalRequired("DPO karşıt eğitim çiftlerini diske yazmak için approved=true gereklidir.")
         pairs = build_contrastive_dpo_pairs()
-        ds_name = str(payload.get("dataset_name") or "deeppanda_antislop_dpo").strip()
+        ds_name, dest = self._safe_dataset_path(str(payload.get("dataset_name") or "deeppanda_antislop_dpo").strip())
         saved_path: str | None = None
         if not dry_run:
-            clean_name, dest = self._safe_dataset_path(ds_name)
-            ds_name = clean_name
             content = "\n".join(json.dumps(p, ensure_ascii=False) for p in pairs) + "\n"
             dest.write_text(content, encoding="utf-8")
             saved_path = str(dest)
 
         base_model = str(payload.get("base_model") or "Qwen/Qwen2.5-Coder-7B-Instruct").strip()[:160]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}", base_model):
+            raise ValueError("base_model geçersiz karakterler içeriyor.")
         trl_dpo_cmd = (
-            f"python -m trl dpo --model_name_or_path {base_model} "
-            f"--dataset_name {ds_name}.jsonl --use_peft --lora_r 16 --beta 0.1 "
-            f"--output_dir outputs/{ds_name}-dpo"
+            f"python -m trl dpo --model_name_or_path {shlex.quote(base_model)} "
+            f"--dataset_name {shlex.quote(f'{ds_name}.jsonl')} --use_peft --lora_r 16 --beta 0.1 "
+            f"--output_dir {shlex.quote(f'outputs/{ds_name}-dpo')}"
         )
         return {
             "status": "preview" if dry_run else "exported",

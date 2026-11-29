@@ -63,25 +63,83 @@ class PocNotFoundError(LookupError):
 
 
 _FORBIDDEN_POC_IMPORTS: frozenset[str] = frozenset({
+    "aiohttp",
+    "builtins",
+    "code",
     "ctypes",
+    "ftplib",
+    "glob",
+    "http",
+    "httpx",
+    "importlib",
+    "inspect",
+    "io",
+    "marshal",
     "multiprocessing",
+    "pathlib",
+    "pickle",
     "pty",
+    "requests",
+    "runpy",
+    "shutil",
+    "smtplib",
     "socket",
     "ssl",
     "subprocess",
-    "urllib",
-    " webbrowser".strip(),
-    "winreg",
-    "http",
-    "ftplib",
-    "smtplib",
+    "tarfile",
+    "tempfile",
     "telnetlib",
+    "urllib",
+    "webbrowser",
+    "websockets",
+    "winreg",
+    "zipfile",
+})
+
+_FORBIDDEN_POC_CALL_NAMES: frozenset[str] = frozenset({
+    "__import__",
+    "breakpoint",
+    "compile",
+    "delattr",
+    "eval",
+    "exec",
+    "getattr",
+    "globals",
+    "input",
+    "locals",
+    "open",
+    "setattr",
+    "vars",
 })
 
 _FORBIDDEN_POC_CALL_RE = re.compile(
-    r"(?:\b__import__\s*\(|\beval\s*\(|\bexec\s*\(|\bos\.system\s*\(|\bos\.popen\s*\(|\bos\.remove\s*\(|\bshutil\.rmtree\s*\()",
+    r"(?:\b__import__\s*\(|\beval\s*\(|\bexec\s*\(|\bos\.system\s*\(|\bos\.popen\s*\(|\bos\.remove\s*\(|\bshutil\.rmtree\s*\(|\bATTACH\s+DATABASE\b)",
     re.IGNORECASE,
 )
+
+_ALLOWED_OS_ATTRS: frozenset[str] = frozenset({"environ", "name", "sep", "linesep", "pathsep"})
+_ALLOWED_HYPOTHESIS_STRATEGIES: frozenset[str] = frozenset({
+    "integers",
+    "floats",
+    "decimals",
+    "text",
+    "booleans",
+    "binary",
+    "lists",
+    "tuples",
+    "dictionaries",
+    "sets",
+    "sampled_from",
+    "just",
+    "none",
+    "one_of",
+    "fixed_dictionaries",
+    "characters",
+    "uuids",
+    "dates",
+    "datetimes",
+    "times",
+})
 
 
 def _utc_now() -> str:
@@ -101,20 +159,87 @@ def validate_poc_python_code(code: str, *, label: str = "code") -> None:
     except SyntaxError as exc:
         raise PocSafetyViolationError(f"{label} Python sözdizimi hatası içeriyor: satır {exc.lineno}: {exc.msg}") from exc
 
+    os_aliases: set[str] = set()
+    sqlite_aliases: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root_mod = alias.name.split(".")[0]
                 if root_mod in _FORBIDDEN_POC_IMPORTS:
                     raise PocSafetyViolationError(
-                        f"PoC kum havuzunda ağ/alt-süreç/kayıt-defteri modülü yasaktır: '{root_mod}'."
+                        f"PoC kum havuzunda ağ/alt-süreç/dosya modülü yasaktır: '{root_mod}'."
                     )
+                if root_mod == "os":
+                    os_aliases.add(alias.asname or "os")
+                elif root_mod == "sqlite3":
+                    sqlite_aliases.add(alias.asname or "sqlite3")
         elif isinstance(node, ast.ImportFrom) and node.module:
             root_mod = node.module.split(".")[0]
             if root_mod in _FORBIDDEN_POC_IMPORTS:
                 raise PocSafetyViolationError(
-                    f"PoC kum havuzunda ağ/alt-süreç/kayıt-defteri modülü yasaktır: '{root_mod}'."
+                    f"PoC kum havuzunda ağ/alt-süreç/dosya modülü yasaktır: '{root_mod}'."
                 )
+            if root_mod == "os" and any(a.name not in _ALLOWED_OS_ATTRS for a in node.names):
+                raise PocSafetyViolationError("PoC kum havuzunda yalnızca os.environ okunabilir.")
+            if root_mod == "sqlite3":
+                raise PocSafetyViolationError("sqlite3 yalnızca `import sqlite3` ve `:memory:` ile kullanılabilir.")
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and node.id in {"__builtins__", "__import__", "__loader__", "__spec__"}:
+            raise PocSafetyViolationError(f"PoC kum havuzunda '{node.id}' erişimi yasaktır.")
+        if isinstance(node, ast.Attribute):
+            if node.attr.startswith("__"):
+                raise PocSafetyViolationError("PoC kum havuzunda dunder öznitelik erişimi yasaktır.")
+            if isinstance(node.value, ast.Name) and node.value.id in os_aliases and node.attr not in _ALLOWED_OS_ATTRS:
+                raise PocSafetyViolationError(f"PoC kum havuzunda os.{node.attr} çağrısı yasaktır.")
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in _FORBIDDEN_POC_CALL_NAMES:
+                raise PocSafetyViolationError(f"PoC kum havuzunda '{node.func.id}()' çağrısı yasaktır.")
+            if (
+                isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in sqlite_aliases
+                and node.func.attr == "connect"
+                and (
+                    not node.args
+                    or not (isinstance(node.args[0], ast.Constant) and node.args[0].value == ":memory:")
+                )
+            ):
+                raise PocSafetyViolationError("PoC kum havuzunda sqlite3 yalnızca ':memory:' ile bağlanabilir.")
+
+
+def _validate_hypothesis_strategy_expr(strategy_expr: str) -> str:
+    clean = strategy_expr.strip()
+    if not clean or len(clean) > 240 or "\n" in clean or "\r" in clean:
+        raise ValueError("strategy geçerli tek satırlık bir Hypothesis `st.*` ifadesi olmalıdır.")
+    try:
+        parsed = ast.parse(clean, mode="eval")
+    except SyntaxError as exc:
+        raise ValueError("strategy geçerli bir Hypothesis `st.*` ifadesi olmalıdır.") from exc
+    if not (
+        isinstance(parsed.body, ast.Call)
+        and isinstance(parsed.body.func, ast.Attribute)
+        and isinstance(parsed.body.func.value, ast.Name)
+        and parsed.body.func.value.id == "st"
+    ):
+        raise ValueError("strategy doğrudan `st.<strateji>(...)` çağrısı olmalıdır.")
+    for node in ast.walk(parsed.body):
+        if isinstance(node, ast.Call):
+            if not (
+                isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "st"
+                and node.func.attr in _ALLOWED_HYPOTHESIS_STRATEGIES
+            ):
+                raise ValueError("strategy içinde yalnızca izinli `st.*` strateji çağrıları kullanılabilir.")
+        elif isinstance(node, (ast.Attribute, ast.Name, ast.Constant, ast.Tuple, ast.List, ast.Dict, ast.UnaryOp, ast.USub, ast.UAdd, ast.Load, ast.keyword)):
+            if isinstance(node, ast.Name) and node.id != "st":
+                raise ValueError(f"strategy içinde izin verilmeyen tanımlayıcı: {node.id}")
+            if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
+                raise ValueError("strategy içinde gizli öznitelik kullanılamaz.")
+        else:
+            raise ValueError(f"strategy içinde desteklenmeyen AST düğümü: {type(node).__name__}")
+    return clean
 
 
 def _isolated_subprocess_env(sandbox_dir: Path) -> dict[str, str]:
@@ -820,7 +945,7 @@ class PocLabPlugin:
                 def check_pricing_invariants(cost: Decimal, ship: Decimal, sale: Decimal) -> None:
                     nonlocal executed
                     executed += 1
-                    res = cj._evaluate_pricing(
+                    res = cj._evaluate_pricing_sync(
                         {
                             "sku": "FUZZ-SKU",
                             "supplier_cost": str(cost),
@@ -851,11 +976,12 @@ class PocLabPlugin:
         self, payload: dict[str, Any], custom_code: str, max_examples: int
     ) -> dict[str, Any]:
         """Execute user-provided `check_property(x)` under Hypothesis inside an isolated sandbox."""
+        validate_poc_python_code(custom_code, label="code")
         domain = str(payload.get("domain") or "fuzz_testing").strip().lower()[:64]
         title = str(payload.get("title") or "Hypothesis Fuzz Deneyi").strip()[:160]
-        strategy_expr = str(payload.get("strategy") or "st.integers(min_value=-1000, max_value=1000)").strip()
-        if not re.fullmatch(r"st\.[A-Za-z0-9_(),=\s.'\"-]+", strategy_expr) or len(strategy_expr) > 240:
-            raise ValueError("strategy geçerli bir Hypothesis `st.*` ifadesi olmalıdır (ör. `st.integers(-100, 100)`).")
+        strategy_expr = _validate_hypothesis_strategy_expr(
+            str(payload.get("strategy") or "st.integers(min_value=-1000, max_value=1000)")
+        )
 
         harness = (
             "import sys, json\n"
@@ -888,7 +1014,7 @@ class PocLabPlugin:
             if site_dirs:
                 env["PYTHONPATH"] = os.pathsep.join(site_dirs)
             proc = subprocess.run(
-                [sys.executable, "_run_fuzz.py"],
+                [sys.executable, "-I", "_run_fuzz.py"],
                 cwd=s_path,
                 env=env,
                 capture_output=True,

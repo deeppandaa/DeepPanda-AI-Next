@@ -184,7 +184,12 @@ def run_python(
             reader = threading.Thread(target=drain, args=(name, stream), daemon=True)
             reader.start()
             readers.append(reader)
-        payload = {"path": str(path), "cwd": str(path.parent), "source": source, "arguments": arguments}
+        payload = {
+            "path": wsl_path(path) if wsl else str(path),
+            "cwd": wsl_path(path.parent) if wsl else str(path.parent),
+            "source": source,
+            "arguments": arguments,
+        }
         assert process.stdin is not None
         process.stdin.write((json.dumps(payload) + "\n").encode("utf-8"))
         process.stdin.close()

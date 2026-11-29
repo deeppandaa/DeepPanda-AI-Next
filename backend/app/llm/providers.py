@@ -76,13 +76,17 @@ class CloudLLMProvider(BaseLLMProvider):
         return list(result.get("models", []))
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
-        result = await self._invoke("chat", {
+        chat_payload: dict[str, Any] = {
             "provider": self.provider_id,
             "message": request.message,
             "model": request.model,
             "system_prompt": request.system_prompt,
             "messages": [message.model_dump() for message in request.messages],
-        })
+        }
+        if request.response_schema is not None:
+            chat_payload["format"] = "json"
+            chat_payload["response_schema"] = request.response_schema
+        result = await self._invoke("chat", chat_payload)
         message = result.get("message", {}) if isinstance(result, dict) else {}
         return LLMResponse.model_validate({
             "provider": self.provider_id,

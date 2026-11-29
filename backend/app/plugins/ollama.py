@@ -82,21 +82,34 @@ class OllamaPlugin:
                     raise ValueError("Ollama returned inconsistent embedding dimensions.")
                 return {"model": model, "embeddings": embeddings, "dimensions": dimensions}
             if action == "chat":
+                raw_model = payload.get("model") or self.default_model
+                if not isinstance(raw_model, str) or not raw_model.strip() or len(raw_model) > 200:
+                    raise ValueError("model must be a non-empty string up to 200 characters.")
+                chat_model = raw_model.strip()
+                if "-cloud" in chat_model.casefold() or ":cloud" in chat_model.casefold():
+                    raise ValueError("Ollama Cloud models are disabled; choose a local model.")
                 messages = payload.get("messages", [])
-                if not isinstance(messages, list) or any(
-                    not isinstance(item, dict)
-                    or item.get("role") not in {"system", "user", "assistant", "tool"}
-                    or not isinstance(item.get("content", ""), str)
-                    for item in messages
+                if (
+                    not isinstance(messages, list)
+                    or len(messages) > 120
+                    or any(
+                        not isinstance(item, dict)
+                        or item.get("role") not in {"system", "user", "assistant", "tool"}
+                        or not isinstance(item.get("content", ""), str)
+                        or len(item.get("content", "")) > 200_000
+                        for item in messages
+                    )
                 ):
                     raise ValueError("messages must contain valid chat messages.")
                 messages = list(messages)
                 system_prompt = payload.get("system_prompt")
                 if isinstance(system_prompt, str) and system_prompt.strip():
+                    if len(system_prompt) > 200_000:
+                        raise ValueError("system_prompt exceeds the size limit.")
                     messages.insert(0, {"role": "system", "content": system_prompt})
                 message = payload.get("message")
                 if message is not None:
-                    if not isinstance(message, str) or not message.strip():
+                    if not isinstance(message, str) or not message.strip() or len(message) > 200_000:
                         raise ValueError("message must be non-empty text when supplied.")
                     user_message: dict[str, Any] = {"role": "user", "content": message}
                 elif not messages:
@@ -115,7 +128,7 @@ class OllamaPlugin:
                 if message is not None:
                     messages.append(user_message)
                 request_body = {
-                    "model": payload.get("model") or self.default_model,
+                    "model": chat_model,
                     "messages": messages,
                     "stream": False,
                 }

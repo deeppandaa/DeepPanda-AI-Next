@@ -4,6 +4,7 @@ import base64
 import hashlib
 import io
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -15,10 +16,15 @@ import wave
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
+from app.plugins.worker_lifecycle import run_thread
+from app.tenant_context import current_tenant_user_id
+
+logger = logging.getLogger(__name__)
 
 
 class AssetApprovalRequired(Exception):
@@ -62,7 +68,7 @@ class AssetsPlugin:
         handler = handlers.get(action)
         if handler is None:
             raise ValueError(f"Unsupported assets action: {action}")
-        return handler(payload)
+        return await run_thread(partial(handler, payload), logger)
 
     def _connect(self) -> sqlite3.Connection:
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -80,10 +86,14 @@ class AssetsPlugin:
                 sha256 TEXT NOT NULL,
                 source TEXT NOT NULL,
                 metadata_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        cols = {row[1] for row in connection.execute("PRAGMA table_info(assets)").fetchall()}
+        if "owner_user_id" not in cols:
+            connection.execute("ALTER TABLE assets ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''")
         connection.execute("CREATE INDEX IF NOT EXISTS idx_assets_kind_created ON assets(kind, created_at DESC)")
         return connection
 
@@ -140,6 +150,9 @@ class AssetsPlugin:
             encoded = payload.get("content_base64")
             if not isinstance(encoded, str):
                 raise ValueError("Either staged_path or content_base64 is required.")
+            max_b64_chars = ((self.max_store_bytes + 2) // 3) * 4 + (self.max_store_bytes // 57) + 16
+            if len(encoded) > max_b64_chars:
+                raise ValueError("Asset must be non-empty and within the storage size limit.")
             try:
                 raw = base64.b64decode(encoded, validate=True)
             except (ValueError, base64.binascii.Error) as exc:
@@ -153,12 +166,13 @@ class AssetsPlugin:
         digest = self._sha256(target)
         size = target.stat().st_size
         created_at = datetime.now(UTC).isoformat(timespec="seconds")
+        owner = current_tenant_user_id() or ""
         try:
             with self._connection() as connection:
                 connection.execute(
-                    "INSERT INTO assets(asset_id,kind,filename,relative_path,media_type,size_bytes,sha256,source,metadata_json,created_at) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    (asset_id, kind, safe_name, f"assets/{kind}/{stored_name}", media_type, size, digest, source, metadata_json, created_at),
+                    "INSERT INTO assets(asset_id,kind,filename,relative_path,media_type,size_bytes,sha256,source,metadata_json,created_at,owner_user_id) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    (asset_id, kind, safe_name, f"assets/{kind}/{stored_name}", media_type, size, digest, source, metadata_json, created_at, owner),
                 )
         except Exception:
             target.unlink(missing_ok=True)
@@ -182,14 +196,15 @@ class AssetsPlugin:
             raise TypeError("limit must be an integer.")
         limit = max(1, min(limit, 200))
         kind = payload.get("kind")
-        sql = "SELECT * FROM assets"
-        values: list[Any] = []
+        owner = current_tenant_user_id() or ""
+        clauses: list[str] = ["owner_user_id=?"]
+        values: list[Any] = [owner]
         if kind:
             if kind not in self.kinds:
                 raise ValueError("Unknown asset kind.")
-            sql += " WHERE kind=?"
+            clauses.append("kind=?")
             values.append(kind)
-        sql += " ORDER BY created_at DESC, asset_id LIMIT ?"
+        sql = f"SELECT * FROM assets WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, asset_id LIMIT ?"
         values.append(limit)
         with self._connection() as connection:
             rows = connection.execute(sql, values).fetchall()
@@ -219,6 +234,8 @@ class AssetsPlugin:
             from PIL import Image
 
             with Image.open(path) as img:
+                if img.width * img.height > 40_000_000:
+                    raise ValueError("Image exceeds the 40-megapixel preview safety limit.")
                 details["width"] = img.width
                 details["height"] = img.height
                 details["mode"] = img.mode
@@ -277,8 +294,12 @@ class AssetsPlugin:
     def _row(self, asset_id: Any) -> sqlite3.Row:
         if not isinstance(asset_id, str) or not re.fullmatch(r"[0-9a-f]{32}", asset_id):
             raise AssetNotFoundError("Asset was not found.")
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
-            row = connection.execute("SELECT * FROM assets WHERE asset_id=?", (asset_id,)).fetchone()
+            row = connection.execute(
+                "SELECT * FROM assets WHERE asset_id=? AND owner_user_id=?",
+                (asset_id, owner),
+            ).fetchone()
         if row is None:
             raise AssetNotFoundError("Asset was not found.")
         return row

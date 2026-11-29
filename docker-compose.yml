@@ -26,6 +26,9 @@ services:
   freellmapi:
     image: ghcr.io/tashfeenahmed/freellmapi:v0.16.30
     restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
     env_file:
       - path: .freellmapi.env
         required: true
@@ -187,12 +190,16 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        set -- /data/*.db
-        if [ ! -e "$$1" ]; then echo "db-manager: /data altında .db dosyası yok"; sleep 300; exit 1; fi
-        flags="-H 0.0.0.0 -p 8080 -x"
+        if [ -z "$$SQLITE_WEB_PASSWORD" ]; then echo "db-manager: SQLITE_WEB_PASSWORD zorunludur (.env dosyasina ekleyin)"; sleep 300; exit 1; fi
+        target_db="$${DB_MANAGER_DB_FILE:-/data/memory.db}"
+        if [ ! -e "$$target_db" ]; then
+          set -- /data/*.db
+          if [ ! -e "$$1" ]; then echo "db-manager: /data altında .db dosyası yok"; sleep 300; exit 1; fi
+          target_db="$$1"
+        fi
+        flags="-H 0.0.0.0 -p 8080 -x -P"
         if [ "$$DB_MANAGER_MODE" != "readwrite" ]; then flags="$$flags -r"; fi
-        if [ -n "$$SQLITE_WEB_PASSWORD" ]; then flags="$$flags -P"; fi
-        exec sqlite_wsgi $$flags "$$@"
+        exec sqlite_wsgi $$flags "$$target_db"
 
 volumes:
   ollama_data:
@@ -201,4 +208,4 @@ volumes:
 
 networks:
   db-manager-isolated:
-    internal: true
+    driver: bridge

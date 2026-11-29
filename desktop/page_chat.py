@@ -490,7 +490,9 @@ class ChatPage(QWidget):
 
         # Transcript & collapsible trace splitter
         self.transcript = QTextBrowser()
-        self.transcript.setOpenExternalLinks(True)
+        self.transcript.setOpenExternalLinks(False)
+        self.transcript.setOpenLinks(False)
+        self.transcript.anchorClicked.connect(lambda qurl: self.ctx.open_url(qurl.toString()))
         self.transcript.setObjectName("transcript")
         self.transcript.document().setDefaultStyleSheet(
             "body { color: #e2e8f0; line-height: 1.55; }"
@@ -847,7 +849,11 @@ class ChatPage(QWidget):
         state.sync()
 
     def _capture_tool_result(self, plugin: str, action: str, result: Any) -> None:
-        if action in {"save_key", "delete_key"}:
+        lowered_action = action.casefold()
+        if (
+            action in {"save_key", "delete_key", "remove_key", "activate", "verify_only", "save_connection", "save_cj_config"}
+            or any(tok in lowered_action for tok in ("login", "auth", "token", "secret", "password"))
+        ):
             self.status.set("Kimlik bilgisi işleminin sonucu model bağlamına eklenmedi.", "info")
             return
         name = f"{plugin}.{action}"
@@ -1008,7 +1014,9 @@ class ChatPage(QWidget):
         def do_scan() -> dict[str, Any]:
             try:
                 return self.ctx.api.action("cleanup", "scan", {"keep_latest": 2, "older_than_days": 0})
-            except ApiError:
+            except ApiError as exc:
+                if exc.status != 0:
+                    raise
                 return scan_cleanup_categories(data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=2)
 
         if not selection or selection.lower() in {"scan", "tara"}:
@@ -1056,7 +1064,9 @@ class ChatPage(QWidget):
                 return self.ctx.api.action(
                     "cleanup", "run", {"approved": True, "categories": selected_ids, "keep_latest": 2}
                 )
-            except ApiError:
+            except ApiError as exc:
+                if exc.status != 0:
+                    raise
                 return run_selective_cleanup(
                     selected_ids, data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=2
                 )
@@ -1769,6 +1779,7 @@ class ChatPage(QWidget):
         if result.get("status") == "auth_required":
             self.messages.pop()
             self._render()
+            self._restore_queued_to_input()
             self._ask_key(result.get("auth") or {}, retry_text=self.last_question)
             return
         content = (result.get("message") or {}).get("content", "")

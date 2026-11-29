@@ -26,7 +26,7 @@ for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
 from app.plugins import mcp_bridge  # noqa: E402
 from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
 from desktop.config import Settings  # noqa: E402
-from desktop.page_mcp import ensure_github_token, prepare_server  # noqa: E402
+from desktop.page_mcp import prepare_server  # noqa: E402
 
 
 def _utf8_stdio() -> None:
@@ -36,15 +36,27 @@ def _utf8_stdio() -> None:
 
 
 def _node_exe() -> Path:
+    import hashlib
+    import re
+
     pkg = ROOT_DIR / "tools" / "package.json"
     ver = "24.22.2"
+    expected_sha = ""
     if pkg.is_file():
         try:
-            ver = str(json.loads(pkg.read_text(encoding="utf-8")).get("deeppanda", {}).get("nodeVersion") or ver)
+            dp_cfg = json.loads(pkg.read_text(encoding="utf-8")).get("deeppanda", {})
+            ver = str(dp_cfg.get("nodeVersion") or ver)
+            expected_sha = str(dp_cfg.get("nodeExecutableSha256") or "").strip().lower()
         except (OSError, ValueError):
             pass
+    if not re.fullmatch(r"\d+\.\d+\.\d+", ver):
+        raise RuntimeError("Geçersiz Node.js çalışma zamanı sürümü.")
     portable = ROOT_DIR / ".tools" / "runtime" / f"node-v{ver}-win-x64" / "node.exe"
     if portable.is_file():
+        if expected_sha and re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+            actual_sha = hashlib.sha256(portable.read_bytes()).hexdigest().lower()
+            if actual_sha != expected_sha:
+                raise RuntimeError("Yerel Node.js çalışma zamanı SHA-256 doğrulamasını geçemedi.")
         return portable
     found = shutil.which("node")
     return Path(found) if found else portable
@@ -102,7 +114,6 @@ def _parse_kv_pairs(pairs: list[str]) -> dict[str, Any]:
 
 
 def _merged_mcp_servers() -> dict[str, dict[str, Any]]:
-    ensure_github_token()
     paths = Settings.load().mcp_config_paths()
     servers: dict[str, dict[str, Any]] = {}
     for p in paths:
@@ -111,7 +122,7 @@ def _merged_mcp_servers() -> dict[str, dict[str, Any]]:
                 servers.update(mcp_bridge.load_server_configs([p]))
             except (IntegrationUnavailableError, OSError, ValueError):
                 pass
-    return {name: prepare_server(entry, str(ROOT_DIR)) for name, entry in servers.items()}
+    return {name: prepare_server(entry, str(ROOT_DIR), name) for name, entry in servers.items()}
 
 
 def _call_mcp_sync(server_name: str, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:

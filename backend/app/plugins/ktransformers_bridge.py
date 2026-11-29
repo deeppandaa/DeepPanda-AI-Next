@@ -3,11 +3,13 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import logging
+import math
 import os
 import platform
 import shutil
 import sqlite3
 import subprocess
+import threading
 import time
 from collections import OrderedDict
 from collections.abc import Iterator
@@ -185,6 +187,7 @@ class KTransformersPlugin:
         raw_url = os.getenv("KTRANSFORMERS_BASE_URL", "http://127.0.0.1:10002/v1") if base_url is None else base_url
         self.base_url = raw_url.strip().rstrip("/")
         self.transport = transport
+        self._l1_lock = threading.Lock()
         self._l1_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
     def _connect(self) -> sqlite3.Connection:
@@ -273,8 +276,17 @@ class KTransformersPlugin:
         vram_gb = float(payload.get("vram_gb") or hw["vram_gb"] or 8.0)
         ram_gb = float(payload.get("ram_gb") or hw["ram_gb"] or 64.0)
         cpu_threads = int(payload.get("cpu_threads") or hw["cpu_threads"] or 16)
-        if vram_gb <= 0 or ram_gb <= 0 or cpu_threads < 1:
-            raise ValueError("vram_gb, ram_gb ve cpu_threads pozitif olmalıdır.")
+        monthly_tokens_m = float(payload.get("monthly_million_tokens") or 10.0)
+        if (
+            not math.isfinite(vram_gb)
+            or not math.isfinite(ram_gb)
+            or not math.isfinite(monthly_tokens_m)
+            or vram_gb <= 0
+            or ram_gb <= 0
+            or cpu_threads < 1
+            or monthly_tokens_m < 0
+        ):
+            raise ValueError("vram_gb, ram_gb ve cpu_threads sonlu pozitif değerler olmalıdır.")
 
         model_key = str(payload.get("model_profile") or "qwen3-30b-a3b").strip().lower()
         if model_key not in MOE_CATALOG:
@@ -362,10 +374,16 @@ class KTransformersPlugin:
         t0 = time.perf_counter()
         now = datetime.now(UTC).isoformat(timespec="seconds")
 
-        if key in self._l1_cache:
-            self._l1_cache.move_to_end(key)
-            entry = self._l1_cache[key]
-            entry["hit_count"] += 1
+        with self._l1_lock:
+            if key in self._l1_cache:
+                self._l1_cache.move_to_end(key)
+                entry = self._l1_cache[key]
+                entry["hit_count"] += 1
+                l1_hit = True
+            else:
+                l1_hit = False
+
+        if l1_hit:
             with self._connection() as conn:
                 conn.execute(
                     "UPDATE kt_prefix_cache SET hit_count=hit_count+1, last_hit_at=? WHERE prefix_hash=?",
@@ -386,9 +404,10 @@ class KTransformersPlugin:
                     "UPDATE kt_prefix_cache SET hit_count=hit_count+1, last_hit_at=? WHERE prefix_hash=?",
                     (now, key),
                 )
-                self._l1_cache[key] = {"hit_count": int(row["hit_count"]) + 1, "tokens": est_tokens}
-                while len(self._l1_cache) > self.l1_capacity:
-                    self._l1_cache.popitem(last=False)
+                with self._l1_lock:
+                    self._l1_cache[key] = {"hit_count": int(row["hit_count"]) + 1, "tokens": est_tokens}
+                    while len(self._l1_cache) > self.l1_capacity:
+                        self._l1_cache.popitem(last=False)
                 return {
                     "tier": "L2_DISK_SQLITE",
                     "hit": True,
@@ -398,12 +417,13 @@ class KTransformersPlugin:
                 }
 
             conn.execute(
-                "INSERT INTO kt_prefix_cache VALUES(?,?,?,?,'',0,?,?)",
+                "INSERT OR IGNORE INTO kt_prefix_cache VALUES(?,?,?,?,'',0,?,?)",
                 (key, model, char_len, est_tokens, now, now),
             )
-            self._l1_cache[key] = {"hit_count": 0, "tokens": est_tokens}
-            while len(self._l1_cache) > self.l1_capacity:
-                self._l1_cache.popitem(last=False)
+            with self._l1_lock:
+                self._l1_cache[key] = {"hit_count": 0, "tokens": est_tokens}
+                while len(self._l1_cache) > self.l1_capacity:
+                    self._l1_cache.popitem(last=False)
         return {
             "tier": "MISS_STORED",
             "hit": False,
@@ -436,7 +456,8 @@ class KTransformersPlugin:
         steps.append({"step": 1, **c1})
         # Evict from L1 RAM to test genuine L2 SQLite Disk promotion on Step 2!
         full_key, _ = self._prefix_key(bench_model, shared_system, [*shared_history, {"role": "user", "content": "Soru 1"}])
-        self._l1_cache.pop(full_key, None)
+        with self._l1_lock:
+            self._l1_cache.pop(full_key, None)
 
         for idx in range(2, turns + 1):
             res = self._lookup_or_store_prefix(
@@ -450,7 +471,8 @@ class KTransformersPlugin:
         # Cleanup temporary benchmark row so DB stays clean
         with self._connection() as conn:
             conn.execute("DELETE FROM kt_prefix_cache WHERE prefix_hash=?", (full_key,))
-        self._l1_cache.pop(full_key, None)
+        with self._l1_lock:
+            self._l1_cache.pop(full_key, None)
 
         hit_count = sum(1 for s in steps if s["hit"])
         # At ~180 tok/s prefill on CPU/hybrid, saved prefill ms = reused_tokens / 0.18

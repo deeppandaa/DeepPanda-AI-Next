@@ -135,7 +135,11 @@ class AppContext:
         return True
 
     def open_url(self, url: str) -> None:
-        QDesktopServices.openUrl(QUrl(url))
+        parsed = QUrl(url)
+        if parsed.scheme().lower() not in {"http", "https"} or not parsed.host():
+            self.notify("Güvenlik nedeniyle yalnızca HTTP/HTTPS web bağlantıları açılabilir.", "warn")
+            return
+        QDesktopServices.openUrl(parsed)
 
     def run_command(
         self,

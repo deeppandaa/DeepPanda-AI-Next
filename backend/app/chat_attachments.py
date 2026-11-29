@@ -79,8 +79,8 @@ def safe_filename(value: str) -> str:
 
 
 def sensitive_filename(value: str) -> bool:
-    parts = value.replace("\\", "/").casefold().split("/")
-    name = parts[-1]
+    parts = [part.strip().rstrip(" .") for part in value.replace("\\", "/").casefold().split("/")]
+    name = parts[-1] if parts else ""
     return (
         any(part in {".ssh", ".aws", ".azure", ".gnupg"} for part in parts)
         or name == ".env" or name.startswith(".env.")
@@ -244,7 +244,11 @@ class ChatAttachmentsPlugin(DocumentsPlugin):
             except (ValueError, binascii.Error) as exc:
                 raw, error = None, str(exc)
             decoded.append((upload, filename, raw, error))
-            if sensitive_filename(upload.filename) or (raw is not None and preview_tool(filename, raw) == "binary_analysis.inspect"):
+            if (
+                sensitive_filename(upload.filename)
+                or sensitive_filename(filename)
+                or (raw is not None and preview_tool(filename, raw) == "binary_analysis.inspect")
+            ):
                 sensitive.append(filename)
         if total > MAX_TOTAL_BYTES:
             raise ValueError("Attachments exceed the 20 MiB total limit.")

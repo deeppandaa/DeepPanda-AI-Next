@@ -19,6 +19,7 @@ from app.plugins.gateway import (
 from app.plugins.multi_agent import MultiAgentApprovalRequired, MultiAgentProviderError
 from app.plugins.ollama import OllamaProviderError
 from app.plugins.tasks import TasksPlugin
+from app.tenant_context import current_tenant_role, current_tenant_user_id
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -214,6 +215,7 @@ class AutonomousRunnerPlugin:
         runner_id = uuid.uuid4().hex
         self._active_runners[runner_id] = {
             "task_id": task_id,
+            "owner_user_id": current_tenant_user_id() or "",
             "status": "queued",
             "progress": 0,
             "current_step": 0,
@@ -372,7 +374,9 @@ class AutonomousRunnerPlugin:
                         task_id, step_index, runner["workspace_edits"]
                     )
 
-                step_result = await self._execute_step(task, step_index, requested_model)
+                step_result = await self._execute_step(
+                    task, step_index, requested_model, prior_results=runner["results"][:step_index]
+                )
 
                 if step_index == len(steps) - 1 and runner.get("test_command"):
                     evidence["test_runs"].append(
@@ -594,7 +598,11 @@ class AutonomousRunnerPlugin:
         return self._validate_workspace_edits([file.model_dump() for file in parsed.files]), response.get("model") or requested_model
 
     async def _execute_step(
-        self, task: dict[str, Any], step_index: int, requested_model: str | None
+        self,
+        task: dict[str, Any],
+        step_index: int,
+        requested_model: str | None,
+        prior_results: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """
         Execute a single step:
@@ -603,9 +611,10 @@ class AutonomousRunnerPlugin:
         - Record evidence and workspace changes
         """
         step = task["steps"][step_index]
+        prior_list = prior_results or []
         prior_context = "\n".join(
-            f"[Adım {i}] {r.get('title', 'Adım')}: {r.get('summary', 'Yapıldı')}"
-            for i, r in enumerate(task["steps"][:step_index])
+            f"[Adım {i + 1}] {task['steps'][i].get('title', 'Adım') if i < len(task['steps']) else 'Adım'}: {r.get('summary', 'Yapıldı')}"
+            for i, r in enumerate(prior_list)
         )
 
         synthesis_request = (
@@ -652,15 +661,22 @@ class AutonomousRunnerPlugin:
                 "MultiAgent sonucu beklenen format'ta değil."
             )
 
+    def _require_runner(self, runner_id: Any) -> dict[str, Any]:
+        if not isinstance(runner_id, str) or runner_id not in self._active_runners:
+            raise ValueError("runner_id must reference an active runner.")
+        runner = self._active_runners[runner_id]
+        uid = current_tenant_user_id() or ""
+        owner = str(runner.get("owner_user_id") or "")
+        if owner != uid and not (current_tenant_role() == "admin" and not uid):
+            raise ValueError("runner_id must reference an active runner.")
+        return runner
+
     def _status(self, payload: dict[str, Any]) -> dict[str, Any]:
         """
         Get status of an active or completed runner.
         """
-        runner_id = payload.get("runner_id")
-        if not isinstance(runner_id, str) or runner_id not in self._active_runners:
-            raise ValueError("runner_id must reference an active runner.")
-
-        runner = self._active_runners[runner_id]
+        runner_id = str(payload.get("runner_id") or "")
+        runner = self._require_runner(runner_id)
         return {
             "runner_id": runner_id,
             "task_id": runner["task_id"],
@@ -677,11 +693,8 @@ class AutonomousRunnerPlugin:
         """
         Cancel an active runner.
         """
-        runner_id = payload.get("runner_id")
-        if not isinstance(runner_id, str) or runner_id not in self._active_runners:
-            raise ValueError("runner_id must reference an active runner.")
-
-        runner = self._active_runners[runner_id]
+        runner_id = str(payload.get("runner_id") or "")
+        runner = self._require_runner(runner_id)
         if runner["status"] in {"completed", "cancelled", "failed"}:
             raise ValueError(f"Runner already in terminal state: {runner['status']}")
 

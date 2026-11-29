@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import math
+import os
 import re
 import subprocess
 import sys
@@ -419,17 +420,13 @@ _SAFE_STDLIB_TEST_MODULES: frozenset[str] = frozenset({
     "decimal",
     "enum",
     "fractions",
-    "functools",
     "hashlib",
     "heapq",
     "hmac",
-    "io",
     "itertools",
     "json",
     "math",
-    "operator",
     "re",
-    "sqlite3",
     "statistics",
     "string",
     "textwrap",
@@ -447,6 +444,19 @@ _FORBIDDEN_SANDBOX_CALLS: frozenset[str] = frozenset({
     "__import__",
     "input",
     "breakpoint",
+    "getattr",
+    "setattr",
+    "delattr",
+    "globals",
+    "locals",
+    "vars",
+})
+
+_FORBIDDEN_SANDBOX_NAMES: frozenset[str] = frozenset({
+    "__builtins__",
+    "__import__",
+    "__loader__",
+    "__spec__",
 })
 
 
@@ -460,6 +470,8 @@ def _try_isolated_stdlib_self_test(py_blocks: list[str]) -> tuple[bool, str]:
     """
     if not py_blocks:
         return False, ""
+    if os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}:
+        return False, ""
     combined = "\n\n".join(py_blocks)
     if not re.search(r"\b(?:unittest|assert\b|assertEqual|TestCase)\b", combined):
         return False, ""
@@ -472,30 +484,30 @@ def _try_isolated_stdlib_self_test(py_blocks: list[str]) -> tuple[bool, str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                root_mod = alias.name.split(".")[0]
+                parts = alias.name.split(".")
+                root_mod = parts[0]
                 if root_mod not in _SAFE_STDLIB_TEST_MODULES:
                     return False, ""
                 if root_mod == "unittest":
+                    if len(parts) > 1:
+                        return False, ""
                     uses_unittest = True
         elif isinstance(node, ast.ImportFrom):
-            root_mod = (node.module or "").split(".")[0]
+            parts = (node.module or "").split(".")
+            root_mod = parts[0]
             if node.level != 0 or root_mod not in _SAFE_STDLIB_TEST_MODULES:
                 return False, ""
             if root_mod == "unittest":
+                if len(parts) > 1 or any(a.name not in {"TestCase", "main"} for a in node.names):
+                    return False, ""
                 uses_unittest = True
+        elif isinstance(node, ast.Name) and node.id in _FORBIDDEN_SANDBOX_NAMES:
+            return False, ""
+        elif isinstance(node, ast.Attribute):
+            if node.attr.startswith("__") or node.attr in {"open", "system", "popen", "loader", "mock"}:
+                return False, ""
         elif isinstance(node, ast.Call):
             if isinstance(node.func, ast.Name) and node.func.id in _FORBIDDEN_SANDBOX_CALLS:
-                return False, ""
-            if (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "connect"
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id == "sqlite3"
-                and (
-                    not node.args
-                    or not (isinstance(node.args[0], ast.Constant) and node.args[0].value == ":memory:")
-                )
-            ):
                 return False, ""
 
     runner_src = combined
@@ -506,9 +518,21 @@ def _try_isolated_stdlib_self_test(py_blocks: list[str]) -> tuple[bool, str]:
         with tempfile.TemporaryDirectory(prefix="dp-rc-test-") as td:
             script = Path(td) / "rc_verify.py"
             script.write_text(runner_src, encoding="utf-8")
+            clean_env = {
+                k: os.environ[k]
+                for k in ("PATH", "SYSTEMROOT", "WINDIR")
+                if k in os.environ
+            }
+            clean_env.update({
+                "PYTHONUTF8": "1",
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "TEMP": td,
+                "TMP": td,
+            })
             proc = subprocess.run(
                 [sys.executable, "-I", str(script)],
                 cwd=td,
+                env=clean_env,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,

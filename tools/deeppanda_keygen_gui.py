@@ -880,6 +880,16 @@ class KeygenWindow(QMainWindow):
         self._reload_ledger_table()
         self.footer_status.setText(f"Toplu üretim tamamlandı: {ok_count} başarılı / {len(self._batch_results)} toplam.")
 
+    @staticmethod
+    def _csv_safe_row(row: dict[str, Any]) -> dict[str, Any]:
+        safe: dict[str, Any] = {}
+        for k, v in row.items():
+            s = "" if v is None else str(v)
+            if s.startswith(("=", "+", "-", "@", "\t", "\r")):
+                s = "'" + s
+            safe[k] = s
+        return safe
+
     def export_batch_csv(self) -> None:
         if not self._batch_results:
             QMessageBox.information(self, "Dışa Aktar", "Dışa aktarılacak toplu üretim sonucu yok.")
@@ -892,7 +902,7 @@ class KeygenWindow(QMainWindow):
                 f, fieldnames=["status", "license_id", "customer", "plan", "days", "machine_id", "license_key"], extrasaction="ignore"
             )
             writer.writeheader()
-            writer.writerows(self._batch_results)
+            writer.writerows(self._csv_safe_row(r) for r in self._batch_results)
         self.footer_status.setText(f"Toplu CSV kaydedildi: {path}")
 
     # ---------- Inspector ----------
@@ -903,7 +913,7 @@ class KeygenWindow(QMainWindow):
             return
         pub_b64 = _active_public_key_b64()
         res = verify_license_string(tok, pub_b64)
-        if not res.get("valid"):
+        if not res.get("signature_valid", res.get("valid")):
             self.inspect_output.setPlainText(
                 f"✗ İMZA GEÇERSİZ\nNeden: {res.get('message')}\nKullanılan Açık Anahtar: {pub_b64}"
             )
@@ -1016,7 +1026,7 @@ class KeygenWindow(QMainWindow):
                 extrasaction="ignore",
             )
             writer.writeheader()
-            writer.writerows(rows)
+            writer.writerows(self._csv_safe_row(r) for r in rows)
         self.footer_status.setText(f"Lisans defteri CSV olarak aktarıldı: {path}")
 
     def delete_selected_ledger_entry(self) -> None:

@@ -591,14 +591,51 @@ class SaasPlatformPlugin:
         if not _EMAIL_RE.fullmatch(email):
             raise SaasWebhookError("Webhook içinde geçerli müşteri e-postası bulunamadı.")
 
-        requested_plan = str(
-            body.get("plan")
-            or body.get("tier")
-            or (meta.get("custom_data") or {}).get("plan")
-            or attrs.get("variant_name")
-            or "pro"
+        event_kind = str(
+            body.get("event_type")
+            or body.get("event_name")
+            or meta.get("event_name")
+            or body.get("iyziEventType")
+            or ""
         ).strip().lower()
-        plan = requested_plan if requested_plan in self.PLAN_QUOTAS else "pro"
+        payment_status = str(
+            body.get("status")
+            or attrs.get("status")
+            or data.get("status")
+            or ""
+        ).strip().lower()
+        negative_markers = ("fail", "cancel", "refund", "chargeback", "expired", "past_due", "void", "declined")
+        if any(marker in event_kind for marker in negative_markers) or any(
+            marker in payment_status for marker in negative_markers
+        ):
+            return {
+                "verified": True,
+                "duplicate": False,
+                "ignored": True,
+                "reason": "non_paid_event",
+                "provider": provider,
+                "event_id": event_id,
+            }
+
+        # Prefer provider/server fields over buyer-modifiable custom_data
+        raw_plan = str(
+            attrs.get("variant_name")
+            or body.get("plan")
+            or body.get("tier")
+            or ""
+        ).strip().lower()
+        if not raw_plan:
+            raise SaasWebhookError("Webhook içinde doğrulanmış abonelik planı (plan/tier/variant_name) bulunamadı.")
+        if raw_plan in self.PLAN_QUOTAS:
+            plan = raw_plan
+        elif "enterprise" in raw_plan:
+            plan = "enterprise"
+        elif "pro" in raw_plan:
+            plan = "pro"
+        elif "free" in raw_plan:
+            plan = "free"
+        else:
+            raise SaasWebhookError(f"Desteklenmeyen abonelik planı: {raw_plan[:40]}")
         new_quota = self.PLAN_QUOTAS[plan]
         now = datetime.now(UTC).isoformat(timespec="seconds")
         bucket = self._month_bucket()

@@ -133,7 +133,10 @@ def _unescape_yara_string(raw: str) -> str:
 
 def _hex_to_regex(hex_spec: str) -> re.Pattern[bytes]:
     tokens = hex_spec.strip().split()
+    if len(tokens) > 512:
+        raise ValueError("YARA hex pattern exceeds 512 tokens.")
     out: list[str] = []
+    var_jumps = 0
     for tok in tokens:
         if tok == "??":
             out.append(r"[\x00-\xff]")
@@ -143,6 +146,10 @@ def _hex_to_regex(hex_spec: str) -> re.Pattern[bytes]:
             lo, hi = int(m.group(1)), int(m.group(2))
             if lo > hi or hi > 256:
                 raise ValueError(f"Invalid YARA hex jump range: {tok}")
+            if lo != hi:
+                var_jumps += 1
+                if var_jumps > 6:
+                    raise ValueError("YARA hex pattern contains too many variable-length jump ranges (ReDoS guard).")
             out.append(f"[\\x00-\\xff]{{{lo},{hi}}}")
         else:
             raise ValueError(f"Unsupported YARA hex token: {tok}")
@@ -254,10 +261,16 @@ def _validate_condition(condition: str, patterns: list[YaraPattern]) -> None:
         return
     if re.fullmatch(r"(?:any|all|\d+)\s+of\s*\(\$[a-z0-9_]+\*\)", norm):
         return
-    known = {p.ident.lower() for p in patterns}
-    tokens = re.findall(r"\$[a-z0-9_]+|and|or|not|\(|\)", norm)
-    if tokens and all(t in known or t in {"and", "or", "not", "(", ")"} for t in tokens):
-        return
+    known = sorted({p.ident.lower() for p in patterns}, key=len, reverse=True)
+    expr = norm
+    for ident in known:
+        expr = re.sub(re.escape(ident) + r"(?![a-z0-9_])", "True", expr)
+    if re.fullmatch(r"[TrueFalsandot()\s]+", expr):
+        try:
+            _eval_bool_ast(ast.parse(expr, mode="eval").body)
+            return
+        except (SyntaxError, ValueError):
+            pass
     raise ValueError(f"Desteklenmeyen YARA condition ifadesi: {condition}")
 
 

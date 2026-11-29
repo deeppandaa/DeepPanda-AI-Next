@@ -1,0 +1,96 @@
+﻿{
+  "auditReportVersion": 2,
+  "vulnerabilities": {
+    "frida": {
+      "name": "frida",
+      "severity": "moderate",
+      "isDirect": false,
+      "via": [
+        "minimatch"
+      ],
+      "effects": [
+        "rea-agents"
+      ],
+      "range": ">=16.1.5",
+      "nodes": [
+        "node_modules/rea-agents/node_modules/frida"
+      ],
+      "fixAvailable": {
+        "name": "rea-agents",
+        "version": "6.4.0",
+        "isSemVerMajor": true
+      }
+    },
+    "minimatch": {
+      "name": "minimatch",
+      "severity": "moderate",
+      "isDirect": false,
+      "via": [
+        {
+          "source": 1244623,
+          "name": "minimatch",
+          "dependency": "minimatch",
+          "title": "minimatch has potential denial of service via globparts amplification",
+          "url": "https://github.com/advisories/GHSA-g3hv-75wg-m249",
+          "severity": "moderate",
+          "cwe": [
+            "CWE-405"
+          ],
+          "cvss": {
+            "score": 0,
+            "vectorString": null
+          },
+          "range": ">=7.0.0 <11.0.1"
+        }
+      ],
+      "effects": [
+        "frida"
+      ],
+      "range": "7.0.0 - 11.0.0",
+      "nodes": [
+        "node_modules/rea-agents/node_modules/minimatch"
+      ],
+      "fixAvailable": {
+        "name": "rea-agents",
+        "version": "6.4.0",
+        "isSemVerMajor": true
+      }
+    },
+    "rea-agents": {
+      "name": "rea-agents",
+      "severity": "moderate",
+      "isDirect": true,
+      "via": [
+        "frida"
+      ],
+      "effects": [],
+      "range": ">=6.5.0",
+      "nodes": [
+        "node_modules/rea-agents"
+      ],
+      "fixAvailable": {
+        "name": "rea-agents",
+        "version": "6.4.0",
+        "isSemVerMajor": true
+      }
+    }
+  },
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 3,
+      "high": 0,
+      "critical": 0,
+      "total": 3
+    },
+    "dependencies": {
+      "prod": 156,
+      "dev": 0,
+      "optional": 35,
+      "peer": 0,
+      "peerOptional": 0,
+      "total": 190
+    }
+  }
+}

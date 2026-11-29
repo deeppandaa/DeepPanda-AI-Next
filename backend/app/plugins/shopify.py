@@ -3,8 +3,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
+import socket
 import sqlite3
 import tempfile
 import time
@@ -191,10 +193,44 @@ class ShopifyPlugin:
         parsed = urlparse(value.strip())
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
             raise ValueError(f"{field} public HTTPS adresi olmalıdır.")
-        host = parsed.hostname.lower()
-        if host in {"localhost", "127.0.0.1"} or host.endswith((".local", ".internal")):
+        host = parsed.hostname.strip("[]").lower()
+        if host in {"localhost", "localhost.localdomain", "127.0.0.1"} or host.endswith(
+            (".localhost", ".local", ".internal")
+        ):
+            raise ValueError(f"{field} localhost veya özel ağ adresi olamaz.")
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None and not ip.is_global:
             raise ValueError(f"{field} localhost veya özel ağ adresi olamaz.")
         return value.strip().rstrip("/")
+
+    def _assert_global_dns(self, url: str, field: str) -> None:
+        if self.transport is not None:
+            return
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").strip("[]").lower()
+        try:
+            ip = ipaddress.ip_address(host)
+            if not ip.is_global:
+                raise ValueError(f"{field} özel veya iç ağ IP adresine çözümlenemez.")
+            return
+        except ValueError as exc:
+            if "çözümlenemez" in str(exc):
+                raise
+        try:
+            infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise ShopifyApiError(f"{field} alan adı çözümlenemedi.") from exc
+        resolved_ips = []
+        for info in infos:
+            try:
+                resolved_ips.append(ipaddress.ip_address(info[4][0]))
+            except (ValueError, IndexError, TypeError):
+                continue
+        if not resolved_ips or any(not addr.is_global for addr in resolved_ips):
+            raise ValueError(f"{field} özel veya iç ağ IP adresine çözümlenemez.")
 
     @staticmethod
     def _approve(payload: dict[str, Any], action: str) -> None:
@@ -276,11 +312,12 @@ class ShopifyPlugin:
         }
 
     def _save_connection(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self._approve(payload, "Shopify bağlantısı kaydı")
         current = self._connection()
         shop = self._shop_domain(payload.get("shop_domain", current["shop_domain"]))
         token = payload.get("access_token")
         if token is None:
-            token = current["access_token"]
+            token = current["access_token"] if shop == current["shop_domain"] else ""
         if not isinstance(token, str) or len(token.strip()) < 8 or len(token.strip()) > 512:
             raise ValueError("access_token 8-512 karakter olmalıdır.")
         version = payload.get("api_version") or current["api_version"]
@@ -500,20 +537,24 @@ class ShopifyPlugin:
         if not source_url:
             raise ValueError("rows veya feed_url gerekir.")
         url = self._public_https_url(source_url, "feed_url")
+        self._assert_global_dns(url, "feed_url")
+        chunks = bytearray()
         async with httpx.AsyncClient(
             timeout=httpx.Timeout(30.0, connect=10.0),
             transport=self.transport,
             follow_redirects=False,
         ) as client:
             try:
-                response = await client.get(url)
+                async with client.stream("GET", url) as response:
+                    if response.status_code >= 400:
+                        raise ShopifyApiError(f"Tedarikçi feed hatası: HTTP {response.status_code}")
+                    async for chunk in response.aiter_bytes():
+                        chunks.extend(chunk)
+                        if len(chunks) > 5_000_000:
+                            raise ValueError("Tedarikçi feed 5 MiB sınırını aşıyor.")
             except httpx.HTTPError as exc:
                 raise ShopifyApiError(f"Tedarikçi feed bağlantısı başarısız: {exc.__class__.__name__}") from exc
-        if response.status_code >= 400:
-            raise ShopifyApiError(f"Tedarikçi feed hatası: HTTP {response.status_code}")
-        if len(response.content) > 5_000_000:
-            raise ValueError("Tedarikçi feed 5 MiB sınırını aşıyor.")
-        content = response.text
+        content = bytes(chunks).decode("utf-8", errors="replace")
         stripped = content.lstrip()
         if stripped.startswith(("[", "{")):
             value = json.loads(content)
@@ -945,6 +986,8 @@ class ShopifyPlugin:
         signature = payload.get("hmac_sha256")
         if not isinstance(raw_base64, str) or not isinstance(signature, str):
             raise ShopifyWebhookError("Webhook gövdesi ve HMAC gereklidir.")
+        if len(raw_base64) > 1_400_000:
+            raise ShopifyWebhookError("Webhook gövdesi 1 MiB sınırını aşıyor.")
         try:
             raw = base64.b64decode(raw_base64, validate=True)
         except ValueError as exc:

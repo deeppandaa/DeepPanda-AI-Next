@@ -1904,9 +1904,6 @@ def rollback_sql_repair(data_dir: str | Path, repair_id: str) -> dict[str, Any]:
                 tbl = entry["table"]
                 cols: list[str] = entry["columns"]
                 qt = _quote_ident(tbl)
-                col_affinities = {
-                    r[1]: column_affinity(r[2], r[1]) for r in conn.execute(f"PRAGMA table_info({qt})").fetchall()
-                }
 
                 for change in reversed(entry["changes"]):
                     pre = change["before"]
@@ -1927,13 +1924,18 @@ def rollback_sql_repair(data_dir: str | Path, repair_id: str) -> dict[str, Any]:
                         conn.execute(f"UPDATE {qt} SET {set_clause} WHERE rowid = ?", (*bound_values, rid))
                         restored_rows += 1
                     elif change["op"] == "delete_quarantine":
-                        has_explicit_int_pk = any(
-                            col_affinities.get(c) == "INTEGER"
-                            and int(r[5]) == 1
-                            for r in conn.execute(f"PRAGMA table_info({qt})").fetchall()
-                            for c in [r[1]]
+                        tbl_info = conn.execute(f"PRAGMA table_info({qt})").fetchall()
+                        pk_cols = [r for r in tbl_info if int(r[5]) > 0]
+                        ddl_row = conn.execute(
+                            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (tbl,)
+                        ).fetchone()
+                        is_without_rowid = bool(
+                            ddl_row and ddl_row[0] and re.search(r"(?i)\bWITHOUT\s+ROWID\b", str(ddl_row[0]))
                         )
-                        if has_explicit_int_pk:
+                        has_rowid_alias_or_without_rowid = is_without_rowid or (
+                            len(pk_cols) == 1 and str(pk_cols[0][2] or "").strip().upper() == "INTEGER"
+                        )
+                        if has_rowid_alias_or_without_rowid:
                             col_list = ", ".join(_quote_ident(c) for c in cols)
                             ph = ", ".join("?" for _ in cols)
                             conn.execute(f"INSERT OR REPLACE INTO {qt} ({col_list}) VALUES ({ph})", bound_values)

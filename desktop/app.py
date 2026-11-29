@@ -287,18 +287,23 @@ class MainWindow(QMainWindow):
         self._restore_ui_state()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        retries = getattr(self, "_close_retries", 0)
         chat = self.pages["chat"]
-        if isinstance(chat, ChatPage) and chat.busy:
+        if retries < 20:
+            if isinstance(chat, ChatPage) and chat.busy:
+                self._close_retries = retries + 1
+                self.health_timer.stop()
+                chat.stop()
+                event.ignore()
+                QTimer.singleShot(200, self.close)
+                return
             self.health_timer.stop()
-            chat.stop()
-            event.ignore()
-            QTimer.singleShot(200, self.close)
-            return
+            if isinstance(chat, ChatPage) and chat.mcp_runtime is not None:
+                self._close_retries = retries + 1
+                event.ignore()
+                chat.release_mcp(self.close)
+                return
         self.health_timer.stop()
-        if isinstance(chat, ChatPage) and chat.mcp_runtime is not None:
-            event.ignore()
-            chat.release_mcp(self.close)
-            return
         self._save_ui_state()
         super().closeEvent(event)
 

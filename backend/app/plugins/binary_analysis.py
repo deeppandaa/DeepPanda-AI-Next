@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import base64
 import binascii
 import hashlib
@@ -148,19 +149,19 @@ class BinaryAnalysisPlugin:
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "inspect":
-            return self._inspect(payload)
+            return await asyncio.to_thread(self._inspect, payload)
         if action == "reengineer_spec":
-            return self._reengineer_spec(payload)
+            return await asyncio.to_thread(self._reengineer_spec, payload)
         if action == "benchmark_similar":
-            return self._benchmark_similar(payload)
+            return await asyncio.to_thread(self._benchmark_similar, payload)
         if action == "clone_software":
-            return self._clone_software(payload)
+            return await asyncio.to_thread(self._clone_software, payload)
         if action == "list_yara_rules":
-            return self._list_yara_rules()
+            return await asyncio.to_thread(self._list_yara_rules)
         if action == "save_yara_rule":
-            return self._save_yara_rule(payload)
+            return await asyncio.to_thread(self._save_yara_rule, payload)
         if action == "yara_scan":
-            return self._yara_scan(payload)
+            return await asyncio.to_thread(self._yara_scan, payload)
         raise ValueError(f"Unsupported binary analysis action: {action}")
 
     def _list_yara_rules(self) -> dict[str, Any]:

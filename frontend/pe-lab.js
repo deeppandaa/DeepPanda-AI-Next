@@ -1,3 +1,19 @@
+(() => {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const token = sessionStorage.getItem('dp_saas_jwt');
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    if (token && (urlStr.startsWith('/api/') || urlStr.startsWith(`${window.location.origin}/api/`))) {
+      const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+      if (!headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      return origFetch(input, { ...init, headers });
+    }
+    return origFetch(input, init);
+  };
+})();
+
 const fileInput = document.querySelector('#pe-file');
 const dropZone = document.querySelector('#drop-zone');
 const fileName = document.querySelector('#file-name');
@@ -52,12 +68,17 @@ function makeCell(value, className = '') {
 function renderFacts(result, metadata, analysis) {
   document.querySelector('#sample-title').textContent = result.filename;
   document.querySelector('#sample-hash').textContent = `SHA-256 · ${result.sha256}`;
+  const archLabel = metadata.bits ? `${metadata.architecture || 'universal'} · ${metadata.bits}-bit` : (metadata.architecture || (Array.isArray(metadata.slices) ? `${metadata.slices.length} fat slice` : '—'));
+  const entryRva = typeof metadata.entrypoint_rva === 'number'
+    ? `0x${metadata.entrypoint_rva.toString(16)}`
+    : (typeof metadata.entrypoint === 'number' ? `0x${metadata.entrypoint.toString(16)}` : '—');
+  const imgBase = typeof metadata.image_base === 'number' ? `0x${metadata.image_base.toString(16)}` : '—';
   const facts = [
-    ['FORMAT', metadata.format],
-    ['ARCH', `${metadata.architecture} · ${metadata.bits}-bit`],
+    ['FORMAT', metadata.format || '—'],
+    ['ARCH', archLabel],
     ['SIZE', formatBytes(result.size_bytes)],
-    ['ENTRY RVA', `0x${metadata.entrypoint_rva.toString(16)}`],
-    ['IMAGE BASE', `0x${metadata.image_base.toString(16)}`],
+    ['ENTRY RVA', entryRva],
+    ['IMAGE BASE', imgBase],
     ['ENTRY VA', analysis.entrypoint || '—'],
   ];
   const list = document.querySelector('#sample-facts');
@@ -76,24 +97,33 @@ function renderFacts(result, metadata, analysis) {
 function renderSections(metadata) {
   const body = document.querySelector('#sections-body');
   body.replaceChildren();
-  for (const section of metadata.sections) {
+  const sections = Array.isArray(metadata.sections) ? metadata.sections : [];
+  for (const section of sections) {
     const row = document.createElement('tr');
     row.append(
       makeCell(section.name, 'mono-cell'),
-      makeCell(section.virtual_size.toLocaleString()),
-      makeCell(section.file_size.toLocaleString()),
-      makeCell(section.executable === null ? '—' : section.executable ? 'Yes' : 'No'),
+      makeCell(Number(section.virtual_size ?? section.size ?? 0).toLocaleString()),
+      makeCell(Number(section.file_size ?? section.size ?? 0).toLocaleString()),
+      makeCell(section.executable === null || section.executable === undefined ? '—' : section.executable ? 'Yes' : 'No'),
     );
     body.append(row);
   }
-  document.querySelector('#section-count').textContent = `${metadata.sections.length} bölüm${metadata.truncated_sections ? ' · sınırlandı' : ''}`;
+  document.querySelector('#section-count').textContent = `${sections.length} bölüm${metadata.truncated_sections ? ' · sınırlandı' : ''}`;
   document.querySelector('#subsystem-value').textContent = metadata.subsystem || '—';
   document.querySelector('#dll-characteristics').textContent = metadata.dll_characteristics?.join(' · ') || '—';
 }
 
+function getActiveAnalysis(metadata) {
+  return metadata.static_analysis || (Array.isArray(metadata.slices) && metadata.slices[0]?.static_analysis) || {
+    instructions: [],
+    strings: [],
+    symbols: { functions: [], exports: [] },
+  };
+}
+
 function renderInstructionPage() {
-  const analysis = analysisResult.metadata.static_analysis;
-  const instructions = analysis.instructions;
+  const analysis = getActiveAnalysis(analysisResult.metadata);
+  const instructions = Array.isArray(analysis.instructions) ? analysis.instructions : [];
   const pageCount = Math.max(1, Math.ceil(instructions.length / pageSize));
   activeInstructionPage = Math.min(activeInstructionPage, pageCount - 1);
   const start = activeInstructionPage * pageSize;
@@ -120,9 +150,10 @@ function renderInstructionPage() {
 
 function renderStrings() {
   if (!analysisResult) return;
-  const analysis = analysisResult.metadata.static_analysis;
+  const analysis = getActiveAnalysis(analysisResult.metadata);
+  const allStrings = Array.isArray(analysis.strings) ? analysis.strings : [];
   const query = document.querySelector('#string-filter').value.trim().toLowerCase();
-  const strings = analysis.strings.filter((entry) => (
+  const strings = allStrings.filter((entry) => (
     !query || entry.value.toLowerCase().includes(query) || entry.offset.toLowerCase().includes(query)
   ));
   const body = document.querySelector('#strings-body');
@@ -132,7 +163,7 @@ function renderStrings() {
     row.append(makeCell(entry.offset, 'mono-cell'), makeCell(entry.encoding, 'mono-cell'), makeCell(entry.value));
     body.append(row);
   }
-  document.querySelector('#strings-count').textContent = `${strings.length} gösteriliyor · ${analysis.strings.length} çıkarıldı`;
+  document.querySelector('#strings-count').textContent = `${strings.length} gösteriliyor · ${allStrings.length} çıkarıldı`;
   document.querySelector('#strings-note').textContent = analysis.strings_truncated
     ? 'Yanıt metin dizisi sınırına ulaştı.'
     : 'Yalnızca yazdırılabilir ASCII ve UTF-16LE dizileri listelenir.';
@@ -141,7 +172,8 @@ function renderStrings() {
 function renderImports(metadata) {
   const container = document.querySelector('#imports-list');
   container.replaceChildren();
-  const imports = metadata.imports || [];
+  const rawImports = metadata.imports || metadata.libraries || [];
+  const imports = rawImports.map((lib) => (typeof lib === 'string' ? { name: lib, symbols: [] } : lib));
   document.querySelector('#imports-count').textContent = `${imports.length} kütüphane${metadata.truncated_libraries ? ' · sınırlandı' : ''}`;
   for (const library of imports) {
     const details = document.createElement('details');
@@ -150,16 +182,17 @@ function renderImports(metadata) {
     const name = document.createElement('span');
     name.className = 'import-name';
     name.textContent = library.name;
+    const libSymbols = Array.isArray(library.symbols) ? library.symbols : [];
     const count = document.createElement('span');
     count.className = 'count-label';
-    count.textContent = `${library.symbols.length} sembol`;
+    count.textContent = `${libSymbols.length} sembol`;
     summary.append(name, count);
     details.append(summary);
     details.addEventListener('toggle', () => {
       if (!details.open || details.dataset.loaded) return;
       const list = document.createElement('ul');
       list.className = 'import-symbols';
-      for (const symbol of library.symbols) {
+      for (const symbol of libSymbols) {
         const item = document.createElement('li');
         item.textContent = symbol;
         list.append(item);
@@ -173,15 +206,16 @@ function renderImports(metadata) {
 }
 
 function renderFunctionTable(records, targetId, countId, truncated) {
+  const safeRecords = Array.isArray(records) ? records : [];
   const body = document.querySelector(`#${targetId}`);
   body.replaceChildren();
-  for (const record of records) {
+  for (const record of safeRecords) {
     const row = document.createElement('tr');
-    row.append(makeCell(record.name || '(unnamed)'), makeCell(record.address, 'mono-cell'), makeCell(record.size.toLocaleString()));
+    row.append(makeCell(record.name || '(unnamed)'), makeCell(record.address, 'mono-cell'), makeCell(Number(record.size ?? 0).toLocaleString()));
     body.append(row);
   }
-  document.querySelector(`#${countId}`).textContent = `${records.length} kayıt${truncated ? ' · sınırlandı' : ''}`;
-  if (!records.length) {
+  document.querySelector(`#${countId}`).textContent = `${safeRecords.length} kayıt${truncated ? ' · sınırlandı' : ''}`;
+  if (!safeRecords.length) {
     const row = document.createElement('tr');
     const cell = makeCell('Mevcut sembol verisinde kayıt bulunamadı.', 'empty-row');
     cell.colSpan = 3;
@@ -191,16 +225,19 @@ function renderFunctionTable(records, targetId, countId, truncated) {
 }
 
 function renderAnalysis(result) {
-  const metadata = result.metadata;
-  const analysis = metadata.static_analysis;
+  const metadata = result.metadata || {};
+  const analysis = getActiveAnalysis(metadata);
+  const sym = analysis.symbols || {};
+  const funcs = Array.isArray(sym.functions) ? sym.functions : (Array.isArray(analysis.functions) ? analysis.functions : []);
+  const exps = Array.isArray(sym.exports) ? sym.exports : (Array.isArray(analysis.exports) ? analysis.exports : []);
   activeInstructionPage = 0;
   renderFacts(result, metadata, analysis);
   renderSections(metadata);
   renderInstructionPage();
   renderStrings();
   renderImports(metadata);
-  renderFunctionTable(analysis.functions, 'functions-body', 'functions-count', analysis.functions_truncated);
-  renderFunctionTable(analysis.exports, 'exports-body', 'exports-count', analysis.exports_truncated);
+  renderFunctionTable(funcs, 'functions-body', 'functions-count', Boolean(sym.functions_truncated ?? analysis.functions_truncated));
+  renderFunctionTable(exps, 'exports-body', 'exports-count', Boolean(sym.exports_truncated ?? analysis.exports_truncated));
   results.hidden = false;
   results.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }

@@ -65,10 +65,7 @@ internal static class DeepPandaSetup
             {
                 try
                 {
-                    File.WriteAllText(
-                        Path.Combine(Path.GetTempPath(), "DeepPandaSetup-error.log"),
-                        error.ToString(),
-                        Encoding.UTF8);
+                    WriteUniqueErrorLog(error.ToString());
                 }
                 catch
                 {
@@ -124,12 +121,23 @@ internal static class DeepPandaSetup
             process.WaitForExit();
             if (process.ExitCode != 0)
             {
-                File.WriteAllText(
-                    Path.Combine(Path.GetTempPath(), "DeepPandaSetup-error.log"),
-                    "ExitCode=" + process.ExitCode + "\r\n" + output,
-                    Encoding.UTF8);
+                WriteUniqueErrorLog("ExitCode=" + process.ExitCode + "\r\n" + output);
             }
             return process.ExitCode;
+        }
+    }
+
+    private static void WriteUniqueErrorLog(string content)
+    {
+        string logDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            @"DeepPanda\logs");
+        Directory.CreateDirectory(logDir);
+        string logPath = Path.Combine(logDir, "DeepPandaSetup-error-" + Guid.NewGuid().ToString("N") + ".log");
+        using (var fs = new FileStream(logPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
+        using (var sw = new StreamWriter(fs, Encoding.UTF8))
+        {
+            sw.Write(content);
         }
     }
 

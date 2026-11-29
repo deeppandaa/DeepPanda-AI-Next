@@ -51,6 +51,9 @@ def decode_upload(payload: dict[str, Any], max_bytes: int, key: str = "content_b
     encoded = payload.get(key)
     if not isinstance(encoded, str):
         raise TypeError(f"{key} must be a base64 string.")
+    max_b64_chars = ((max_bytes + 2) // 3) * 4 + 128
+    if len(encoded) > max_b64_chars:
+        raise ValueError(f"Uploaded content exceeds the {max_bytes}-byte limit.")
     try:
         raw = base64.b64decode(encoded, validate=True)
     except (ValueError, base64.binascii.Error) as exc:

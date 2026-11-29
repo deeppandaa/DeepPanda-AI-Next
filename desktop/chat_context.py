@@ -51,7 +51,10 @@ def validate_attachment_path(path: Path) -> Path:
         raise ValueError(f"Sembolik bağlantı/junction sohbete eklenemez: {absolute.name}")
     if not absolute.is_file() and not absolute.is_dir():
         raise ValueError(f"Normal dosya veya klasör değil: {absolute.name}")
-    return absolute
+    resolved = absolute.resolve()
+    if _excluded(resolved):
+        raise ValueError(f"Gizli veya çalışma zamanı yolu sohbete eklenemez: {resolved.name}")
+    return resolved
 
 
 @dataclass

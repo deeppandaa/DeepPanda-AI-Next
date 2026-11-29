@@ -28,11 +28,9 @@ $images = @(
     "qdrant/qdrant:latest",
     "redis:7-alpine"
 )
+# Only redistribute local model weights (ollama_data); NEVER archive builder's live ai_data/qdrant_data/redis_data secrets or user DBs!
 $volumes = @(
-    @{ Source = "deeppanda-ai-next_ollama_data"; Archive = "ollama_data.tar" },
-    @{ Source = "deeppanda-ai-next_ai_data"; Archive = "ai_data.tar" },
-    @{ Source = "deeppanda-ai-next_qdrant_data"; Archive = "qdrant_data.tar" },
-    @{ Source = "deeppanda-ai-next_redis_data"; Archive = "redis_data.tar" }
+    @{ Source = "deeppanda-ai-next_ollama_data"; Archive = "ollama_data.tar" }
 )
 
 if (-not (Test-Path $composeMain) -or -not (Test-Path $composeLocal) -or -not (Test-Path $offlineCompose)) {

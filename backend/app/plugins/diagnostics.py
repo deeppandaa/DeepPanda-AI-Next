@@ -21,7 +21,22 @@ logger = logging.getLogger(__name__)
 
 
 class _ComposeSafeLoader(yaml.SafeLoader):
-    pass
+    max_constructed_nodes = 50_000
+
+    def __init__(self, stream: Any) -> None:
+        super().__init__(stream)
+        self._constructed_node_count = 0
+
+    def construct_object(self, node: yaml.nodes.Node, deep: bool = False) -> Any:
+        self._constructed_node_count += 1
+        if self._constructed_node_count > self.max_constructed_nodes:
+            raise yaml.constructor.ConstructorError(
+                None,
+                None,
+                "YAML alias/node expansion exceeded safety limit.",
+                node.start_mark,
+            )
+        return super().construct_object(node, deep=deep)
 
 
 def _construct_compose_tag(loader: _ComposeSafeLoader, node: yaml.nodes.Node) -> Any:
@@ -236,6 +251,17 @@ class DiagnosticsPlugin:
                     "severity": "error",
                     "code": "YAML-SYNTAX",
                     "message": problem,
+                }
+            ]
+        except (RecursionError, MemoryError):
+            return [
+                {
+                    "path": relative_path,
+                    "line": 1,
+                    "column": 1,
+                    "severity": "error",
+                    "code": "PARSE-DEPTH-LIMIT",
+                    "message": "Document nesting or alias depth exceeded parser safety limit.",
                 }
             ]
         return []

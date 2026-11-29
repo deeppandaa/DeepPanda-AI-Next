@@ -33,10 +33,10 @@ internal static class DeepPandaKeygenLauncher
 
         string script = Path.Combine(root, @"tools\deeppanda_keygen_gui.py");
         var argBuilder = new StringBuilder();
-        argBuilder.Append('"').Append(script).Append('"');
+        argBuilder.Append(QuoteArg(script));
         foreach (string a in args)
         {
-            argBuilder.Append(' ').Append('"').Append(a.Replace("\"", "\\\"")).Append('"');
+            argBuilder.Append(' ').Append(QuoteArg(a));
         }
 
         var startInfo = new ProcessStartInfo
@@ -59,8 +59,20 @@ internal static class DeepPandaKeygenLauncher
                     return 4;
                 if (args.Length == 0)
                 {
-                    string err = proc.StandardError.ReadToEnd();
+                    var outBuf = new StringBuilder();
+                    var errBuf = new StringBuilder();
+                    proc.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
+                    {
+                        if (e.Data != null && outBuf.Length < 16000) outBuf.AppendLine(e.Data);
+                    };
+                    proc.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+                    {
+                        if (e.Data != null && errBuf.Length < 16000) errBuf.AppendLine(e.Data);
+                    };
+                    proc.BeginOutputReadLine();
+                    proc.BeginErrorReadLine();
                     proc.WaitForExit();
+                    string err = errBuf.ToString().Trim();
                     if (proc.ExitCode != 0 && !String.IsNullOrWhiteSpace(err))
                     {
                         MessageBox.Show(
@@ -84,6 +96,41 @@ internal static class DeepPandaKeygenLauncher
                 MessageBoxIcon.Error);
             return 5;
         }
+    }
+
+    private static string QuoteArg(string value)
+    {
+        if (value.Length > 0 && value.IndexOfAny(new[] { ' ', '\t', '"', '\n', '\r' }) == -1)
+            return value;
+        var sb = new StringBuilder();
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (char c in value)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+            }
+            else if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    sb.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+                sb.Append(c);
+            }
+        }
+        if (backslashes > 0)
+            sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
     }
 
     private static string FindProjectRoot(string start)

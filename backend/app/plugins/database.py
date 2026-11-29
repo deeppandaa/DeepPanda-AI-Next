@@ -388,6 +388,9 @@ class DatabasePlugin:
     def _connect(path: Path) -> _ClosingConnection:
         connection = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5)
         connection.execute("PRAGMA query_only = ON")
+        connection.execute("PRAGMA trusted_schema = OFF")
+        deadline = time.monotonic() + 5.0
+        connection.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
         return _ClosingConnection(connection)
 
     @staticmethod

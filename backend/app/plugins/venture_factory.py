@@ -407,9 +407,15 @@ def verify_license(key_str: str, machine_id: str) -> bool:
                 str(venture_path),
                 str(venture_path / "app.py"),
             ])
+            safe_env = {
+                k: v
+                for k, v in os.environ.items()
+                if not k.upper().endswith(("_API_KEY", "_SECRET", "_TOKEN", "_PRIVATE_KEY", "_PRIVATE_KEY_B64"))
+            }
             proc = subprocess.run(
                 cmd,
                 cwd=venture_path,
+                env=safe_env,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,

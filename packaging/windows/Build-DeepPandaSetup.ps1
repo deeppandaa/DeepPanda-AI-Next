@@ -86,6 +86,16 @@ try {
         throw 'The CLI launcher could not be built; setup was not packaged.'
     }
 
+    $signScript = Join-Path $PSScriptRoot 'Manage-SigningAndStartup.ps1'
+    if ((-not [string]::IsNullOrWhiteSpace($SignThumbprint) -or $SignWithDevCert) -and (Test-Path -LiteralPath $signScript -PathType Leaf)) {
+        if (-not [string]::IsNullOrWhiteSpace($SignThumbprint)) {
+            & $signScript -Action SignBinaries -RootPath $launcherStage -CertificateThumbprint $SignThumbprint
+        }
+        elseif ($SignWithDevCert) {
+            & $signScript -Action SignBinaries -RootPath $launcherStage -CreateSelfSignedDevCert
+        }
+    }
+
     Copy-Tree (Join-Path $root 'backend') (Join-Path $payloadRoot 'backend') @('tests', '__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree (Join-Path $root 'graphify') (Join-Path $payloadRoot 'graphify') @('__pycache__', '.pytest_cache') @('*.pyc')
     if (Test-Path -LiteralPath (Join-Path $root 'cli')) {
@@ -169,13 +179,12 @@ try {
     )
     & $compiler @compilerArgs
     if ($LASTEXITCODE -ne 0) { throw "Setup compiler failed with exit code $LASTEXITCODE." }
-    $signScript = Join-Path $PSScriptRoot 'Manage-SigningAndStartup.ps1'
     if ((-not [string]::IsNullOrWhiteSpace($SignThumbprint) -or $SignWithDevCert) -and (Test-Path -LiteralPath $signScript -PathType Leaf)) {
         if (-not [string]::IsNullOrWhiteSpace($SignThumbprint)) {
-            & $signScript -Action SignBinaries -RootPath $root -CertificateThumbprint $SignThumbprint | Out-Null
+            & $signScript -Action SignBinaries -RootPath $outputDir -CertificateThumbprint $SignThumbprint
         }
         elseif ($SignWithDevCert) {
-            & $signScript -Action SignBinaries -RootPath $root -CreateSelfSignedDevCert | Out-Null
+            & $signScript -Action SignBinaries -RootPath $outputDir -CreateSelfSignedDevCert
         }
     }
     $hashName = [IO.Path]::GetFileNameWithoutExtension($OutputName) + '.sha256'

@@ -16,14 +16,15 @@ $defaultProject = 'deeppanda-ai-next'
 $cleanProject = 'deeppanda-ai-clean'
 $targetProject = if ($Target -eq 'clean') { $cleanProject } else { $defaultProject }
 $previousProject = if ($Target -eq 'clean') { $defaultProject } else { $cleanProject }
-$profileArgs = @('--profile', 'web', '--profile', 'manager')
+$profileArgs = @('--profile', 'web')
+$downProfileArgs = @('--profile', 'web', '--profile', 'manager')
 
 Push-Location $root
 try {
     & $docker.Source compose --project-name $targetProject @profileArgs config --quiet
     if ($LASTEXITCODE -ne 0) { throw "Hedef Compose profili dogrulanamadi: $targetProject" }
 
-    & $docker.Source compose --project-name $previousProject @profileArgs down
+    & $docker.Source compose --project-name $previousProject @downProfileArgs down
     if ($LASTEXITCODE -ne 0) { throw "Onceki Compose profili durdurulamadi: $previousProject" }
 
     & $docker.Source compose --project-name $targetProject @profileArgs up -d

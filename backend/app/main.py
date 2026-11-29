@@ -104,9 +104,12 @@ from app.plugins.documents import (
 from app.plugins.evaluation import EvaluationApprovalRequired, EvaluationPlugin
 from app.plugins.freellmapi import FreeLLMAPIPlugin, FreeLLMAPIProviderError
 from app.plugins.gateway import (
+    ADMIN_ONLY_ACTIONS,
+    ADMIN_ONLY_PLUGINS,
     PluginActionNotFoundError,
     PluginGateway,
     PluginNotFoundError,
+    PluginPermissionDeniedError,
     PluginShuttingDownError,
 )
 from app.plugins.gemini_cli import (
@@ -422,7 +425,6 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(MultiAgentPlugin(plugin_gateway))
         plugin_gateway.register(BuildYourOwnXPlugin(plugin_gateway))
         plugin_gateway.register(GraphifyPlugin())
-        plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
         plugin_gateway.register(VentureFactoryPlugin(plugin_gateway))
         plugin_gateway.register(WindowsWatchdogPlugin(plugin_gateway))
         plugin_gateway.register(GeminiCliPlugin())
@@ -440,6 +442,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.set_trace_observer(agent_harness_plugin.record_gateway_span_sync)
         plugin_gateway.register(PocLabPlugin(plugin_gateway))
         plugin_gateway.register(ScadaStudioPlugin())
+        # Register SelfEvolutionPlugin last so all core built-in plugin IDs (including
+        # saas_platform, agent_harness, agentic_core, repair_capsules) are protected.
+        plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
         try:
             harden_all_databases(
                 os.getenv("AI_DATA_DIR", "/data"),
@@ -552,35 +557,80 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
 
     jwt_exempt_paths = frozenset({
         "/api/health",
+        "/api/health/startup",
         "/api/plugins/saas_platform/actions/status",
         "/api/plugins/saas_platform/actions/register_user",
         "/api/plugins/saas_platform/actions/login_user",
+        "/api/plugins/saas_platform/actions/verify_token",
+        "/api/plugins/licensing/actions/status",
+        "/api/plugins/licensing/actions/verify_only",
+        "/api/plugins/licensing/actions/quota_status",
+        "/api/shopier/webhooks",
     })
-    jwt_exempt_prefixes = ("/api/webhooks/", "/api/shopify/webhooks", "/api/plugins/licensing/", "/docs", "/openapi.json")
+    jwt_exempt_prefixes = ("/api/webhooks/", "/api/shopify/webhooks", "/docs", "/openapi.json")
 
-    admin_only_plugins = frozenset({
-        "database",
-        "cleanup",
-        "self_evolution",
-        "windows_host",
-        "windows_watchdog",
-        "repair_capsules",
-        "docker_volume_manager",
+    admin_only_plugins = ADMIN_ONLY_PLUGINS
+    admin_only_actions = ADMIN_ONLY_ACTIONS | frozenset({
+        ("jobs", "claim"),
+        ("jobs", "heartbeat"),
+        ("jobs", "progress"),
+        ("jobs", "complete"),
+        ("jobs", "fail"),
     })
-    admin_only_actions = frozenset({
-        ("saas_platform", "configure_payment_provider"),
-        ("saas_platform", "set_user_role"),
-        ("jobs", "recover_stale"),
-        ("jobs", "auto_recover_expired_leases"),
-        ("workspace", "write"),
-        ("workspace", "run"),
-        ("workspace", "rollback"),
-        ("cloud_providers", "save_key"),
-        ("agent_harness", "register_a2a_peer"),
-        ("agent_harness", "resolve_hitl_checkpoint"),
-        ("poc_lab", "run_poc"),
-        ("poc_lab", "compare_approaches"),
-    })
+
+    # Starlette's @application.middleware("http") wraps in LIFO order:
+    # registering distributed_rate_limit_middleware BEFORE saas_jwt_enforcement ensures
+    # saas_jwt_enforcement executes FIRST on incoming requests and populates request.state.saas_user_id.
+    @application.middleware("http")
+    async def distributed_rate_limit_middleware(request: Request, call_next: Any) -> Response:
+        path = request.url.path
+        if path in {"/api/health", "/api/health/startup"} or not path.startswith("/api/"):
+            return await call_next(request)
+        pub_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+        raw_api_rpm = os.getenv("DEEPPANDA_RATE_LIMIT_RPM", "").strip()
+        raw_wh_rpm = os.getenv("DEEPPANDA_WEBHOOK_RPM", "").strip()
+        is_webhook = path.startswith(("/api/webhooks/", "/api/shopify/webhooks", "/api/shopier/webhooks"))
+        limit = 0
+        if is_webhook:
+            limit = int(raw_wh_rpm) if raw_wh_rpm.isdigit() else 120
+        elif raw_api_rpm.isdigit():
+            limit = int(raw_api_rpm)
+        elif pub_web:
+            limit = 180
+        if limit <= 0:
+            return await call_next(request)
+
+        peer_ip = request.client.host if request.client else "local"
+        trusted_proxies = {
+            item.strip()
+            for item in os.getenv("DEEPPANDA_TRUSTED_PROXIES", "").split(",")
+            if item.strip()
+        }
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip() if peer_ip in trusted_proxies else ""
+        client_ip = forwarded or peer_ip
+        actor = str(getattr(request.state, "saas_user_id", "") or client_ip)[:80]
+        scope_prefix = "wh" if is_webhook else "api"
+        allowed, remaining, retry_after, backend_name = await rate_limiter.check(
+            f"{scope_prefix}:{actor}", limit=limit, window_seconds=60
+        )
+        if not allowed:
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "detail": "İstek hız sınırı aşıldı; lütfen kısa süre bekleyip tekrar deneyin.",
+                    "retry_after_seconds": retry_after,
+                    "rate_limit_backend": backend_name,
+                },
+                headers={
+                    "Retry-After": str(retry_after),
+                    "X-RateLimit-Remaining": "0",
+                    "X-RateLimit-Backend": backend_name,
+                },
+            )
+        response = await call_next(request)
+        response.headers["X-RateLimit-Remaining"] = str(remaining)
+        response.headers["X-RateLimit-Backend"] = backend_name
+        return response
 
     @application.middleware("http")
     async def saas_jwt_enforcement(request: Request, call_next: Any) -> Response:
@@ -625,53 +675,6 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         request.state.saas_user_role = user_role
         with tenant_scope(str(quota_check.get("user_id") or ""), role=user_role):
             return await call_next(request)
-
-    @application.middleware("http")
-    async def distributed_rate_limit_middleware(request: Request, call_next: Any) -> Response:
-        path = request.url.path
-        if path in {"/api/health", "/api/health/startup"} or not path.startswith("/api/"):
-            return await call_next(request)
-        pub_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
-        raw_api_rpm = os.getenv("DEEPPANDA_RATE_LIMIT_RPM", "").strip()
-        raw_wh_rpm = os.getenv("DEEPPANDA_WEBHOOK_RPM", "").strip()
-        is_webhook = path.startswith("/api/webhooks/")
-        limit = 0
-        if is_webhook:
-            limit = int(raw_wh_rpm) if raw_wh_rpm.isdigit() else 120
-        elif raw_api_rpm.isdigit():
-            limit = int(raw_api_rpm)
-        elif pub_web:
-            limit = 180
-        if limit <= 0:
-            return await call_next(request)
-
-        client_ip = (
-            request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-            or (request.client.host if request.client else "local")
-        )
-        actor = str(getattr(request.state, "saas_user_id", "") or client_ip)[:80]
-        scope_prefix = "wh" if is_webhook else "api"
-        allowed, remaining, retry_after, backend_name = await rate_limiter.check(
-            f"{scope_prefix}:{actor}", limit=limit, window_seconds=60
-        )
-        if not allowed:
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "detail": "İstek hız sınırı aşıldı; lütfen kısa süre bekleyip tekrar deneyin.",
-                    "retry_after_seconds": retry_after,
-                    "rate_limit_backend": backend_name,
-                },
-                headers={
-                    "Retry-After": str(retry_after),
-                    "X-RateLimit-Remaining": "0",
-                    "X-RateLimit-Backend": backend_name,
-                },
-            )
-        response = await call_next(request)
-        response.headers["X-RateLimit-Remaining"] = str(remaining)
-        response.headers["X-RateLimit-Backend"] = backend_name
-        return response
 
     @application.middleware("http")
     async def legacy_history_no_store(request: Request, call_next: Any) -> Response:
@@ -1126,6 +1129,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         try:
             rpc_res = await plugin_gateway.invoke("agent_harness", "a2a_rpc", rpc_payload)
             return JSONResponse(status_code=200, content=rpc_res)
+        except PluginPermissionDeniedError as exc:
+            return JSONResponse(
+                status_code=403,
+                content={"jsonrpc": "2.0", "id": rpc_payload.get("id"), "error": {"code": -32003, "message": str(exc)}},
+            )
         except (PluginNotFoundError, PluginActionNotFoundError):
             return JSONResponse(
                 status_code=503,
@@ -1144,6 +1152,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Eklenti bulunamadı.") from exc
         except PluginActionNotFoundError as exc:
             raise HTTPException(status_code=404, detail="Eylem bulunamadı.") from exc
+        except PluginPermissionDeniedError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except PluginPayloadError as exc:
             raise HTTPException(status_code=422, detail=exc.feedback()) from exc
         except MemoryWriteApprovalRequired as exc:
@@ -2025,7 +2035,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     if os.getenv("DEEPPANDA_SERVE_FRONTEND", "").strip().lower() in {"1", "true", "yes", "on"}:
         from pathlib import Path
 
-        frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
+        raw_fe = os.getenv("DEEPPANDA_FRONTEND_DIR", "").strip()
+        resolved_self = Path(__file__).resolve()
+        default_fe = (resolved_self.parents[2] if len(resolved_self.parents) > 2 else resolved_self.parent) / "frontend"
+        frontend_dir = Path(raw_fe).resolve() if raw_fe else default_fe
         if frontend_dir.is_dir():
             from fastapi.staticfiles import StaticFiles
 

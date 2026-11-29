@@ -189,6 +189,10 @@ class RedTeamEvalPlugin:
         body["artifact_seal_sha256"] = self._seal_artifact(body)
         dest = (self.artifacts_dir / f"{artifact_id}.json").resolve()
         dest.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Prune older eval artifacts beyond 100 files to bound disk usage
+        existing = sorted(self.artifacts_dir.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        for stale in existing[:-100]:
+            stale.unlink(missing_ok=True)
         return body
 
     def _status(self) -> dict[str, Any]:

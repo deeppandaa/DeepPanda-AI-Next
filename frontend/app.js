@@ -1,3 +1,33 @@
+// Attach SaaS Bearer token from sessionStorage on same-origin /api/ requests when present
+(() => {
+  const origFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const token = sessionStorage.getItem('dp_saas_jwt');
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    if (token && (urlStr.startsWith('/api/') || urlStr.startsWith(`${window.location.origin}/api/`))) {
+      const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+      if (!headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      return origFetch(input, { ...init, headers });
+    }
+    return origFetch(input, init);
+  };
+})();
+
+function safeExternalOrApiUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '#';
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return '#';
+}
+
 const connection = document.querySelector('#connection');
 const connectionLabel = document.querySelector('#connection-label');
 const modelStatus = document.querySelector('#model-status');
@@ -578,13 +608,12 @@ async function loadJudgeReport() {
   }
 }
 
-async function loadSessions() {
+async function loadSessions({ preserveActive = false } = {}) {
   try {
     const response = await fetch('/api/chat/sessions?limit=20');
     if (!response.ok) throw new Error('Oturum listesi alınamadı');
     const result = await response.json();
     const sessions = result.sessions || [];
-    localStorage.removeItem(SESSION_STORAGE_KEY);
     sessionSelect.replaceChildren(new Option('Yeni sohbet', ''));
     for (const session of sessions) {
       sessionSelect.add(new Option(session.title || 'Sohbet', session.session_id));
@@ -592,15 +621,19 @@ async function loadSessions() {
 
     historyList.replaceChildren();
     historyPanel.append(document.querySelector('.session-controls'));
-    activeSessionId = '';
-    localStorage.removeItem(SESSION_STORAGE_KEY);
+    if (!preserveActive || !sessions.some((s) => s.session_id === activeSessionId)) {
+      activeSessionId = '';
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      document.body.classList.add('history-collapsed');
+      historyToggle.textContent = '›';
+      historyToggle.title = 'Sohbet geçmişini aç';
+      historyToggle.setAttribute('aria-label', historyToggle.title);
+    } else {
+      localStorage.setItem(SESSION_STORAGE_KEY, activeSessionId);
+    }
     sessionSelect.value = activeSessionId;
     syncHistorySelection();
     deleteSessionButton.disabled = !activeSessionId;
-    document.body.classList.add('history-collapsed');
-    historyToggle.textContent = '›';
-    historyToggle.title = 'Sohbet geçmişini aç';
-    historyToggle.setAttribute('aria-label', historyToggle.title);
   } catch (error) {
     sessionStatus.textContent = error.message;
   }
@@ -995,25 +1028,30 @@ function renderBinaryInspection(result) {
       details.append(detailsSummary, list);
       binaryInspectionResult.append(details);
     };
-    renderFunctionRecords('Functions', analysis.functions, analysis.functions_truncated);
-    renderFunctionRecords('Exports', analysis.exports, analysis.exports_truncated);
+    const sym = analysis?.symbols || {};
+    const funcs = Array.isArray(sym.functions) ? sym.functions : (Array.isArray(analysis?.functions) ? analysis.functions : []);
+    const exps = Array.isArray(sym.exports) ? sym.exports : (Array.isArray(analysis?.exports) ? analysis.exports : []);
+    const instrs = Array.isArray(analysis?.instructions) ? analysis.instructions : [];
+    const disasmSupported = Boolean(analysis?.disassembly_supported ?? analysis?.supported);
+    renderFunctionRecords('Functions', funcs, Boolean(sym.functions_truncated ?? analysis?.functions_truncated));
+    renderFunctionRecords('Exports', exps, Boolean(sym.exports_truncated ?? analysis?.exports_truncated));
     const disassembly = document.createElement('details');
     const disassemblySummary = document.createElement('summary');
-    disassemblySummary.textContent = analysis.supported
-      ? `Disassembly · ${analysis.architecture} · entry ${analysis.entrypoint || 'n/a'} · ${analysis.instructions.length} instructions${analysis.disassembly_truncated ? ' · truncated' : ''}`
-      : `Disassembly unavailable · ${analysis.architecture}`;
+    disassemblySummary.textContent = disasmSupported
+      ? `Disassembly · ${analysis?.architecture || 'n/a'} · entry ${analysis?.entrypoint || 'n/a'} · ${instrs.length} instructions${analysis?.disassembly_truncated ? ' · truncated' : ''}`
+      : `Disassembly unavailable · ${analysis?.architecture || 'n/a'}`;
     disassembly.append(disassemblySummary);
-    if (analysis.supported) {
+    if (disasmSupported) {
       const listing = document.createElement('pre');
       listing.className = 'binary-disassembly';
-      listing.textContent = analysis.instructions.map((instruction) => (
-        `${instruction.address.padEnd(14)} ${instruction.bytes.padEnd(16)} ${instruction.mnemonic} ${instruction.operands}`
+      listing.textContent = instrs.map((instruction) => (
+        `${String(instruction.address || '').padEnd(14)} ${String(instruction.bytes || '').padEnd(16)} ${instruction.mnemonic || ''} ${instruction.operands || ''}`
       )).join('\n');
       disassembly.append(listing);
     } else {
       const reason = document.createElement('p');
       reason.className = 'repo-watch-metadata';
-      reason.textContent = analysis.reason;
+      reason.textContent = analysis?.reason || 'Universal/fat veya desteklenmeyen mimari.';
       disassembly.append(reason);
     }
     binaryInspectionResult.append(disassembly);
@@ -2285,8 +2323,9 @@ knowledgeSearchForm.addEventListener('submit', async (event) => {
       const item = document.createElement('article');
       item.className = 'research-result';
       const source = document.createElement('a');
-      source.href = match.source_url;
-      if (source.href.startsWith('http')) {
+      const safeHref = safeExternalOrApiUrl(match.source_url);
+      source.href = safeHref;
+      if (safeHref !== '#') {
         source.target = '_blank';
         source.rel = 'noopener noreferrer';
       }
@@ -2360,9 +2399,12 @@ browserInspectionForm.addEventListener('submit', async (event) => {
     heading.className = 'repo-watch-metadata';
     heading.textContent = `${snapshot.title} · HTTP ${snapshot.http_status ?? 'n/a'} · ${snapshot.blocked_requests} istek engellendi · etkileşim ${snapshot.interactions_performed}`;
     const link = document.createElement('a');
-    link.href = snapshot.final_url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
+    const safeFinalUrl = safeExternalOrApiUrl(snapshot.final_url);
+    link.href = safeFinalUrl;
+    if (safeFinalUrl !== '#') {
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+    }
     link.textContent = snapshot.final_url;
     const text = document.createElement('pre');
     text.className = 'browser-snapshot-text';
@@ -2405,9 +2447,12 @@ researchSearchForm.addEventListener('submit', async (event) => {
       const title = document.createElement('strong');
       title.textContent = candidate.title;
       const link = document.createElement('a');
-      link.href = candidate.url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
+      const safeCandidateUrl = safeExternalOrApiUrl(candidate.url);
+      link.href = safeCandidateUrl;
+      if (safeCandidateUrl !== '#') {
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+      }
       link.textContent = candidate.url;
       const snippet = document.createElement('p');
       snippet.textContent = candidate.snippet;
@@ -3221,7 +3266,7 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
     modelStatus.textContent = result.model || 'Yanıt hazır';
     if (activeSessionId) {
       sessionStatus.textContent = 'Sohbet kaydedildi';
-      await loadSessions();
+      await loadSessions({ preserveActive: true });
     }
   } catch (error) {
     hadFailure = true;

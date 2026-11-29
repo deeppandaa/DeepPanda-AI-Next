@@ -2,7 +2,7 @@
 
 Yeni, tek başına çalışan AI ürünü. Eski LocalQwenAgent bu alandan bağımsız kalır.
 
-[Mimari ağacı, güven sınırları ve tek kuruculu temiz başlangıç yol haritası](ARCHITECTURE.md).
+[Mimari ağacı, güven sınırları ve tek kuruculu temiz başlangıç yol haritası](ARCHITECTURE.md) · [Kurulum Kılavuzu](INSTALL.md) · [Güvenlik Tarama Raporu (v1.2.2)](SECURITY_SCAN_REPORT.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
 
 ## Mimari sınır
 
@@ -78,9 +78,9 @@ Hazır ayarlar `.env.example` içindedir; yalnız `.env` henüz yoksa `Copy-Item
 | Web arayüzü | `127.0.0.1:8788` (`WEB_HOST_PORT`) | `docker compose --profile web up -d web` |
 | SQL yöneticisi (sqlite-web) | `127.0.0.1:8789` (`DB_MANAGER_HOST_PORT`) | `docker compose --profile manager up -d db-manager` |
 
-SQL yöneticisi API ile aynı `ai_data` volume'unu (`/data/*.db`: `memory.db`, `tasks.db`, `jobs.db`, ...) bağlar. Varsayılan `DB_MANAGER_MODE=readonly`; yazma gerekiyorsa hem `DB_MANAGER_MODE=readwrite` hem `DB_MANAGER_DATA_READ_ONLY=false` ayarlanmalıdır. `SQLITE_WEB_PASSWORD` doluysa yönetici parola ister. API tarafındaki `database` eklentisi aynı dosyaları salt-okunur sorgular (en fazla 500 satır), bütünlük kontrolü yapar ve onaylı yedek alır; `DB_MANAGER_URL` ile yöneticinin adresini istemcilere bildirir. Var olan model klasörünü kullanmak için `OLLAMA_MODELS_HOST_DIR` verip `docker-compose.models.yml` dosyasını ekle.
+SQL yöneticisi API ile aynı `ai_data` volume'unu (`/data/memory.db` veya `DB_MANAGER_DB_FILE` ile seçilen veritabanı) bağlar. Varsayılan `DB_MANAGER_MODE=readonly`; yazma gerekiyorsa hem `DB_MANAGER_MODE=readwrite` hem `DB_MANAGER_DATA_READ_ONLY=false` ayarlanmalıdır. Güvenlik gereği `SQLITE_WEB_PASSWORD` zorunludur ve yönetici her zaman parola korumalı (`-P`) başlar. API tarafındaki `database` eklentisi aynı dosyaları salt-okunur sorgular (en fazla 500 satır, 5 sn sorgu zaman sınırı), bütünlük kontrolü yapar ve onaylı yedek alır; `DB_MANAGER_URL` ile yöneticinin adresini istemcilere bildirir. Var olan model klasörünü kullanmak için `OLLAMA_MODELS_HOST_DIR` verip `docker-compose.models.yml` dosyasını ekle.
 
-API konteyneri `10001:10001` kullanıcısıyla, tüm Linux capabilities düşürülerek, `no-new-privileges` ve salt-okunur kök dosya sistemiyle çalışır. Yalnız `/tmp`, `ai_data` ve ürünün onaylı workspace yazma işlevleri için gereken `/workspace` yazılabilirdir; modeller ve runtime salt okunurdur. Web sunucusu da non-root çalışır; SQL yöneticisi non-root, salt-okunur kök dosya sistemi ve varsayılan salt-okunur data mount ile ayrı internal Compose ağındadır. Her iki web/manager host portu yalnızca `127.0.0.1` üzerinden yayımlanır. Manager ağı yalıtılmış olsa da parola ayarlanmamışsa yerel host arayüzü kimlik doğrulamasız kalır.
+API konteyneri `10001:10001` kullanıcısıyla, tüm Linux capabilities düşürülerek, `no-new-privileges` ve salt-okunur kök dosya sistemiyle çalışır. Yalnız `/tmp`, `ai_data` ve ürünün onaylı workspace yazma işlevleri için gereken `/workspace` yazılabilirdir; modeller ve runtime salt okunurdur. Web sunucusu ve FreeLLMAPI de `cap_drop: [ALL]` ve `no-new-privileges` ile sıkılaştırılmıştır; SQL yöneticisi non-root, salt-okunur kök dosya sistemi, zorunlu parola doğrulaması ve varsayılan salt-okunur data mount ile ayrı izole Compose ağındadır. Her iki web/manager host portu yalnızca `127.0.0.1` üzerinden yayımlanır.
 
 DB yöneticisinde yazma erişimini gerçekten açmak için Compose'u başlatmadan önce aynı PowerShell oturumunda iki ayarı birlikte ver:
 

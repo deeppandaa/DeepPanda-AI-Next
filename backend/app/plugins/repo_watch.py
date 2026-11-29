@@ -75,15 +75,15 @@ class RepoWatchPlugin:
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "add":
-            return self._add(payload)
+            return await asyncio.to_thread(self._add, payload)
         if action == "list":
-            return self._list()
+            return await asyncio.to_thread(self._list)
         if action == "remove":
-            return self._remove(payload)
+            return await asyncio.to_thread(self._remove, payload)
         if action == "polling_status":
-            return self._polling_status()
+            return await asyncio.to_thread(self._polling_status)
         if action == "configure_polling":
-            return self._configure_polling(payload)
+            return await asyncio.to_thread(self._configure_polling, payload)
         if action == "check":
             return await self._check(payload)
         if action == "snapshot_readme":

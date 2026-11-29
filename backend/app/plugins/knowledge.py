@@ -9,6 +9,7 @@ from typing import Any
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
+from app.tenant_context import current_tenant_user_id
 from qdrant_client import AsyncQdrantClient, models
 
 
@@ -93,23 +94,24 @@ class KnowledgePlugin:
                 f"Embedding model must return {self.embedding_dimensions}-dimension vectors for every chunk."
             )
 
+        owner = current_tenant_user_id() or ""
         client = self.client_factory(url=self.qdrant_url)
         try:
             await self._ensure_collection(client)
-            selector = models.FilterSelector(
-                filter=models.Filter(
-                    must=[models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id))]
-                )
-            )
+            del_must = [models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id))]
+            if owner:
+                del_must.append(models.FieldCondition(key="owner_user_id", match=models.MatchValue(value=owner)))
+            selector = models.FilterSelector(filter=models.Filter(must=del_must))
             await client.delete(collection_name=self.collection_name, points_selector=selector, wait=True)
             points = []
             for index, ((start, end, text), vector) in enumerate(zip(chunks, vectors, strict=True)):
-                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{document_id}:{digest}:{index}"))
+                point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{owner}:{document_id}:{digest}:{index}"))
                 points.append(models.PointStruct(
                     id=point_id,
                     vector=vector,
                     payload={
                         "document_id": document_id,
+                        "owner_user_id": owner,
                         "filename": filename,
                         "source_url": source_url,
                         "sha256": digest,
@@ -152,16 +154,22 @@ class KnowledgePlugin:
             or embedding_result.get("dimensions") != self.embedding_dimensions
         ):
             raise ValueError("The local embedding model returned an invalid query vector.")
+        owner = current_tenant_user_id() or ""
         client = self.client_factory(url=self.qdrant_url)
         try:
             await self._ensure_collection(client)
-            result = await client.query_points(
-                collection_name=self.collection_name,
-                query=vectors[0],
-                limit=limit,
-                with_payload=True,
-                with_vectors=False,
-            )
+            query_kwargs: dict[str, Any] = {
+                "collection_name": self.collection_name,
+                "query": vectors[0],
+                "limit": limit,
+                "with_payload": True,
+                "with_vectors": False,
+            }
+            if owner:
+                query_kwargs["query_filter"] = models.Filter(
+                    must=[models.FieldCondition(key="owner_user_id", match=models.MatchValue(value=owner))]
+                )
+            result = await client.query_points(**query_kwargs)
             matches = [
                 {
                     "score": point.score,
@@ -175,7 +183,7 @@ class KnowledgePlugin:
                     "text": point.payload.get("text"),
                 }
                 for point in result.points
-                if isinstance(point.payload, dict)
+                if isinstance(point.payload, dict) and (not owner or point.payload.get("owner_user_id", "") == owner)
             ]
         finally:
             await client.close()
@@ -184,14 +192,14 @@ class KnowledgePlugin:
     async def _delete(self, payload: dict[str, Any]) -> dict[str, Any]:
         self._require_approval(payload, "Deleting a document from vector memory")
         document_id = self._document_id(payload.get("document_id"))
+        owner = current_tenant_user_id() or ""
         client = self.client_factory(url=self.qdrant_url)
         try:
             await self._ensure_collection(client)
-            selector = models.FilterSelector(
-                filter=models.Filter(
-                    must=[models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id))]
-                )
-            )
+            del_must = [models.FieldCondition(key="document_id", match=models.MatchValue(value=document_id))]
+            if owner:
+                del_must.append(models.FieldCondition(key="owner_user_id", match=models.MatchValue(value=owner)))
+            selector = models.FilterSelector(filter=models.Filter(must=del_must))
             result = await client.delete(collection_name=self.collection_name, points_selector=selector, wait=True)
         finally:
             await client.close()

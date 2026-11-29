@@ -1,5 +1,6 @@
 ﻿param(
-    [string]$ZipPath = (Join-Path $env:USERPROFILE 'Desktop\Yeni klasör\gemini-cli-main.zip'),
+    [string]$ZipPath = '',
+    [string]$ExpectedSha256 = '',
     [switch]$VerifyOnly
 )
 
@@ -37,13 +38,19 @@ if ($VerifyOnly) {
     exit 0
 }
 
-if (-not (Test-Path -LiteralPath $ZipPath)) {
-    throw "Gemini CLI arsivi bulunamadi: $ZipPath"
+if ([string]::IsNullOrWhiteSpace($ZipPath) -or -not (Test-Path -LiteralPath $ZipPath)) {
+    throw "Gecerli bir Gemini CLI arsiv yolu (-ZipPath) belirtilmelidir: $ZipPath"
+}
+if (-not [string]::IsNullOrWhiteSpace($ExpectedSha256)) {
+    $actualZipSha = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualZipSha -ne $ExpectedSha256.Trim().ToLowerInvariant()) {
+        throw "Gemini CLI arsiv SHA-256 dogrulamasi basarisiz! Beklenen: $ExpectedSha256, Gercek: $actualZipSha"
+    }
 }
 
 $pythonExe = Join-Path $root '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $pythonExe)) {
-    $pythonExe = 'python'
+    throw 'Once setup-python.ps1 ile dogrulanmis .venv ortami kurulmalidir.'
 }
 
 Write-Host "Arsiv cikariliyor: $ZipPath ..."

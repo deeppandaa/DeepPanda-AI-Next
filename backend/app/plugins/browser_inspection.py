@@ -34,14 +34,18 @@ class BrowserInspectionPlugin:
     local_hosts = frozenset({"localhost", "127.0.0.1", "::1", "web", "host.docker.internal"})
 
     def __init__(self, allowed_hosts: set[str] | None = None) -> None:
-        configured = allowed_hosts
-        if configured is None:
-            configured = {
-                host.strip().casefold()
-                for host in os.getenv("BROWSER_ALLOWED_HOSTS", "localhost,127.0.0.1,::1,web,host.docker.internal").split(",")
-                if host.strip()
-            }
-        self.allowed_hosts = configured | set(self.local_hosts)
+        if allowed_hosts is not None:
+            self.allowed_hosts = {h.strip().casefold() for h in allowed_hosts if h.strip()}
+        else:
+            raw_env = os.getenv("BROWSER_ALLOWED_HOSTS")
+            if raw_env is not None:
+                self.allowed_hosts = {
+                    host.strip().casefold()
+                    for host in raw_env.split(",")
+                    if host.strip()
+                }
+            else:
+                self.allowed_hosts = set(self.local_hosts)
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action != "inspect":
@@ -73,12 +77,25 @@ class BrowserInspectionPlugin:
                     java_script_enabled=False,
                 )
 
+                initial_is_local = hostname in self.local_hosts
+
                 async def guard_request(route: Any) -> None:
                     nonlocal blocked_requests
                     request = route.request
                     target = urlsplit(request.url)
                     request_host = (target.hostname or "").casefold().rstrip(".")
-                    if request.method not in {"GET", "HEAD"} or request_host not in self.allowed_hosts:
+                    if (
+                        target.scheme not in {"http", "https"}
+                        or request.method not in {"GET", "HEAD"}
+                        or request_host not in self.allowed_hosts
+                        or (not initial_is_local and request_host in self.local_hosts)
+                    ):
+                        blocked_requests += 1
+                        await route.abort()
+                        return
+                    try:
+                        self._validate_dns(request_host)
+                    except ValueError:
                         blocked_requests += 1
                         await route.abort()
                         return

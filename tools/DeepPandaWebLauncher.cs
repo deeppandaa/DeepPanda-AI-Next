@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Windows.Forms;
 
 internal static class DeepPandaWebLauncher
@@ -50,9 +51,21 @@ internal static class DeepPandaWebLauncher
             {
                 if (process == null)
                     return 4;
-                string stdout = process.StandardOutput.ReadToEnd();
-                string stderr = process.StandardError.ReadToEnd();
+                var stdoutBuf = new StringBuilder();
+                var stderrBuf = new StringBuilder();
+                process.OutputDataReceived += delegate(object s, DataReceivedEventArgs e)
+                {
+                    if (e.Data != null && stdoutBuf.Length < 16000) stdoutBuf.AppendLine(e.Data);
+                };
+                process.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e)
+                {
+                    if (e.Data != null && stderrBuf.Length < 16000) stderrBuf.AppendLine(e.Data);
+                };
+                process.BeginOutputReadLine();
+                process.BeginErrorReadLine();
                 process.WaitForExit();
+                string stdout = stdoutBuf.ToString();
+                string stderr = stderrBuf.ToString();
                 if (process.ExitCode != 0)
                 {
                     string detail = (stderr + "\r\n" + stdout).Trim();

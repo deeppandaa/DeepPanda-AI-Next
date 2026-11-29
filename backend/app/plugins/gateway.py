@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import logging
+import os
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Iterator
@@ -10,7 +12,79 @@ from typing import Any, ClassVar
 
 from app.plugins.action_contracts import validate_action_payload
 from app.plugins.contracts import Plugin, WorkerPlugin
-from app.tenant_context import current_tenant_user_id
+from app.tenant_context import current_tenant_role, current_tenant_user_id
+
+logger = logging.getLogger(__name__)
+
+ADMIN_ONLY_PLUGINS: frozenset[str] = frozenset({
+    "database",
+    "cleanup",
+    "self_evolution",
+    "windows_host",
+    "windows_watchdog",
+    "repair_capsules",
+    "docker_volume_manager",
+    "gemini_cli",
+    "mcp",
+    "autonomous_runner",
+    "shopier",
+    "venture_factory",
+    "redteam_eval",
+    "lora_studio",
+})
+
+ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
+    ("saas_platform", "configure_payment_provider"),
+    ("saas_platform", "set_user_role"),
+    ("agentic_core", "configure_scheduler_daemon"),
+    ("notifications", "configure_channel"),
+    ("jobs", "recover_stale"),
+    ("jobs", "auto_recover_expired_leases"),
+    ("jobs", "dequeue_next"),
+    ("jobs", "queue_status"),
+    ("jobs", "recovery_candidates"),
+    ("workspace", "write"),
+    ("workspace", "write_file"),
+    ("workspace", "apply_patch"),
+    ("workspace", "delete_file"),
+    ("workspace", "run"),
+    ("workspace", "run_command"),
+    ("workspace", "rollback"),
+    ("cloud_providers", "save_key"),
+    ("cloud_providers", "remove_key"),
+    ("licensing", "activate"),
+    ("licensing", "deactivate"),
+    ("licensing", "consume_quota"),
+    ("agent_harness", "register_a2a_peer"),
+    ("agent_harness", "delegate_a2a_task"),
+    ("agent_harness", "resolve_hitl_checkpoint"),
+    ("poc_lab", "run_poc"),
+    ("poc_lab", "compare_approaches"),
+    ("poc_lab", "run_property_fuzz"),
+    ("skills", "install"),
+    ("shopify", "save_connection"),
+    ("shopify", "remove_connection"),
+    ("shopify", "save_supplier"),
+    ("shopify_cj", "save_cj_config"),
+    ("binary_analysis", "save_yara_rule"),
+    ("binary_analysis", "clone_software"),
+    ("repo_watch", "configure_polling"),
+    ("scada_studio", "poll_modbus_tcp"),
+    ("scada_studio", "stage_project"),
+    ("scada_studio", "flash_card"),
+    ("scada_studio", "detect_hardware"),
+    ("scada_studio", "live_modbus_roundtrip"),
+    ("scada_studio", "stage_project"),
+    ("scada_studio", "flash_card"),
+    ("scada_studio", "detect_hardware"),
+    ("shopify", "save_connection"),
+    ("shopify", "remove_connection"),
+    ("shopify", "save_supplier"),
+    ("shopify_cj", "save_cj_config"),
+    ("repo_watch", "configure_polling"),
+    ("binary_analysis", "save_yara_rule"),
+    ("binary_analysis", "clone_software"),
+})
 
 _active_trace_id: contextvars.ContextVar[str] = contextvars.ContextVar("dp_active_trace_id", default="")
 _active_parent_span_id: contextvars.ContextVar[str] = contextvars.ContextVar("dp_active_parent_span_id", default="")
@@ -48,6 +122,10 @@ class PluginActionNotFoundError(PluginError):
 
 
 class PluginShuttingDownError(PluginError, RuntimeError):
+    pass
+
+
+class PluginPermissionDeniedError(PluginError):
     pass
 
 
@@ -155,24 +233,31 @@ class PluginGateway:
             with trace_context(tid, span_id):
                 result = await plugin.invoke(action, payload)
             return result
+        except asyncio.CancelledError:
+            err_text = "CancelledError"
+            raise
         except Exception as exc:
             err_text = f"{type(exc).__name__}: {exc}"
             raise
         finally:
             dur_ms = (time.perf_counter() - t0) * 1000.0
-            await asyncio.to_thread(
-                observer,
-                trace_id=tid,
-                span_id=span_id,
-                parent_span_id=parent_sid,
-                plugin_id=plugin_id,
-                action=action,
-                payload=payload,
-                result=result,
-                error_text=err_text,
-                duration_ms=dur_ms,
-                owner_user_id=owner,
-            )
+            if err_text != "CancelledError":
+                try:
+                    await asyncio.to_thread(
+                        observer,
+                        trace_id=tid,
+                        span_id=span_id,
+                        parent_span_id=parent_sid,
+                        plugin_id=plugin_id,
+                        action=action,
+                        payload=payload,
+                        result=result,
+                        error_text=err_text,
+                        duration_ms=dur_ms,
+                        owner_user_id=owner,
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.warning("Trace observer failed for %s:%s", plugin_id, action, exc_info=True)
 
     async def invoke(self, plugin_id: str, action: str, payload: dict[str, Any] | None = None) -> Any:
         plugin = self._plugins.get(plugin_id)
@@ -181,6 +266,24 @@ class PluginGateway:
         if action not in plugin.manifest.actions:
             raise PluginActionNotFoundError(f"{plugin_id}:{action}")
         actual_payload = payload or {}
+        if current_tenant_role() != "admin" and (
+            plugin_id in ADMIN_ONLY_PLUGINS
+            or (plugin_id, action) in ADMIN_ONLY_ACTIONS
+            or (plugin_id == "multi_agent" and action == "hybrid_run" and bool(actual_payload.get("save_project")))
+        ):
+            raise PluginPermissionDeniedError(
+                "Bu işlem yönetici (admin) yetkisi gerektirir (Server-Side RBAC)."
+            )
+        if os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}:
+            from app.plugins.agentic_core import classify_action_risk
+
+            risk = classify_action_risk(plugin_id, action, public_web_mode=True)
+            if risk.get("blocked") or (
+                plugin_id == "multi_agent" and action == "hybrid_run" and bool(actual_payload.get("save_project"))
+            ):
+                raise PluginPermissionDeniedError(
+                    str(risk.get("reason") or "Genel web (multi-tenant) modunda yerel sunucu erişimi kapatılmıştır.")
+                )
         validate_action_payload(plugin_id, action, actual_payload)
         if action not in self._work_actions.get(plugin_id, frozenset()):
             return await self._dispatch_with_trace(plugin, plugin_id, action, actual_payload)

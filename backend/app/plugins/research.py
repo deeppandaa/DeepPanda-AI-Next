@@ -16,7 +16,7 @@ from collections.abc import Callable
 from functools import partial
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from defusedxml import ElementTree
 
 import httpx
@@ -24,6 +24,7 @@ from app.model_routing import ModelRoutingPreferences
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.jobs import JobApprovalRequired
+from app.tenant_context import current_tenant_role
 from app.plugins.worker_lifecycle import (
     drain_registered_workers,
     persist_cancellation,
@@ -265,6 +266,10 @@ class ResearchPlugin:
         job_id = payload.get("job_id")
         if not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id):
             raise ValueError("job_id must be a valid job identifier.")
+        if len(self._memory_save_locks) > 256:
+            stale_ids = [k for k, lk in list(self._memory_save_locks.items())[:128] if not lk.locked()]
+            for k in stale_ids:
+                self._memory_save_locks.pop(k, None)
         lock = self._memory_save_locks.setdefault(job_id, Lock())
         async with lock:
             job_result = await self.gateway.invoke("jobs", "get", {"job_id": job_id})
@@ -796,10 +801,10 @@ class ResearchPlugin:
             remaining -= len(part)
         return "\n\n".join(parts)
 
-    async def _github_get_json(self, client: Any, api_url: str) -> Any:
+    async def _github_get_json(self, client: Any, api_url: str, *, include_auth: bool = True) -> Any:
         await self._validate_public_url(api_url)
         headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        gh_token = os.getenv("GITHUB_TOKEN", "").strip()
+        gh_token = os.getenv("GITHUB_TOKEN", "").strip() if include_auth else ""
         if gh_token:
             headers["Authorization"] = f"Bearer {gh_token}"
         try:
@@ -959,21 +964,38 @@ class ResearchPlugin:
             "index.js": 9,
         }
 
+        public_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+        allow_gh_auth = current_tenant_role() == "admin" and not public_web
+
         async with self.client_factory(
             timeout=httpx.Timeout(20.0, connect=5.0),
             follow_redirects=False,
             trust_env=False,
             headers={"User-Agent": "DeepPandaAI-LocalResearch/1.0"},
         ) as client:
-            meta = await self._github_get_json(client, f"https://api.github.com/repos/{owner}/{repo}")
+            meta = await self._github_get_json(
+                client,
+                f"https://api.github.com/repos/{quote(owner, safe='')}/{quote(repo, safe='')}",
+                include_auth=allow_gh_auth,
+            )
             if not isinstance(meta, dict):
                 raise TypeError("GitHub repository metadata is invalid.")
+            if meta.get("private") is True and not allow_gh_auth:
+                raise ResearchProviderError("Özel GitHub depoları bu oturumda analiz edilemez.", 403)
             branch = str(payload.get("ref") or meta.get("default_branch") or "main").strip()
-            if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch):
+            if (
+                not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch)
+                or ".." in branch
+                or branch.startswith("/")
+                or branch.endswith("/")
+            ):
                 raise ValueError("Invalid repository branch/ref.")
+            encoded_branch = quote(branch, safe="")
 
             tree_resp = await self._github_get_json(
-                client, f"https://api.github.com/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
+                client,
+                f"https://api.github.com/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/git/trees/{encoded_branch}?recursive=1",
+                include_auth=allow_gh_auth,
             )
             raw_tree = tree_resp.get("tree") if isinstance(tree_resp, dict) else []
             if not isinstance(raw_tree, list):
@@ -1038,10 +1060,14 @@ class ResearchPlugin:
             evidence_snippets: list[dict[str, str]] = []
 
             for rel_path in selected:
+                if ".." in rel_path.split("/") or rel_path.startswith("/"):
+                    continue
+                encoded_rel_path = quote(rel_path, safe="/")
                 try:
                     c_json = await self._github_get_json(
                         client,
-                        f"https://api.github.com/repos/{owner}/{repo}/contents/{rel_path}?ref={branch}",
+                        f"https://api.github.com/repos/{quote(owner, safe='')}/{quote(repo, safe='')}/contents/{encoded_rel_path}?ref={encoded_branch}",
+                        include_auth=allow_gh_auth,
                     )
                     if not isinstance(c_json, dict) or c_json.get("encoding") != "base64":
                         continue

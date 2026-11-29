@@ -349,11 +349,13 @@ class MemoryPlugin:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(memories)").fetchall()}
         if "source" not in columns:
             connection.execute("ALTER TABLE memories ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+        if "owner_user_id" not in columns:
+            connection.execute("ALTER TABLE memories ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''")
         connection.execute(
-            "CREATE INDEX IF NOT EXISTS idx_memories_project_created ON memories(project, created_at DESC)"
+            "CREATE INDEX IF NOT EXISTS idx_memories_project_created ON memories(owner_user_id, project, created_at DESC)"
         )
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_memories_source ON memories(source)")
-        connection.execute("CREATE INDEX IF NOT EXISTS idx_memories_category ON memories(category)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_memories_source ON memories(owner_user_id, source)")
+        connection.execute("CREATE INDEX IF NOT EXISTS idx_memories_category ON memories(owner_user_id, category)")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS memory_proposals (
@@ -365,10 +367,14 @@ class MemoryPlugin:
                 title TEXT NOT NULL,
                 content TEXT NOT NULL,
                 source TEXT NOT NULL,
-                reason TEXT NOT NULL
+                reason TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        prop_cols = {row[1] for row in connection.execute("PRAGMA table_info(memory_proposals)").fetchall()}
+        if "owner_user_id" not in prop_cols:
+            connection.execute("ALTER TABLE memory_proposals ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS memory_playbooks (
@@ -380,10 +386,14 @@ class MemoryPlugin:
                 trigger_pattern TEXT NOT NULL,
                 steps_json TEXT NOT NULL,
                 constraints_json TEXT NOT NULL,
-                success_count INTEGER NOT NULL DEFAULT 1
+                success_count INTEGER NOT NULL DEFAULT 1,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        pbk_cols = {row[1] for row in connection.execute("PRAGMA table_info(memory_playbooks)").fetchall()}
+        if "owner_user_id" not in pbk_cols:
+            connection.execute("ALTER TABLE memory_playbooks ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS temporal_facts (
@@ -427,15 +437,16 @@ class MemoryPlugin:
         project = self._optional_text(payload, "project", 200)
         category = self._optional_text(payload, "category", 80) or "general"
         source = self._optional_text(payload, "source", 200) or "manual"
+        owner = current_tenant_user_id() or ""
         created_at = datetime.now(UTC).isoformat(timespec="seconds")
 
         with self._connection() as connection:
             cursor = connection.execute(
                 """
-                INSERT INTO memories (created_at, project, category, title, content, source)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO memories (created_at, project, category, title, content, source, owner_user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (created_at, project, category, title, content, source),
+                (created_at, project, category, title, content, source, owner),
             )
             memory_id = cursor.lastrowid
         indexed = False
@@ -449,7 +460,7 @@ class MemoryPlugin:
                     "project": project,
                     "category": category,
                     "source": source,
-                    "owner_user_id": current_tenant_user_id(),
+                    "owner_user_id": owner,
                 },
             )
         return {"status": "saved", "id": memory_id, "created_at": created_at, "vector_indexed": indexed}
@@ -460,9 +471,10 @@ class MemoryPlugin:
         category = self._optional_text(payload, "category", 80)
         source = self._optional_text(payload, "source", 200)
         limit = self._limit(payload.get("limit"), default=10, maximum=50)
+        owner = current_tenant_user_id() or ""
         pattern = f"%{query}%"
-        sql = "SELECT id, created_at, project, category, title, content, source FROM memories WHERE (title LIKE ? OR content LIKE ?)"
-        parameters: list[Any] = [pattern, pattern]
+        sql = "SELECT id, created_at, project, category, title, content, source FROM memories WHERE owner_user_id = ? AND (title LIKE ? OR content LIKE ?)"
+        parameters: list[Any] = [owner, pattern, pattern]
         if project:
             sql += " AND project = ?"
             parameters.append(project)
@@ -485,10 +497,11 @@ class MemoryPlugin:
     def _timeline(self, payload: dict[str, Any]) -> dict[str, Any]:
         project = self._optional_text(payload, "project", 200)
         limit = self._limit(payload.get("limit"), default=20, maximum=100)
-        sql = "SELECT id, created_at, project, category, title, content, source FROM memories"
-        parameters: list[Any] = []
+        owner = current_tenant_user_id() or ""
+        sql = "SELECT id, created_at, project, category, title, content, source FROM memories WHERE owner_user_id = ?"
+        parameters: list[Any] = [owner]
         if project:
-            sql += " WHERE project = ?"
+            sql += " AND project = ?"
             parameters.append(project)
         sql += " ORDER BY created_at DESC, id DESC LIMIT ?"
         parameters.append(limit)
@@ -497,9 +510,11 @@ class MemoryPlugin:
         return {"memories": [dict(row) for row in rows]}
 
     def _taxonomy(self) -> dict[str, list[str]]:
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
             rows = connection.execute(
-                "SELECT DISTINCT category,project,source FROM memories ORDER BY category,project,source"
+                "SELECT DISTINCT category,project,source FROM memories WHERE owner_user_id = ? ORDER BY category,project,source",
+                (owner,),
             ).fetchall()
         return {
             "categories": sorted({row["category"] for row in rows if row["category"]}),
@@ -510,10 +525,11 @@ class MemoryPlugin:
     def _export(self, payload: dict[str, Any]) -> dict[str, Any]:
         if payload.get("approved") is not True:
             raise MemoryWriteApprovalRequired("Exporting memory requires approved=true.")
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
             rows = connection.execute(
-                "SELECT id,created_at,project,category,title,content,source FROM memories ORDER BY id LIMIT ?",
-                (self.max_portable_memories + 1,),
+                "SELECT id,created_at,project,category,title,content,source FROM memories WHERE owner_user_id = ? ORDER BY id LIMIT ?",
+                (owner, self.max_portable_memories + 1),
             ).fetchall()
         if len(rows) > self.max_portable_memories:
             raise ValueError(f"Memory export exceeds the {self.max_portable_memories}-entry limit.")
@@ -550,11 +566,15 @@ class MemoryPlugin:
 
         imported = 0
         duplicates = 0
+        owner = current_tenant_user_id() or ""
         now = datetime.now(UTC).isoformat(timespec="seconds")
         with self._connection() as connection:
             existing = {
                 (row["title"], row["content"], row["project"], row["category"], row["source"])
-                for row in connection.execute("SELECT title,content,project,category,source FROM memories")
+                for row in connection.execute(
+                    "SELECT title,content,project,category,source FROM memories WHERE owner_user_id = ?",
+                    (owner,),
+                )
             }
             seen = set(existing)
             for entry in normalized:
@@ -563,8 +583,8 @@ class MemoryPlugin:
                     continue
                 title, content, project, category, source = entry
                 connection.execute(
-                    "INSERT INTO memories(created_at,project,category,title,content,source) VALUES(?,?,?,?,?,?)",
-                    (now, project, category, title, content, source),
+                    "INSERT INTO memories(created_at,project,category,title,content,source,owner_user_id) VALUES(?,?,?,?,?,?,?)",
+                    (now, project, category, title, content, source, owner),
                 )
                 seen.add(entry)
                 imported += 1
@@ -572,11 +592,15 @@ class MemoryPlugin:
 
     def _preview_source(self, payload: dict[str, Any]) -> dict[str, Any]:
         source = self._required_text(payload, "source", 200)
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
-            count = connection.execute("SELECT COUNT(*) FROM memories WHERE source=?", (source,)).fetchone()[0]
+            count = connection.execute(
+                "SELECT COUNT(*) FROM memories WHERE owner_user_id=? AND source=?",
+                (owner, source),
+            ).fetchone()[0]
             rows = connection.execute(
-                "SELECT id,created_at,project,category,title,content,source FROM memories WHERE source=? ORDER BY id LIMIT 100",
-                (source,),
+                "SELECT id,created_at,project,category,title,content,source FROM memories WHERE owner_user_id=? AND source=? ORDER BY id LIMIT 100",
+                (owner, source),
             ).fetchall()
         return {"source": source, "count": count, "memories": [dict(row) for row in rows]}
 
@@ -584,10 +608,11 @@ class MemoryPlugin:
         if payload.get("approved") is not True:
             raise MemoryWriteApprovalRequired("Deleting a memory source requires approved=true.")
         source = self._required_text(payload, "source", 200)
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
             rows = connection.execute(
-                "SELECT id,created_at,project,category,title,content,source FROM memories WHERE source=? ORDER BY id LIMIT ?",
-                (source, self.max_portable_memories + 1),
+                "SELECT id,created_at,project,category,title,content,source FROM memories WHERE owner_user_id=? AND source=? ORDER BY id LIMIT ?",
+                (owner, source, self.max_portable_memories + 1),
             ).fetchall()
             if len(rows) > self.max_portable_memories:
                 raise ValueError(f"Source deletion exceeds the {self.max_portable_memories}-entry backup limit.")
@@ -609,7 +634,7 @@ class MemoryPlugin:
             with os.fdopen(file_descriptor, "wb") as handle:
                 handle.write(encoded_backup)
             os.replace(temporary_path, backup_path)
-            connection.execute("DELETE FROM memories WHERE source=?", (source,))
+            connection.execute("DELETE FROM memories WHERE owner_user_id=? AND source=?", (owner, source))
         return {"source": source, "deleted": len(memories), "backup_path": str(backup_path)}
 
     def _propose(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -624,39 +649,51 @@ class MemoryPlugin:
         rejection = memory_rejection_reason(f"{title}\n{content}")
         if rejection:
             return {"status": "not_saved", "reason": rejection}
+        owner = current_tenant_user_id() or ""
         now = time.time()
         proposal_id = uuid.uuid4().hex
         with self._connection() as connection:
             connection.execute("DELETE FROM memory_proposals WHERE expires_at <= ?", (now,))
             duplicate = connection.execute(
-                "SELECT proposal_id FROM memory_proposals WHERE content=? AND project=? AND category=?",
-                (content, project, category),
+                "SELECT proposal_id FROM memory_proposals WHERE owner_user_id=? AND content=? AND project=? AND category=?",
+                (owner, content, project, category),
             ).fetchone()
             if duplicate is not None:
                 return {"status": "approval_required", "proposal_id": duplicate["proposal_id"], "duplicate": True}
-            overflow = connection.execute("SELECT COUNT(*) FROM memory_proposals").fetchone()[0] - self.max_pending_proposals + 1
+            overflow = (
+                connection.execute("SELECT COUNT(*) FROM memory_proposals WHERE owner_user_id=?", (owner,)).fetchone()[0]
+                - self.max_pending_proposals
+                + 1
+            )
             if overflow > 0:
                 connection.execute(
-                    "DELETE FROM memory_proposals WHERE proposal_id IN (SELECT proposal_id FROM memory_proposals ORDER BY expires_at LIMIT ?)",
-                    (overflow,),
+                    "DELETE FROM memory_proposals WHERE proposal_id IN (SELECT proposal_id FROM memory_proposals WHERE owner_user_id=? ORDER BY expires_at LIMIT ?)",
+                    (owner, overflow),
                 )
             connection.execute(
-                "INSERT INTO memory_proposals VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO memory_proposals (proposal_id, created_at, expires_at, project, category, title, content, source, reason, owner_user_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
                     proposal_id, datetime.now(UTC).isoformat(timespec="seconds"), now + self.proposal_ttl_seconds,
-                    project, category, title, content, source, reason,
+                    project, category, title, content, source, reason, owner,
                 ),
             )
         return {"status": "approval_required", "proposal_id": proposal_id, "expires_in": self.proposal_ttl_seconds}
 
     def _proposals(self) -> dict[str, Any]:
         now = time.time()
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
             connection.execute("DELETE FROM memory_proposals WHERE expires_at <= ?", (now,))
-            rows = connection.execute("SELECT * FROM memory_proposals ORDER BY created_at DESC").fetchall()
+            rows = connection.execute(
+                "SELECT * FROM memory_proposals WHERE owner_user_id=? ORDER BY created_at DESC",
+                (owner,),
+            ).fetchall()
         return {
             "proposals": [
-                {**{key: row[key] for key in row if key != "expires_at"}, "expires_in": max(0, int(row["expires_at"] - now))}
+                {
+                    **{key: row[key] for key in row.keys() if key not in {"expires_at", "owner_user_id"}},
+                    "expires_in": max(0, int(row["expires_at"] - now)),
+                }
                 for row in rows
             ]
         }
@@ -665,26 +702,32 @@ class MemoryPlugin:
         if payload.get("approved") is not True:
             raise MemoryWriteApprovalRequired("Approving a learning proposal requires approved=true.")
         proposal_id = self._required_text(payload, "proposal_id", 64)
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT * FROM memory_proposals WHERE proposal_id=? AND expires_at > ?", (proposal_id, time.time()),
+                "SELECT * FROM memory_proposals WHERE proposal_id=? AND owner_user_id=? AND expires_at > ?",
+                (proposal_id, owner, time.time()),
             ).fetchone()
             if row is None:
                 raise MemoryProposalNotFoundError("Learning proposal was not found or has expired.")
-            connection.execute("DELETE FROM memory_proposals WHERE proposal_id=?", (proposal_id,))
+            connection.execute("DELETE FROM memory_proposals WHERE proposal_id=? AND owner_user_id=?", (proposal_id, owner))
             if memory_rejection_reason(f"{row['title']}\n{row['content']}"):
                 return {"status": "not_saved", "proposal_id": proposal_id, "reason": "unsafe_content"}
             created_at = datetime.now(UTC).isoformat(timespec="seconds")
             cursor = connection.execute(
-                "INSERT INTO memories(created_at,project,category,title,content,source) VALUES(?,?,?,?,?,?)",
-                (created_at, row["project"], row["category"], row["title"], row["content"], row["source"]),
+                "INSERT INTO memories(created_at,project,category,title,content,source,owner_user_id) VALUES(?,?,?,?,?,?,?)",
+                (created_at, row["project"], row["category"], row["title"], row["content"], row["source"], owner),
             )
         return {"status": "saved", "proposal_id": proposal_id, "id": cursor.lastrowid, "created_at": created_at}
 
     def _reject_proposal(self, payload: dict[str, Any]) -> dict[str, Any]:
         proposal_id = self._required_text(payload, "proposal_id", 64)
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
-            deleted = connection.execute("DELETE FROM memory_proposals WHERE proposal_id=?", (proposal_id,)).rowcount
+            deleted = connection.execute(
+                "DELETE FROM memory_proposals WHERE proposal_id=? AND owner_user_id=?",
+                (proposal_id, owner),
+            ).rowcount
         if not deleted:
             raise MemoryProposalNotFoundError("Learning proposal was not found or has expired.")
         return {"status": "rejected", "proposal_id": proposal_id}
@@ -892,30 +935,15 @@ class MemoryPlugin:
             raise ValueError("QDRANT_URL ve OLLAMA_BASE_URL yapılandırılmamış.")
         self._vector_backoff_until = 0.0
         limit = self._limit(payload.get("limit"), default=500, maximum=2_000)
+        owner = current_tenant_user_id() or ""
         with self._connection() as connection:
             mem_rows = connection.execute(
-                "SELECT id, project, category, title, content, source FROM memories ORDER BY id DESC LIMIT ?",
-                (limit,),
+                "SELECT id, project, category, title, content, source, owner_user_id FROM memories WHERE owner_user_id = ? ORDER BY id DESC LIMIT ?",
+                (owner, limit),
             ).fetchall()
-            # Ensure memory_playbooks table exists before reading
-            connection.execute(
-                """
-                CREATE TABLE IF NOT EXISTS memory_playbooks (
-                    playbook_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    domain TEXT NOT NULL,
-                    title TEXT NOT NULL,
-                    trigger_pattern TEXT NOT NULL,
-                    steps_json TEXT NOT NULL,
-                    constraints_json TEXT NOT NULL,
-                    success_count INTEGER NOT NULL DEFAULT 1
-                )
-                """
-            )
             pbk_rows = connection.execute(
-                "SELECT * FROM memory_playbooks ORDER BY updated_at DESC LIMIT ?",
-                (min(limit, 500),),
+                "SELECT * FROM memory_playbooks WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT ?",
+                (owner, min(limit, 500)),
             ).fetchall()
 
         indexed_mem = 0
@@ -943,6 +971,7 @@ class MemoryPlugin:
                             "project": row["project"],
                             "category": row["category"],
                             "source": row["source"],
+                            "owner_user_id": row["owner_user_id"],
                         },
                     })
             if mem_points:
@@ -968,6 +997,7 @@ class MemoryPlugin:
                         "payload": {
                             "playbook_id": row["playbook_id"],
                             "domain": row["domain"],
+                            "owner_user_id": row["owner_user_id"],
                         },
                     })
             if pbk_points:
@@ -995,6 +1025,7 @@ class MemoryPlugin:
         if isinstance(min_score_raw, bool) or not isinstance(min_score_raw, (int, float)):
             raise TypeError("min_score must be a number.")
         min_score = max(0.0, min(float(min_score_raw), 1.0))
+        owner = current_tenant_user_id() or ""
 
         dense_scores: dict[int, float] = {}
         engine = "local_lexical"
@@ -1002,7 +1033,7 @@ class MemoryPlugin:
             self.memories_collection,
             query,
             limit=max(limit * 3, 25),
-            must_filters={"project": project, "category": category},
+            must_filters={"project": project, "category": category, "owner_user_id": owner},
         )
         if hits is not None:
             engine = "qdrant_vector"
@@ -1010,12 +1041,14 @@ class MemoryPlugin:
                 if not isinstance(h, dict):
                     continue
                 meta = h.get("payload") if isinstance(h.get("payload"), dict) else {}
+                if owner and meta.get("owner_user_id", "") != owner:
+                    continue
                 mid = meta.get("memory_id", h.get("id"))
                 if isinstance(mid, int):
                     dense_scores[mid] = max(0.0, min(1.0, float(h.get("score") or 0.0)))
 
-        sql = "SELECT id, created_at, project, category, title, content, source FROM memories WHERE 1=1"
-        params: list[Any] = []
+        sql = "SELECT id, created_at, project, category, title, content, source FROM memories WHERE owner_user_id = ?"
+        params: list[Any] = [owner]
         if project:
             sql += " AND project = ?"
             params.append(project)
@@ -1068,11 +1101,12 @@ class MemoryPlugin:
         if rejection:
             raise ValueError(f"Playbook rejected due to sensitive content ({rejection}).")
 
+        owner = current_tenant_user_id() or ""
         now = datetime.now(UTC).isoformat(timespec="seconds")
         with self._connection() as connection:
             existing = connection.execute(
-                "SELECT playbook_id, success_count FROM memory_playbooks WHERE title=? AND domain=?",
-                (title, domain),
+                "SELECT playbook_id, success_count FROM memory_playbooks WHERE owner_user_id=? AND title=? AND domain=?",
+                (owner, title, domain),
             ).fetchone()
             if existing is not None:
                 playbook_id = existing["playbook_id"]
@@ -1081,7 +1115,7 @@ class MemoryPlugin:
                     """
                     UPDATE memory_playbooks
                     SET updated_at=?, trigger_pattern=?, steps_json=?, constraints_json=?, success_count=?
-                    WHERE playbook_id=?
+                    WHERE playbook_id=? AND owner_user_id=?
                     """,
                     (
                         now,
@@ -1090,13 +1124,14 @@ class MemoryPlugin:
                         json.dumps(constraints, ensure_ascii=False),
                         new_count,
                         playbook_id,
+                        owner,
                     ),
                 )
-                return self._upsert_playbook_and_return("updated", playbook_id, new_count, domain, title, trigger_pattern, steps)
+                return self._upsert_playbook_and_return("updated", playbook_id, new_count, domain, title, trigger_pattern, steps, owner)
 
             playbook_id = f"pbk-{uuid.uuid4().hex[:12]}"
             connection.execute(
-                "INSERT INTO memory_playbooks VALUES(?,?,?,?,?,?,?,?,1)",
+                "INSERT INTO memory_playbooks (playbook_id, created_at, updated_at, domain, title, trigger_pattern, steps_json, constraints_json, success_count, owner_user_id) VALUES(?,?,?,?,?,?,?,?,1,?)",
                 (
                     playbook_id,
                     now,
@@ -1106,9 +1141,10 @@ class MemoryPlugin:
                     trigger_pattern,
                     json.dumps(steps, ensure_ascii=False),
                     json.dumps(constraints, ensure_ascii=False),
+                    owner,
                 ),
             )
-        return self._upsert_playbook_and_return("saved", playbook_id, 1, domain, title, trigger_pattern, steps)
+        return self._upsert_playbook_and_return("saved", playbook_id, 1, domain, title, trigger_pattern, steps, owner)
 
     def _upsert_playbook_and_return(
         self,
@@ -1119,13 +1155,14 @@ class MemoryPlugin:
         title: str,
         trigger_pattern: str,
         steps: list[str],
+        owner: str = "",
     ) -> dict[str, Any]:
         pt_uuid = str(uuid.uuid5(uuid.NAMESPACE_DNS, playbook_id))
         indexed = self._upsert_vector_point(
             self.playbooks_collection,
             pt_uuid,
             f"{title}\n{domain}\n{trigger_pattern}\n{' '.join(steps)}",
-            {"playbook_id": playbook_id, "domain": domain},
+            {"playbook_id": playbook_id, "domain": domain, "owner_user_id": owner},
         )
         return {
             "status": status_label,
@@ -1137,10 +1174,11 @@ class MemoryPlugin:
     def _list_playbooks(self, payload: dict[str, Any]) -> dict[str, Any]:
         domain = self._optional_text(payload, "domain", 80)
         limit = self._limit(payload.get("limit"), default=25, maximum=100)
-        sql = "SELECT * FROM memory_playbooks"
-        params: list[Any] = []
+        owner = current_tenant_user_id() or ""
+        sql = "SELECT * FROM memory_playbooks WHERE owner_user_id = ?"
+        params: list[Any] = [owner]
         if domain:
-            sql += " WHERE domain = ?"
+            sql += " AND domain = ?"
             params.append(domain)
         sql += " ORDER BY success_count DESC, updated_at DESC LIMIT ?"
         params.append(limit)
@@ -1166,19 +1204,25 @@ class MemoryPlugin:
         scenario = self._required_text(payload, "scenario", 1_000)
         domain = self._optional_text(payload, "domain", 80)
         limit = self._limit(payload.get("limit"), default=5, maximum=20)
+        owner = current_tenant_user_id() or ""
         items = self._list_playbooks({"domain": domain, "limit": 100})["playbooks"]
         dense_by_id: dict[str, float] = {}
         engine = "local_lexical"
+        filters: dict[str, str] = {"owner_user_id": owner}
+        if domain:
+            filters["domain"] = domain
         hits = self._search_vector_points(
             self.playbooks_collection,
             scenario,
             limit=max(limit * 3, 20),
-            must_filters={"domain": domain} if domain else None,
+            must_filters=filters,
         )
         if hits is not None:
             engine = "qdrant_vector"
             for h in hits:
                 if isinstance(h, dict) and isinstance(h.get("payload"), dict):
+                    if owner and h["payload"].get("owner_user_id", "") != owner:
+                        continue
                     pid = h["payload"].get("playbook_id")
                     if isinstance(pid, str):
                         dense_by_id[pid] = max(0.0, min(1.0, float(h.get("score") or 0.0)))
@@ -1196,16 +1240,19 @@ class MemoryPlugin:
 
     def _list_decision_cards(self, payload: dict[str, Any]) -> dict[str, Any]:
         domain_filter = self._optional_text(payload, "domain", 80).casefold()
+        owner = current_tenant_user_id() or ""
         cards = [
             dict(card)
             for card in CURATED_DECISION_CARDS
+            for _ in (0,)
             if not domain_filter or domain_filter in card["domain"].casefold()
         ]
         with self._connection() as connection:
             seeded_sources = {
                 row["source"]
                 for row in connection.execute(
-                    "SELECT DISTINCT source FROM memories WHERE source LIKE 'decision-note:%'"
+                    "SELECT DISTINCT source FROM memories WHERE owner_user_id = ? AND source LIKE 'decision-note:%'",
+                    (owner,),
                 ).fetchall()
             }
         for card in cards:
@@ -1216,6 +1263,7 @@ class MemoryPlugin:
         if payload.get("approved") is not True:
             raise MemoryWriteApprovalRequired("Seeding decision cards requires approved=true.")
         project = self._optional_text(payload, "project", 200) or "DeepPanda-AI-Next"
+        owner = current_tenant_user_id() or ""
         now = datetime.now(UTC).isoformat(timespec="seconds")
         inserted_ids: list[tuple[int, dict[str, str]]] = []
         skipped = 0
@@ -1224,7 +1272,8 @@ class MemoryPlugin:
             existing_sources = {
                 row["source"]
                 for row in connection.execute(
-                    "SELECT source FROM memories WHERE source LIKE 'decision-note:%'"
+                    "SELECT source FROM memories WHERE owner_user_id = ? AND source LIKE 'decision-note:%'",
+                    (owner,),
                 ).fetchall()
             }
             for card in CURATED_DECISION_CARDS:
@@ -1235,8 +1284,8 @@ class MemoryPlugin:
                     skipped += 1
                     continue
                 cur = connection.execute(
-                    "INSERT INTO memories(created_at,project,category,title,content,source) VALUES(?,?,?,?,?,?)",
-                    (now, project, card["category"], card["title"], card["content"], card["source"]),
+                    "INSERT INTO memories(created_at,project,category,title,content,source,owner_user_id) VALUES(?,?,?,?,?,?,?)",
+                    (now, project, card["category"], card["title"], card["content"], card["source"], owner),
                 )
                 if cur.lastrowid is not None:
                     inserted_ids.append((int(cur.lastrowid), card))

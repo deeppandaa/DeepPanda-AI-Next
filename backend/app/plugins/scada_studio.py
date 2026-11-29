@@ -1364,6 +1364,14 @@ class ScadaStudioPlugin:
         host = str(payload.get("host") or "127.0.0.1").strip()
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", host):
             raise ValueError("Geçersiz Modbus TCP sunucu adresi.")
+        allowed_hosts_raw = os.getenv("MODBUS_ALLOWED_HOSTS", "127.0.0.1,localhost").strip()
+        allowed_hosts = {h.strip().lower() for h in allowed_hosts_raw.split(",") if h.strip()}
+        if "*" not in allowed_hosts and host.lower() not in allowed_hosts:
+            raise ScadaApprovalRequired(
+                f"Modbus TCP hedefi ({host}) MODBUS_ALLOWED_HOSTS izin listesinde yer almıyor."
+            )
+        if host.lower() not in {"127.0.0.1", "localhost"} and payload.get("approved") is not True:
+            raise ScadaApprovalRequired("Harici Modbus TCP sunucusunu sorgulamak için approved=true gereklidir.")
         port = int(payload.get("port", 502))
         if not 1 <= port <= 65535:
             raise ValueError("port 1..65535 aralığında olmalıdır.")
@@ -1373,23 +1381,26 @@ class ScadaStudioPlugin:
         reg_type = str(payload.get("register_type") or "holding").strip().lower()
 
         t0 = time.perf_counter()
-        async with AsyncModbusTcpClient(host, port=port, timeout=3.0) as client:
-            if not client.connected:
-                raise ConnectionError(f"Modbus TCP cihazına bağlanılamadı: {host}:{port}")
-            if reg_type == "holding":
-                res = await client.read_holding_registers(address, count=count, device_id=slave_id)
-                values: list[Any] = list(res.registers)
-            elif reg_type == "input":
-                res = await client.read_input_registers(address, count=count, device_id=slave_id)
-                values = list(res.registers)
-            elif reg_type == "coils":
-                res = await client.read_coils(address, count=count, device_id=slave_id)
-                values = [bool(b) for b in res.bits[:count]]
-            elif reg_type == "discrete":
-                res = await client.read_discrete_inputs(address, count=count, device_id=slave_id)
-                values = [bool(b) for b in res.bits[:count]]
-            else:
-                raise ValueError("register_type 'holding', 'input', 'coils' veya 'discrete' olmalıdır.")
+        try:
+            async with AsyncModbusTcpClient(host, port=port, timeout=3.0) as client:
+                if not client.connected:
+                    raise ValueError(f"Modbus TCP cihazına bağlanılamadı: {host}:{port}")
+                if reg_type == "holding":
+                    res = await client.read_holding_registers(address, count=count, device_id=slave_id)
+                    values: list[Any] = list(res.registers)
+                elif reg_type == "input":
+                    res = await client.read_input_registers(address, count=count, device_id=slave_id)
+                    values = list(res.registers)
+                elif reg_type == "coils":
+                    res = await client.read_coils(address, count=count, device_id=slave_id)
+                    values = [bool(b) for b in res.bits[:count]]
+                elif reg_type == "discrete":
+                    res = await client.read_discrete_inputs(address, count=count, device_id=slave_id)
+                    values = [bool(b) for b in res.bits[:count]]
+                else:
+                    raise ValueError("register_type 'holding', 'input', 'coils' veya 'discrete' olmalıdır.")
+        except OSError as exc:
+            raise ValueError(f"Modbus TCP cihazına bağlanılamadı: {host}:{port}") from exc
 
         return {
             "host": host,

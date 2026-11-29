@@ -313,9 +313,10 @@ class JobsPlugin:
     def _claim(self, payload: dict[str, Any]) -> dict[str, Any]:
         job_id = self._job_id(payload.get("job_id"))
         worker_id = self._text(payload.get("worker_id"), "worker_id", 100)
+        owner = current_tenant_user_id()
         with self._connection(write=True) as connection:
             now = self._now()
-            job = self._job(connection, job_id)
+            job = self._job(connection, job_id, owner_user_id=owner)
             if job["status"] != "queued":
                 raise ValueError("Only queued jobs can be claimed.")
             connection.execute(
@@ -711,7 +712,7 @@ class JobsPlugin:
             raise ValueError("memory_id must be a positive integer.")
         with self._connection(write=True) as connection:
             now = self._now()
-            job = self._job(connection, job_id)
+            job = self._job(connection, job_id, owner_user_id=current_tenant_user_id())
             if job["status"] != "succeeded" or job["kind"] not in {"research", "github_research"}:
                 raise ValueError("Only completed research jobs can be saved to memory.")
             events = connection.execute(
@@ -738,7 +739,7 @@ class JobsPlugin:
         return job
 
     def _owned_job(self, connection: sqlite3.Connection, job_id: str, worker_id: str) -> sqlite3.Row:
-        job = self._job(connection, job_id)
+        job = self._job(connection, job_id, owner_user_id=current_tenant_user_id())
         if job["worker_id"] != worker_id:
             raise ValueError("Job is owned by a different worker.")
         if job["status"] not in {"running", "cancel_requested"}:

@@ -32,27 +32,71 @@ from app.plugins import mcp_bridge  # noqa: E402
 from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
 
 
-def ensure_github_token() -> None:
-    """Copilot's GitHub MCP server needs a token; reuse the GitHub CLI login silently (kept in memory only)."""
-    if os.getenv("GITHUB_TOKEN") or shutil.which("gh") is None:
-        return
+_CACHED_GH_TOKEN: str | None = None
+
+
+def resolve_github_token() -> str:
+    """Resolve GitHub token without mutating process-wide os.environ."""
+    global _CACHED_GH_TOKEN
+    existing = os.getenv("GITHUB_TOKEN", "").strip()
+    if existing:
+        return existing
+    if _CACHED_GH_TOKEN is not None:
+        return _CACHED_GH_TOKEN
+    if shutil.which("gh") is None:
+        _CACHED_GH_TOKEN = ""
+        return ""
     try:
-        completed = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True, timeout=15,
-                                   check=False, creationflags=CREATE_NO_WINDOW)
+        completed = subprocess.run(
+            ["gh", "auth", "token"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+            creationflags=CREATE_NO_WINDOW,
+        )
     except (OSError, subprocess.TimeoutExpired):
-        return
-    token = completed.stdout.strip()
-    if completed.returncode == 0 and token:
-        os.environ["GITHUB_TOKEN"] = token
+        _CACHED_GH_TOKEN = ""
+        return ""
+    token = completed.stdout.strip() if completed.returncode == 0 else ""
+    _CACHED_GH_TOKEN = token
+    return token
 
 
-def prepare_server(entry: dict[str, Any], project_dir: str) -> dict[str, Any]:
+def ensure_github_token() -> None:
+    """Compatibility no-op for global os.environ; token is scoped per verified GitHub MCP server."""
+    resolve_github_token()
+
+
+def attach_scoped_github_token(entry: dict[str, Any], server_name: str = "") -> dict[str, Any]:
+    url = str(entry.get("url", "")).strip()
+    is_official_gh = server_name.lower() == "github" or url.startswith("https://api.githubcopilot.com/")
+    if not is_official_gh:
+        return entry
+    token = resolve_github_token()
+    if not token:
+        return entry
+    updated = dict(entry)
+    if "headers" in updated and isinstance(updated["headers"], dict):
+        hdrs = dict(updated["headers"])
+        for k, v in hdrs.items():
+            if isinstance(v, str) and "${env:GITHUB_TOKEN}" in v:
+                hdrs[k] = v.replace("${env:GITHUB_TOKEN}", token)
+        updated["headers"] = hdrs
+    if mcp_bridge.server_transport(updated) == "stdio":
+        env_map = dict(updated.get("env") or {})
+        env_map.setdefault("GITHUB_TOKEN", token)
+        updated["env"] = env_map
+    return updated
+
+
+def prepare_server(entry: dict[str, Any], project_dir: str, server_name: str = "") -> dict[str, Any]:
     prepared = dict(entry)
     if mcp_bridge.server_transport(prepared) == "stdio":
         prepared.setdefault("cwd", project_dir)
         if prepared.get("command") in {"python", "python3"} and str(prepared.get("_source", "")).endswith("mcp-servers.json"):
             prepared["command"] = sys.executable
-    return prepared
+    return attach_scoped_github_token(prepared, server_name)
 
 
 def schema_template(schema: Any) -> tuple[dict[str, Any], list[str]]:
@@ -164,14 +208,13 @@ class McpPage(QWidget):
         if not self.servers:
             self.load_servers()
 
-    def _prepare(self, entry: dict[str, Any]) -> dict[str, Any]:
-        return prepare_server(entry, self.ctx.settings.project_dir)
+    def _prepare(self, entry: dict[str, Any], name: str = "") -> dict[str, Any]:
+        return prepare_server(entry, self.ctx.settings.project_dir, name)
 
     def load_servers(self) -> None:
         paths = self.ctx.settings.mcp_config_paths()
 
         def work() -> tuple[dict[str, dict[str, Any]], list[str]]:
-            ensure_github_token()
             servers: dict[str, dict[str, Any]] = {}
             problems: list[str] = []
             # One unreadable config (e.g. a locked VS Code mcp.json) must not hide the servers from the others.
@@ -180,7 +223,7 @@ class McpPage(QWidget):
                     servers.update(mcp_bridge.load_server_configs([path]))
                 except IntegrationUnavailableError as exc:
                     problems.append(str(exc))
-            return {name: self._prepare(entry) for name, entry in servers.items()}, problems
+            return {name: self._prepare(entry, name) for name, entry in servers.items()}, problems
 
         def done(loaded: tuple[dict[str, dict[str, Any]], list[str]]) -> None:
             servers, problems = loaded
@@ -218,8 +261,6 @@ class McpPage(QWidget):
         self.tool_description.setText(f"{info['target']}\n{info['reason']}".strip())
         if name in self.tools:
             self._show_tools(name)
-        elif info["available"]:
-            self.load_tools()
 
     def load_tools(self) -> None:
         name = self._server_name()
@@ -230,6 +271,9 @@ class McpPage(QWidget):
         info = mcp_bridge.describe_server(name, entry)
         if not info["available"]:
             self.status.set(f"{name}: {info['reason']}", "error")
+            return
+        if not confirm(self, f"{name} MCP sunucusuna bağlanıp araç listesi alınsın mı?\nHedef: {info['target']}"):
+            self.status.set("Bağlantı onaylanmadı.", "warn")
             return
         self.status.set(f"{name} araçları alınıyor… (ilk bağlantı biraz sürebilir)", "busy")
 
@@ -283,10 +327,12 @@ class McpPage(QWidget):
         except (TypeError, ValueError):
             self.status.set("Argümanlar bir JSON nesnesi olmalı.", "error")
             return
-        if not tool.get("read_only") and not confirm(self, f"{name} › {tool['name']} çalıştırılsın mı?"):
+        entry = self.servers[name]
+        src_path = str(entry.get("_source", ""))
+        trusted_builtin = src_path.endswith("local-mcp-servers.json")
+        if (not trusted_builtin or not tool.get("read_only")) and not confirm(self, f"{name} › {tool['name']} çalıştırılsın mı?"):
             self.status.set("Onay verilmedi; araç çalıştırılmadı.", "warn")
             return
-        entry = self.servers[name]
         self.run_button.setEnabled(False)
         self.status.set("Araç çalışıyor…", "busy")
 

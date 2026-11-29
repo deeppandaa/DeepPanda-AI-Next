@@ -21,13 +21,27 @@ _GRAPH_ARG = Path(sys.argv[1]) if len(sys.argv) > 1 and not sys.argv[1].startswi
 GRAPH_PATH = _GRAPH_ARG if _GRAPH_ARG.is_absolute() else (ROOT_DIR / _GRAPH_ARG)
 
 
+_DEFAULT_GRAPH_PATH = (ROOT_DIR / "graphify-out" / "graph.json").resolve()
+_GRAPH_CACHE: tuple[int, KnowledgeGraph, dict[str, Any]] | None = None
+
+
 def _load_graph() -> tuple[KnowledgeGraph, dict[str, Any]]:
-    if not GRAPH_PATH.is_file():
+    global _GRAPH_CACHE
+    resolved = GRAPH_PATH.resolve()
+    if not resolved.is_file():
+        if resolved != _DEFAULT_GRAPH_PATH:
+            raise FileNotFoundError(f"Belirtilen özel grafik dosyası bulunamadı: {GRAPH_PATH}")
         from tools.build_local_graph import write_graph
 
         write_graph(ROOT_DIR, force=True)
-    raw = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-    return KnowledgeGraph(raw), raw.get("metadata", {})
+    stat_ns = resolved.stat().st_mtime_ns
+    if _GRAPH_CACHE is not None and _GRAPH_CACHE[0] == stat_ns:
+        return _GRAPH_CACHE[1], _GRAPH_CACHE[2]
+    raw = json.loads(resolved.read_text(encoding="utf-8"))
+    kg = KnowledgeGraph(raw)
+    meta = raw.get("metadata", {})
+    _GRAPH_CACHE = (stat_ns, kg, meta)
+    return kg, meta
 
 
 @mcp.tool(annotations={"readOnlyHint": True})

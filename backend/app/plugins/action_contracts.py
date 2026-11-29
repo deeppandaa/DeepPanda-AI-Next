@@ -50,6 +50,11 @@ class RunnerIdPayload(_StrictPayload):
     runner_id: StrictStr = Field(min_length=1, max_length=200)
 
 
+class RunnerCancelPayload(_StrictPayload):
+    approved: StrictBool = False
+    runner_id: StrictStr = Field(min_length=1, max_length=200)
+
+
 class TaskCreatePayload(_StrictPayload):
     request: StrictStr = Field(min_length=1, max_length=20_000)
     steps: list[StrictStr] = Field(min_length=1)
@@ -227,7 +232,7 @@ class ShopierWebhookPayload(_StrictPayload):
 ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("autonomous_runner", "run"): RunnerRunPayload,
     ("autonomous_runner", "status"): RunnerIdPayload,
-    ("autonomous_runner", "cancel"): RunnerIdPayload,
+    ("autonomous_runner", "cancel"): RunnerCancelPayload,
     ("tasks", "create"): TaskCreatePayload,
     ("tasks", "approve"): TaskApprovePayload,
     ("multi_agent", "run"): MultiAgentRunPayload,

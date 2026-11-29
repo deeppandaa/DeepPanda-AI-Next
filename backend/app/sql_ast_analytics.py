@@ -12,7 +12,6 @@ Integrates two permissive MIT open-source engines into DeepPanda's SQL layer:
 
 from __future__ import annotations
 
-import contextlib
 import re
 import sqlite3
 import time
@@ -336,6 +335,16 @@ def duckdb_cross_db_query(
                 sconn.close()
             mounted_schemas[schema_name] = tables_mounted
 
+        # Disable external host filesystem/network access BEFORE running any user SQL
+        duck.execute("SET enable_external_access = false")
+
+        rel = duck.execute(sql)
+        columns = [desc[0] for desc in (rel.description or [])]
+        max_fetch = max(limit + 1, 50_000 if export_parquet_name else limit + 1)
+        fetched_all = rel.fetchmany(max_fetch)
+        fetched = fetched_all[: limit + 1]
+        truncated = len(fetched) > limit
+
         parquet_info: dict[str, Any] | None = None
         if export_parquet_name:
             clean_pq = export_parquet_name.strip().removesuffix(".parquet")
@@ -347,22 +356,46 @@ def duckdb_cross_db_query(
             if pq_path.parent != out_dir:
                 raise ValueError("Geçersiz Parquet çıktı yolu.")
             escaped_pq = pq_path.as_posix().replace("'", "''")
-            duck.execute(f"COPY ({sql}) TO '{escaped_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+            export_duck = duckdb.connect(":memory:")
+            try:
+                if columns:
+                    col_ddl = ", ".join(
+                        f'"{str(col).replace(chr(34), chr(34) * 2)}" VARCHAR'
+                        if not fetched_all
+                        else f'"{str(col).replace(chr(34), chr(34) * 2)}" '
+                        + (
+                            "BIGINT"
+                            if all(r[idx] is None or (isinstance(r[idx], int) and not isinstance(r[idx], bool)) for r in fetched_all)
+                            else "DOUBLE"
+                            if all(r[idx] is None or isinstance(r[idx], (int, float)) and not isinstance(r[idx], bool) for r in fetched_all)
+                            else "BOOLEAN"
+                            if all(r[idx] is None or isinstance(r[idx], bool) for r in fetched_all)
+                            else "VARCHAR"
+                        )
+                        for idx, col in enumerate(columns)
+                    )
+                    export_duck.execute(f"CREATE TEMP TABLE _dp_out ({col_ddl})")
+                    if fetched_all:
+                        ph = ", ".join("?" for _ in columns)
+                        norm_rows = [
+                            tuple(
+                                v.hex() if isinstance(v, (bytes, bytearray, memoryview)) else v
+                                for v in r
+                            )
+                            for r in fetched_all
+                        ]
+                        export_duck.executemany(f"INSERT INTO _dp_out VALUES ({ph})", norm_rows)
+                else:
+                    export_duck.execute("CREATE TEMP TABLE _dp_out (empty VARCHAR)")
+                export_duck.execute(f"COPY _dp_out TO '{escaped_pq}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+            finally:
+                export_duck.close()
             tighten_db_permissions(pq_path)
             parquet_info = {
                 "filename": pq_path.name,
                 "path": str(pq_path),
                 "size_bytes": pq_path.stat().st_size,
             }
-
-        # Disable external host filesystem access before running final result fetch
-        with contextlib.suppress(duckdb.Error):
-            duck.execute("SET enable_external_access = false")
-
-        rel = duck.execute(sql)
-        columns = [desc[0] for desc in (rel.description or [])]
-        fetched = rel.fetchmany(limit + 1)
-        truncated = len(fetched) > limit
         rows_json = [
             [
                 f"<{len(v)} bayt BLOB>" if isinstance(v, (bytes, bytearray, memoryview)) else v

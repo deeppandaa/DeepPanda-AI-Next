@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import io
@@ -64,23 +65,45 @@ class DocumentsPlugin:
         self.chunk_overlap = min(chunk_overlap, max(0, chunk_chars - 1))
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        if action == "ingest":
-            return self._ingest(payload)
-        if action == "search":
-            return self._search(payload)
-        if action == "list":
-            return self._list(payload)
-        if action == "asset":
-            return self._asset(payload)
-        if action == "preview":
-            return self._preview(payload)
-        if action == "rich_preview":
-            return self._rich_preview(payload)
-        if action == "delete":
-            return self._delete(payload)
-        if action == "convert_markdown":
-            return self._convert_markdown(payload)
-        raise ValueError(f"Unsupported documents action: {action}")
+        handlers = {
+            "ingest": self._ingest,
+            "search": self._search,
+            "list": self._list,
+            "asset": self._asset,
+            "preview": self._preview,
+            "rich_preview": self._rich_preview,
+            "delete": self._delete,
+            "convert_markdown": self._convert_markdown,
+        }
+        handler = handlers.get(action)
+        if handler is None:
+            raise ValueError(f"Unsupported documents action: {action}")
+        return await asyncio.to_thread(handler, payload)
+
+    @staticmethod
+    def _document_id(value: Any) -> str:
+        if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{32}", value.strip()):
+            raise DocumentNotFoundError("Document was not found.")
+        return value.strip()
+
+    @staticmethod
+    def _validate_office_zip(raw: bytes, max_uncompressed: int = 80_000_000) -> None:
+        import zipfile
+
+        try:
+            with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                infos = zf.infolist()
+                if len(infos) > 2_000:
+                    raise ValueError("Office archive contains too many entries.")
+                total = 0
+                for info in infos:
+                    if info.flag_bits & 1:
+                        raise ValueError("Encrypted Office archives are not supported.")
+                    total += max(0, info.file_size)
+                    if total > max_uncompressed:
+                        raise ValueError("Office archive uncompressed size exceeds safety limit.")
+        except zipfile.BadZipFile as exc:
+            raise ValueError("Invalid Office document archive.") from exc
 
     def _connect(self) -> sqlite3.Connection:
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -151,6 +174,9 @@ class DocumentsPlugin:
         encoded = payload.get("content_base64")
         if not isinstance(encoded, str):
             raise TypeError("content_base64 must be a base64 string.")
+        max_b64_chars = ((self.max_upload_bytes + 2) // 3) * 4 + 64
+        if len(encoded) > max_b64_chars:
+            raise ValueError("Document exceeds the upload size limit.")
         try:
             raw = base64.b64decode(encoded, validate=True)
         except (ValueError, base64.binascii.Error) as exc:
@@ -159,6 +185,8 @@ class DocumentsPlugin:
             raise ValueError("Uploaded document is empty.")
         if len(raw) > self.max_upload_bytes:
             raise ValueError("Document exceeds the upload size limit.")
+        if extension in {".docx", ".pptx", ".xlsx", ".xlsm"}:
+            self._validate_office_zip(raw)
 
         text = self._extract(raw, extension)[: self.max_extracted_chars]
         document_id = uuid.uuid4().hex
@@ -276,15 +304,23 @@ class DocumentsPlugin:
             if ext not in self.supported_extensions:
                 raise ValueError(f"Unsupported document type: {ext}")
             encoded = payload.get("content_base64")
+            max_b64_chars = ((self.max_upload_bytes + 2) // 3) * 4 + 64
             if isinstance(encoded, str) and encoded.strip():
+                if len(encoded) > max_b64_chars:
+                    raise ValueError("Document exceeds the size limit.")
                 raw = base64.b64decode(encoded, validate=True)
             elif isinstance(payload.get("content_text"), str):
-                raw = str(payload["content_text"]).encode("utf-8")
+                txt = str(payload["content_text"])
+                if len(txt) > self.max_upload_bytes:
+                    raise ValueError("Document exceeds the size limit.")
+                raw = txt.encode("utf-8")
             else:
                 raise ValueError("document_id, content_base64 veya content_text belirtilmelidir.")
 
         if len(raw) > self.max_upload_bytes:
             raise ValueError("Document exceeds the size limit.")
+        if ext in {".docx", ".pptx", ".xlsx", ".xlsm"}:
+            self._validate_office_zip(raw)
 
         try:
             markdown_out = self._markitdown_convert(raw, ext)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import html
 import json
 import logging
 import os
@@ -215,17 +216,24 @@ class ShopifyCjPlugin:
         if payload.get("approved") is not True:
             raise ShopifyCjApprovalRequired("CJ bağlantısı ve kâr kurallarını kaydetmek için approved=true gereklidir.")
         current = self._read_config()
+        prev_base_url = str(current.get("base_url") or self.default_base_url).strip().rstrip("/")
+        base_url = str(payload.get("base_url") or prev_base_url).strip().rstrip("/")
+        parsed = urlparse(base_url)
+        host = (parsed.hostname or "").lower()
+        if parsed.scheme != "https" or not host or parsed.username or parsed.password:
+            raise ValueError("base_url geçerli bir HTTPS adresi olmalıdır.")
+        if host != "developers.cjdropshipping.com" and not host.endswith(".cjdropshipping.com"):
+            raise ValueError("base_url yalnızca resmi CJDropshipping API alan adlarına işaret edebilir.")
+        current["base_url"] = base_url
+
         token = payload.get("cj_access_token")
         if token is not None and str(token).strip():
             current["cj_access_token"] = str(token).strip()[:512]
+        elif base_url != prev_base_url:
+            current["cj_access_token"] = ""
         secret = payload.get("webhook_secret")
         if secret is not None and str(secret).strip():
             current["webhook_secret"] = str(secret).strip()[:512]
-        base_url = str(payload.get("base_url") or current.get("base_url") or self.default_base_url).strip()
-        parsed = urlparse(base_url)
-        if parsed.scheme != "https" or not parsed.hostname:
-            raise ValueError("base_url geçerli bir HTTPS adresi olmalıdır.")
-        current["base_url"] = base_url.rstrip("/")
 
         min_margin = _dec(payload.get("min_margin_pct", current.get("min_margin_pct", "20")), "min_margin_pct", maximum=Decimal(95))
         max_drift = _dec(payload.get("max_fx_drift_pct", current.get("max_fx_drift_pct", "5")), "max_fx_drift_pct", maximum=Decimal(100))
@@ -239,8 +247,8 @@ class ShopifyCjPlugin:
         self._write_config(current)
         return self._status()
 
-    async def _evaluate_pricing(self, payload: dict[str, Any]) -> dict[str, Any]:
-        cfg = await run_thread(self._read_config, logger)
+    def _evaluate_pricing_sync(self, payload: dict[str, Any], cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+        cfg = cfg if cfg is not None else self._read_config()
         supplier_cost = _dec(payload.get("supplier_cost"), "supplier_cost")
         shipping_cost = _dec(payload.get("shipping_cost", "0"), "shipping_cost")
         sale_price = _dec(payload.get("sale_price"), "sale_price", allow_zero=False)
@@ -275,7 +283,7 @@ class ShopifyCjPlugin:
         if fx_drift_pct > max_fx_drift_pct:
             violations.append("fx_drift_exceeded")
 
-        result = {
+        return {
             "safe_to_sell": len(violations) == 0,
             "violations": violations,
             "landed_cost": str(landed_cost),
@@ -288,6 +296,14 @@ class ShopifyCjPlugin:
             "fx_drift_pct": str(fx_drift_pct),
             "recommended_min_price": str(recommended_min_price),
         }
+
+    async def _evaluate_pricing(self, payload: dict[str, Any]) -> dict[str, Any]:
+        cfg = await run_thread(self._read_config, logger)
+        result = self._evaluate_pricing_sync(payload, cfg=cfg)
+        violations = result["violations"]
+        net_margin_pct = result["net_margin_pct"]
+        min_margin_pct = result["min_margin_pct"]
+        recommended_min_price = result["recommended_min_price"]
 
         if violations and payload.get("emit_alert") is True and self.gateway is not None:
             sku = str(payload.get("sku") or "UNKNOWN-SKU")[:80]
@@ -372,7 +388,9 @@ class ShopifyCjPlugin:
         if isinstance(quantity, bool) or not isinstance(quantity, int) or not 1 <= quantity <= 500:
             raise ValueError("quantity 1 ile 500 arasında tam sayı olmalıdır.")
 
-        # Idempotency check before any external call
+        dry_run = bool(payload.get("dry_run", False))
+
+        # Idempotency check before any external call (allow upgrading a prior dry_run to live dispatch)
         def check_existing() -> dict[str, Any] | None:
             with self._connection() as conn:
                 row = conn.execute(
@@ -381,7 +399,7 @@ class ShopifyCjPlugin:
                 return dict(row) if row is not None else None
 
         existing = await run_thread(check_existing, logger)
-        if existing is not None:
+        if existing is not None and (dry_run or existing.get("status") != "dry_run"):
             return {
                 "status": "already_dispatched",
                 "idempotent": True,
@@ -390,11 +408,15 @@ class ShopifyCjPlugin:
                 "net_margin_pct": existing["net_margin_pct"],
             }
 
+        if payload.get("supplier_cost") is None or payload.get("sale_price") is None:
+            raise ValueError("Sipariş marj denetimi için supplier_cost ve sale_price alanları zorunludur.")
+        unit_cost = _dec(payload.get("supplier_cost"), "supplier_cost")
+        total_supplier_cost = unit_cost * Decimal(quantity)
         eval_payload: dict[str, Any] = {
             "sku": sku,
-            "supplier_cost": payload.get("supplier_cost", "0"),
+            "supplier_cost": str(total_supplier_cost),
             "shipping_cost": payload.get("shipping_cost", "0"),
-            "sale_price": payload.get("sale_price", "1"),
+            "sale_price": payload.get("sale_price"),
             "emit_alert": True,
         }
         if payload.get("fx_rate") not in (None, ""):
@@ -410,7 +432,6 @@ class ShopifyCjPlugin:
 
         cfg = await run_thread(self._read_config, logger)
         token = cfg.get("cj_access_token")
-        dry_run = bool(payload.get("dry_run", False))
         cj_order_id = f"CJ-DRY-{uuid.uuid4().hex[:10].upper()}"
         response_data: dict[str, Any] = {"mode": "dry_run"}
 
@@ -449,7 +470,7 @@ class ShopifyCjPlugin:
         def save_dispatch() -> None:
             with self._connection() as conn:
                 conn.execute(
-                    "INSERT INTO cj_dispatches VALUES(?,?,?,?,?,?,?,?)",
+                    "INSERT OR REPLACE INTO cj_dispatches VALUES(?,?,?,?,?,?,?,?)",
                     (
                         shopify_order_id,
                         cj_order_id,
@@ -701,7 +722,22 @@ class ShopifyCjPlugin:
                 initial_pricing = await self._evaluate_pricing(eval_req)
 
         vision_model = str(payload.get("vision_model") or os.getenv("VISION_MODEL", "qwen2.5vl:3b")).strip()
-        ollama_url = str(payload.get("ollama_base_url") or os.getenv("OLLAMA_BASE_URL", "")).strip().rstrip("/")
+        if "-cloud" in vision_model.lower() or ":cloud" in vision_model.lower():
+            raise ValueError("Cloud vision model tags are not permitted in local Ollama calls.")
+        ollama_url = os.getenv("OLLAMA_BASE_URL", "").strip().rstrip("/")
+        raw_override_ollama = str(payload.get("ollama_base_url") or "").strip().rstrip("/")
+        if raw_override_ollama and payload.get("approved") is True:
+            ov = urlparse(raw_override_ollama)
+            ov_host = (ov.hostname or "").lower()
+            if (
+                ov.scheme in {"http", "https"}
+                and not ov.username
+                and not ov.password
+                and not ov.query
+                and not ov.fragment
+                and (self.transport is not None or ov_host in {"127.0.0.1", "localhost", "ollama"})
+            ):
+                ollama_url = f"{ov.scheme}://{ov.netloc}"
         vision_used = False
         seo_title = ""
         bullets: list[str] = []
@@ -763,8 +799,9 @@ class ShopifyCjPlugin:
                 ]
                 tags = [w.lower() for w in re.findall(r"[A-Za-z0-9]{3,}", product_hint)[:5]] or ["featured", "shop"]
 
-        li_html = "".join(f"<li>{b}</li>" for b in bullets)
-        description_html = f"<p><strong>{seo_title}</strong></p><ul>{li_html}</ul>"
+        safe_title = html.escape(seo_title, quote=True)
+        li_html = "".join(f"<li>{html.escape(b, quote=True)}</li>" for b in bullets)
+        description_html = f"<p><strong>{safe_title}</strong></p><ul>{li_html}</ul>"
         final_price = (
             initial_pricing["sale_price"]
             if initial_pricing["safe_to_sell"]

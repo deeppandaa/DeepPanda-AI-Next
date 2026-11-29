@@ -78,6 +78,13 @@ if (-not $targetUrl -and -not $CheckOnly) {
         if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
             & (Join-Path $root 'setup-python.ps1')
         }
+        & $python -c "import uvicorn, fastapi" *> $null
+        if ($LASTEXITCODE -ne 0) {
+            & $python -m pip install --only-binary :all: -r (Join-Path $root 'backend\requirements.txt')
+            if ($LASTEXITCODE -ne 0) {
+                throw 'Backend bagimliliklari (.venv) kurulamadi; run-web baslatilamadi.'
+            }
+        }
         . (Join-Path $root 'tools\project-env.ps1')
         Import-EnvFileIfMissing (Join-Path $root '.env')
         Import-EnvFileIfMissing (Join-Path $root '.ai-next-cloud.env')

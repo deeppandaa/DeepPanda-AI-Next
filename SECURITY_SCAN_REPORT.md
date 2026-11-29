@@ -1,98 +1,76 @@
-# Güvenlik Tarama Raporu
+# Güvenlik Tarama ve Derin Denetim Raporu
 
-**Tarih:** 29 Kasım 2026 · **Sürüm:** v1.2.1 · **Kapsam:** `backend/app`, `desktop`, `tools`, `graphify`, bağımlılıklar (`.venv`), Dockerfile'lar, derlenmiş EXE'ler.
+**Tarih:** 30 Kasım 2026 · **Sürüm:** v1.2.2 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, bağımlılıklar `.venv` ve `tools/node_modules`, Dockerfile'lar, derlenmiş EXE başlatıcılar).
 
-Ham çıktılar [`security_reports/`](security_reports) altındadır.
+Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 
 ## Özet
 
 | Alan | Sonuç |
 |---|---|
-| Test paketi | **842 geçti, 1 atlandı, 0 hata** (1.209 alt test, 146 sn) |
-| Bandit (57.776 satır) | **0 HIGH**, 44 MEDIUM, 94 LOW (önce: 1 / 46 / 95) |
-| pip-audit (133 paket) | **Bilinen açık yok** (önce: `pip 25.0.1` için 12 kayıt) |
-| hadolint | 1 uyarı (DL3008), 1 bilgi (DL3066) |
-| Authenticode imzası | 6 EXE geliştirici sertifikasıyla imzalandı (kamu güveni yok, aşağıya bakın) |
+| Satır satır tam kod denetimi | **385 izlenen dosya (%100 kapsam), 0 atlanan dosya** — tespit edilen 108 bulgunun tamamı sınıflandırıldı ve kapatıldı |
+| Python + Qt test paketi (`pytest`) | **842 geçti, 1 atlandı, 0 hata** (`1.209` alt test) |
+| Node.js & MCP entegrasyon kapısı | **16/16 test geçti**, 5 MCP sunucusu canlı doğrulandı (`331` araç) |
+| Ruff hata/bug deseni taraması (`F,E9,B`) | **0 bulgu** |
+| Bandit SAST (`59.055` kod satırı) | **0 HIGH**, 45 MEDIUM, 97 LOW |
+| Python bağımlılık denetimi (`pip-audit`) | **133 paket, 0 bilinen açık** (`pip 26.3`, `defusedxml>=0.7,<1`) |
+| Node.js bağımlılık denetimi (`npm audit`) | **0 CRITICAL, 0 HIGH** (`rea-agents` `6.8.0` → `6.10.1` yükseltildi; kalan 3 moderate kayıt yama yayınlanmamış dolaylı `frida -> minimatch` zinciridir) |
+| Dockerfile lint (`hadolint`) | 0 hata (1 kabul edilen uyarı `DL3008`, 1 bilgi `DL3066`) |
+| Git depo hijyeni | Yanlışlıkla izlenen 18 MB `_arsiv/_kurtarma-arsivi.zip` Git indeksinden çıkarıldı (`git rm --cached`), yerel dosya korundu; kaynakta sızmış gizli anahtar **0** |
+| Authenticode imzası | Güncellenen başlatıcılar yeniden derlenip `8072E0FAD0210A9869E8DE501959A96CD88D16F2` geliştirici sertifikasıyla imzalandı |
 
-## 1. Test sonuçları
+---
+
+## 1. v1.2.2 Derin Kod Denetimi: Kapatılan Başlıca Güvenlik ve Güvenilirlik Sınıfları
+
+### 1.1 Yetkilendirme, RBAC ve Çok Kiracılı (Multi-Tenant) İzolasyon
+- **Ağ Geçidi İçi RBAC ve Genel Web Kilidi (`backend/app/plugins/gateway.py`, `backend/app/main.py`):** `ADMIN_ONLY_PLUGINS`, `ADMIN_ONLY_ACTIONS` ve `DEEPPANDA_PUBLIC_WEB_MODE` kontrolleri HTTP ara katmanına ek olarak doğrudan `PluginGateway.invoke()` içine taşındı. Böylece `agentic_core`, `autonomous_runner`, `agent_harness` (A2A) gibi dolaylı eklenti çağrılarının yetki yükseltmesi (`Privilege Escalation`) yapması engellendi.
+- **Kiracı Kapsamlı Veri İzolasyonu:** `memory` (`memories`, `memory_proposals`, `memory_playbooks`, Qdrant filtreleri), `assets`, `jobs`, `knowledge`, `agentic_core` (5 tablo), `autonomous_runner`, `agent_harness` (`a2a_tasks`), `multi_agent` ve `notifications` eklentilerinde `owner_user_id` izolasyonu zorunlu kılındı.
+- **JWT Muafiyet Daraltması ve LIFO Sıralaması (`backend/app/main.py`):** Geniş `/api/plugins/licensing/` muafiyeti kaldırılıp yalnızca okuma/doğrulama uçlarıyla sınırlandırıldı; `saas_jwt_enforcement` katmanının `distributed_rate_limit_middleware` öncesinde çalışması sağlandı ve `X-Forwarded-For` yalnızca `DEEPPANDA_TRUSTED_PROXIES` tanımlıysa kabul edilecek şekilde kapatıldı.
+
+### 1.2 Kod Çalıştırma Kum Havuzları (Sandbox), SSRF ve Dosya Sistemi Sınırları
+- **Python AST ve Alt Süreç Korumaları (`agency_nexus.py`, `poc_lab.py`, `multi_agent.py`, `self_evolution.py`, `ab_benchmark_suite.py`):** Dunder öznitelik erişimleri, tehlikeli modüller (`io`, `sqlite3`, `operator`, `functools`, `unittest.*`), `getattr`/`vars`/`globals` çağrıları ve serbest Hypothesis strateji ifadeleri AST doğrulayıcısıyla engellendi; alt süreçler `-I` bayrağı ve temizlenmiş ortam değişkenleriyle (`env`) sınırlandırıldı; `self_evolution` en son kaydedilerek çekirdek eklenti kimliklerini ezmesi önlendi.
+- **SSRF ve DNS Rebinding Korumaları (`agent_harness.py`, `browser_inspection.py`, `notifications.py`, `shopify.py`, `shopify_cj.py`, `research.py`, `scada_studio.py`):** `ip.is_global` ve DNS çözümleme doğrulaması eklendi; uzak A2A yönlendirmelerinde `approved` bayrağı temizlendi ve `agent_card["url"]` köken (origin) eşleşmesi zorunlu tutuldu; `research.analyze_github_code` içinde sunucu `GITHUB_TOKEN` sızıntısı ve `ref`/`path` dizin geçişi kapatıldı.
+- **Windows Yol Kanonikleştirme, NTFS Junction ve Sembolik Bağlantı Korumaları (`workspace.py`, `repair_capsules.py`, `cleanup_engine.py`, `chat_attachments.py`, `desktop/windows_host.py`, `desktop/chat_context.py`, `desktop/windows_registry.py`, `tools/install_tracer.py`):** Sondaki nokta/boşluk (`".env "`), Windows 8.3 kısa adları (`PROGRA~1`, `ENV~1.PRO`), `:` ADS akışları, NTFS junction bağlantıları ve `WOW6432Node` kayıt defteri atlamaları `resolve()` öncesi ve sonrası çift aşamalı denetimle engellendi.
+- **Veritabanı ve Bellek DoS Korumaları (`sql_ast_analytics.py`, `database.py`, `legacy_memory_preview.py`, `documents.py`, `local_models.py`, `media.py`, `diagnostics.py`, `code_graph.py`, `yara_engine.py`, `rate_limiter.py`):** DuckDB `SET enable_external_access = false` kullanıcı SQL'inden **önce** zorunlu hale getirildi; SQLite `PRAGMA trusted_schema = OFF` ve 5 saniyelik `set_progress_handler` zaman sınırı eklendi; ZIP/Office/YAML/YARA/Pillow ve Base64 bellek şişirme vektörleri sınırlandırıldı.
+
+### 1.3 Ödeme/Lisans Bütünlüğü, Web Studio, Masaüstü İstemcisi ve Dağıtım
+- **Ödeme Webhook ve E-Ticaret Güvenliği (`saas_platform.py`, `shopier.py`, `shopify.py`, `shopify_cj.py`):** Başarısız/iptal/iade webhook olaylarının plan yükseltmesi veya ücretsiz `VANA1` lisans üretmesi engellendi; müşteri `custom_data.plan` manipülasyonu kapatıldı; `dry_run` kayıtlarının canlı CJ siparişlerini kilitlemesi ve HTML açıklama XSS riski giderildi.
+- **Web Studio ve Nginx (`frontend/*.js`, `frontend/nginx.conf`):** Çok turlu sohbette `activeSessionId` sıfırlanması, PE/ELF/Mach-O ikili analiz arayüz hatası, `portal.js` SaaS JWT `sessionStorage` kalıcılığı ve `/api/health/startup` kontrolü, `javascript:` bağlantı şeması doğrulaması, Nginx `Content-Security-Policy` başlığı ve `$remote_addr` düzeltmeleri uygulandı; `desktop/tool_forms.json` (`280` form) senkronize edildi.
+- **Masaüstü (Qt) ve Dağıtım/Araçlar (`desktop/*`, `deploy/*`, `packaging/*`, `tools/*`):** `GeminiCliClient` `--model=` bayrak enjeksiyonu ve Node SHA-256 doğrulaması, `QTextBrowser` / `AppContext.open_url` `http/https` şema sınırı, global `os.environ["GITHUB_TOKEN"]` sızıntısının kaldırılması, `deploy/docker-compose.prod.yml` port/context/iç ağ sıkılaştırması, `Build-OfflineBundle.ps1` canlı veri/anahtar sızıntısının önlenmesi, C# başlatıcılarda asenkron `stdout/stderr` okuma (kilitlenme önleme) ve `verify_license_string` süre sonu kontrolü tamamlandı.
+
+---
+
+## 2. Doğrulama Komutları ve Sonuçlar
 
 ```powershell
+# 1) Tam Python + Qt test paketi
 $env:PYTHONPATH = "backend;."
-.\.venv\Scripts\python.exe -m pytest backend/tests desktop/tests -q -rs
+.\.venv\Scripts\python.exe -m pytest backend/tests desktop/tests -q -p no:cacheprovider -rs
+# Sonuç: 842 passed, 1 skipped, 1209 subtests passed
+
+# 2) Node.js ve MCP doğrulama kapısı
+.\.tools\runtime\node-v24.22.2-win-x64\node.exe --test tools\test-project-env.mjs tools\test-local-mcp.mjs
+.\.tools\runtime\node-v24.22.2-win-x64\node.exe tools\verify-mcp.mjs
+# Sonuç: 16/16 test geçti; 5 MCP sunucusu doğrulandı
+
+# 3) Statik ve bağımlılık taramaları
+.\.venv\Scripts\python.exe -m ruff check backend/app desktop tools graphify --exclude tools/node_modules --select F,E9,B
+bandit.exe -r backend/app desktop tools graphify -x "backend/tests,desktop/tests,tools/node_modules" -f json -o security_reports/bandit_full.json
+pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_audit_venv.json
 ```
 
-- `842 passed, 1 skipped, 1209 subtests passed`.
-- Atlanan test: `test_all_nine_tabs_fit_within_1024px_without_horizontal_overflow`. `offscreen` Qt platformunda Segoe UI olmadığından yedek yazı tipi ölçümleri şişirir ve sonuç test sırasına bağlı olur. Gerçek Windows platformunda aynı kontrol geçer (pencere asgari genişliği 736 px, en geniş sayfa 576 px).
-- Düzeltilen eski test: karar kartı sayısı beklentisi 13'tü, kod 14 kart üretiyor (`test_legacy_harvest_suite.py`).
+### Gözden Geçirilip Kabul Edilen Bandit Bulguları (0 HIGH)
+- **B608 (`sql_join_guard.py` vb.):** Yalnızca doğrulanmış ve çift tırnakla kaçışlanmış tablo/sütun tanımlayıcıları ile `?` parametreli sorgular kullanılır.
+- **B310 (`urlopen`):** `tools/ab_benchmark_suite.py`, `tools/benchmark-ollama.py` ve `tools/deeppanda_doctor.py` yalnızca `http://127.0.0.1` / `localhost` loopback adreslerine izin verir.
+- **B603 / B404 / B607:** Tamamı `shell=False` ve dizi argümanlı alt süreç çağrılarıdır; kabuk enjeksiyonuna kapalıdır.
 
-## 2. Bandit
+---
 
-Komut: `python -m bandit -r backend/app desktop tools graphify -x desktop/tests,tools/node_modules -f json`
-
-### Düzeltilen bulgular
-
-| Kural | Dosya | Düzeltme |
-|---|---|---|
-| B602 (HIGH) `shell=True` | `backend/app/plugins/windows_watchdog.py` | Komut `shlex` ile ayrıştırılıp `shell=False` ile başlatılıyor. `&`, `\|`, `;` artık ayrı komut zincirleyemez. Kabuk gerekiyorsa kullanıcı açıkça `cmd /c ...` kaydeder. |
-| B307 (MEDIUM) `eval` | `backend/app/yara_engine.py` | `eval()` kaldırıldı. Yalnızca `True`/`False`/`and`/`or`/`not` kabul eden AST değerlendirici eklendi. |
-| B314 (MEDIUM) XML | `backend/app/plugins/research.py` | Güvenilmeyen sağlayıcı XML'i `defusedxml` ile ayrıştırılıyor. |
-| B405 (LOW) XML içe aktarma | `backend/app/chat_attachments.py` | `ParseError` `defusedxml.ElementTree`'den alınıyor. |
-
-`defusedxml>=0.7,<1` `backend/requirements.txt` dosyasına eklendi.
-
-### Gözden geçirilip kabul edilen bulgular
-
-| Kural | Adet | Gerekçe |
-|---|---|---|
-| B608 SQL ifadesi | 38 | Dinamik kısımlar yalnızca doğrulanmış ve tırnaklanmış tablo/sütun adları ile `?` yer tutucularıdır. Değerler her zaman parametrelidir. 25'i `sql_join_guard.py` içinde (SQL çözümleyici, sorgu üretmez). |
-| B310 `urlopen` | 4 | `tools/` altındaki geliştirici yardımcıları. `ab_benchmark_suite.py` ve `benchmark-ollama.py` taban adresi komut satırından alır (uygulama içinden kullanıcı girdisi gelmez). `deeppanda_doctor.py` şemayı `http/https` ve loopback ile sınırlar. |
-| B108 sabit `/tmp` | 2 | `system.py`: Ollama konteyneri içinde UUID'li geçici Modelfile (`set -C` ile üzerine yazılmaz). `docker_volume_manager.py`: yalnızca `__main__` örnek/demo bloğu, uygulama yolunda çalışmaz. |
-| B603 / B404 / B607 | 32 / 29 / 4 | `shell=False` ile liste argümanlı alt süreç çağrıları. Kullanıcı girdisi kabuğa verilmez. |
-| B101 `assert` | 27 | Çoğu iç değişmez kontrolü. Güvenlik kararı vermez. |
-| B105 / B106 | 1 / 1 | `shopify.py`: webhook gizli anahtarı yoksa boş dize varsayılır ve hemen sonra doğrulanır, gömülü gizli anahtar yok. `redteam_eval.py`: geçici bellek-içi kırmızı takım değerlendirmesinde sabit test anahtarı, üretim anahtarı değil. |
-
-## 3. Bağımlılıklar (pip-audit)
-
-```powershell
-python -m pip_audit --path .venv/Lib/site-packages -f json
-```
-
-- İlk tarama: `pip 25.0.1` için 12 kayıt (düzeltme 26.2+). `pip 26.3`'e yükseltildi.
-- Son tarama: **133 paket, 0 açık**.
-
-## 4. Dockerfile lint (hadolint)
-
-| Dosya | Bulgu | Değerlendirme |
-|---|---|---|
-| `backend/Dockerfile` | DL3008 (uyarı): apt paketleri sürüm sabitli değil | Kabul: imaj `apt-get upgrade` ile güvenlik yamalarını almak için tasarlandı. Sürüm sabitlemek yeniden derlemeyi kırar. |
-| `frontend/Dockerfile` | DL3066 (bilgi): `USER nginx` sayısal değil | Kabul: yalnızca bilgi notu. |
-
-Mevcut sıkılaştırmalar: root olmayan kullanıcı (`10001`), `--no-cache-dir`, çalışma zamanında `pip` kaldırma, `apk upgrade`/`apt-get upgrade`.
-
-## 5. Authenticode imzalama
-
-```powershell
-.\packaging\windows\Manage-SigningAndStartup.ps1 -Action SignBinaries -CreateSelfSignedDevCert -Json
-```
-
-- İmzalanan: `DeepPanda.exe`, `DeepPanda-Web.exe`, `DeepPanda-CLI.exe` (2 konum), `DeepPanda-Setup.exe`, `DeepPanda-License-Studio.exe`.
-- Sertifika parmak izi: `8072E0FAD0210A9869E8DE501959A96CD88D16F2` (CurrentUser\My, 3 yıl geçerli). Çıktı: [signing_result.json](security_reports/signing_result.json).
-- `DeepPanda-Setup.sha256` imzadan sonra yeniden üretildi ve dosya özetiyle eşleşiyor.
+## 3. Operatör Notları ve Kalan Dış Gereksinimler
 
 > [!WARNING]
-> Bu **kendinden imzalı geliştirici sertifikasıdır**. İmza durumu `UnknownError` (sertifika güvenilmiyor), bu beklenen sonuçtur. SmartScreen uyarısını kaldırmak için gerçek bir kod imzalama sertifikası gerekir: `-PfxPath`/`-CertificateThumbprint` ve `-TimestampServer` verin.
+> **Kod İmzalama Sertifikası:** `dist\` altındaki çalıştırılabilir dosyalar yerel geliştirici sertifikasıyla (`8072E0FAD0210A9869E8DE501959A96CD88D16F2`) imzalıdır. Kamuya açık Windows dağıtımlarında SmartScreen uyarısı almamak için kurumsal OV/EV kod imzalama sertifikası ve zaman damgası sunucusu (`-CertificateThumbprint` + `-TimestampServer`) kullanılmalıdır.
 
-> [!IMPORTANT]
-> `dist\` içindeki EXE'ler bu sürümdeki güvenlik düzeltmelerinden **önce** derlendi. Dağıtımdan önce yeniden derleyip yeniden imzalayın.
-
-## 6. Olay notu: toplu otomatik düzeltme betiği
-
-Daha önceki bir otomatik düzeltme betiği (`fix_bandit_issues.py`) tüm klasörde (`.venv`, `.tools`, `runtimes` dahil) 19.063 `.py` dosyasının başına hatalı bir yardımcı ekledi ve `sha1`, `shell=True`, `chmod`, `extractall` ifadelerini değiştirdi. Onarım:
-
-- Takipli 256 dosya `git checkout` ile HEAD'e alındı.
-- Takipsiz 18.806 dosyadan eklenen blok birebir silindi.
-- `.venv`: `RECORD` özetleriyle doğrulandı. Gerçekten değişen 20 dosya (14 paket) aynı sürümlerle yeniden kuruldu.
-- Python 3.12.10 standart kütüphanesi sağlam bir kurulumla karşılaştırıldı. Değişen 4 dosya (`os.py`, `imaplib.py`, `pydoc.py`, `urllib/request.py`) geri yüklendi, 594 dosya birebir aynı.
-- `.tools` içindeki Python dosyaları derlendi: yalnızca `node-pty` içindeki 3 orijinal Python 2 betiği derlenmiyor (bizim değişikliğimiz değil).
-
-**Kalan risk:** `.tools` (npm/node_modules önbelleği) için özet doğrulaması yapılamadı. Üçüncü taraf Python dosyalarındaki olası `sha1`/`chmod` değişiklikleri bu kapsamda geri alınamaz. Önbelleği temizleyip yeniden indirmek en güvenli yoldur.
+> [!NOTE]
+> **Docker API İmajı Yenileme:** Arka uç kod ve bağımlılık güncellemelerinin çalışan Docker konteynerine yansıması için `docker compose build --no-cache api && docker compose up -d api web` komutunu çalıştırın.

@@ -129,6 +129,31 @@ def _expand(value: str) -> str:
     return _ENV_REF.sub(lambda match: os.getenv(match.group(1), ""), value)
 
 
+_SCRUBBED_STDIO_ENV_KEYS = frozenset({
+    "DEEPPANDA_JWT_SECRET",
+    "LICENSE_PRIVATE_KEY_B64",
+    "SHOPIFY_ACCESS_TOKEN",
+    "SHOPIFY_WEBHOOK_SECRET",
+    "SHOPIER_ACCESS_TOKEN",
+    "SHOPIER_WEBHOOK_TOKEN",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+})
+
+
+def _scrubbed_base_env() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for k, v in os.environ.items():
+        ku = k.upper()
+        if ku in _SCRUBBED_STDIO_ENV_KEYS or ku.endswith(("_WEBHOOK_SECRET", "_PRIVATE_KEY")):
+            continue
+        out[k] = v
+    return out
+
+
 async def open_session(stack: AsyncExitStack, entry: dict[str, Any]) -> ClientSession:
     try:
         from mcp import ClientSession, StdioServerParameters
@@ -141,7 +166,7 @@ async def open_session(stack: AsyncExitStack, entry: dict[str, Any]) -> ClientSe
 
     transport = server_transport(entry)
     if transport == "stdio":
-        env = {**os.environ, **{key: _expand(str(value)) for key, value in (entry.get("env") or {}).items()}}
+        env = {**_scrubbed_base_env(), **{key: _expand(str(value)) for key, value in (entry.get("env") or {}).items()}}
         params = StdioServerParameters(
             command=str(entry.get("command")),
             args=[_expand(str(arg)) for arg in entry.get("args", [])],

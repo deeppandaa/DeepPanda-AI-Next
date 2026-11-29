@@ -116,6 +116,8 @@ class WorkspacePlugin:
             raise ValueError("Workspace paths must use forward slashes on this platform.")
         if ".." in raw_path.parts:
             raise ValueError("Parent-directory traversal is not allowed.")
+        if ":" in relative_path or any(part != part.rstrip(" .") for part in raw_path.parts if part not in {".", ".."}):
+            raise ValueError("Trailing spaces/dots or alternate data streams are not allowed in workspace paths.")
         if any(part.casefold() in self.excluded_directories for part in raw_path.parts):
             raise ValueError("This workspace path is excluded from agent access.")
         if _is_private_environment_file(raw_path.name):
@@ -124,11 +126,17 @@ class WorkspacePlugin:
         current = self.root
         for part in raw_path.parts:
             current = current / part
-            if current.is_symlink():
+            if current.is_symlink() or getattr(current, "is_junction", lambda: False)():
                 raise ValueError("Symbolic-link targets are excluded from agent access.")
         target = target.resolve()
         if target != self.root and self.root not in target.parents:
             raise ValueError("Path escapes the configured workspace.")
+        if target != self.root:
+            resolved_rel = target.relative_to(self.root)
+            if any(part.casefold() in self.excluded_directories for part in resolved_rel.parts):
+                raise ValueError("This workspace path is excluded from agent access.")
+            if _is_private_environment_file(target.name) or target.name.casefold() == "settings.ini":
+                raise ValueError("Environment secret files are excluded from agent access.")
         return target
 
     def _list(self, payload: dict[str, Any]) -> dict[str, Any]:

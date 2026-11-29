@@ -5,7 +5,8 @@ import logging
 import os
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
+import contextlib
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,8 @@ class DistributedRateLimiter:
         raw = os.getenv("REDIS_URL", "") if redis_url is None else redis_url
         self.redis_url = raw.strip()
         self._lock = threading.Lock()
-        self._buckets: dict[str, deque[float]] = {}
+        self._buckets: OrderedDict[str, deque[float]] = OrderedDict()
+        self._max_buckets = 10_000
         self._redis_backoff_until: float = 0.0
 
     def _parsed_redis(self) -> tuple[str, int, str, int] | None:
@@ -104,16 +106,22 @@ class DistributedRateLimiter:
         finally:
             if writer is not None:
                 writer.close()
+                with contextlib.suppress(OSError, TimeoutError, RuntimeError):
+                    await asyncio.wait_for(writer.wait_closed(), timeout=0.3)
 
     def _check_memory(self, bucket_key: str, limit: int, window_seconds: int) -> tuple[bool, int, int]:
+        window_seconds = max(1, int(window_seconds))
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
-            if len(self._buckets) > 5_000:
-                stale = [k for k, q in self._buckets.items() if not q or q[-1] <= cutoff]
-                for k in stale[:2_500]:
-                    self._buckets.pop(k, None)
-            q = self._buckets.setdefault(bucket_key, deque())
+            q = self._buckets.get(bucket_key)
+            if q is None:
+                while len(self._buckets) >= self._max_buckets:
+                    self._buckets.popitem(last=False)
+                q = deque()
+                self._buckets[bucket_key] = q
+            else:
+                self._buckets.move_to_end(bucket_key)
             while q and q[0] <= cutoff:
                 q.popleft()
             if len(q) >= limit:
@@ -127,6 +135,7 @@ class DistributedRateLimiter:
     ) -> tuple[bool, int, int, str]:
         if limit <= 0:
             return True, 0, 0, "disabled"
+        window_seconds = max(1, int(window_seconds))
         redis_res = await self._check_redis(bucket_key, limit, window_seconds)
         if redis_res is not None:
             ok, rem, retry = redis_res

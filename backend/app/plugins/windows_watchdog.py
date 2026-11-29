@@ -121,10 +121,16 @@ class WindowsWatchdogPlugin:
         argv = [part.strip('"') for part in shlex.split(command, posix=os.name != "nt")]
         if not argv:
             return
+        safe_env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.upper().endswith(("_API_KEY", "_SECRET", "_TOKEN", "_PRIVATE_KEY", "_PRIVATE_KEY_B64"))
+        }
         subprocess.Popen(
             argv,
             shell=False,
             cwd=cwd,
+            env=safe_env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -203,6 +209,7 @@ class WindowsWatchdogPlugin:
                 "name": name,
                 "command": command,
                 "source_root": resolved_root,
+                "restart_approved": payload.get("approved") is True,
                 "added_at": time.time(),
             }
             self._write_state(state)
@@ -403,7 +410,8 @@ class WindowsWatchdogPlugin:
             restarted = False
             cmd = str(info.get("command") or "").strip() if isinstance(info, dict) else ""
             src_root = str(info.get("source_root") or "").strip() if isinstance(info, dict) else ""
-            if auto_restart and cmd:
+            can_spawn = payload.get("_from_daemon") is not True or (isinstance(info, dict) and info.get("restart_approved") is True)
+            if auto_restart and cmd and can_spawn:
                 try:
                     cwd = Path(src_root).resolve() if src_root and Path(src_root).is_dir() else None
                     self._spawner(cmd, cwd)
@@ -455,7 +463,7 @@ class WindowsWatchdogPlugin:
     async def _daemon_loop(self, interval: int, auto_restart: bool) -> None:
         while self._daemon_enabled:
             try:
-                await self._poll_once({"approved": True, "auto_restart": auto_restart})
+                await self._poll_once({"approved": True, "auto_restart": auto_restart, "_from_daemon": True})
             except asyncio.CancelledError:
                 raise
             except Exception:

@@ -147,10 +147,19 @@ class WindowsHost:
                 raise ValueError("Windows, program veya özel uygulama dizinlerine genel dosya erişimi verilmez.")
         if not target.exists() and not target.parent.is_dir():
             raise ValueError("Hedefin üst klasörü mevcut olmalıdır; üst klasörler otomatik oluşturulmaz.")
-        validate_attachment_path(target if target.exists() else target.parent)
-        if target.name.casefold().endswith(".env") or target.name.casefold().startswith(".env.") or target.suffix.casefold() in {".pem", ".key", ".pfx", ".p12", ".kdbx"}:
+        validated_base = validate_attachment_path(target if target.exists() else target.parent)
+        canonical = validated_base if target.exists() else (validated_base / target.name)
+        if any(part.casefold() in {".ssh", ".aws", ".azure", ".gnupg", ".kube", "system volume information"} for part in canonical.parts):
+            raise ValueError("Gizli / sistem yolu dışlanmıştır.")
+        for key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA"):
+            env_val = os.environ.get(key)
+            if env_val:
+                resolved_root = Path(env_val).resolve()
+                if canonical.is_relative_to(resolved_root):
+                    raise ValueError("Windows, program veya özel uygulama dizinlerine genel dosya erişimi verilmez.")
+        if canonical.name.casefold().endswith(".env") or canonical.name.casefold().startswith(".env.") or canonical.suffix.casefold() in {".pem", ".key", ".pfx", ".p12", ".kdbx"}:
             raise ValueError("Gizli dosya hedefi dışlanmıştır.")
-        return target
+        return canonical
 
     @staticmethod
     def _file(path: str) -> Path:

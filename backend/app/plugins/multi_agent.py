@@ -28,6 +28,7 @@ from app.plugins.gateway import (
     PluginNotFoundError,
 )
 from app.plugins.ollama import OllamaProviderError
+from app.tenant_context import current_tenant_user_id
 
 _SAFE_PROJECT_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 _CODE_BLOCK_RE = re.compile(r"```(?:python|py)\s*\n(.*?)```", re.DOTALL | re.IGNORECASE)
@@ -512,8 +513,12 @@ class MultiAgentPlugin:
             if not _SAFE_PROJECT_RE.fullmatch(clean_proj) or clean_proj in _WINDOWS_RESERVED:
                 raise ValueError("save_project yalnızca küçük harf, rakam ve alt çizgi (2-64 karakter) içerebilir.")
             base_projects = (Path(os.getenv("AI_DATA_DIR", "/data")) / "projects").resolve()
-            project_dir = (base_projects / clean_proj).resolve()
-            if not project_dir.is_relative_to(base_projects) or project_dir == base_projects:
+            tenant_uid = re.sub(r"[^A-Za-z0-9_-]", "_", current_tenant_user_id() or "").strip("_")
+            scoped_base = (base_projects / tenant_uid).resolve() if tenant_uid else base_projects
+            if not scoped_base.is_relative_to(base_projects):
+                raise ValueError("Geçersiz kiracı proje dizini.")
+            project_dir = (scoped_base / clean_proj).resolve()
+            if not project_dir.is_relative_to(scoped_base) or project_dir == scoped_base:
                 raise ValueError("Geçersiz proje dizini.")
 
         brains = await self._discover_hybrid_brains(raw_providers)
@@ -621,10 +626,23 @@ class MultiAgentPlugin:
                 f"tarafından üretildi.\n\n## Özet\n\n{final_answer[:4000]}\n",
                 encoding="utf-8",
             )
+            scrubbed_env = {
+                k: os.environ[k]
+                for k in ("PATH", "SYSTEMROOT", "WINDIR")
+                if k in os.environ
+            }
+            scrubbed_env.update({
+                "PYTHONUTF8": "1",
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "TEMP": str(project_dir),
+                "TMP": str(project_dir),
+            })
             proc = await asyncio.to_thread(
                 subprocess.run,
-                [sys.executable, "-m", "unittest", "discover", "-s", str(project_dir), "-p", "test_*.py"],
+                [sys.executable, "-I", "-m", "unittest", "discover", "-s", str(project_dir), "-p", "test_*.py"],
                 cwd=str(project_dir),
+                env=scrubbed_env,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 timeout=20,

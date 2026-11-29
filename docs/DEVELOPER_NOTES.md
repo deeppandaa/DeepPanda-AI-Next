@@ -1,5 +1,31 @@
 # Geliştirici Notları
 
+## 30 Kasım 2026: Sıfır Atlanan Dosya Derin Denetimi ve Güvenlik Sıkılaştırması (`v1.2.2`)
+
+### 1. Kapsam ve Yöntem
+- Depodaki **385 izlenen dosyanın tamamı** (`backend/app` 102 modül, `desktop` 35 modül, `frontend` 13 dosya, `tools` / `graphify` / `deploy` / `packaging` / kök betikler) tek bir dosya atlanmadan satır satır incelendi.
+- Denetim sonucunda mimari, yetkilendirme, çok kiracılı izolasyon, kum havuzu (sandbox), SSRF, Windows dosya sistemi/kayıt defteri kuralları, bellek/CPU DoS sınırları, ön yüz durum yönetimi ve dağıtım katmanlarında toplam **108 yapılandırılmış bulgu** (`8 CRITICAL`, `43 HIGH`, `42 MEDIUM`, `15 LOW`) kayıt altına alınıp doğrulandı ve kapatıldı.
+
+### 2. Mimari ve Güvenlik Dersleri (Geliştirici Notları)
+1. **Ağ Geçidi İçi Yetkilendirme (`In-Gateway RBAC`):** Yetki kontrollerini yalnızca FastAPI HTTP ara katmanında (`main.py`) tutmak, eklentilerin birbirini `PluginGateway.invoke()` üzerinden çağırdığı ajan mimarilerinde (`agentic_core`, `autonomous_runner`, `agent_harness`) dolaylı yetki yükseltmesine (`confused deputy`) yol açar. `ADMIN_ONLY_PLUGINS`, `ADMIN_ONLY_ACTIONS` ve `DEEPPANDA_PUBLIC_WEB_MODE` kuralları doğrudan `PluginGateway.invoke()` içinde zorunlu kılındı.
+   - *İnce Ayrıntı:* `MediaPlugin`, `ResearchPlugin` ve `ShopifyCjPlugin` arka plan işçileri kullanıcı `tenant_scope` bağlamında `jobs.claim/progress/complete/fail` çağırır. Bu nedenle bu iç işçi eylemleri HTTP katmanında yöneticiye kapatılırken, ağ geçidi içinde `owner_user_id == current_tenant_user_id()` sahiplik doğrulamasıyla korundu.
+2. **Starlette/FastAPI LIFO Ara Katman Sırası:** `@app.middleware("http")` dekoratörleri son ekleneni ilk çalıştırır (`LIFO`). Hız sınırlayıcının (`distributed_rate_limit_middleware`) doğrulanmış `request.state.saas_user_id` kimliğini görebilmesi için `saas_jwt_enforcement` sonrasında değil, kod sırasıyla **öncesinde** tanımlanması gerekir; aksi halde hız sınırı her zaman anonim IP kovasına düşer. Ayrıca `X-Forwarded-For` başlığı yalnızca `DEEPPANDA_TRUSTED_PROXIES` eşleştiğinde ve Nginx tarafında `$remote_addr` ile ezildiğinde güvenilirdir.
+3. **Windows Dosya Sistemi ve Kayıt Defteri Kanonikleştirme Tuzakları:**
+   - Win32 API'leri yol bileşenlerinin sonundaki boşluk ve noktaları (`".env "`, `"data /shopier.json"`) sessizce kırpar ve 8.3 kısa adlarını (`PROGRA~1`, `ENV~1.PRO`) sembolik bağlantı olmadan çözümler. Bu nedenle tüm yol filtreleri hem ham girdi üzerinde hem de `_linked()` / `is_junction()` kontrolünden hemen sonra `.resolve()` edilmiş kanonik yol üzerinde tekrar çalıştırılmalıdır.
+   - 64-bit Windows'ta `HKCU\Software\WOW6432Node\Classes` yolu `parts[1] == "classes"` kontrolünü atlayabilir; yazma denetimlerinde `wow6432node` segmenti açıkça engellendi.
+4. **DuckDB ve SQLite Güvenlik Sıralaması:** DuckDB'de `SET enable_external_access = false` ifadesi `COPY (...) TO` veya kullanıcı sorgusundan *sonra* değil, bellek tabloları yüklendikten hemen *sonra* ve hata bastırılmadan çalıştırılmalıdır. SQLite salt-okunur sorgularında `timeout=5` yalnızca kilit bekleme süresidir; sonsuz özyinelemeli CTE (`WITH RECURSIVE`) sorgularına karşı `set_progress_handler` zaman sınırı ve `PRAGMA trusted_schema = OFF` şarttır.
+5. **Süreç Ortamı (`os.environ`) Hijyeni:** Masaüstü istemcisinde veya CLI araçlarında `gh auth token` çıktısını global `os.environ["GITHUB_TOKEN"]` içine yazmak, başlatılan tüm üçüncü taraf stdio MCP sunucularına kimlik sızdırır. Kimlik bilgileri yalnızca doğrulanan hedef sunucunun kendi `env`/`headers` sözlüğüne kapsamlandırıldı; arka uç alt süreçlerinde (`mcp_bridge`, `multi_agent`, `windows_watchdog`, `venture_factory`) gizli anahtarlar ortamdan temizlendi.
+6. **C# Başlatıcılarda Pipe Kilitlenmesi (`Deadlock`):** `RedirectStandardOutput = true` ve `RedirectStandardError = true` açıkken senkron `ReadToEnd()` çağrısı, alt süreç diğer akışta 4 KB tamponunu doldurduğunda kilitlenir. Tüm C# başlatıcılar (`DeepPandaLauncher`, `DeepPandaWebLauncher`, `DeepPandaKeygenLauncher`) asenkron `BeginOutputReadLine`/`BeginErrorReadLine` ve ters eğik çizgi güvenli `QuoteArg` yapısına geçirildi.
+7. **Çevrimdışı Paketleme Sınırı:** `Build-OfflineBundle.ps1` yalnızca model ağırlıklarını (`ollama_data`) arşivlemeli; geliştirici makinesinin canlı `ai_data`, `qdrant_data` ve `redis_data` birimlerini (API anahtarları, lisanslar, oturumlar) asla taşınabilir pakete dahil etmemelidir.
+
+### 3. Doğrulama Özeti (`v1.2.2`)
+- **Python + Qt Testleri:** `842 passed, 1 skipped` (`1.209` alt test, 0 hata).
+- **Node & MCP Testleri:** `16 passed, 0 failed`; 5 MCP sunucusu canlı protokol doğrulamasından geçti (`rea-agents` `6.10.1`).
+- **Statik & Bağımlılık Taramaları:** Ruff (`F,E9,B`) **0 hata**, Bandit **0 HIGH** (`59.055` LOC), `pip-audit` **0 açık** (`133` paket), `npm audit` **0 HIGH/CRITICAL**.
+- **Depo Hijyeni:** `.gitignore` içinde olmasına rağmen geçmişte indekse eklenmiş `_arsiv/_kurtarma-arsivi.zip` (18 MB) `git rm --cached` ile Git takibinden çıkarıldı; `desktop/tool_forms.json` (`280` form) ve `graphify-out/graph.json` (`346` kaynak dosya, `5.243` sembol) güncellendi.
+
+---
+
 ## 29 Kasım 2026: Tam denetim, güvenlik düzeltmeleri, v1.2.1
 
 ### Yapılanlar
@@ -26,13 +52,11 @@
 - `.venv`: `*.dist-info/RECORD` sha256 özetleriyle doğrulandı, değişen 20 dosyalık 14 paket yeniden kuruldu.
 - Python 3.12.10 standart kütüphanesi sağlam bir kurulumla karşılaştırıldı, 4 dosya geri yüklendi.
 
-### Açık işler
+### Kalan Operatör İşleri
 
-| Konu | Not |
+| Konu | Durum / Not |
 |---|---|
-| `.tools` önbelleği | `RECORD` özeti yok, doğrulanamadı. Yeniden indirmek en güvenlisi. |
-| `dist\` EXE'leri | Düzeltmelerden önce derlendi. Yeniden derle + yeniden imzala. |
-| Gerçek kod imzalama sertifikası | Şu an kendinden imzalı geliştirici sertifikası kullanılıyor. |
-| API imajı | `defusedxml` için `docker compose build --no-cache api` gerekir. |
-| `file:` şeması | `tools/ab_benchmark_suite.py` ve `tools/benchmark-ollama.py` taban adres şemasını denetlemiyor (düşük risk). |
-| `offscreen` yerleşim testi | Gerçek font ölçümü gerektirdiğinden CI'da atlanır. Windows'ta yerel çalıştırın. |
+| Gerçek kod imzalama sertifikası | Yerel geliştirici sertifikası (`8072E0FAD0210A9869E8DE501959A96CD88D16F2`) aktif; SmartScreen güveni için kurumsal OV/EV sertifikası gerekir. |
+| Docker imaj yenileme | Çalışan konteynerin `v1.2.2` kodunu alması için `docker compose build --no-cache api web && docker compose --profile web up -d api web` çalıştırılmalıdır. |
+| `frida -> minimatch` dolaylı uyarısı | `rea-agents@6.10.1` altındaki `frida` bağımlılığında 3 moderate kayıt üst paket güncellemesi beklemektedir (`HIGH`/`CRITICAL`: 0). |
+| `offscreen` yerleşim testi | Gerçek Windows Segoe UI yazı tipi ölçümü gerektirdiğinden `offscreen` modda bilerek atlanır (`1 skipped`). |

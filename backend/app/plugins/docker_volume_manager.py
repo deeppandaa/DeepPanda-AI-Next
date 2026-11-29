@@ -65,13 +65,20 @@ class DockerVolumeManager:
         self.logs_dir = self.volume_base / "logs"
         self.results_dir = self.volume_base / "results"
         self.approvals_dir = self.volume_base / "approvals"
+        self.workspace_dir = self.volume_base / "workspace"
 
         # Create directories if they don't exist
         self._ensure_directories()
 
     def _ensure_directories(self):
         """Ensure all required directories exist"""
-        for directory in [self.tasks_dir, self.logs_dir, self.results_dir, self.approvals_dir]:
+        for directory in [
+            self.tasks_dir,
+            self.logs_dir,
+            self.results_dir,
+            self.approvals_dir,
+            self.workspace_dir,
+        ]:
             directory.mkdir(parents=True, exist_ok=True)
             logger.info(f"Ensured directory: {directory}")
 
@@ -287,14 +294,14 @@ class DockerizedTaskExecutor:
         else:
             raise ValueError(f"Unknown step type: {step_type}")
 
-        # Log result
+        step_status = "failed" if isinstance(result, dict) and result.get("status") == "failed" else "completed"
         await self.volume_manager.write_log(
-            task_id, f"Step {step_id} completed with status: success"
+            task_id, f"Step {step_id} completed with status: {step_status}"
         )
 
         return {
             "step_id": step_id,
-            "status": "completed",
+            "status": step_status,
             "result": result,
             "executed_at": datetime.now(UTC).isoformat(),
         }
@@ -307,7 +314,7 @@ class DockerizedTaskExecutor:
         try:
             if not isinstance(path, str) or not path:
                 raise ValueError("create_file step requires a non-empty path.")
-            root = (self.volume_manager.volume_base / "workspace").resolve()
+            root = self.volume_manager.workspace_dir.resolve()
             target = (root / path).resolve()
             if not target.is_relative_to(root):
                 raise ValueError(f"create_file path escapes the workspace: {path}")

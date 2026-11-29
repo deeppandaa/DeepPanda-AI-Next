@@ -881,7 +881,8 @@ class FormWidget(QWidget):
             widget.setDecimals(0 if step >= 1 else 2)
             widget.setSingleStep(step)
             low = _number(field.get("min"), -1_000_000.0)
-            widget.setRange(low, _number(field.get("max"), 1_000_000.0))
+            default_max = 9_007_199_254_740_991.0 if str(field.get("name", "")).endswith("_id") else 1_000_000_000.0
+            widget.setRange(low, _number(field.get("max"), default_max))
             widget.setSpecialValueText("")
             widget.setValue(_number(value, low if field.get("min") is not None else 0.0))
         elif kind == "checkbox":
@@ -930,6 +931,13 @@ class FormWidget(QWidget):
                     if field.get("required"):
                         raise ValueError(f"{label} seçilmedi.")
                     continue
+                max_allowed = int(field.get("maxBytes") or 50_000_000)
+                try:
+                    file_size = path.stat().st_size
+                except OSError as exc:
+                    raise ValueError(f"{label} okunamadı: {exc}") from exc
+                if file_size > max_allowed:
+                    raise ValueError(f"{label} en fazla {max_allowed // 1_000_000} MB olabilir.")
                 data = path.read_bytes()
                 if field.get("maxBytes") and len(data) > field["maxBytes"]:
                     raise ValueError(f"{label} en fazla {field['maxBytes'] // 1_000_000} MB olabilir.")

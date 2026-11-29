@@ -6,11 +6,20 @@
   const quotaSummary = document.getElementById("quota-summary");
   const keyInput = document.getElementById("license-key-input");
   const verifyOutput = document.getElementById("verify-output");
+  let activeJwt = sessionStorage.getItem("dp_saas_jwt") || "";
+
+  function authHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    if (activeJwt) {
+      headers.Authorization = `Bearer ${activeJwt}`;
+    }
+    return headers;
+  }
 
   async function callPlugin(plugin, action, payload) {
     const response = await fetch(`/api/plugins/${plugin}/actions/${action}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders(),
       body: JSON.stringify({ payload: payload || {} }),
     });
     const body = await response.json().catch(() => ({}));
@@ -27,10 +36,13 @@
 
   async function refreshPortal() {
     try {
-      const hResp = await fetch("/api/health");
+      const hResp = await fetch("/api/health/startup", { headers: activeJwt ? { Authorization: `Bearer ${activeJwt}` } : {} });
+      if (!hResp.ok) {
+        throw new Error(`HTTP ${hResp.status}`);
+      }
       const h = await hResp.json();
       const isOk = h.status === "ok";
-      setBadge(healthBadge, isOk ? "ok" : "warn", isOk ? "Tüm kontroller sağlıklı" : `Durum: ${h.status} (${h.healthy}/${h.total})`);
+      setBadge(healthBadge, isOk ? "ok" : "warn", isOk ? "Tüm kontroller sağlıklı" : `Durum: ${h.status} (${h.healthy ?? 0}/${h.total ?? 0})`);
       const lines = Object.entries(h.checks || {}).map(
         ([name, info]) => `• ${name}: ${info.status} — ${info.detail || ""}`
       );
@@ -105,7 +117,6 @@
   const saasEmail = document.getElementById("saas-email");
   const saasPassword = document.getElementById("saas-password");
   const saasOutput = document.getElementById("saas-output");
-  let activeJwt = "";
 
   async function runSaasAuth(action) {
     saasOutput.hidden = false;
@@ -115,6 +126,11 @@
         password: saasPassword.value,
       });
       activeJwt = res.access_token || "";
+      if (activeJwt) {
+        sessionStorage.setItem("dp_saas_jwt", activeJwt);
+      } else {
+        sessionStorage.removeItem("dp_saas_jwt");
+      }
       saasPassword.value = "";
       saasOutput.textContent = JSON.stringify(
         {

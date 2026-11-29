@@ -116,13 +116,16 @@
       actions.remove();
       const guide = element('p', 'memory-status');
       guide.append(`1) ${auth.provider_name} sayfasında oturum açın. 2) API anahtarı oluşturun. 3) Anahtar ve modeli aşağıya girin. `);
-      const link = element('a', '', 'API anahtarı sayfasını aç');
-      link.href = auth.key_url;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      guide.append(link);
+      const safeKeyUrl = typeof auth.key_url === 'string' && /^https?:\/\//i.test(auth.key_url) ? auth.key_url : '';
+      if (safeKeyUrl) {
+        const link = element('a', '', 'API anahtarı sayfasını aç');
+        link.href = safeKeyUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        guide.append(link);
+      }
       card.append(guide, keyForm(auth, retry, RECOMMENDED_MODELS[auth.provider]));
-      window.open(auth.key_url, '_blank', 'noopener,noreferrer');
+      if (safeKeyUrl) window.open(safeKeyUrl, '_blank', 'noopener,noreferrer');
     });
     no.addEventListener('click', () => {
       actions.remove();
@@ -250,7 +253,7 @@
           remove.type = 'button';
           remove.addEventListener('click', async () => {
             if (!window.confirm(`${provider.name} anahtarı silinsin mi?`)) return;
-            await postAction('remove_key', { provider: provider.id });
+            await postAction('remove_key', { approved: true, provider: provider.id });
             await loadCatalog();
           });
           row.append(remove);
@@ -261,7 +264,9 @@
         login.addEventListener('click', () => {
           row.append(keyForm({ provider: provider.id, provider_name: provider.name }, null, provider.model));
           login.remove();
-          window.open(provider.key_url, '_blank', 'noopener,noreferrer');
+          if (typeof provider.key_url === 'string' && /^https?:\/\//i.test(provider.key_url)) {
+            window.open(provider.key_url, '_blank', 'noopener,noreferrer');
+          }
         });
         row.append(login);
       }

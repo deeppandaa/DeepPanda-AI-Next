@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.plugins.contracts import Plugin, PluginManifest
+from app.plugins.gateway import PluginPermissionDeniedError
+from app.tenant_context import current_tenant_role
 
 if TYPE_CHECKING:
     from app.plugins.gateway import PluginGateway
@@ -169,6 +171,10 @@ class SelfEvolutionPlugin:
         temp_file.replace(self._meta_file)
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if current_tenant_role() != "admin":
+            raise PluginPermissionDeniedError(
+                "Self-evolution eklentisi yalnızca yönetici (admin) yetkisiyle çalıştırılabilir."
+            )
         if action == "synthesize":
             return self._synthesize(payload)
         if action == "list_synthesized":
@@ -176,6 +182,8 @@ class SelfEvolutionPlugin:
         if action == "remove_synthesized":
             return self._remove_synthesized(payload)
         if action == "load_all":
+            if payload.get("approved") is not True:
+                raise SelfEvolutionApprovalRequired("Kayıtlı eklentileri yüklemek için approved=true gereklidir.")
             self._load_saved_plugins()
             with self._lock:
                 return {"status": "loaded", "count": len(self._read_meta())}
@@ -236,7 +244,7 @@ class SelfEvolutionPlugin:
             "plugin_id": plugin_id,
             "display_name": display_name,
             "actions": list(instance.manifest.actions),
-            "file": str(file_path),
+            "file": file_path.name,
         }
 
     def _list_synthesized(self) -> dict[str, Any]:

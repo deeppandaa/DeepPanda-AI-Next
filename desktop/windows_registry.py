@@ -25,9 +25,13 @@ def registry_target(key: str, name: str = "", view: str = "64", *, writing: bool
     lowered = (path + "\\" + name).casefold()
     if any(word in lowered for word in ("password", "credential", "secret", "token", "\\dpapi", "\\protect")):
         raise ValueError("Kimlik bilgisi / gizli anahtar kayıtları bu araçtan dışlanır.")
+    effective_parts = [p for p in parts if p.casefold() != "wow6432node"]
+    effective_path = "\\".join(effective_parts)
     if writing and (
-        len(parts) < 3 or parts[1].casefold() in {"classes", "policies"}
-        or path.casefold().startswith(("software\\microsoft\\windows", "software\\microsoft\\.netframework"))
+        any(p.casefold() == "wow6432node" for p in parts)
+        or len(effective_parts) < 3
+        or effective_parts[1].casefold() in {"classes", "policies"}
+        or effective_path.casefold().startswith(("software\\microsoft\\windows", "software\\microsoft\\.netframework"))
         or any(word in lowered for word in (
             "launchpermission", "accesspermission", "security", "defender", "\\run", "\\winlogon",
             "debugger", "image file execution", "appinit", "autorun", "shellex",

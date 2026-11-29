@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -106,8 +107,11 @@ def _stream_ollama_chat(
     peak_vram = _gpu_vram_gb()
     peak_ram, total_ram = _host_ram_used_gb()
 
-    with urllib.request.urlopen(req, timeout=300) as resp:
+    total_chars = 0
+    with urllib.request.urlopen(req, timeout=300) as resp:  # nosec B310
         for raw_line in resp:
+            if len(raw_line) > 512_000:
+                raise RuntimeError("Ollama stream frame exceeded 512 KB safety limit.")
             line = raw_line.decode("utf-8", errors="replace").strip()
             if not line:
                 continue
@@ -119,6 +123,9 @@ def _stream_ollama_chat(
                 cur_ram, _ = _host_ram_used_gb()
                 peak_ram = max(peak_ram, cur_ram)
             if piece:
+                total_chars += len(piece)
+                if total_chars > 512_000:
+                    raise RuntimeError("Ollama streamed output exceeded 512 KB safety limit.")
                 chunks.append(piece)
             if item.get("done"):
                 eval_count = int(item.get("eval_count") or max(1, len("".join(chunks)) // 4))
@@ -269,18 +276,24 @@ def run_three_tasks(
         try:
             parsed = json.loads(raw_text)
             if task_id == "task_a_cli_and_8_tests":
+                from app.plugins.poc_lab import validate_poc_python_code
+
                 mod_src = str(parsed.get("module_code") or "")
                 tst_src = str(parsed.get("test_code") or "")
                 compile(mod_src, "app_mod.py", "exec")
                 compile(tst_src, "test_app_mod.py", "exec")
+                validate_poc_python_code(mod_src)
+                validate_poc_python_code(tst_src)
                 schema_valid = bool(mod_src and tst_src)
                 with tempfile.TemporaryDirectory() as tmp_d:
                     td = Path(tmp_d)
                     (td / "app_mod.py").write_text(mod_src, encoding="utf-8")
                     (td / "test_app_mod.py").write_text(tst_src, encoding="utf-8")
+                    safe_env = {"SystemRoot": os.environ.get("SystemRoot", ""), "PATH": os.environ.get("PATH", "")}
                     run_t = subprocess.run(
-                        [sys.executable, "-m", "unittest", "discover", "-s", str(td), "-t", str(td), "-p", "test_*.py"],
+                        [sys.executable, "-I", "-m", "unittest", "discover", "-s", str(td), "-t", str(td), "-p", "test_*.py"],
                         cwd=str(td),
+                        env=safe_env,
                         capture_output=True,
                         text=True,
                         timeout=15,
@@ -330,10 +343,18 @@ def run_three_tasks(
 
 
 def main() -> int:
+    from urllib.parse import urlparse
+
     parser = argparse.ArgumentParser(description="DeepPanda 3-Task A/B Benchmark Suite")
     parser.add_argument("--base-url", default="http://127.0.0.1:11435")
     parser.add_argument("--model", default="qwen2.5-coder:7b")
     args = parser.parse_args()
+
+    parsed_url = urlparse(args.base_url)
+    if parsed_url.scheme != "http" or parsed_url.hostname not in {"127.0.0.1", "localhost"}:
+        raise ValueError("--base-url yalnızca yerel loopback (http://127.0.0.1 veya http://localhost) adresine işaret edebilir.")
+    if "-cloud" in args.model.lower() or ":cloud" in args.model.lower():
+        raise ValueError("Bulut yönlendirmeli (:cloud / -cloud) modeller yerel A/B kıyaslamasında kullanılamaz.")
 
     with tempfile.TemporaryDirectory() as kt_tmp:
         kt = KTransformersPlugin(database_path=Path(kt_tmp) / "kt_prefix.db")

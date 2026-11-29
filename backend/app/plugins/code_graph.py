@@ -199,12 +199,14 @@ class CodeGraphPlugin:
                 total_bytes += size
                 try:
                     tree = ast.parse(source, filename=relative_path)
+                    visitor = _GraphVisitor(relative_path, nodes, edges)
+                    visitor.visit(tree)
                 except SyntaxError as exc:
                     parse_errors.append({"path": relative_path, "line": exc.lineno, "message": exc.msg})
                     continue
-
-                visitor = _GraphVisitor(relative_path, nodes, edges)
-                visitor.visit(tree)
+                except RecursionError:
+                    parse_errors.append({"path": relative_path, "line": 1, "message": "Maximum AST recursion depth exceeded"})
+                    continue
                 for source_id, target_name, line in visitor.pending_calls:
                     edges.append({"source": source_id, "target_name": target_name, "kind": "calls", "line": line})
                 if len(nodes) + len(edges) >= self.max_graph_nodes:
@@ -368,8 +370,18 @@ class CodeGraphPlugin:
             cand = (self.root / subpath).resolve()
             if cand != self.root and self.root not in cand.parents:
                 raise ValueError("subpath çalışma alanı dışına çıkamaz.")
+            rel_parts = cand.relative_to(self.root).parts
+            if any(part in self.excluded_directories for part in rel_parts):
+                return []
             if cand.is_file():
-                return [cand] if cand.suffix.lower() in exts else []
+                if cand.is_symlink() or cand.suffix.lower() not in exts:
+                    return []
+                try:
+                    if cand.stat().st_size > self.max_file_bytes:
+                        return []
+                except OSError:
+                    return []
+                return [cand]
             base = cand
         if not base.is_dir():
             return []
@@ -394,6 +406,8 @@ class CodeGraphPlugin:
 
         matches_out: list[dict[str, Any]] = []
         if isinstance(inline_code, str) and inline_code.strip():
+            if len(inline_code) > 100_000:
+                raise ValueError("code must be at most 100000 characters.")
             sources = [("<inline>", inline_code)]
         else:
             subpath = str(payload.get("subpath") or "").strip()
@@ -444,6 +458,8 @@ class CodeGraphPlugin:
         findings: list[dict[str, Any]] = []
 
         if isinstance(inline_code, str) and inline_code.strip():
+            if len(inline_code) > 100_000:
+                raise ValueError("code must be at most 100000 characters.")
             py_sources = [("<inline>", inline_code)]
         else:
             py_sources = [
@@ -480,6 +496,8 @@ class CodeGraphPlugin:
         code = self._required_text(payload, "code", 100_000)
         pattern = self._required_text(payload, "pattern", 1000)
         rewrite = str(payload.get("rewrite") or "")
+        if len(rewrite) > 10_000:
+            raise ValueError("rewrite must be at most 10000 characters.")
         language = str(payload.get("language") or "python").strip().lower()
         if language not in _AST_GREP_LANG_EXTS:
             raise ValueError(f"Desteklenmeyen dil: {language}")
@@ -495,26 +513,36 @@ class CodeGraphPlugin:
                 "diff": "",
             }
 
-        # Apply replacements from back-to-front by byte/char span so offsets never drift!
-        meta_vars = re.findall(r"\$([A-Z][A-Z0-9_]*)", rewrite)
-        edits: list[tuple[int, int, str]] = []
+        # Filter non-overlapping outermost spans and apply in a single regex pass per span
+        mv_re = re.compile(r"\$\$?\$([A-Z][A-Z0-9_]*)|\$([A-Z][A-Z0-9_]*)")
+        candidate_spans: list[tuple[int, int, str]] = []
         for node in nodes:
             rng = node.range()
-            rendered = rewrite
-            for mv in meta_vars:
+            captures_map: dict[str, str] = {}
+            for mv in set(re.findall(r"\$(?:\$\$)?([A-Z][A-Z0-9_]*)", rewrite)):
                 cap = node.get_match(mv)
                 if cap is not None:
-                    rendered = rendered.replace(f"${mv}", cap.text())
+                    captures_map[mv] = cap.text()
                 else:
                     multi = node.get_multiple_matches(mv)
                     if multi:
-                        rendered = rendered.replace(f"$$${mv}", ", ".join(m.text() for m in multi))
-                        rendered = rendered.replace(f"${mv}", ", ".join(m.text() for m in multi))
-            edits.append((rng.start.index, rng.end.index, rendered))
+                        captures_map[mv] = ", ".join(m.text() for m in multi)
+            rendered = mv_re.sub(
+                lambda m, cm=captures_map: cm.get(m.group(1) or m.group(2), m.group(0)),
+                rewrite,
+            )
+            candidate_spans.append((rng.start.index, rng.end.index, rendered))
+
+        edits: list[tuple[int, int, str]] = []
+        last_end = -1
+        for start_b, end_b, rep_str in sorted(candidate_spans, key=lambda x: (x[0], -(x[1] - x[0]))):
+            if start_b >= last_end:
+                edits.append((start_b, end_b, rep_str))
+                last_end = end_b
 
         # Byte-accurate replacement on UTF-8 encoded source
         raw_bytes = code.encode("utf-8")
-        for start_b, end_b, rep_str in sorted(edits, key=lambda x: x[0], reverse=True):
+        for start_b, end_b, rep_str in reversed(edits):
             raw_bytes = raw_bytes[:start_b] + rep_str.encode("utf-8") + raw_bytes[end_b:]
         rewritten = raw_bytes.decode("utf-8")
 

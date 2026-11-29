@@ -443,7 +443,7 @@ def has_behavior_linked_test_assertion(
                 return None
             results: list[bool] = []
             try:
-                for operation, left, right in zip(node.ops, values, values[1:]):
+                for operation, left, right in zip(node.ops, values, values[1:], strict=False):
                     compare = operations.get(type(operation))
                     if compare is None:
                         return None

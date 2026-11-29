@@ -330,6 +330,8 @@ class SkillsPlugin:
         return {"skill": skill["id"], "model": result.get("model") if isinstance(result, dict) else None, "answer": content}
 
     async def install(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise PermissionError("Yetki paketi kurulumu için approved=true gereklidir.")
         repo = payload.get("repo", RECOMMENDED_SOURCES[0]["repo"])
         ref = payload.get("ref", "HEAD")
         if not isinstance(repo, str) or not _REPO.fullmatch(repo) or ".." in repo:
@@ -349,7 +351,8 @@ class SkillsPlugin:
                 buffer.write(chunk)
                 if buffer.tell() > self.max_archive_bytes:
                     raise ValueError("Arşiv 50 MB sınırını aşıyor.")
-        target = self.install_root / repo.split("/", 1)[1]
+        owner_part, repo_part = repo.split("/", 1)
+        target = self.install_root / f"{owner_part}__{repo_part}"
         count = await run_thread(partial(self._extract, buffer.getvalue(), target), logger)
         skills = [skill for skill in self.discover().values() if skill["path"].startswith(str(target))]
         return {"repo": repo, "ref": ref, "path": str(target), "files": count, "skills": [skill["id"] for skill in skills]}
@@ -361,6 +364,7 @@ class SkillsPlugin:
         staging.mkdir(parents=True)
         count = 0
         total = 0
+        max_total = self.max_archive_bytes * 2
         try:
             with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
                 for member in bundle:
@@ -372,8 +376,7 @@ class SkillsPlugin:
                     if parts[0] in {".git", ".github"}:
                         continue
                     count += 1
-                    total += member.size
-                    if count > self.max_files or total > self.max_archive_bytes * 2:
+                    if count > self.max_files or member.size > max_total:
                         raise ValueError("Arşiv dosya/boyut sınırını aşıyor.")
                     destination = staging.joinpath(*parts)
                     if not destination.resolve().is_relative_to(staging.resolve()):
@@ -383,7 +386,14 @@ class SkillsPlugin:
                     if source is None:
                         continue
                     with source, destination.open("wb") as handle:
-                        shutil.copyfileobj(source, handle)
+                        while True:
+                            chunk = source.read(65_536)
+                            if not chunk:
+                                break
+                            total += len(chunk)
+                            if total > max_total:
+                                raise ValueError("Arşiv açılmış dosya boyutu sınırını aşıyor.")
+                            handle.write(chunk)
             if target.exists():
                 shutil.rmtree(target)
             staging.rename(target)

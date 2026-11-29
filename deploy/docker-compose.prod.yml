@@ -5,9 +5,15 @@
 services:
   api:
     build:
-      context: ..
-      dockerfile: backend/Dockerfile
+      context: ../backend
+      dockerfile: Dockerfile
+    user: "10001:10001"
     restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m,uid=10001,gid=10001,mode=1777
     env_file:
       - ../.env.prod
     environment:
@@ -15,13 +21,18 @@ services:
       DEEPPANDA_PUBLIC_WEB_MODE: "1"
       DEEPPANDA_REQUIRE_JWT: "${DEEPPANDA_REQUIRE_JWT:-1}"
       DEEPPANDA_SERVE_FRONTEND: "1"
+      DEEPPANDA_FRONTEND_DIR: /frontend
       LICENSE_ENFORCEMENT: "${LICENSE_ENFORCEMENT:-on}"
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: "redis://:${REDIS_PASSWORD:-}@redis:6379/0"
       QDRANT_URL: http://qdrant:6333
     volumes:
       - deeppanda_prod_data:/data
+      - ../frontend:/frontend:ro
     expose:
-      - "8787"
+      - "8000"
+    networks:
+      - edge
+      - backend_internal
     depends_on:
       - redis
       - qdrant
@@ -31,23 +42,38 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
-    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    cap_drop: [ALL]
+    pids_limit: 128
+    command: ["sh", "-c", "if [ -n \"$$REDIS_PASSWORD\" ]; then exec redis-server --save 60 1 --loglevel warning --requirepass \"$$REDIS_PASSWORD\"; else exec redis-server --save 60 1 --loglevel warning; fi"]
+    environment:
+      REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
     volumes:
       - deeppanda_prod_redis:/data
+    networks:
+      - backend_internal
     security_opt:
       - no-new-privileges:true
 
   qdrant:
     image: qdrant/qdrant:v1.13.4
     restart: unless-stopped
+    cap_drop: [ALL]
+    pids_limit: 256
+    environment:
+      QDRANT__SERVICE__API_KEY: "${QDRANT_API_KEY:-}"
     volumes:
       - deeppanda_prod_qdrant:/qdrant/storage
+    networks:
+      - backend_internal
     security_opt:
       - no-new-privileges:true
 
   caddy:
     image: caddy:2.9-alpine
     restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    pids_limit: 128
     environment:
       DEEPPANDA_API_DOMAIN: "${DEEPPANDA_API_DOMAIN:-api.deeppanda.com.tr}"
     ports:
@@ -57,10 +83,17 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - deeppanda_caddy_data:/data
       - deeppanda_caddy_config:/config
+    networks:
+      - edge
     depends_on:
       - api
     security_opt:
       - no-new-privileges:true
+
+networks:
+  edge:
+  backend_internal:
+    internal: true
 
 volumes:
   deeppanda_prod_data:

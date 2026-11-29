@@ -961,7 +961,9 @@
           "fields": [
             {
               "name": "command",
-              "label": "Komut",
+              "label": "Komut argümanları (her satıra bir argüman, örn: python / -m / pytest)",
+              "type": "lines",
+              "maxLines": 32,
               "required": true
             },
             {
@@ -1319,6 +1321,7 @@
           "title": "API anahtarı kaydet",
           "plugin": "cloud_providers",
           "action": "save_key",
+          "approval": "Bulut sağlayıcı API anahtarı kaydedilsin mi?",
           "fields": [
             {
               "name": "provider",
@@ -2330,6 +2333,7 @@
           "title": "Sentezlenmiş eklentileri yeniden yükle",
           "plugin": "self_evolution",
           "action": "load_all",
+          "approval": "Diskteki sentezlenmiş dinamik eklentiler çalışma zamanına yüklensin mi?",
           "fields": []
         },
         {
@@ -2640,6 +2644,7 @@
           "title": "Süreci izlemeye al",
           "plugin": "windows_watchdog",
           "action": "watch_process",
+          "approval": "Bu süreç ve yeniden başlatma komutu Watchdog izlemesine kaydedilsin mi?",
           "fields": [
             {
               "name": "name",
@@ -2734,6 +2739,7 @@
           "title": "Süreç tablosunu şimdi kontrol et (Poll)",
           "plugin": "windows_watchdog",
           "action": "poll_once",
+          "approval": "İzlenen süreçler kontrol edilsin mi?",
           "fields": [
             {
               "name": "auto_restart",
@@ -3151,6 +3157,7 @@
           "title": "Metin veya LoRA JSONL veri setinden gereksiz dolgu cümlelerini temizle",
           "plugin": "lora_studio",
           "action": "clean_slop",
+          "approval": "Dolgu temizleme işlemi çalıştırılsın mı?",
           "fields": [
             {
               "name": "text",
@@ -3174,6 +3181,7 @@
           "title": "Clean-Room DPO karşıt eğitim çiftlerini (Chosen / Rejected) üret",
           "plugin": "lora_studio",
           "action": "export_dpo_pairs",
+          "approval": "DPO eğitim çiftleri üretilsin mi?",
           "fields": [
             {
               "name": "dataset_name",
@@ -3190,7 +3198,8 @@
             {
               "name": "dry_run",
               "label": "Yalnızca önizle (diske yazma)",
-              "type": "checkbox"
+              "type": "checkbox",
+              "value": true
             }
           ]
         },
@@ -3345,6 +3354,7 @@
           "title": "DuckDB ile tüm SQLite DB'ler üzerinde çapraz analitik sorgu & Parquet ihracı",
           "plugin": "database",
           "action": "analytics_query",
+          "approval": "DuckDB çapraz analitik sorgu (ve varsa Parquet dışa aktarımı) çalıştırılsın mı?",
           "fields": [
             {
               "name": "sql",

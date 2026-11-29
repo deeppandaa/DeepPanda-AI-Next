@@ -483,7 +483,9 @@ class SystemPage(QWidget):
         def work() -> dict[str, Any]:
             try:
                 return self.ctx.api.action("cleanup", "scan", {"keep_latest": keep, "older_than_days": 0})
-            except ApiError:
+            except ApiError as exc:
+                if exc.status != 0:
+                    raise
                 return scan_cleanup_categories(
                     data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=keep
                 )
@@ -523,7 +525,9 @@ class SystemPage(QWidget):
                     "run",
                     {"approved": True, "categories": selected, "keep_latest": keep, "older_than_days": 0},
                 )
-            except ApiError:
+            except ApiError as exc:
+                if exc.status != 0:
+                    raise
                 return run_selective_cleanup(
                     selected, data_dir=PROJECT_ROOT / "data", workspace_root=PROJECT_ROOT, keep_latest=keep
                 )

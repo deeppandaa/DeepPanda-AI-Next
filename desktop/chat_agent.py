@@ -38,7 +38,7 @@ from desktop.host_commands import (
     VSCODE_STATUS,
     run_host_command,
 )
-from desktop.page_mcp import ensure_github_token, prepare_server
+from desktop.page_mcp import prepare_server
 from desktop.program_projects import PACKAGER
 from desktop.program_repair import (
     ACCEPTANCE_REVIEW_TOOL,
@@ -87,7 +87,7 @@ READ_ONLY_ACTIONS = {
     ("memory", "legacy_list"), ("memory", "legacy_get"),
     ("shopify", "status"), ("shopify", "onboarding"), ("shopify", "test_connection"),
     ("shopify", "list_products"), ("shopify", "list_orders"), ("shopify", "preview_product"),
-    ("shopify", "events"), ("shopify", "preview_supplier_feed"), ("shopify", "supplier_order_preview"),
+    ("shopify", "events"), ("shopify", "supplier_order_preview"),
     ("shopify", "automation_report"),
     ("shopier", "status"), ("shopier", "onboarding"), ("shopier", "balance"),
     ("shopier", "products"), ("shopier", "orders"), ("shopier", "order"),
@@ -197,10 +197,11 @@ def compact_result(result: Any, limit: int = 5000) -> Any:
         ) if key in result}
         evidence["tests"] = tests
         remaining = limit - len(json.dumps(evidence, ensure_ascii=False)) - 30
-        evidence["output"] = compact_result(
-            {key: value for key, value in result.items() if key not in evidence}, remaining,
-        )
-        return evidence
+        if remaining >= 256:
+            evidence["output"] = compact_result(
+                {key: value for key, value in result.items() if key not in evidence}, remaining,
+            )
+            return evidence
     compact = {"truncated": True, "preview": text[:limit], "message": "Araç çıktısı bağlam sınırında kesildi."}
     while (excess := len(json.dumps(compact, ensure_ascii=False)) - limit) > 0:
         compact["preview"] = str(compact["preview"])[:-excess]
@@ -980,7 +981,7 @@ class ChatAgent:
                     try:
                         if self.mcp_runtime is not None and len(mcp_sessions) >= MAX_SERVERS:
                             raise ValueError("Aynı canlı sohbette en fazla dört MCP sunucusu tutulur; önce oturumları kapatın.")
-                        entry = await self._blocking(self._prepare_server, servers[key])
+                        entry = await self._blocking(self._prepare_server, servers[key], key)
                         availability = mcp_bridge.describe_server(key, entry)
                         if not availability["available"]:
                             raise IntegrationUnavailableError(f"{key}: {availability['reason']}")
@@ -1527,11 +1528,8 @@ class ChatAgent:
             self.progress(f"Otonom çalıştırma sürüyor: {snapshot.get('status')}", status="running")
             self.cancelled.wait(RUNNER_POLL_SECONDS)
 
-    def _prepare_server(self, entry: dict[str, Any]) -> dict[str, Any]:
-        prepared = prepare_server(entry, self.settings.project_dir)
-        if "github" in str(prepared.get("url", "")) or "github" in str(prepared.get("args", [])):
-            ensure_github_token()
-        return prepared
+    def _prepare_server(self, entry: dict[str, Any], server_name: str = "") -> dict[str, Any]:
+        return prepare_server(entry, self.settings.project_dir, server_name)
 
     async def _await_mcp(self, call: Callable[[], Awaitable[Any]]) -> Any:
         check_cancelled(self.cancelled)

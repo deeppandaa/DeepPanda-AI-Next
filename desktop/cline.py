@@ -276,7 +276,7 @@ class ClineClient:
     ) -> dict[str, Any]:
         if mode not in {"ask", "plan", "agent"}:
             raise ValueError("Geçersiz Cline modu.")
-        validate_attachment_path(workspace)
+        workspace = validate_attachment_path(workspace)
         if not workspace.is_dir():
             raise ValueError("Cline için mevcut bir çalışma klasörü seçin.")
         if prompt is not None and (not prompt.strip() or len(prompt) > 48000):

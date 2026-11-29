@@ -17,13 +17,17 @@ from typing import Any, ClassVar
 
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
+    ADMIN_ONLY_ACTIONS,
+    ADMIN_ONLY_PLUGINS,
     PluginActionNotFoundError,
     PluginGateway,
     PluginNotFoundError,
+    PluginPermissionDeniedError,
 )
 from app.plugins.memory import memory_rejection_reason
 from app.plugins.worker_lifecycle import run_thread
 from app.sql_join_guard import execute_guarded_join_query
+from app.tenant_context import current_tenant_role, current_tenant_user_id, tenant_scope
 
 logger = logging.getLogger(__name__)
 
@@ -69,14 +73,16 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "compile_context", "evaluate_trajectory", "evaluate_guardrails",
     "decide_poc_strategy",
     "validate_io_map", "generate_firmware", "simulate_scan_cycle", "modbus_frame",
-    "rewrite_sql", "analytics_query", "live_modbus_roundtrip", "generate_renode_emulation",
-    "ast_rewrite_preview", "run_property_fuzz",
+    "rewrite_sql", "analytics_query", "generate_renode_emulation",
+    "ast_rewrite_preview",
     "reality_check", "nexus_readiness",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
     "windows_host", "windows_watchdog", "self_evolution", "gemini_cli", "ktransformers",
-    "repair_capsules", "poc_lab",
+    "repair_capsules", "poc_lab", "autonomous_runner", "venture_factory", "mcp",
+    "workspace", "graphify", "cleanup", "database", "lora_studio", "redteam_eval",
+    "task_assistant", "docker_volume_manager",
 })
 
 PUBLIC_WEB_BLOCKED_WORKSPACE_ACTIONS: frozenset[str] = frozenset({
@@ -102,8 +108,11 @@ def classify_action_risk(plugin_id: str, action: str, *, public_web_mode: bool =
 
     if public_web_mode and (
         p_id in PUBLIC_WEB_BLOCKED_PLUGINS
-        or (p_id == "workspace" and act not in {"list", "read", "list_files", "read_file", "search", "status"})
-        or (p_id == "scada_studio" and act in {"detect_hardware", "stage_project", "flash_card", "poll_modbus_tcp"})
+        or p_id == "workspace"
+        or (
+            p_id == "scada_studio"
+            and act in {"detect_hardware", "stage_project", "flash_card", "poll_modbus_tcp", "live_modbus_roundtrip"}
+        )
     ):
         return {
             "plugin_id": p_id,
@@ -275,10 +284,24 @@ class AgenticCorePlugin:
                 next_run_at TEXT NOT NULL,
                 run_count INTEGER NOT NULL DEFAULT 0,
                 last_status TEXT NOT NULL DEFAULT 'idle',
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT '',
+                owner_role TEXT NOT NULL DEFAULT 'admin'
             )
             """
         )
+        for tbl in (
+            "agentic_triggers",
+            "agentic_events",
+            "agentic_approval_queue",
+            "agentic_goals",
+            "agentic_schedules",
+        ):
+            cols = {row[1] for row in conn.execute(f'PRAGMA table_info("{tbl}")').fetchall()}
+            if "owner_user_id" not in cols:
+                conn.execute(f"ALTER TABLE \"{tbl}\" ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''")
+            if "owner_role" not in cols:
+                conn.execute(f"ALTER TABLE \"{tbl}\" ADD COLUMN owner_role TEXT NOT NULL DEFAULT 'admin'")
         return conn
 
     @contextmanager
@@ -328,14 +351,23 @@ class AgenticCorePlugin:
         return await run_thread(handler, logger)
 
     def _status(self) -> dict[str, Any]:
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
-            trigger_count = conn.execute("SELECT COUNT(*) FROM agentic_triggers WHERE enabled=1").fetchone()[0]
-            schedule_count = conn.execute("SELECT COUNT(*) FROM agentic_schedules WHERE enabled=1").fetchone()[0]
-            event_count = conn.execute("SELECT COUNT(*) FROM agentic_events").fetchone()[0]
-            pending_count = conn.execute(
-                "SELECT COUNT(*) FROM agentic_approval_queue WHERE status='pending'"
+            trigger_count = conn.execute(
+                "SELECT COUNT(*) FROM agentic_triggers WHERE enabled=1 AND owner_user_id=?", (uid,)
             ).fetchone()[0]
-            goal_count = conn.execute("SELECT COUNT(*) FROM agentic_goals").fetchone()[0]
+            schedule_count = conn.execute(
+                "SELECT COUNT(*) FROM agentic_schedules WHERE enabled=1 AND owner_user_id=?", (uid,)
+            ).fetchone()[0]
+            event_count = conn.execute(
+                "SELECT COUNT(*) FROM agentic_events WHERE owner_user_id=?", (uid,)
+            ).fetchone()[0]
+            pending_count = conn.execute(
+                "SELECT COUNT(*) FROM agentic_approval_queue WHERE status='pending' AND owner_user_id=?", (uid,)
+            ).fetchone()[0]
+            goal_count = conn.execute(
+                "SELECT COUNT(*) FROM agentic_goals WHERE owner_user_id=?", (uid,)
+            ).fetchone()[0]
         return {
             "status": "ready",
             "public_web_mode": self._public_web_mode(),
@@ -437,6 +469,11 @@ class AgenticCorePlugin:
         plugins = {p["id"]: p["actions"] for p in self.gateway.list_plugins()}
         if target_plugin not in plugins or target_action not in plugins[target_plugin]:
             raise ValueError(f"Hedef eklenti/eylem bulunamadı: {target_plugin}.{target_action}")
+        role = current_tenant_role()
+        if role != "admin" and (
+            target_plugin in ADMIN_ONLY_PLUGINS or (target_plugin, target_action) in ADMIN_ONLY_ACTIONS
+        ):
+            raise PluginPermissionDeniedError("Bu hedef eylem yönetici (admin) yetkisi gerektirir.")
 
         static_payload = payload.get("static_payload") or {}
         if not isinstance(static_payload, dict):
@@ -444,15 +481,22 @@ class AgenticCorePlugin:
         # Never persist pre-baked approved=True inside an automated trigger
         sanitized_payload = {k: v for k, v in static_payload.items() if k != "approved"}
         policy = classify_action_risk(target_plugin, target_action, public_web_mode=self._public_web_mode())
+        if policy["blocked"]:
+            raise AgenticPolicyViolation(policy["reason"])
         trigger_id = f"trg-{uuid.uuid4().hex[:12]}"
         now = datetime.now(UTC).isoformat(timespec="seconds")
+        uid = current_tenant_user_id() or ""
 
         with self._connection() as conn:
-            total = conn.execute("SELECT COUNT(*) FROM agentic_triggers").fetchone()[0]
+            total = conn.execute(
+                "SELECT COUNT(*) FROM agentic_triggers WHERE owner_user_id=?", (uid,)
+            ).fetchone()[0]
             if total >= self.max_triggers:
                 raise ValueError(f"En fazla {self.max_triggers} tetikleyici tanımlanabilir.")
             conn.execute(
-                "INSERT INTO agentic_triggers VALUES(?,?,?,?,?,?,1,?)",
+                "INSERT INTO agentic_triggers "
+                "(trigger_id, name, event_type, target_plugin, target_action, static_payload_json, enabled, created_at, owner_user_id, owner_role) "
+                "VALUES(?,?,?,?,?,?,1,?,?,?)",
                 (
                     trigger_id,
                     name,
@@ -461,6 +505,8 @@ class AgenticCorePlugin:
                     target_action,
                     json.dumps(sanitized_payload, ensure_ascii=False),
                     now,
+                    uid,
+                    role,
                 ),
             )
         return {
@@ -473,14 +519,19 @@ class AgenticCorePlugin:
         }
 
     def _list_triggers(self) -> dict[str, Any]:
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
-            rows = conn.execute("SELECT * FROM agentic_triggers ORDER BY created_at DESC").fetchall()
+            rows = conn.execute(
+                "SELECT * FROM agentic_triggers WHERE owner_user_id=? ORDER BY created_at DESC",
+                (uid,),
+            ).fetchall()
             pending, _diag = execute_guarded_join_query(
                 conn,
                 "SELECT q.*, t.name AS trigger_name "
                 "FROM agentic_approval_queue q "
                 "LEFT JOIN agentic_triggers t ON t.trigger_id = q.trigger_id "
-                "WHERE q.status='pending' ORDER BY q.created_at DESC LIMIT 50",
+                "WHERE q.status='pending' AND q.owner_user_id=? ORDER BY q.created_at DESC LIMIT 50",
+                (uid,),
                 context_label="agentic_core.list_triggers",
             )
         return {
@@ -516,14 +567,18 @@ class AgenticCorePlugin:
         if payload.get("approved") is not True:
             raise AgenticApprovalRequired("Tetikleyici silmek için approved=true gereklidir.")
         trigger_id = str(payload.get("trigger_id") or "").strip()
+        uid = current_tenant_user_id() or ""
         now = datetime.now(UTC).isoformat(timespec="seconds")
         with self._connection() as conn:
-            deleted = conn.execute("DELETE FROM agentic_triggers WHERE trigger_id=?", (trigger_id,)).rowcount
+            deleted = conn.execute(
+                "DELETE FROM agentic_triggers WHERE trigger_id=? AND owner_user_id=?",
+                (trigger_id, uid),
+            ).rowcount
             if deleted:
                 conn.execute(
                     "UPDATE agentic_approval_queue SET status='cancelled_trigger_deleted', updated_at=? "
-                    "WHERE trigger_id=? AND status='pending'",
-                    (now, trigger_id),
+                    "WHERE trigger_id=? AND owner_user_id=? AND status='pending'",
+                    (now, trigger_id, uid),
                 )
         if not deleted:
             raise AgenticNotFoundError("Tetikleyici bulunamadı.")
@@ -539,11 +594,14 @@ class AgenticCorePlugin:
         if len(encoded_data) > 32_000:
             raise ValueError("Olay verisi 32 KB sınırını aşıyor.")
 
+        uid = current_tenant_user_id() or ""
+        role = current_tenant_role()
+
         def fetch_triggers() -> list[dict[str, Any]]:
             with self._connection() as conn:
                 rows = conn.execute(
-                    "SELECT * FROM agentic_triggers WHERE event_type=? AND enabled=1",
-                    (event_type,),
+                    "SELECT * FROM agentic_triggers WHERE event_type=? AND enabled=1 AND owner_user_id=?",
+                    (event_type, uid),
                 ).fetchall()
                 return [dict(r) for r in rows]
 
@@ -602,8 +660,10 @@ class AgenticCorePlugin:
                 ) -> None:
                     with self._connection() as conn:
                         conn.execute(
-                            "INSERT INTO agentic_approval_queue VALUES(?,?,?,?,?,?,'pending','null',?,?)",
-                            (qid, event_id, tid, tp, ta, json.dumps(mp, ensure_ascii=False), now, now),
+                            "INSERT INTO agentic_approval_queue "
+                            "(queue_id, event_id, trigger_id, target_plugin, target_action, payload_json, status, result_json, created_at, updated_at, owner_user_id, owner_role) "
+                            "VALUES(?,?,?,?,?,?,'pending','null',?,?,?,?)",
+                            (qid, event_id, tid, tp, ta, json.dumps(mp, ensure_ascii=False), now, now, uid, role),
                         )
 
                 await run_thread(enqueue_approval, logger)
@@ -652,7 +712,9 @@ class AgenticCorePlugin:
         def save_event() -> None:
             with self._connection() as conn:
                 conn.execute(
-                    "INSERT INTO agentic_events VALUES(?,?,?,?,?,?)",
+                    "INSERT INTO agentic_events "
+                    "(event_id, event_type, source, payload_json, dispatched_json, created_at, owner_user_id, owner_role) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
                     (
                         event_id,
                         event_type,
@@ -660,6 +722,8 @@ class AgenticCorePlugin:
                         encoded_data,
                         json.dumps(dispatched, ensure_ascii=False),
                         now,
+                        uid,
+                        role,
                     ),
                 )
 
@@ -675,11 +739,13 @@ class AgenticCorePlugin:
         if payload.get("approved") is not True:
             raise AgenticApprovalRequired("Kuyruktaki yüksek riskli eylemi çalıştırmak için approved=true gereklidir.")
         queue_id = str(payload.get("queue_id") or "").strip()
+        uid = current_tenant_user_id() or ""
 
         def load_item() -> dict[str, Any]:
             with self._connection() as conn:
                 row = conn.execute(
-                    "SELECT * FROM agentic_approval_queue WHERE queue_id=?", (queue_id,)
+                    "SELECT * FROM agentic_approval_queue WHERE queue_id=? AND owner_user_id=?",
+                    (queue_id, uid),
                 ).fetchone()
                 if row is None:
                     raise AgenticNotFoundError("Onay kuyruğu kaydı bulunamadı.")
@@ -689,6 +755,9 @@ class AgenticCorePlugin:
         if item["status"] != "pending":
             return {"status": "already_processed", "queue_id": queue_id, "prior_status": item["status"]}
 
+        policy = classify_action_risk(item["target_plugin"], item["target_action"], public_web_mode=self._public_web_mode())
+        if policy["blocked"]:
+            raise AgenticPolicyViolation(policy["reason"])
         action_payload = json.loads(item["payload_json"])
         action_payload["approved"] = True
         result = await self.gateway.invoke(item["target_plugin"], item["target_action"], action_payload)
@@ -714,9 +783,11 @@ class AgenticCorePlugin:
         if isinstance(limit, bool) or not isinstance(limit, int):
             limit = 25
         limit = max(1, min(limit, 100))
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
             rows = conn.execute(
-                "SELECT * FROM agentic_events ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM agentic_events WHERE owner_user_id=? ORDER BY created_at DESC LIMIT ?",
+                (uid, limit),
             ).fetchall()
         return {
             "events": [
@@ -800,12 +871,16 @@ class AgenticCorePlugin:
         goal_id = f"goal-{uuid.uuid4().hex[:12]}"
         now = datetime.now(UTC).isoformat(timespec="seconds")
         pb_id = str(matched_playbook["playbook_id"]) if matched_playbook else ""
+        uid = current_tenant_user_id() or ""
+        role = current_tenant_role()
 
         def persist_goal() -> None:
             with self._connection() as conn:
                 conn.execute(
-                    "INSERT INTO agentic_goals VALUES(?,?,?,0,'[]',?,?,?)",
-                    (goal_id, goal, json.dumps(steps, ensure_ascii=False), pb_id, now, now),
+                    "INSERT INTO agentic_goals "
+                    "(goal_id, goal_text, steps_json, replan_count, failure_signatures_json, playbook_used, created_at, updated_at, owner_user_id, owner_role) "
+                    "VALUES(?,?,?,0,'[]',?,?,?,?,?)",
+                    (goal_id, goal, json.dumps(steps, ensure_ascii=False), pb_id, now, now, uid, role),
                 )
 
         await run_thread(persist_goal, logger)
@@ -825,9 +900,14 @@ class AgenticCorePlugin:
         if not goal_id or not failure_evidence or len(failure_evidence) > 4_000:
             raise ValueError("goal_id ve failure_evidence (en fazla 4000 karakter) zorunludur.")
 
+        uid = current_tenant_user_id() or ""
+
         def load_goal() -> dict[str, Any]:
             with self._connection() as conn:
-                row = conn.execute("SELECT * FROM agentic_goals WHERE goal_id=?", (goal_id,)).fetchone()
+                row = conn.execute(
+                    "SELECT * FROM agentic_goals WHERE goal_id=? AND owner_user_id=?",
+                    (goal_id, uid),
+                ).fetchone()
                 if row is None:
                     raise AgenticNotFoundError("Hedef kaydı bulunamadı.")
                 return dict(row)
@@ -928,18 +1008,19 @@ class AgenticCorePlugin:
         if not queue_id:
             raise ValueError("queue_id zorunludur.")
         now = datetime.now(UTC).isoformat(timespec="seconds")
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT status, target_plugin, target_action FROM agentic_approval_queue WHERE queue_id=?",
-                (queue_id,),
+                "SELECT status, target_plugin, target_action FROM agentic_approval_queue WHERE queue_id=? AND owner_user_id=?",
+                (queue_id, uid),
             ).fetchone()
             if row is None:
                 raise AgenticNotFoundError("Onay kuyruğu kaydı bulunamadı.")
             if row["status"] != "pending":
                 return {"status": "already_processed", "queue_id": queue_id, "prior_status": row["status"]}
             conn.execute(
-                "UPDATE agentic_approval_queue SET status='rejected', result_json=?, updated_at=? WHERE queue_id=?",
-                (json.dumps({"rejected_reason": reason}, ensure_ascii=False), now, queue_id),
+                "UPDATE agentic_approval_queue SET status='rejected', result_json=?, updated_at=? WHERE queue_id=? AND owner_user_id=?",
+                (json.dumps({"rejected_reason": reason}, ensure_ascii=False), now, queue_id, uid),
             )
         return {
             "status": "rejected",
@@ -964,12 +1045,19 @@ class AgenticCorePlugin:
         plugins = {p["id"]: p["actions"] for p in self.gateway.list_plugins()}
         if target_plugin not in plugins or target_action not in plugins[target_plugin]:
             raise ValueError(f"Hedef eklenti/eylem bulunamadı: {target_plugin}.{target_action}")
+        role = current_tenant_role()
+        if role != "admin" and (
+            target_plugin in ADMIN_ONLY_PLUGINS or (target_plugin, target_action) in ADMIN_ONLY_ACTIONS
+        ):
+            raise PluginPermissionDeniedError("Bu hedef eylem yönetici (admin) yetkisi gerektirir.")
 
         static_payload = payload.get("static_payload") or {}
         if not isinstance(static_payload, dict):
             raise TypeError("static_payload bir JSON nesnesi olmalıdır.")
         sanitized_payload = {k: v for k, v in static_payload.items() if k != "approved"}
         policy = classify_action_risk(target_plugin, target_action, public_web_mode=self._public_web_mode())
+        if policy["blocked"]:
+            raise AgenticPolicyViolation(policy["reason"])
         now_dt = datetime.now(UTC)
         now = now_dt.isoformat(timespec="seconds")
         run_immediately = bool(payload.get("run_immediately", False))
@@ -977,13 +1065,18 @@ class AgenticCorePlugin:
             timespec="seconds"
         )
         schedule_id = f"sch-{uuid.uuid4().hex[:12]}"
+        uid = current_tenant_user_id() or ""
 
         with self._connection() as conn:
-            total = conn.execute("SELECT COUNT(*) FROM agentic_schedules").fetchone()[0]
+            total = conn.execute(
+                "SELECT COUNT(*) FROM agentic_schedules WHERE owner_user_id=?", (uid,)
+            ).fetchone()[0]
             if total >= self.max_schedules:
                 raise ValueError(f"En fazla {self.max_schedules} zamanlanmış görev tanımlanabilir.")
             conn.execute(
-                "INSERT INTO agentic_schedules VALUES(?,?,?,?,?,?,1,'',?,0,'idle',?)",
+                "INSERT INTO agentic_schedules "
+                "(schedule_id, name, interval_seconds, target_plugin, target_action, static_payload_json, enabled, last_run_at, next_run_at, run_count, last_status, created_at, owner_user_id, owner_role) "
+                "VALUES(?,?,?,?,?,?,1,'',?,0,'idle',?,?,?)",
                 (
                     schedule_id,
                     name,
@@ -993,6 +1086,8 @@ class AgenticCorePlugin:
                     json.dumps(sanitized_payload, ensure_ascii=False),
                     next_run,
                     now,
+                    uid,
+                    role,
                 ),
             )
         return {
@@ -1007,8 +1102,12 @@ class AgenticCorePlugin:
         }
 
     def _list_schedules(self) -> dict[str, Any]:
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
-            rows = conn.execute("SELECT * FROM agentic_schedules ORDER BY created_at DESC").fetchall()
+            rows = conn.execute(
+                "SELECT * FROM agentic_schedules WHERE owner_user_id=? ORDER BY created_at DESC",
+                (uid,),
+            ).fetchall()
         return {
             "schedules": [
                 {
@@ -1034,10 +1133,11 @@ class AgenticCorePlugin:
             raise AgenticApprovalRequired("Zamanlanmış görevi değiştirmek için approved=true gereklidir.")
         schedule_id = str(payload.get("schedule_id") or "").strip()
         enabled = bool(payload.get("enabled", True))
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
             updated = conn.execute(
-                "UPDATE agentic_schedules SET enabled=? WHERE schedule_id=?",
-                (1 if enabled else 0, schedule_id),
+                "UPDATE agentic_schedules SET enabled=? WHERE schedule_id=? AND owner_user_id=?",
+                (1 if enabled else 0, schedule_id, uid),
             ).rowcount
         if not updated:
             raise AgenticNotFoundError("Zamanlanmış görev bulunamadı.")
@@ -1047,8 +1147,12 @@ class AgenticCorePlugin:
         if payload.get("approved") is not True:
             raise AgenticApprovalRequired("Zamanlanmış görevi silmek için approved=true gereklidir.")
         schedule_id = str(payload.get("schedule_id") or "").strip()
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
-            deleted = conn.execute("DELETE FROM agentic_schedules WHERE schedule_id=?", (schedule_id,)).rowcount
+            deleted = conn.execute(
+                "DELETE FROM agentic_schedules WHERE schedule_id=? AND owner_user_id=?",
+                (schedule_id, uid),
+            ).rowcount
         if not deleted:
             raise AgenticNotFoundError("Zamanlanmış görev bulunamadı.")
         return {"status": "deleted", "schedule_id": schedule_id}
@@ -1057,6 +1161,8 @@ class AgenticCorePlugin:
         force_id = str(payload.get("force_schedule_id") or "").strip()
         if force_id and payload.get("approved") is not True:
             raise AgenticApprovalRequired("Belirli bir zamanlanmış görevi zorla çalıştırmak için approved=true gereklidir.")
+        caller_uid = current_tenant_user_id() or ""
+        caller_role = current_tenant_role()
         now_dt = datetime.now(UTC)
         now = now_dt.isoformat(timespec="seconds")
 
@@ -1064,11 +1170,16 @@ class AgenticCorePlugin:
             with self._connection() as conn:
                 if force_id:
                     rows = conn.execute(
-                        "SELECT * FROM agentic_schedules WHERE schedule_id=?",
-                        (force_id,),
+                        "SELECT * FROM agentic_schedules WHERE schedule_id=? AND owner_user_id=?",
+                        (force_id, caller_uid),
                     ).fetchall()
                     if not rows:
                         raise AgenticNotFoundError("Zamanlanmış görev bulunamadı.")
+                elif caller_uid or caller_role != "admin":
+                    rows = conn.execute(
+                        "SELECT * FROM agentic_schedules WHERE enabled=1 AND next_run_at<=? AND owner_user_id=? ORDER BY next_run_at ASC LIMIT 25",
+                        (now, caller_uid),
+                    ).fetchall()
                 else:
                     rows = conn.execute(
                         "SELECT * FROM agentic_schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at ASC LIMIT 25",
@@ -1109,10 +1220,14 @@ class AgenticCorePlugin:
                     p_id: str = tp,
                     a_id: str = ta,
                     pl: dict[str, Any] = act_payload,
+                    o_uid: str = str(item.get("owner_user_id") or ""),
+                    o_role: str = str(item.get("owner_role") or "admin"),
                 ) -> None:
                     with self._connection() as conn:
                         conn.execute(
-                            "INSERT INTO agentic_approval_queue VALUES(?,?,?,?,?,?,'pending','null',?,?)",
+                            "INSERT INTO agentic_approval_queue "
+                            "(queue_id, event_id, trigger_id, target_plugin, target_action, payload_json, status, result_json, created_at, updated_at, owner_user_id, owner_role) "
+                            "VALUES(?,?,?,?,?,?,'pending','null',?,?,?,?)",
                             (
                                 qid,
                                 f"sched-{sched_id}",
@@ -1122,13 +1237,21 @@ class AgenticCorePlugin:
                                 json.dumps(pl, ensure_ascii=False),
                                 now,
                                 now,
+                                o_uid,
+                                o_role,
                             ),
                         )
 
                 await run_thread(enqueue_sched, logger)
             else:
                 try:
-                    await self.gateway.invoke(tp, ta, act_payload)
+                    o_uid = str(item.get("owner_user_id") or "")
+                    o_role = str(item.get("owner_role") or "admin")
+                    if o_uid or o_role != "admin":
+                        with tenant_scope(o_uid, role=o_role):
+                            await self.gateway.invoke(tp, ta, act_payload)
+                    else:
+                        await self.gateway.invoke(tp, ta, act_payload)
                     status_label = "executed_auto"
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Scheduled autonomous action %s.%s failed: %s", tp, ta, exc)

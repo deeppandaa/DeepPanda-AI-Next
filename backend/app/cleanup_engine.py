@@ -119,8 +119,12 @@ def parse_category_selection(raw: str | list[str] | tuple[str, ...] | None) -> l
     return resolved
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    return path.is_symlink() or getattr(path, "is_junction", lambda: False)()
+
+
 def _safe_tree_stats(path: Path) -> tuple[int, int]:
-    if not path.exists() or path.is_symlink():
+    if not path.exists() or _is_link_or_junction(path):
         return 0, 0
     if path.is_file():
         with contextlib.suppress(OSError):
@@ -130,7 +134,7 @@ def _safe_tree_stats(path: Path) -> tuple[int, int]:
     total = 0
     with contextlib.suppress(OSError):
         for item in path.rglob("*"):
-            if item.is_file() and not item.is_symlink():
+            if item.is_file() and not _is_link_or_junction(item):
                 with contextlib.suppress(OSError):
                     total += item.stat().st_size
                     count += 1
@@ -141,7 +145,7 @@ def _delete_path_safely(path: Path) -> tuple[int, int]:
     files, size = _safe_tree_stats(path)
     if files == 0 and not path.exists():
         return 0, 0
-    if path.is_symlink():
+    if _is_link_or_junction(path):
         return 0, 0
     if path.is_dir():
         shutil.rmtree(path, ignore_errors=True)
@@ -160,12 +164,12 @@ def _prune_sorted_children(
     dry_run: bool,
     predicate: Any = None,
 ) -> tuple[int, int]:
-    if not folder.is_dir() or folder.is_symlink():
+    if not folder.is_dir() or _is_link_or_junction(folder):
         return 0, 0
     children = []
     with contextlib.suppress(OSError):
         for child in folder.iterdir():
-            if child.is_symlink():
+            if _is_link_or_junction(child):
                 continue
             if predicate is not None and not predicate(child):
                 continue
@@ -309,13 +313,18 @@ def _process_category(
                 workspace_root / "data" / "backups",
             ])
         seen: set[Path] = set()
+        allowed_roots = [data_dir] + ([workspace_root] if workspace_root is not None else [])
         for folder in backup_targets:
+            if _is_link_or_junction(folder) or (folder.parent != folder and _is_link_or_junction(folder.parent)):
+                continue
             resolved = folder.resolve()
+            if not any(resolved.is_relative_to(r) for r in allowed_roots):
+                continue
             if resolved in seen:
                 continue
             seen.add(resolved)
             cnt, sz = _prune_sorted_children(
-                resolved,
+                folder,
                 keep_latest=max(1, keep_latest),
                 cutoff_ts=cutoff,
                 dry_run=dry_run,

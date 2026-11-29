@@ -129,6 +129,11 @@ def _system_protected_roots() -> list[Path]:
 def _check_target_safety(target: Path, allowed_roots: list[Path]) -> SafetyVerdict:
     if _is_reparse_or_link(target):
         return SafetyVerdict(False, "Sembolik bağlantı veya NTFS junction/reparse noktası reddedildi.")
+    for anc in target.parents:
+        if anc == anc.parent:
+            break
+        if _is_reparse_or_link(anc):
+            return SafetyVerdict(False, "Üst dizinde sembolik bağlantı veya NTFS junction tespit edildi.")
 
     resolved = target.resolve()
     if resolved.parent == resolved:
@@ -592,20 +597,45 @@ def _check_registry_key_safety(reg_key: str) -> SafetyVerdict:
 
 
 def _export_reg_backup(entries: list[dict[str, Any]], dest_reg: Path, dest_json: Path) -> None:
+    import ast as _ast
+
     dest_reg.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_json(dest_json, {"exported_at": time.time(), "entries": entries})
     reg_lines = ["Windows Registry Editor Version 5.00", ""]
     for item in entries:
-        full_key = str(item["key"]).replace("HKCU\\", "HKEY_CURRENT_USER\\", 1)
+        full_key = str(item["key"]).replace("\r", "").replace("\n", "").replace("HKCU\\", "HKEY_CURRENT_USER\\", 1)
         reg_lines.append(f"[{full_key}]")
         for vname, vraw in item.get("expected_values", {}).items():
-            safe_vname = "@" if vname == "(Default)" else f'"{vname.replace(chr(34), "")}"'
-            reg_lines.append(f"; snapshot={vraw}")
-            if vraw.startswith("1:'") and vraw.endswith("'"):
-                str_val = vraw[3:-1].replace("\\", "\\\\").replace('"', '\\"')
-                reg_lines.append(f'{safe_vname}="{str_val}"')
+            clean_vname = str(vname).replace("\r", "").replace("\n", "")
+            safe_vname = "@" if clean_vname == "(Default)" else '"' + clean_vname.replace("\\", "\\\\").replace('"', '\\"') + '"'
+            reg_lines.append(f"; snapshot={str(vraw).replace(chr(13), '').replace(chr(10), '')}")
+            if isinstance(vraw, str) and ":" in vraw:
+                rtype_str, _, rlit = vraw.partition(":")
+                try:
+                    rtype = int(rtype_str)
+                    parsed_val = _ast.literal_eval(rlit)
+                except (ValueError, SyntaxError):
+                    continue
+                if rtype == 1 and isinstance(parsed_val, str):
+                    esc = parsed_val.replace("\\", "\\\\").replace('"', '\\"').replace("\r", "").replace("\n", "")
+                    reg_lines.append(f'{safe_vname}="{esc}"')
+                elif rtype == 4 and isinstance(parsed_val, int):
+                    reg_lines.append(f"{safe_vname}=dword:{parsed_val & 0xFFFFFFFF:08x}")
+                elif rtype == 3 and isinstance(parsed_val, (bytes, bytearray)):
+                    hex_bytes = ",".join(f"{b:02x}" for b in parsed_val)
+                    reg_lines.append(f"{safe_vname}=hex:{hex_bytes}")
+                elif rtype in {2, 7, 11}:
+                    if isinstance(parsed_val, int) and rtype == 11:
+                        raw_q = (parsed_val & 0xFFFFFFFFFFFFFFFF).to_bytes(8, "little")
+                        reg_lines.append(f"{safe_vname}=hex(b):{','.join(f'{b:02x}' for b in raw_q)}")
+                    elif isinstance(parsed_val, str) and rtype == 2:
+                        raw_e = (parsed_val + "\x00").encode("utf-16-le")
+                        reg_lines.append(f"{safe_vname}=hex(2):{','.join(f'{b:02x}' for b in raw_e)}")
+                    elif isinstance(parsed_val, list) and rtype == 7:
+                        raw_m = ("\x00".join(str(x) for x in parsed_val) + "\x00\x00").encode("utf-16-le")
+                        reg_lines.append(f"{safe_vname}=hex(7):{','.join(f'{b:02x}' for b in raw_m)}")
         reg_lines.append("")
-    dest_reg.write_text("\r\n".join(reg_lines), encoding="utf-8")
+    dest_reg.write_text("\r\n".join(reg_lines), encoding="utf-16")
 
 
 def cmd_preview_clean(
@@ -786,10 +816,12 @@ def cmd_clean(
             "Silme işlemi için açık onay zorunludur: `clean --plan-id <ID> --approved` bayrağını ekleyin."
         )
 
-    plan_path = Path(plan_id)
-    if not plan_path.is_file():
-        safe_name = plan_path.name if plan_path.suffix == ".json" else f"{plan_id}.json"
-        plan_path = Path(state_dir).resolve() / "plans" / safe_name
+    plans_dir = (Path(state_dir).resolve() / "plans").resolve()
+    raw_plan = Path(plan_id.strip())
+    safe_name = raw_plan.name if raw_plan.suffix == ".json" else f"{raw_plan.name}.json"
+    plan_path = (plans_dir / safe_name).resolve()
+    if plan_path.parent != plans_dir or not plan_path.is_file():
+        raise TracerUsageError(f"Geçerli temizlik planı bulunamadı: {plan_id}")
     plan = _load_record(str(plan_path), "plans", state_dir)
 
     if plan.get("status") != "pending":
@@ -1174,10 +1206,11 @@ def cmd_recovery(
     if action == "hive-restore":
         if approved is not True:
             raise TracerUsageError("Hive yedeğini geri yüklemek için --approved bayrağı zorunludur.")
-        if not backup_id.strip():
-            raise TracerUsageError("hive-restore için --backup-id zorunludur.")
-        meta_path = backups_dir / f"{backup_id.strip()}.json"
-        if not meta_path.is_file():
+        clean_bid = backup_id.strip()
+        if not clean_bid or not re.fullmatch(r"hivbak-\d+-[0-9a-f]{8}", clean_bid):
+            raise TracerUsageError("hive-restore için geçerli --backup-id (hivbak-...) zorunludur.")
+        meta_path = (backups_dir / f"{clean_bid}.json").resolve()
+        if meta_path.parent != backups_dir.resolve() or not meta_path.is_file():
             raise TracerUsageError(f"Kurtarma yedeği bulunamadı: {backup_id}")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         bak_file = Path(str(meta["backup_file"])).resolve()

@@ -471,6 +471,8 @@ class MediaPlugin:
         target_w, target_h = self.PRODUCT_PRESETS[preset]
         rgb_bg = ImageColor.getrgb(bg_hex)
         with Image.open(io.BytesIO(raw)) as source_img:
+            if source_img.width * source_img.height > 40_000_000:
+                raise ValueError("Image exceeds the 40-megapixel safety limit.")
             normalized = ImageOps.exif_transpose(source_img)
             rgba = normalized.convert("RGBA")
             canvas_rgba = Image.new("RGBA", rgba.size, (*rgb_bg[:3], 255))
@@ -542,6 +544,15 @@ class MediaPlugin:
         items = payload.get("items")
         if not isinstance(items, list) or not 1 <= len(items) <= 20:
             raise ValueError("items must be a list of 1 to 20 image entries.")
+        max_b64_chars = ((self.max_image_bytes + 2) // 3) * 4 + 128
+        for idx, item in enumerate(items, start=1):
+            if not isinstance(item, dict):
+                raise ValueError(f"items[{idx - 1}] must be an object.")
+            fname = str(item.get("filename") or f"item-{idx}.png")
+            upload_suffix({"filename": fname}, self.image_suffixes)
+            b64 = item.get("content_base64")
+            if not isinstance(b64, str) or not b64.strip() or len(b64) > max_b64_chars:
+                raise ValueError(f"items[{idx - 1}].content_base64 is missing or exceeds image byte limit.")
         preset = str(payload.get("preset") or "square_1080").strip()
         if preset not in self.PRODUCT_PRESETS:
             raise ValueError("Unsupported preset.")

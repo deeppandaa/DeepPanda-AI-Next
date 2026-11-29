@@ -19,9 +19,13 @@ from tools.build_local_graph import write_graph  # noqa: E402
 
 
 def _load(graph_path: Path) -> tuple[KnowledgeGraph, dict[str, Any]]:
-    if not graph_path.is_file():
+    resolved = graph_path.expanduser().resolve()
+    default_path = (ROOT_DIR / "graphify-out" / "graph.json").resolve()
+    if not resolved.is_file():
+        if resolved != default_path:
+            raise FileNotFoundError(f"Belirtilen grafik dosyası bulunamadı: {graph_path}")
         write_graph(ROOT_DIR, force=True)
-    raw = json.loads(graph_path.read_text(encoding="utf-8"))
+    raw = json.loads(resolved.read_text(encoding="utf-8"))
     return KnowledgeGraph(raw), raw.get("metadata", {})
 
 

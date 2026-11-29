@@ -18,9 +18,9 @@
 
     # Real-time NDJSON / SSE token stream without proxy buffering
     @stream path /api/chat/stream
-    reverse_proxy @stream api:8787 {
+    reverse_proxy @stream api:8000 {
         flush_interval -1
     }
 
-    reverse_proxy api:8787
+    reverse_proxy api:8000
 }

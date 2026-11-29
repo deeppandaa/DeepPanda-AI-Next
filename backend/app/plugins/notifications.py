@@ -4,6 +4,7 @@ import ipaddress
 import json
 import logging
 import os
+import socket
 import sqlite3
 import tempfile
 import uuid
@@ -19,6 +20,7 @@ import httpx
 from app.plugins.contracts import PluginManifest
 from app.plugins.memory import memory_rejection_reason
 from app.plugins.worker_lifecycle import run_thread
+from app.tenant_context import current_tenant_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -35,21 +37,31 @@ class NotificationDeliveryError(Exception):
     pass
 
 
-def _validate_webhook_url(url: str) -> str:
+def _validate_webhook_url(url: str, *, resolve_dns: bool = False) -> str:
     cleaned = str(url or "").strip()
     parsed = urlparse(cleaned)
-    if parsed.scheme not in {"https", "http"} or not parsed.hostname:
-        raise ValueError("webhook_url geçerli bir HTTP/HTTPS adresi olmalıdır.")
+    if parsed.scheme != "https" or not parsed.hostname:
+        raise ValueError("Dış bildirim kanalları yalnızca geçerli bir HTTPS adresi kullanabilir.")
     host = parsed.hostname.lower()
-    if parsed.scheme == "http" and host not in {"127.0.0.1", "localhost"}:
-        raise ValueError("Dış bildirim kanalları yalnızca HTTPS kullanabilir (yerel test için 127.0.0.1 hariç).")
+    if host in {"localhost", "host.docker.internal"} or host.endswith((".local", ".internal")):
+        raise ValueError("Yerel veya iç ağ adreslerine webhook gönderilemez.")
     try:
         ip = ipaddress.ip_address(host)
-        if ip.is_link_local or (ip.is_private and not ip.is_loopback):
-            raise ValueError("Özel ağ / bulut metadata adreslerine webhook gönderilemez.")
+        if not ip.is_global:
+            raise ValueError("Özel ağ / loopback / bulut metadata adreslerine webhook gönderilemez.")
     except ValueError as exc:
-        if "webhook" in str(exc) or "HTTPS" in str(exc):
+        if "webhook" in str(exc):
             raise
+        if resolve_dns:
+            port = parsed.port or 443
+            try:
+                infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+            except socket.gaierror as exc2:
+                raise ValueError(f"Webhook alan adı çözümlenemedi: {host}") from exc2
+            for info in infos:
+                resolved = ipaddress.ip_address(info[4][0])
+                if not resolved.is_global:
+                    raise ValueError("Özel ağ / loopback / bulut metadata adreslerine webhook gönderilemez.") from None
     return cleaned
 
 
@@ -100,10 +112,14 @@ class NotificationsPlugin:
                 metadata_json TEXT NOT NULL,
                 acknowledged INTEGER NOT NULL DEFAULT 0,
                 delivered_channels_json TEXT NOT NULL DEFAULT '[]',
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL DEFAULT ''
             )
             """
         )
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(alerts)").fetchall()}
+        if "owner_user_id" not in cols:
+            conn.execute("ALTER TABLE alerts ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_ack_time ON alerts(acknowledged, created_at DESC)")
         return conn
 
@@ -156,10 +172,13 @@ class NotificationsPlugin:
 
     def _status(self) -> dict[str, Any]:
         channels = self._read_channels()
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
-            unread_total = conn.execute("SELECT COUNT(*) FROM alerts WHERE acknowledged=0").fetchone()[0]
+            unread_total = conn.execute(
+                "SELECT COUNT(*) FROM alerts WHERE acknowledged=0 AND owner_user_id=?", (uid,)
+            ).fetchone()[0]
             unread_critical = conn.execute(
-                "SELECT COUNT(*) FROM alerts WHERE acknowledged=0 AND severity='critical'"
+                "SELECT COUNT(*) FROM alerts WHERE acknowledged=0 AND severity='critical' AND owner_user_id=?", (uid,)
             ).fetchone()[0]
         return {
             "configured_channels": [
@@ -179,7 +198,7 @@ class NotificationsPlugin:
         kind = str(payload.get("kind") or "generic_https").strip()
         if kind not in {"generic_https", "slack", "discord"}:
             raise ValueError("kind generic_https, slack veya discord olmalıdır.")
-        url = _validate_webhook_url(str(payload.get("webhook_url") or ""))
+        url = _validate_webhook_url(str(payload.get("webhook_url") or ""), resolve_dns=self.transport is None)
         channels = self._read_channels()
         channels[name] = {"kind": kind, "webhook_url": url}
         self._write_channels(channels)
@@ -242,11 +261,14 @@ class NotificationsPlugin:
 
         alert_id = f"alt-{uuid.uuid4().hex[:12]}"
         now = datetime.now(UTC).isoformat(timespec="seconds")
+        uid = current_tenant_user_id() or ""
 
         def persist() -> None:
             with self._connection() as conn:
                 conn.execute(
-                    "INSERT INTO alerts VALUES(?,?,?,?,?,?,0,?,?)",
+                    "INSERT INTO alerts "
+                    "(alert_id, severity, category, title, message, metadata_json, acknowledged, delivered_channels_json, created_at, owner_user_id) "
+                    "VALUES(?,?,?,?,?,?,0,?,?,?)",
                     (
                         alert_id,
                         severity,
@@ -256,6 +278,7 @@ class NotificationsPlugin:
                         json.dumps(metadata, ensure_ascii=False)[:8_000],
                         json.dumps(delivered),
                         now,
+                        uid,
                     ),
                 )
 
@@ -276,8 +299,9 @@ class NotificationsPlugin:
             limit = 30
         limit = max(1, min(limit, 100))
 
-        sql = "SELECT * FROM alerts WHERE 1=1"
-        params: list[Any] = []
+        uid = current_tenant_user_id() or ""
+        sql = "SELECT * FROM alerts WHERE owner_user_id=?"
+        params: list[Any] = [uid]
         if unread_only:
             sql += " AND acknowledged=0"
         if severity in self.severities:
@@ -309,8 +333,9 @@ class NotificationsPlugin:
         alert_id = str(payload.get("alert_id") or "").strip()
         if not alert_id:
             raise ValueError("alert_id zorunludur.")
+        uid = current_tenant_user_id() or ""
         with self._connection() as conn:
             updated = conn.execute(
-                "UPDATE alerts SET acknowledged=1 WHERE alert_id=?", (alert_id,)
+                "UPDATE alerts SET acknowledged=1 WHERE alert_id=? AND owner_user_id=?", (alert_id, uid)
             ).rowcount
         return {"status": "acknowledged" if updated else "not_found", "alert_id": alert_id}

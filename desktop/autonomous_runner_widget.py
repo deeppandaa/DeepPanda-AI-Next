@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from desktop.api import ApiClient
+from desktop.api import ApiClient, ApiError
 from desktop.tasks import run_background
 from desktop.widgets import mono_font
 
@@ -135,7 +135,8 @@ class AutonomousRunnerWidget(QWidget):
             return
 
         status = response["status"]
-        progress = response.get("progress", 0)
+        raw_progress = response.get("progress", 0)
+        progress = max(0, min(100, int(raw_progress))) if isinstance(raw_progress, (int, float)) else 0
         current_step = response.get("current_step", 0)
         total_steps = response.get("total_steps", 0)
         error = response.get("error")
@@ -167,13 +168,19 @@ class AutonomousRunnerWidget(QWidget):
         self.request_inflight = False
         if self.is_polling:
             self.status_label.setText(f"Hata: {error}")
+            if isinstance(error, ApiError) and error.status in {403, 404, 422}:
+                self.is_polling = False
+                self.cancel_button.setEnabled(False)
+                self.poll_timer.stop()
 
     def update_results_display(self, results: list[dict[str, Any]]) -> None:
         text_parts = []
         for i, result in enumerate(results, 1):
-            title = result.get("title", f"Adım {i}")
-            summary = result.get("summary", "Sonuç yok")
-            model = result.get("model", "Bilinmiyor")
+            if not isinstance(result, dict):
+                continue
+            title = str(result.get("title") or f"Adım {i}")
+            summary = str(result.get("summary") or "Sonuç yok")
+            model = str(result.get("model") or "Bilinmiyor")
             text_parts.append(f"[Adım {i}] {title}")
             text_parts.append(f"  Model: {model}")
             text_parts.append(f"  Sonuç: {summary[:200]}...")

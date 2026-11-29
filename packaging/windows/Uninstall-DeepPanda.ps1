@@ -30,8 +30,8 @@ if (-not $Quiet) {
     if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { exit 0 }
 }
 
-# Stop any running DeepPanda Python processes under installRoot before deleting files
-Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.exe'" -ErrorAction SilentlyContinue |
+# Stop any running DeepPanda launchers and Python processes under installRoot before deleting files
+Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.exe' OR Name = 'DeepPanda.exe' OR Name = 'DeepPanda-Web.exe' OR Name = 'DeepPanda-CLI.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase) } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 

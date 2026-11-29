@@ -73,9 +73,14 @@
           ackBtn.textContent = 'Okundu İşaretle';
           ackBtn.addEventListener('click', async () => {
             ackBtn.disabled = true;
-            await callPlugin('notifications', 'acknowledge_alert', { alert_id: item.alert_id });
-            await refreshBadge();
-            await renderDrawer();
+            try {
+              await callPlugin('notifications', 'acknowledge_alert', { alert_id: item.alert_id });
+              await refreshBadge();
+              await renderDrawer();
+            } catch (err) {
+              ackBtn.disabled = false;
+              msg.textContent = `${item.message} · Hata: ${err.message || err}`;
+            }
           });
           card.append(title, msg, ackBtn);
           body.append(card);
@@ -111,9 +116,14 @@
           approveBtn.addEventListener('click', async () => {
             if (!window.confirm(`${q.target} eylemini onaylayıp çalıştırmak istiyor musunuz?`)) return;
             approveBtn.disabled = true;
-            await callPlugin('agentic_core', 'approve_queued_action', { approved: true, queue_id: q.queue_id });
-            await refreshBadge();
-            await renderDrawer();
+            try {
+              await callPlugin('agentic_core', 'approve_queued_action', { approved: true, queue_id: q.queue_id });
+              await refreshBadge();
+              await renderDrawer();
+            } catch (err) {
+              approveBtn.disabled = false;
+              target.textContent = `${q.target} (${q.queue_id}) · Hata: ${err.message || err}`;
+            }
           });
           const rejectBtn = document.createElement('button');
           rejectBtn.type = 'button';
@@ -122,13 +132,18 @@
           rejectBtn.addEventListener('click', async () => {
             if (!window.confirm(`${q.target} kaydı onay kuyruğundan reddedilsin mi?`)) return;
             rejectBtn.disabled = true;
-            await callPlugin('agentic_core', 'reject_queued_action', {
-              approved: true,
-              queue_id: q.queue_id,
-              reason: 'Web Studio üzerinden reddedildi.',
-            });
-            await refreshBadge();
-            await renderDrawer();
+            try {
+              await callPlugin('agentic_core', 'reject_queued_action', {
+                approved: true,
+                queue_id: q.queue_id,
+                reason: 'Web Studio üzerinden reddedildi.',
+              });
+              await refreshBadge();
+              await renderDrawer();
+            } catch (err) {
+              rejectBtn.disabled = false;
+              target.textContent = `${q.target} (${q.queue_id}) · Hata: ${err.message || err}`;
+            }
           });
           btnRow.append(approveBtn, rejectBtn);
           card.append(target, pre, btnRow);
@@ -144,10 +159,16 @@
       runDueBtn.className = 'secondary-action';
       runDueBtn.textContent = 'Vadesi Gelenleri Çalıştır';
       runDueBtn.addEventListener('click', async () => {
+        if (!window.confirm('Vadesi gelen zamanlanmış görevler şimdi çalıştırılsın mı?')) return;
         runDueBtn.disabled = true;
-        await callPlugin('agentic_core', 'run_due_schedules', {});
-        await refreshBadge();
-        await renderDrawer();
+        try {
+          await callPlugin('agentic_core', 'run_due_schedules', {});
+          await refreshBadge();
+          await renderDrawer();
+        } catch (err) {
+          runDueBtn.disabled = false;
+          hSched.textContent = `Zamanlanmış Görevler · Hata: ${err.message || err}`;
+        }
       });
       body.append(hSched, runDueBtn);
     } catch (err) {

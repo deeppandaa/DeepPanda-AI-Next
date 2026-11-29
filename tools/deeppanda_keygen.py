@@ -177,12 +177,15 @@ def issue_license(
 
 
 def verify_license_string(license_key: str, public_key_b64: str) -> dict[str, Any]:
-    raw_pub = base64.b64decode(public_key_b64)
-    public_key = Ed25519PublicKey.from_public_bytes(raw_pub)
+    try:
+        raw_pub = base64.b64decode(public_key_b64, validate=True)
+        public_key = Ed25519PublicKey.from_public_bytes(raw_pub)
+    except Exception as exc:  # noqa: BLE001
+        return {"valid": False, "signature_valid": False, "message": f"Geçersiz genel anahtar: {exc}"}
 
     parts = license_key.strip().split(".", 2)
     if len(parts) != 3 or parts[0] != PREFIX:
-        return {"valid": False, "message": "Geçersiz lisans biçimi veya önek."}
+        return {"valid": False, "signature_valid": False, "message": "Geçersiz lisans biçimi veya önek."}
 
     try:
         payload_bytes = b64url_decode(parts[1])
@@ -190,9 +193,24 @@ def verify_license_string(license_key: str, public_key_b64: str) -> dict[str, An
         public_key.verify(sig_bytes, payload_bytes)
         payload = json.loads(payload_bytes.decode("utf-8"))
     except Exception as exc:  # noqa: BLE001
-        return {"valid": False, "message": f"İmza doğrulanamadı: {exc}"}
+        return {"valid": False, "signature_valid": False, "message": f"İmza doğrulanamadı: {exc}"}
 
-    return {"valid": True, "payload": payload}
+    if not isinstance(payload, dict) or payload.get("version") != 1:
+        return {"valid": False, "signature_valid": False, "message": "Desteklenmeyen lisans şeması sürümü."}
+    try:
+        expires_at = float(payload.get("expires_at", 0))
+    except (TypeError, ValueError):
+        return {"valid": False, "signature_valid": False, "message": "Lisans bitiş zamanı geçersiz."}
+    expired = time.time() > expires_at
+    if expired:
+        return {
+            "valid": False,
+            "signature_valid": True,
+            "expired": True,
+            "message": "Lisans süresi dolmuş.",
+            "payload": payload,
+        }
+    return {"valid": True, "signature_valid": True, "expired": False, "payload": payload}
 
 
 def main() -> None:
@@ -202,6 +220,7 @@ def main() -> None:
     # init-keys
     sub_init = subparsers.add_parser("init-keys", help="Yeni bir Ed25519 anahtar çifti üretir")
     sub_init.add_argument("--out-dir", type=Path, default=None, help="Anahtarların kaydedileceği dizin")
+    sub_init.add_argument("--show-private", action="store_true", help="Özel anahtarın Base64 değerini terminale yazdır")
 
     # issue
     sub_issue = subparsers.add_parser("issue", help="Belirtilen makine için imzalı lisans üretir")
@@ -224,8 +243,9 @@ def main() -> None:
         print(f"Genel Anahtar Dosyası:              {pub_p}")
         print("\n--- licensing.py veya .env için Genel Anahtar (Base64) ---")
         print(f"LICENSE_PUBLIC_KEY_B64={pub_b64}")
-        print("\n--- Sunucu/Admin Ortamı için Özel Anahtar (Base64) ---")
-        print(f"LICENSE_PRIVATE_KEY_B64={priv_b64}")
+        if args.show_private:
+            print("\n--- Sunucu/Admin Ortamı için Özel Anahtar (Base64) ---")
+            print(f"LICENSE_PRIVATE_KEY_B64={priv_b64}")
 
     elif args.command == "issue":
         try:

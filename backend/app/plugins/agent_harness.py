@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import socket
 import sqlite3
 import urllib.parse
 import uuid
@@ -138,23 +139,44 @@ def _utc_now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
-def _validate_peer_url(raw_url: str, *, allow_loopback: bool = True) -> str:
+def _check_ip_allowed(ip: ipaddress.IPv4Address | ipaddress.IPv6Address, *, allow_loopback: bool) -> None:
+    if ip.is_loopback:
+        if not allow_loopback:
+            raise ValueError("Genel web modunda yerel loopback A2A adresleri engellenmiştir.")
+        return
+    if not ip.is_global:
+        raise ValueError("Özel iç ağ / metadata IP adreslerine (SSRF) A2A bağlantısı engellendi.")
+
+
+def _validate_peer_url(raw_url: str, *, allow_loopback: bool = True, resolve_dns: bool = False) -> str:
     parsed = urllib.parse.urlparse(raw_url.strip())
     if parsed.scheme not in {"https", "http"} or not parsed.hostname:
         raise ValueError("A2A peer URL geçerli bir http/https adresi olmalıdır.")
     host = parsed.hostname.lower()
-    is_loopback = host in {"127.0.0.1", "localhost", "::1"}
-    if not is_loopback and parsed.scheme != "https":
-        raise ValueError("Yerel olmayan (uzak) A2A peer bağlantıları yalnızca HTTPS kullanabilir.")
-    if is_loopback and not allow_loopback:
-        raise ValueError("Genel web modunda yerel loopback A2A adresleri engellenmiştir.")
+    is_loopback_literal = host == "localhost"
     try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_link_local or ip.is_multicast or (ip.is_private and not ip.is_loopback):
-            raise ValueError("Özel iç ağ / metadata IP adreslerine (SSRF) A2A bağlantısı engellendi.")
+        literal_ip = ipaddress.ip_address(host)
+        _check_ip_allowed(literal_ip, allow_loopback=allow_loopback)
+        is_loopback_literal = literal_ip.is_loopback
     except ValueError as exc:
-        if "SSRF" in str(exc):
+        if "SSRF" in str(exc) or "loopback" in str(exc):
             raise
+        literal_ip = None
+
+    if is_loopback_literal and not allow_loopback:
+        raise ValueError("Genel web modunda yerel loopback A2A adresleri engellenmiştir.")
+    if not is_loopback_literal and parsed.scheme != "https":
+        raise ValueError("Yerel olmayan (uzak) A2A peer bağlantıları yalnızca HTTPS kullanabilir.")
+
+    if resolve_dns and literal_ip is None and host != "localhost":
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        try:
+            infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        except socket.gaierror as exc:
+            raise ValueError(f"A2A peer alan adı çözümlenemedi: {host}") from exc
+        for info in infos:
+            resolved = ipaddress.ip_address(info[4][0])
+            _check_ip_allowed(resolved, allow_loopback=allow_loopback)
     return raw_url.strip().rstrip("/")
 
 
@@ -822,7 +844,7 @@ class AgentHarnessPlugin:
             prior_spans=prior_spans,
             trace_id=trace_id,
             max_steps=max_steps,
-            human_approved=bool(payload.get("human_approved", False)),
+            human_approved=payload.get("human_approved") is True,
             persist_event=bool(payload.get("persist_event", True)),
         )
 
@@ -1342,7 +1364,7 @@ class AgentHarnessPlugin:
 
         args = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
         dry_run = bool(payload.get("dry_run", False))
-        human_approved = bool(payload.get("approved", False))
+        human_approved = payload.get("approved") is True
         trace_id = str(payload.get("trace_id") or current_trace_id()).strip()
 
         prior_spans: list[dict[str, Any]] = []
@@ -1957,7 +1979,11 @@ class AgentHarnessPlugin:
         if not name:
             raise ValueError("Peer ajan adı (name) zorunludur.")
         pub_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
-        base_url = _validate_peer_url(str(payload.get("base_url") or ""), allow_loopback=not pub_web)
+        base_url = _validate_peer_url(
+            str(payload.get("base_url") or ""),
+            allow_loopback=not pub_web,
+            resolve_dns=self.transport is None,
+        )
         skills = [str(s) for s in (payload.get("skills") or []) if str(s).strip()][:20]
         desc = str(payload.get("description") or "").strip()[:500]
         peer_id = f"peer-{uuid.uuid4().hex[:12]}"
@@ -2010,13 +2036,24 @@ class AgentHarnessPlugin:
             },
         }
         base_url = str(peer["base_url"]).rstrip("/")
+        pub_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+        base_url = _validate_peer_url(base_url, allow_loopback=not pub_web, resolve_dns=self.transport is None)
+        base_parsed = urllib.parse.urlparse(base_url)
         target_endpoint = base_url if base_url.endswith("/a2a") else f"{base_url}/api/a2a"
         async with httpx.AsyncClient(timeout=20.0, transport=self.transport, follow_redirects=False) as client:
             card_resp = await client.get(f"{base_url}/.well-known/agent.json")
             agent_card = card_resp.json() if card_resp.status_code == 200 else None
             if isinstance(agent_card, dict) and isinstance(agent_card.get("url"), str):
-                pub_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
-                target_endpoint = _validate_peer_url(agent_card["url"], allow_loopback=not pub_web)
+                cand_endpoint = _validate_peer_url(
+                    agent_card["url"], allow_loopback=not pub_web, resolve_dns=self.transport is None
+                )
+                cand_parsed = urllib.parse.urlparse(cand_endpoint)
+                if (
+                    cand_parsed.scheme == base_parsed.scheme
+                    and (cand_parsed.hostname or "").lower() == (base_parsed.hostname or "").lower()
+                    and cand_parsed.port == base_parsed.port
+                ):
+                    target_endpoint = cand_endpoint
             rpc_resp = await client.post(target_endpoint, json=rpc_req)
             rpc_resp.raise_for_status()
             body = rpc_resp.json()
@@ -2056,11 +2093,30 @@ class AgentHarnessPlugin:
                 }
 
             requested_steps = params.get("steps")
+            sanitized_steps: list[dict[str, Any]] = []
+            if isinstance(requested_steps, list):
+                for raw_step in requested_steps[:10]:
+                    if isinstance(raw_step, dict):
+                        s_payload = raw_step.get("payload") if isinstance(raw_step.get("payload"), dict) else {}
+                        # Remote A2A callers can never pre-inject approved=True
+                        clean_step = {**raw_step, "approved": False, "payload": {k: v for k, v in s_payload.items() if k != "approved"}}
+                        sanitized_steps.append(clean_step)
             steps_to_run = (
-                requested_steps
-                if isinstance(requested_steps, list) and requested_steps
+                sanitized_steps
+                if sanitized_steps
                 else [{"plugin_id": "agentic_core", "action": "status", "payload": {}}]
             )
+            with self._connection() as conn:
+                existing_owner = conn.execute(
+                    "SELECT owner_user_id FROM a2a_tasks WHERE a2a_task_id = ?",
+                    (task_id,),
+                ).fetchone()
+                if existing_owner is not None and str(existing_owner["owner_user_id"] or "") != owner:
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": rpc_id,
+                        "error": {"code": -32003, "message": "Task ID belongs to another tenant."},
+                    }
             now = _utc_now()
             history = [{"state": "submitted", "timestamp": now}, {"state": "working", "timestamp": now}]
 

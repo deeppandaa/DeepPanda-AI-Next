@@ -39,7 +39,7 @@ class RepairCapsuleNotFoundError(Exception):
 
 
 BLOCKED_SEGMENTS: frozenset[str] = frozenset({
-    ".git", ".venv", ".tools", "node_modules", "runtimes", "license_admin",
+    ".git", ".venv", ".tools", "node_modules", "runtimes", "license_admin", "data",
 })
 
 
@@ -87,8 +87,14 @@ class RepairCapsulesPlugin:
     ) -> None:
         data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
         self.database_path = Path(database_path or (data_root / "repair_capsules.db")).expanduser().resolve()
-        raw_ws = workspace_root or os.getenv("DIAGNOSTICS_ROOT") or Path(__file__).resolve().parents[3]
-        self.workspace_root = Path(raw_ws).expanduser().resolve()
+        raw_ws = workspace_root or os.getenv("DIAGNOSTICS_ROOT")
+        if raw_ws:
+            self.workspace_root = Path(raw_ws).expanduser().resolve()
+        else:
+            fallback_ws = Path(__file__).resolve().parents[3]
+            if fallback_ws == Path(fallback_ws.anchor):
+                fallback_ws = Path("/workspace")
+            self.workspace_root = fallback_ws
         self._explicit_secret = secret_key
         self._key_file = data_root / "repair_capsules_hmac.key"
 
@@ -161,15 +167,24 @@ class RepairCapsulesPlugin:
         return hmac.new(self._signing_secret(), canonical, hashlib.sha256).hexdigest()
 
     def _resolve_target(self, rel_path: str) -> Path:
+        if self.workspace_root == Path(self.workspace_root.anchor):
+            raise ValueError("Çalışma alanı kökü dosya sistemi kökü olamaz.")
         cleaned = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
-        if not cleaned or len(cleaned) > 260:
+        if not cleaned or len(cleaned) > 260 or ":" in cleaned:
             raise ValueError("Geçerli bir göreli dosya yolu gereklidir.")
         parts = tuple(p for p in cleaned.split("/") if p)
-        if _is_blocked_rel_path(parts):
+        if any(p != p.rstrip(" .") for p in parts) or _is_blocked_rel_path(parts):
             raise ValueError(f"Korunan veya izin verilmeyen hedef yol: {rel_path}")
+        cur = self.workspace_root
+        for part in parts:
+            cur = cur / part
+            if cur.is_symlink() or getattr(cur, "is_junction", lambda: False)():
+                raise ValueError("Sembolik bağlantı / junction hedeflerine onarım uygulanamaz.")
         candidate = (self.workspace_root / Path(*parts)).resolve()
         if not candidate.is_relative_to(self.workspace_root) or candidate == self.workspace_root:
             raise ValueError("Hedef yol çalışma alanı dışına çıkamaz.")
+        if _is_blocked_rel_path(candidate.relative_to(self.workspace_root).parts):
+            raise ValueError(f"Korunan veya izin verilmeyen hedef yol: {rel_path}")
         return candidate
 
     def _normalize_operations(self, raw_ops: Any) -> list[dict[str, Any]]:
@@ -197,13 +212,17 @@ class RepairCapsulesPlugin:
                 key_path = str(op.get("key_path") or op.get("pointer") or "").strip()
                 if not re.fullmatch(r"[A-Za-z0-9_.-]{1,120}", key_path):
                     raise ValueError("json_set için geçerli bir key_path (örn: settings.timeout) zorunludur.")
-                json.dumps(op.get("value"))  # ensure JSON-serializable
+                encoded_val = json.dumps(op.get("value"))
+                if len(encoded_val) > 250_000:
+                    raise ValueError("json_set value en fazla 250 KB olabilir.")
                 normalized.append({"op": "json_set", "path": path_str, "key_path": key_path, "value": op.get("value")})
             elif op_type == "text_replace":
                 find_s = op.get("find")
                 rep_s = op.get("replace", "")
                 if not isinstance(find_s, str) or not find_s or not isinstance(rep_s, str):
                     raise ValueError("text_replace için boş olmayan 'find' ve metin 'replace' zorunludur.")
+                if len(find_s) > 100_000 or len(rep_s) > 250_000:
+                    raise ValueError("text_replace alanları boyut sınırını aşıyor.")
                 normalized.append({"op": "text_replace", "path": path_str, "find": find_s, "replace": rep_s})
         return normalized
 
@@ -399,10 +418,13 @@ class RepairCapsulesPlugin:
             raise ValueError(f"Preflight başarısız: {'; '.join(failed_reasons)}")
 
         journal: list[dict[str, Any]] = []
+        now = datetime.now(UTC).isoformat(timespec="seconds")
         try:
             for op in ops:
                 target = self._resolve_target(op["path"])
                 existed = target.is_file()
+                if existed and target.stat().st_size > 1_000_000:
+                    raise ValueError(f"Hedef dosya 1 MB kapsül sınırını aşıyor: {op['path']}")
                 before_bytes = target.read_bytes() if existed else b""
                 journal.append({
                     "path": op["path"],
@@ -430,16 +452,15 @@ class RepairCapsulesPlugin:
                     new_bytes = old_text.replace(op["find"], op["replace"], 1).encode("utf-8")
 
                 self._atomic_write_bytes(target, new_bytes)
+
+            with self._connection() as conn:
+                conn.execute(
+                    "UPDATE repair_capsules SET status='applied', rollback_journal_json=?, updated_at=? WHERE capsule_id=?",
+                    (json.dumps(journal, ensure_ascii=False), now, row["capsule_id"]),
+                )
         except Exception:
             self._restore_journal_entries(journal, self.workspace_root)
             raise
-
-        now = datetime.now(UTC).isoformat(timespec="seconds")
-        with self._connection() as conn:
-            conn.execute(
-                "UPDATE repair_capsules SET status='applied', rollback_journal_json=?, updated_at=? WHERE capsule_id=?",
-                (json.dumps(journal, ensure_ascii=False), now, row["capsule_id"]),
-            )
         return {
             "status": "applied",
             "capsule_id": row["capsule_id"],

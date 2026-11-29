@@ -444,7 +444,7 @@ def validate_embeddings(vectors: Any, count: int) -> dict[str, Any]:
     if any(norm == 0 for norm in norms):
         raise ValueError("Embedding vectors must have nonzero norm.")
     def cosine(left: int, right: int) -> float:
-        return sum(a * b for a, b in zip(vectors[left], vectors[right])) / (
+        return sum(a * b for a, b in zip(vectors[left], vectors[right], strict=True)) / (
             norms[left] * norms[right]
         )
     return {

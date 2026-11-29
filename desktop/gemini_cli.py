@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -77,17 +79,24 @@ def installed_version(root: Path = PROJECT_ROOT) -> str:
 def command(root: Path = PROJECT_ROOT) -> list[str]:
     tools_pkg = root / "tools" / "package.json"
     node_ver = "24.22.2"
+    expected_sha = ""
     if tools_pkg.is_file():
         try:
-            node_ver = str(
-                json.loads(tools_pkg.read_text(encoding="utf-8")).get("deeppanda", {}).get("nodeVersion") or node_ver
-            )
+            dp_cfg = json.loads(tools_pkg.read_text(encoding="utf-8")).get("deeppanda", {})
+            node_ver = str(dp_cfg.get("nodeVersion") or node_ver)
+            expected_sha = str(dp_cfg.get("nodeExecutableSha256") or "").strip().lower()
         except (OSError, ValueError):
             pass
+    if not re.fullmatch(r"\d+\.\d+\.\d+", node_ver):
+        raise GeminiCliError("Yerel Node.js çalışma zamanı sürüm tanımı geçersiz.")
     node_exe = root / ".tools" / "runtime" / f"node-v{node_ver}-win-x64" / "node.exe"
     bundle_js = root / ".tools" / "gemini-cli" / "bundle" / "gemini.js"
     if os.name != "nt" or not node_exe.is_file() or not bundle_js.is_file():
         raise GeminiCliError("Yerel Gemini CLI paketi bulunamadı. Önce setup-gemini-cli.ps1 çalıştırın.")
+    if expected_sha and re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+        actual_sha = hashlib.sha256(node_exe.read_bytes()).hexdigest().lower()
+        if actual_sha != expected_sha:
+            raise GeminiCliError("Yerel Node.js çalışma zamanı SHA-256 doğrulamasını geçemedi.")
     if WindowsHost.is_admin():
         raise GeminiCliError("Gemini CLI için Qt normal kullanıcı olarak açılmalıdır; yetki yükseltilmez.")
     return [str(node_exe), str(bundle_js)]
@@ -201,7 +210,7 @@ class GeminiCliClient:
         ):
             raise GeminiCliError("Gemini CLI izin şeması geçersiz.")
         allow = next(
-            (opt for opt in options if opt.get("kind") in {"allow_once", "allow"}),
+            (opt for opt in options if opt.get("kind") == "allow_once"),
             None,
         )
         permitted_mode = self.mode == "agent" or tool.get("kind") in {"read", "search"}
@@ -321,12 +330,15 @@ class GeminiCliClient:
     ) -> dict[str, Any]:
         if mode not in {"ask", "plan", "agent"}:
             raise ValueError("Geçersiz Gemini CLI modu.")
-        validate_attachment_path(workspace)
+        workspace = validate_attachment_path(workspace)
         if not workspace.is_dir():
             raise ValueError("Gemini CLI için mevcut bir çalışma klasörü seçin.")
         if prompt is not None and (not prompt.strip() or len(prompt) > 48_000):
             raise ValueError("Gemini CLI istemi boş olamaz ve 48.000 karakteri aşamaz.")
-        if model is not None and (not isinstance(model, str) or not 1 <= len(model) <= 200):
+        if model is not None and (
+            not isinstance(model, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}", model)
+        ):
             raise ValueError("Gemini CLI model kimliği geçersiz.")
         if check_session and prompt is not None:
             raise ValueError("Gemini CLI oturum kontrolü istem gönderemez.")
@@ -337,7 +349,7 @@ class GeminiCliClient:
         env = _isolated_env(self.root)
         cli_flags = ["--acp", "--approval-mode", "default" if mode == "agent" else "plan"]
         if model:
-            cli_flags.extend(["--model", model])
+            cli_flags.append(f"--model={model}")
 
         job = ProcessJob()
         readers: list[threading.Thread] = []

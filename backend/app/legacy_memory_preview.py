@@ -150,7 +150,11 @@ def read_archive_database(archive: zipfile.ZipFile, entry: zipfile.ZipInfo) -> b
     names = {item.filename for item in archive.infolist() if not item.is_dir()}
     if any(entry.filename + suffix in names for suffix in ("-wal", "-journal")):
         raise ValueError("Database has a WAL or journal sidecar; standalone inspection is unsafe.")
-    return archive.read(entry)
+    with archive.open(entry) as stream:
+        data = stream.read(MAX_DATABASE_BYTES + 1)
+    if not 0 < len(data) <= MAX_DATABASE_BYTES:
+        raise ValueError("Encrypted or oversized database entry cannot be read.")
+    return data
 
 
 def preview_archive(path: Path) -> dict[str, Any]:

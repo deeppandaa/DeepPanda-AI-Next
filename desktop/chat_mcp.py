@@ -118,8 +118,11 @@ class ChatMcpRuntime:
                 turn, self._active = request
                 try:
                     result = await turn(state)
-                except (ApiError, IntegrationUnavailableError, ChatCancelled, OSError, ValueError, RuntimeError) as exc:
-                    await state.reset()
+                except Exception as exc:
+                    try:
+                        await state.reset()
+                    except BaseException as reset_exc:
+                        logger.debug("MCP state reset error after turn failure: %s", reset_exc)
                     # Consumers may clear traceback frames; never expose this still-running owner frame.
                     self._active.set_exception(exc.with_traceback(None))
                 else:

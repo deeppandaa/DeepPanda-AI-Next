@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
 
@@ -62,6 +63,11 @@ def _bounded_json(value: Any, *, schema: bool = False, depth: int = 0) -> None:
             for name in ("$ref", "$dynamicRef", "$recursiveRef"):
                 if name in value and (not isinstance(value[name], str) or not value[name].startswith("#")):
                     raise ValueError("External schema references are not allowed.")
+            if "pattern" in value and isinstance(value["pattern"], str) and len(value["pattern"]) > 256:
+                raise ValueError("Schema regex pattern exceeds 256 characters.")
+            if "patternProperties" in value and isinstance(value["patternProperties"], dict):
+                if len(value["patternProperties"]) > 16 or any(len(str(k)) > 256 for k in value["patternProperties"]):
+                    raise ValueError("Schema patternProperties exceeds safety limits.")
         for item in value.values():
             _bounded_json(item, schema=schema, depth=depth + 1)
     elif isinstance(value, list):
@@ -215,7 +221,10 @@ async def propose_tool(gateway: PluginGateway, request: ToolPlanRequest, model: 
         schema = dict(selected.parameters)
         schema.setdefault("unevaluatedProperties", False)
         try:
-            Draft202012Validator(schema, registry=Registry(retrieve=_no_remote_schema)).validate(result["arguments"])
+            await asyncio.to_thread(
+                Draft202012Validator(schema, registry=Registry(retrieve=_no_remote_schema)).validate,
+                result["arguments"],
+            )
         except (ValidationError, RecursionError, Unresolvable) as exc:
             raise ValueError("Tool arguments do not match the declared parameter schema.") from exc
     return result
