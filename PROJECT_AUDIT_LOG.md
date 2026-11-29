@@ -1,8 +1,8 @@
 # DeepPanda AI Next — Proje Denetim Günlüğü (`PROJECT_AUDIT_LOG.md`)
 
-**Son Güncelleme:** 30 Kasım 2026 · **Sürüm:** `v1.2.4` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
+**Son Güncelleme:** 30 Kasım 2026 · **Sürüm:** `v1.2.5` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
 
-İlgili belgeler: [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) · [INSTALL.md](INSTALL.md) · [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) · [README.md](README.md)
+İlgili belgeler: [CHANGELOG.md](CHANGELOG.md) · [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) · [INSTALL.md](INSTALL.md) · [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) · [README.md](README.md)
 
 ---
 
@@ -14,10 +14,10 @@ Bu denetim günlüğü; önceki otomatik betik olayının (`fix_bandit_issues.py
 | :--- | :--- | :--- |
 | **Python AST / `__future__` / `safe_extract` Hijyeni** | **0 sözdizimi hatası**, **0 yanlış konumlu `__future__`**, **0 özyinelemeli `safe_extract`** | AST doğrulayıcısı (`backend`, `desktop`, `tools`, `graphify`) |
 | **Tam Kod Tabanı Denetimi** | **385/385 dosya incelendi**, **108 bulgu kapatıldı** (`8 CRITICAL`, `43 HIGH`, `42 MEDIUM`, `15 LOW`) | [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) |
-| **Tam Test Süiti (`pytest`)** | **842 geçti, 1 atlandı (`offscreen`), 0 hata** (`1.209` alt test) | `backend/tests` + `desktop/tests` |
+| **Tam Test Süiti (`pytest` + Playwright E2E)** | **851 geçti, 1 atlandı (`offscreen`), 0 hata** (`1.209` alt test) | `backend/tests` + `desktop/tests` + `test_live_web_e2e.py` |
 | **Node.js & Yerel MCP Kapısı** | **16/16 test geçti**, 5 MCP sunucusu canlı doğrulandı (`331` araç) | `tools/test-*.mjs`, `tools/verify-mcp.mjs` |
-| **Ruff Statik Hata Taraması (`F,E9,B`)** | **0 bulgu** | [`security_reports/ruff_app.json`](security_reports/ruff_app.json) |
-| **Bandit SAST (`59.055` LOC)** | **0 HIGH**, 45 MEDIUM (incelendi/kabul edildi), 97 LOW | [`security_reports/bandit_full.json`](security_reports/bandit_full.json) |
+| **Git Guard & Ruff (`F,E9,B`)** | **0 bulgu** (yerel `pre-commit` kancası + CI kapısı aktif) | [`tools/git_guard.py`](tools/git_guard.py), [`security_reports/ruff_app.json`](security_reports/ruff_app.json) |
+| **Bandit SAST (`59.769` LOC)** | **0 HIGH**, 45 MEDIUM (incelendi/kabul edildi), 101 LOW | [`security_reports/bandit_full.json`](security_reports/bandit_full.json) |
 | **`pip-audit` (`.venv`, Docker `api`, `requirements.txt`)** | **`.venv` (`133` paket): 0 açık** · **Docker `api` (`104` paket): 0 açık** · **`backend/requirements.txt` & `desktop/requirements.txt`: 0 açık** | [`security_reports/pip_audit_venv.json`](security_reports/pip_audit_venv.json), [`security_reports/pip_audit_docker_api.json`](security_reports/pip_audit_docker_api.json), [`security_reports/pip_audit_requirements.json`](security_reports/pip_audit_requirements.json), [`security_reports/pip_audit_desktop_requirements.json`](security_reports/pip_audit_desktop_requirements.json) |
 | **`npm audit` (`tools/`)** | **0 CRITICAL, 0 HIGH** (`rea-agents` `6.8.0` → `6.10.1`) | [`security_reports/npm_audit_tools.json`](security_reports/npm_audit_tools.json) |
 | **Dockerfile Sabitleme & `hadolint`** | `python:3.12.16-slim-trixie` ve `nginx:1.30.7-alpine3.24-slim` sabitlendi; **0 hata** | [`security_reports/hadolint_backend.txt`](security_reports/hadolint_backend.txt), [`security_reports/hadolint_frontend.txt`](security_reports/hadolint_frontend.txt) |
@@ -63,13 +63,15 @@ Bu denetim günlüğü; önceki otomatik betik olayının (`fix_bandit_issues.py
 
 ---
 
-## 4. Sonraki Adım Önerileri (Yol Haritası)
+## 4. v1.2.5 ile Tamamlanan Yol Haritası Maddeleri ve Gelecek Öneriler
 
-1. **GitHub Actions CI/CD Kapısı Kurulumu:** Her Pull Request ve `main` push işleminde otomatik olarak aşağıdaki kapıları koşturan `.github/workflows/ci-security.yml` iş akışı eklenmelidir:
-   - `ruff check backend/app desktop tools graphify --exclude tools/node_modules --select F,E9,B`
-   - `pytest backend/tests desktop/tests -q` (`QT_QPA_PLATFORM=offscreen`)
-   - `bandit -r backend/app desktop tools graphify -ll` (sıfır `HIGH` kapısı)
-   - `pip-audit -r backend/requirements.txt` & `pip-audit -r desktop/requirements.txt`
-   - `hadolint backend/Dockerfile frontend/Dockerfile`
-2. **Otomatik Bağımlılık Güncellemeleri ve Kilit Dosyaları:** GitHub Dependabot veya Renovate etkinleştirilerek `backend/requirements.txt`, `desktop/requirements.txt`, `tools/package.json` ve Dockerfile taban imajları haftalık taranmalı; üretim imajları için SHA-256 özetli kilit dosyası (`pip-compile --generate-hashes`) üretilmelidir.
-3. **Bulut HSM / Azure Trusted Signing Entegrasyonu:** Sürüm etiketlerinde (`v*`) `DeepPanda-Setup.exe` ve başlatıcıları otomatik derleyip bulut tabanlı EV sertifikasıyla imzalayan yayın hattı kurulmalıdır.
+### Tamamlanan `v1.2.5` Mühendislik Teslimatları
+1. **GitHub Actions CI/CD, Dependabot ve Otomatik Release Hattı:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (tam depo `ruff`, `bandit -lll`, `pip-audit`, `hadolint`, `git_guard.py --check-repo`, Playwright Chromium + Qt testleri), [`.github/dependabot.yml`](.github/dependabot.yml) ve Windows kurucu üreten [`.github/workflows/release.yml`](.github/workflows/release.yml) devreye alındı.
+2. **Yerel `pre-commit` Koruma Kancası (`tools/git_guard.py`):** Gizli anahtar sızıntısı, `.env*` / özel anahtar dosyaları, `> 10 MiB` arşivler, Python AST / `__future__` / `plugins/__init__.py` hijyeni ve `ruff` denetimleri `.git/hooks/pre-commit` üzerine kuruldu.
+3. **Şifreli `ai_data` Yedekleme & `CHANGELOG.md`:** SQLite çevrimiçi WAL kopyası + PBKDF2-HMAC-SHA256 + AES-256-GCM tabanlı [`tools/backup_ai_data.py`](tools/backup_ai_data.py), zamanlanmış görev betiği [`Register-EncryptedBackupTask.ps1`](packaging/windows/Register-EncryptedBackupTask.ps1) ve [`CHANGELOG.md`](CHANGELOG.md) eklendi.
+4. **Playwright Canlı & Hermetik Tarayıcı E2E Paketi:** [`backend/tests/test_live_web_e2e.py`](backend/tests/test_live_web_e2e.py) ile Web Studio çok turlu sohbet, PE Lab statik ikili analiz ve SaaS/Lisans Portalı akışları uçtan uca doğrulandı.
+5. **Kurulu Masaüstü Kopyası Yükseltmesi:** `%LOCALAPPDATA%\Programs\DeepPanda` kurulumu imzalı `DeepPanda-Setup.exe /quiet` ile `v1.2.5` sürümüne yükseltildi.
+
+### Gelecek Öneriler
+1. **Bulut HSM / Azure Trusted Signing Entegrasyonu:** GitHub Secrets içine kurumsal PFX (`WINDOWS_SIGN_PFX_BASE64`, `WINDOWS_SIGN_PFX_PASSWORD`) veya Azure Trusted Signing tanımlanarak `release.yml` çıktılarının doğrudan ticari EV sertifikasıyla imzalanması.
+2. **SHA-256 Özetli Kilit Dosyaları (`pip-compile --generate-hashes`):** Üretim Docker derlemelerinde deterministik alt paket özet doğrulaması.

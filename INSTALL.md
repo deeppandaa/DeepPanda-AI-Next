@@ -1,6 +1,6 @@
-# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.4)
+# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.5)
 
-Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md), tüm değişiklik günlüğü için [PROJECT_AUDIT_LOG.md](PROJECT_AUDIT_LOG.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
+Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, şifreli yedeklemeyi, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), sürüm geçmişi için [CHANGELOG.md](CHANGELOG.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md), tüm değişiklik günlüğü için [PROJECT_AUDIT_LOG.md](PROJECT_AUDIT_LOG.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
 
 ## Gereksinimler
 
@@ -118,10 +118,17 @@ $env:PYTHONPATH = "backend;."
 .\.tools\runtime\node-v24.22.2-win-x64\node.exe --test tools\test-project-env.mjs tools\test-local-mcp.mjs
 
 # Ruff hata/bug denetimi, Bandit SAST ve pip-audit
+# Ruff hata/bug denetimi, Git Guard, Bandit SAST ve pip-audit
+.\.venv\Scripts\python.exe .\tools\git_guard.py --install-hook
+.\.venv\Scripts\python.exe .\tools\git_guard.py --check-repo
 .\.venv\Scripts\python.exe -m ruff check backend/app desktop tools graphify --exclude tools/node_modules --select F,E9,B
 bandit.exe -r backend/app desktop tools graphify -x "backend/tests,desktop/tests,tools/node_modules" -f json -o security_reports/bandit_full.json
 pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_audit_venv.json
 pip-audit.exe -r backend\requirements.txt --format json -o security_reports/pip_audit_requirements.json
+
+# Canlı Playwright tarayıcı E2E regresyon paketi (Web Studio + PE Lab + SaaS Portal):
+$env:DEEPPANDA_REQUIRE_LIVE_E2E = "1"
+.\.venv\Scripts\python.exe -m pytest backend/tests/test_live_web_e2e.py -vv
 ```
 
 > [!WARNING]
@@ -129,7 +136,29 @@ pip-audit.exe -r backend\requirements.txt --format json -o security_reports/pip_
 
 ---
 
-## 5. Kurulum Paketi Derleme ve Authenticode İmzalama (`Sign-Installer.ps1`)
+## 5. Şifreli `ai_data` Yedekleme ve Geri Yükleme (`tools/backup_ai_data.py`)
+
+Yerel SQLite veritabanlarını (WAL güvenli çevrimiçi kopya) ve oturum/hafıza durumunu PBKDF2-HMAC-SHA256 (`600.000` iterasyon) + AES-256-GCM ile şifreleyip `.dpbak` + `.sha256` olarak yedeklemek için:
+
+```powershell
+$env:DEEPPANDA_BACKUP_PASSPHRASE = "<EN_AZ_8_KARAKTERLI_GUCLU_PAROLA>"
+
+# Şifreli yedek oluşturma (son 7 yedeği korur):
+.\.venv\Scripts\python.exe .\tools\backup_ai_data.py backup --source .\data --output-dir .\backups --keep 7
+
+# Disk yazmadan dış SHA-256 + AES-GCM + dosya manifesti doğrulama:
+.\.venv\Scripts\python.exe .\tools\backup_ai_data.py verify --archive .\backups\<YEDEK_ADI>.dpbak
+
+# Hedef klasöre güvenli geri yükleme:
+.\.venv\Scripts\python.exe .\tools\backup_ai_data.py restore --archive .\backups\<YEDEK_ADI>.dpbak --target .\restored_data
+
+# Günlük otomatik Windows Görev Zamanlayıcı kaydı (03:30):
+.\packaging\windows\Register-EncryptedBackupTask.ps1 -Action Register -DailyAt "03:30" -Keep 14
+```
+
+---
+
+## 6. Kurulum Paketi Derleme ve Authenticode İmzalama (`Sign-Installer.ps1`)
 
 Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe` paketini yeniden derleyip imzalamak için:
 
@@ -152,7 +181,7 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 ---
 
-## 6. Sorun Giderme
+## 7. Sorun Giderme
 
 | Belirti | Çözüm |
 |---|---|

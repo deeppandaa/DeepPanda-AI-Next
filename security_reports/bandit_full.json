@@ -1,17 +1,17 @@
 {
   "errors": [],
-  "generated_at": "2026-11-29T21:13:38Z",
+  "generated_at": "2026-11-29T21:57:42Z",
   "metrics": {
     "_totals": {
-      "CONFIDENCE.HIGH": 95,
+      "CONFIDENCE.HIGH": 99,
       "CONFIDENCE.LOW": 7,
       "CONFIDENCE.MEDIUM": 40,
       "CONFIDENCE.UNDEFINED": 0,
       "SEVERITY.HIGH": 0,
-      "SEVERITY.LOW": 97,
+      "SEVERITY.LOW": 101,
       "SEVERITY.MEDIUM": 45,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 59055,
+      "loc": 59769,
       "nosec": 0,
       "skipped_tests": 1
     },
@@ -1848,6 +1848,19 @@
       "nosec": 0,
       "skipped_tests": 1
     },
+    "tools\\backup_ai_data.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 373,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
     "tools\\benchmark-ollama.py": {
       "CONFIDENCE.HIGH": 1,
       "CONFIDENCE.LOW": 0,
@@ -1936,6 +1949,19 @@
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
       "loc": 1131,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "tools\\git_guard.py": {
+      "CONFIDENCE.HIGH": 4,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 4,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 341,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -5029,6 +5055,110 @@
       "line_number": 81,
       "line_range": [
         81
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
+      "test_id": "B603",
+      "test_name": "subprocess_without_shell_equals_true"
+    },
+    {
+      "code": "20 import stat\n21 import subprocess\n22 import sys\n",
+      "col_offset": 0,
+      "end_col_offset": 17,
+      "filename": "tools\\git_guard.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 78,
+        "link": "https://cwe.mitre.org/data/definitions/78.html"
+      },
+      "issue_severity": "LOW",
+      "issue_text": "Consider possible security implications associated with the subprocess module.",
+      "line_number": 21,
+      "line_range": [
+        21
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess",
+      "test_id": "B404",
+      "test_name": "blacklist"
+    },
+    {
+      "code": "89 def _run_git(repo_root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:\n90     return subprocess.run(\n91         [\"git\", *args],\n92         cwd=str(repo_root),\n93         capture_output=True,\n94         text=True,\n95         encoding=\"utf-8\",\n96         errors=\"replace\",\n97         check=False,\n98     )\n99 \n",
+      "col_offset": 11,
+      "end_col_offset": 5,
+      "filename": "tools\\git_guard.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 78,
+        "link": "https://cwe.mitre.org/data/definitions/78.html"
+      },
+      "issue_severity": "LOW",
+      "issue_text": "Starting a process with a partial executable path",
+      "line_number": 90,
+      "line_range": [
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
+      "test_id": "B607",
+      "test_name": "start_process_with_partial_path"
+    },
+    {
+      "code": "89 def _run_git(repo_root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:\n90     return subprocess.run(\n91         [\"git\", *args],\n92         cwd=str(repo_root),\n93         capture_output=True,\n94         text=True,\n95         encoding=\"utf-8\",\n96         errors=\"replace\",\n97         check=False,\n98     )\n99 \n",
+      "col_offset": 11,
+      "end_col_offset": 5,
+      "filename": "tools\\git_guard.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 78,
+        "link": "https://cwe.mitre.org/data/definitions/78.html"
+      },
+      "issue_severity": "LOW",
+      "issue_text": "subprocess call - check for execution of untrusted input.",
+      "line_number": 90,
+      "line_range": [
+        90,
+        91,
+        92,
+        93,
+        94,
+        95,
+        96,
+        97,
+        98
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
+      "test_id": "B603",
+      "test_name": "subprocess_without_shell_equals_true"
+    },
+    {
+      "code": "241         return []\n242     proc = subprocess.run(\n243         [ruff_bin, \"check\", \"--select\", \"F,E9,B\", \"--output-format\", \"concise\", *filtered],\n244         cwd=str(repo_root),\n245         capture_output=True,\n246         text=True,\n247         encoding=\"utf-8\",\n248         errors=\"replace\",\n249         check=False,\n250     )\n251     if proc.returncode == 0:\n",
+      "col_offset": 11,
+      "end_col_offset": 5,
+      "filename": "tools\\git_guard.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 78,
+        "link": "https://cwe.mitre.org/data/definitions/78.html"
+      },
+      "issue_severity": "LOW",
+      "issue_text": "subprocess call - check for execution of untrusted input.",
+      "line_number": 242,
+      "line_range": [
+        242,
+        243,
+        244,
+        245,
+        246,
+        247,
+        248,
+        249,
+        250
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",

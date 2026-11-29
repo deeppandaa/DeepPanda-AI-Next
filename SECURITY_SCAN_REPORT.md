@@ -1,6 +1,6 @@
 # Güvenlik Tarama ve Derin Denetim Raporu
 
-**Tarih:** 30 Kasım 2026 · **Sürüm:** v1.2.4 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, bağımlılıklar `.venv`, Docker `api` çalışma zamanı ve `tools/node_modules`, sabitlenmiş Dockerfile'lar, derlenmiş tüm EXE başlatıcılar ve `DeepPanda-Setup.exe`). Ayrıntılı denetim günlüğü için: [`PROJECT_AUDIT_LOG.md`](PROJECT_AUDIT_LOG.md).
+**Tarih:** 30 Kasım 2026 · **Sürüm:** v1.2.5 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz, CI/CD ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, `.github/workflows`, bağımlılıklar `.venv`, Docker `api` çalışma zamanı ve `tools/node_modules`, sabitlenmiş Dockerfile'lar, derlenmiş tüm EXE başlatıcılar ve `DeepPanda-Setup.exe`). Ayrıntılı denetim günlüğü için: [`PROJECT_AUDIT_LOG.md`](PROJECT_AUDIT_LOG.md) · sürüm geçmişi için: [`CHANGELOG.md`](CHANGELOG.md).
 
 Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 
@@ -8,11 +8,11 @@ Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 
 | Alan | Sonuç |
 |---|---|
-| Satır satır tam kod denetimi | **385 izlenen dosya (%100 kapsam), 0 atlanan dosya** — tespit edilen 108 bulgunun tamamı sınıflandırıldı ve kapatıldı |
-| Python + Qt test paketi (`pytest`) | **842 geçti, 1 atlandı, 0 hata** (`1.209` alt test) |
+| Satır satır tam kod denetimi | **385+ izlenen dosya (%100 kapsam), 0 atlanan dosya** — tespit edilen 108 bulgunun tamamı sınıflandırıldı ve kapatıldı |
+| Python + Qt + Playwright E2E test paketi (`pytest`) | **851 geçti, 1 atlandı, 0 hata** (`1.209` alt test; canlı + hermetik tarayıcı E2E dahil) |
 | Node.js & MCP entegrasyon kapısı | **16/16 test geçti**, 5 MCP sunucusu canlı doğrulandı (`331` araç) |
-| Ruff hata/bug deseni taraması (`F,E9,B`) | **0 bulgu** |
-| Bandit SAST (`59.055` kod satırı) | **0 HIGH**, 45 MEDIUM, 97 LOW |
+| Git Guard (`tools/git_guard.py`) & Ruff (`F,E9,B`) | **0 bulgu** (yerel `.git/hooks/pre-commit` ve GitHub Actions kapısı aktif) |
+| Bandit SAST (`59.769` kod satırı) | **0 HIGH**, 45 MEDIUM, 101 LOW |
 | Python bağımlılık denetimi (`pip-audit`) | **`.venv`: 133 paket, 0 açık** · **Docker `api`: 104 paket, 0 açık** (`pip 26.3`, güçlendirilmiş sürüm alt sınırları) |
 | Node.js bağımlılık denetimi (`npm audit`) | **0 CRITICAL, 0 HIGH** (`rea-agents` `6.8.0` → `6.10.1` yükseltildi; kalan 3 moderate kayıt yama yayınlanmamış dolaylı `frida -> minimatch` zinciridir) |
 | Dockerfile taban sabitleme & `hadolint` | `python:3.12.16-slim-trixie` ve `nginx:1.30.7-alpine3.24-slim` tam yama sürümüne sabitlendi; **0 hata** (`api` ve `web` imajları yeniden derlenip canlı doğrulandı) |
@@ -44,10 +44,10 @@ Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 ## 2. Doğrulama Komutları ve Sonuçlar
 
 ```powershell
-# 1) Tam Python + Qt test paketi
+# 1) Tam Python + Qt + Playwright E2E test paketi
 $env:PYTHONPATH = "backend;."
 .\.venv\Scripts\python.exe -m pytest backend/tests desktop/tests -q -p no:cacheprovider -rs
-# Sonuç: 842 passed, 1 skipped, 1209 subtests passed
+# Sonuç: 851 passed, 1 skipped, 1209 subtests passed
 
 # 2) Node.js ve MCP doğrulama kapısı
 .\.tools\runtime\node-v24.22.2-win-x64\node.exe --test tools\test-project-env.mjs tools\test-local-mcp.mjs

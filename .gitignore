@@ -3,6 +3,8 @@
 .freellmapi.env
 .ai-next-cloud.env
 *.secret
+*.dpbak
+backups/
 data/
 models/
 runtimes/

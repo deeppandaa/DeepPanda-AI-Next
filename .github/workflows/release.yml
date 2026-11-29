@@ -1,0 +1,94 @@
+name: DeepPanda Windows Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      output_name:
+        description: "Setup executable filename"
+        required: false
+        default: "DeepPanda-Setup.exe"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-installer:
+    name: Build & Package Windows Setup EXE
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bootstrap pinned isolated Python 3.12 runtime
+        shell: pwsh
+        run: |
+          .\setup-python.ps1
+
+      - name: Import optional Authenticode certificate
+        id: cert
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:PFX_B64) -or [string]::IsNullOrWhiteSpace($env:PFX_PASSWORD)) {
+            Write-Output "thumbprint=" >> $env:GITHUB_OUTPUT
+            Write-Host "No Authenticode PFX secret configured; building unsigned CI installer."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "deeppanda-codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:PFX_B64))
+          try {
+            $securePwd = ConvertTo-SecureString -String $env:PFX_PASSWORD -AsPlainText -Force
+            $imported = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation "Cert:\CurrentUser\My" -Password $securePwd
+            Write-Output "thumbprint=$($imported.Thumbprint)" >> $env:GITHUB_OUTPUT
+          }
+          finally {
+            if (Test-Path -LiteralPath $pfxPath) { Remove-Item -LiteralPath $pfxPath -Force }
+          }
+
+      - name: Build DeepPanda-Setup.exe & SHA-256 manifest
+        shell: pwsh
+        env:
+          OUTPUT_NAME: ${{ inputs.output_name || 'DeepPanda-Setup.exe' }}
+          SIGN_THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          $params = @{ OutputName = $env:OUTPUT_NAME }
+          if (-not [string]::IsNullOrWhiteSpace($env:SIGN_THUMBPRINT)) {
+            $params['SignThumbprint'] = $env:SIGN_THUMBPRINT
+          }
+          .\packaging\windows\Build-DeepPandaSetup.ps1 @params
+
+      - name: Verify installer artifact & SHA-256 checksum
+        shell: pwsh
+        env:
+          OUTPUT_NAME: ${{ inputs.output_name || 'DeepPanda-Setup.exe' }}
+        run: |
+          $exe = Join-Path "dist" $env:OUTPUT_NAME
+          $shaFile = Join-Path "dist" ([IO.Path]::GetFileNameWithoutExtension($env:OUTPUT_NAME) + ".sha256")
+          if (-not (Test-Path -LiteralPath $exe)) { throw "Missing installer: $exe" }
+          if (-not (Test-Path -LiteralPath $shaFile)) { throw "Missing checksum: $shaFile" }
+          $expected = ((Get-Content -LiteralPath $shaFile -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+          $actual = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($expected -ne $actual) { throw "SHA-256 mismatch: expected=$expected actual=$actual" }
+          Write-Host "Verified $exe ($((Get-Item -LiteralPath $exe).Length) bytes) SHA256=$actual"
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeepPanda-Windows-Installer
+          path: |
+            dist/*.exe
+            dist/*.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub Release on tag push
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/*.exe
+            dist/*.sha256

@@ -343,7 +343,7 @@ class LegacyHarvestCapabilitiesTests(unittest.TestCase):
                 "messages": [
                     {"role": "system", "content": "s"},
                     {"role": "user", "content": "u"},
-                    {"role": "assistant", "content": "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456"},
+                    {"role": "assistant", "content": "OPENAI_API_KEY=sk-proj-abcdefghijklmnopqrstuvwxyz123456"},  # git-guard: allow-secret
                 ],
             })
             bad_val = asyncio.run(lora.invoke("validate_dataset", {"jsonl_text": bad_jsonl}))

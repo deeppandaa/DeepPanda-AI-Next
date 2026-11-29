@@ -7,6 +7,7 @@ $manifest = Get-Content -LiteralPath (Join-Path $root 'tools\python-runtime.json
 $runtime = Join-Path $root ('runtimes\python-' + $manifest.version)
 $basePython = Join-Path $runtime 'tools\python.exe'
 $python = Join-Path $root '.venv\Scripts\python.exe'
+New-Item -ItemType Directory -Force -Path (Join-Path $root '_tmp') | Out-Null
 $lock = [IO.File]::Open((Join-Path $root '_tmp\python-setup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
     if (-not (Test-Path -LiteralPath $basePython)) {

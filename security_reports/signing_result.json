@@ -1,5 +1,5 @@
 ﻿{
-    "action":  "SignBinaries",
+    "action":  "Status",
     "root":  "F:\\DeepPanda Agentic Al",
     "startup_enabled":  false,
     "startup_command":  null,

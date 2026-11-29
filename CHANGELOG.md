@@ -1,0 +1,84 @@
+# Changelog
+
+All notable changes to **DeepPanda AI Next** are documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to Semantic Versioning (`vMAJOR.MINOR.PATCH`).
+
+---
+
+## [1.2.5] — 2026-11-30
+
+### Added
+- **Hardened GitHub Actions CI/CD & Release Automation**:
+  - Upgraded [`.github/workflows/ci.yml`](.github/workflows/ci.yml) with full-repository `ruff check --select F,E9,B`, Bandit SAST (`-lll` zero-HIGH gate), `pip-audit` manifest checks (`backend/requirements.txt` & `desktop/requirements.txt`), `hadolint` Dockerfile checks, and full `desktop/requirements.txt` Qt test dependencies.
+  - Added [`.github/dependabot.yml`](.github/dependabot.yml) for weekly automated updates across `pip` (`backend`, `desktop`), `npm` (`tools`), `docker` (`backend`, `frontend`), and `github-actions`.
+  - Added [`.github/workflows/release.yml`](.github/workflows/release.yml) to compile `DeepPanda-Setup.exe` + `DeepPanda-Setup.sha256` on `windows-latest` and publish GitHub Releases automatically on `v*.*.*` tags.
+- **Local Git Pre-Commit Guard (`tools/git_guard.py`)**:
+  - Blocks accidental commits of `.env*`, private keys, runtime settings, archives/binaries `> 10 MiB`, leaked API tokens (`ghp_`, `github_pat_`, `sk-`, `AIza`, `AKIA`, PEM private keys), Python AST syntax errors, misplaced `from __future__ import`, side-effect imports in `backend/app/plugins/__init__.py`, and Ruff `F,E9,B` violations.
+  - Added unit test suite [`backend/tests/test_git_guard.py`](backend/tests/test_git_guard.py) and installed `.git/hooks/pre-commit`.
+- **Authenticated AES-256-GCM Backup & Restore Utility (`tools/backup_ai_data.py`)**:
+  - Atomic online SQLite WAL snapshots (`sqlite3.Connection.backup`), PBKDF2-HMAC-SHA256 (`600,000` iterations) + AES-256-GCM authenticated `.dpbak` archives, per-file SHA-256 `manifest.json`, outer `.sha256` verification, path-traversal safe restore, and `--keep N` retention rotation.
+  - Added Windows Task Scheduler helper [`packaging/windows/Register-EncryptedBackupTask.ps1`](packaging/windows/Register-EncryptedBackupTask.ps1) and unit test suite [`backend/tests/test_backup_ai_data.py`](backend/tests/test_backup_ai_data.py).
+- **Live Browser Playwright E2E Regression Suite (`backend/tests/test_live_web_e2e.py` / `tools/e2e-web-studio.mjs`)**:
+  - End-to-end headless Chromium verification against Web Studio (`index.html`), PE Binary Lab (`pe-lab.html`), and SaaS Customer Portal (`portal.html`) covering CSP headers, multi-turn API/chat wiring, binary static analysis upload, and SaaS registration/login/license lifecycle.
+
+### Changed
+- Bumped Windows installer manifest version to `1.2.5`, rebuilt and Authenticode-signed all 5 Windows executables (`DeepPanda.exe`, `DeepPanda-Web.exe`, `DeepPanda-CLI.exe`, `DeepPanda-License-Studio.exe`, `DeepPanda-Setup.exe`), and upgraded the local `%LOCALAPPDATA%\Programs\DeepPanda` installation from `1.2.0` to `1.2.5`.
+
+---
+
+## [1.2.4] — 2026-11-30
+
+### Added
+- Created root Authenticode signing helper [`Sign-Installer.ps1`](Sign-Installer.ps1) wrapping `packaging/windows/Manage-SigningAndStartup.ps1` and bundled it inside `DeepPanda-Setup.exe`.
+- Created [`PROJECT_AUDIT_LOG.md`](PROJECT_AUDIT_LOG.md) consolidating release audit history, remediation metrics, open advisories, and roadmap items.
+- Added standalone `pip-audit -r` JSON reports for `backend/requirements.txt` and `desktop/requirements.txt` under `security_reports/`.
+
+### Changed
+- Updated [`INSTALL.md`](INSTALL.md), [`README.md`](README.md), [`SECURITY_SCAN_REPORT.md`](SECURITY_SCAN_REPORT.md), and [`docs/DEVELOPER_NOTES.md`](docs/DEVELOPER_NOTES.md) with `--no-cache` Docker build, signing, and test verification procedures.
+
+---
+
+## [1.2.3] — 2026-11-30
+
+### Security
+- Pinned `backend/Dockerfile` base image to exact patch release `FROM python:3.12.16-slim-trixie` (matching pinned `FROM nginx:1.30.7-alpine3.24-slim` in `frontend/Dockerfile`), achieving `0` Hadolint warnings.
+- Raised minimum version floors across [`backend/requirements.txt`](backend/requirements.txt) and [`desktop/requirements.txt`](desktop/requirements.txt) (`cryptography>=44.0.1`, `Pillow>=11.1`, `pypdf>=6.9`, `fastapi>=0.128`, `httpx>=0.28.1`, `PyYAML>=6.0.2`, `PySide6>=6.8`, `pytest>=8.3,<10`).
+- Rebuilt live Docker `api` and `web` images (`0` container `pip-audit` vulnerabilities across `104` installed packages).
+- Fixed `Get-TargetBinaries` in [`packaging/windows/Manage-SigningAndStartup.ps1`](packaging/windows/Manage-SigningAndStartup.ps1) and signed all 5 Windows `.exe` binaries (`0` unsigned executables).
+
+---
+
+## [1.2.2] — 2026-11-30
+
+### Security
+- Completed a full line-by-line security & reliability audit across all 385 tracked repository files, resolving **108 findings** (`8 CRITICAL`, `43 HIGH`, `42 MEDIUM`, `15 LOW`):
+  - **In-Gateway RBAC & Public Web Mode**: Enforced `ADMIN_ONLY_PLUGINS`, `ADMIN_ONLY_ACTIONS`, and `DEEPPANDA_PUBLIC_WEB_MODE` inside `PluginGateway.invoke()` (`backend/app/plugins/gateway.py`) so internal callers cannot bypass HTTP-level checks.
+  - **Multi-Tenant Isolation**: Enforced `owner_user_id` scoping across `memory`, `assets`, `jobs`, `knowledge`, `agentic_core`, `autonomous_runner`, `agent_harness`, `multi_agent`, and `notifications`.
+  - **Middleware Order & Proxy Hardening**: Fixed FastAPI LIFO middleware registration so `saas_jwt_enforcement` sets `current_tenant_user_id` before `distributed_rate_limit_middleware` runs; gated `X-Forwarded-For` behind `DEEPPANDA_TRUSTED_PROXIES`.
+  - **Subprocess & AST Sandboxing**: Blocked `os`, `sys`, `subprocess`, `socket`, `ctypes`, `importlib`, and dunder attribute chains in AST validators; isolated child Python invocations with `-I` and sanitized environment variables.
+  - **SSRF, Path & Database Hardening**: Added DNS/IP private-range blocks on outbound HTTP calls; blocked Windows ADS, trailing dot/space, `8.3` short names, and NTFS junctions; disabled DuckDB `enable_external_access` and SQLite `trusted_schema`.
+  - **Desktop & Frontend Hardening**: Scoped GitHub MCP tokens exclusivamente to the `github` MCP server, gated external MCP configs behind user confirmation, added Node SHA-256 verification, added `Content-Security-Policy` headers in Nginx, moved SaaS Portal JWT to `sessionStorage`, and synced `desktop/tool_forms.json` (`43` groups, `280` forms).
+- Removed accidentally tracked `_arsiv/_kurtarma-arsivi.zip` from Git index (`git rm --cached`) while preserving the local archive on disk.
+- Upgraded `rea-agents` in `tools/` from `6.8.0` to `6.10.1` (`0` critical / `0` high `npm audit` findings).
+
+---
+
+## [1.2.1] — 2026-11-29
+
+### Security & Stability
+- Initial multi-plugin hardening pass across authentication, license verification, rate limiting, and documentation baseline (`SECURITY_SCAN_REPORT.md`, `INSTALL.md`).
+
+---
+
+## [1.2.0] — 2026-11-29
+
+### Added
+- Packaged standalone Windows setup installer (`DeepPanda-Setup.exe`) with embedded SHA-256 verified payload, isolated Python `3.12.10` runtime, Qt Desktop Control Center (`DeepPanda.exe`), Web Studio launcher (`DeepPanda-Web.exe`), and CLI launcher (`DeepPanda-CLI.exe`).
+- Expanded plugin gateway to `59` modular plugins, `5` local MCP servers (`331` tools), PE Binary Lab (`pe-lab.html`), and SaaS Customer Portal (`portal.html`).
+
+---
+
+## [1.0.0] — 2026-11-07
+
+### Added
+- Baseline **DeepPanda AI Next** architecture combining FastAPI plugin backend, Qdrant vector store, Redis cache, Ollama local LLM runtime, Nginx Web Studio frontend, Graphify local knowledge graph, and PySide6 desktop client.
