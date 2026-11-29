@@ -117,7 +117,7 @@ try {
     foreach ($relative in @(
         'run-desktop.ps1', 'run-web.ps1', 'setup-python.ps1', 'install-desktop.ps1',
         'build-desktop-launcher.ps1', 'build-web-launcher.ps1', 'build-cli-launcher.ps1', 'setup_freellmapi.ps1', 'setup-tools.ps1',
-        'setup-cline.ps1', 'setup-gemini-cli.ps1', 'README.md',
+        'setup-cline.ps1', 'setup-gemini-cli.ps1', 'Sign-Installer.ps1', 'README.md',
         'switch-compose-profile.ps1',
         'ARCHITECTURE.md',
         'model-area-priorities.json',

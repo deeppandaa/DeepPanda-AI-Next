@@ -1,6 +1,6 @@
 # Güvenlik Tarama ve Derin Denetim Raporu
 
-**Tarih:** 30 Kasım 2026 · **Sürüm:** v1.2.3 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, bağımlılıklar `.venv`, Docker `api` çalışma zamanı ve `tools/node_modules`, sabitlenmiş Dockerfile'lar, derlenmiş tüm EXE başlatıcılar ve `DeepPanda-Setup.exe`).
+**Tarih:** 30 Kasım 2026 · **Sürüm:** v1.2.4 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, bağımlılıklar `.venv`, Docker `api` çalışma zamanı ve `tools/node_modules`, sabitlenmiş Dockerfile'lar, derlenmiş tüm EXE başlatıcılar ve `DeepPanda-Setup.exe`). Ayrıntılı denetim günlüğü için: [`PROJECT_AUDIT_LOG.md`](PROJECT_AUDIT_LOG.md).
 
 Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 

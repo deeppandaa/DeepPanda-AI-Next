@@ -1,6 +1,6 @@
-# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.3)
+# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.4)
 
-Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
+Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md), tüm değişiklik günlüğü için [PROJECT_AUDIT_LOG.md](PROJECT_AUDIT_LOG.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
 
 ## Gereksinimler
 
@@ -54,8 +54,9 @@ if (-not (Test-Path .\.env)) { Copy-Item .\.env.example .\.env }
 # 2. FreeLLMAPI şifreleme anahtarını ilk kez hazırlayın
 .\setup_freellmapi.ps1
 
-# 3. API, Web Studio, Ollama, Qdrant ve Redis servislerini derleyip başlatın
-docker compose --profile web up --build -d
+# 3. API, Web Studio, Ollama, Qdrant ve Redis servislerini temiz imajlarla derleyip başlatın
+docker compose build --no-cache api web
+docker compose --profile web up -d
 
 # 4. Varsayılan yerel kodlama modelini indirin
 docker compose exec ollama ollama pull qwen2.5-coder:7b
@@ -105,9 +106,10 @@ Docker Desktop kurulu veya açık değilse hem masaüstü hem web başlatıcıla
 ## 4. Testler ve Güvenlik Doğrulaması
 
 ```powershell
-# Tam Python arka uç + Masaüstü Qt test paketi
+# Tam Python arka uç + Masaüstü Qt test paketi (hızlı / ayrıntılı):
 $env:PYTHONPATH = "backend;."
 .\.venv\Scripts\python.exe -m pytest backend/tests desktop/tests -q -p no:cacheprovider -rs
+.\.venv\Scripts\python.exe -m pytest backend/tests desktop/tests -xvv
 
 # Zaman aşımı korumalı test koşucusu
 .\.venv\Scripts\python.exe .\backend\run_tests.py -- -q
@@ -119,6 +121,7 @@ $env:PYTHONPATH = "backend;."
 .\.venv\Scripts\python.exe -m ruff check backend/app desktop tools graphify --exclude tools/node_modules --select F,E9,B
 bandit.exe -r backend/app desktop tools graphify -x "backend/tests,desktop/tests,tools/node_modules" -f json -o security_reports/bandit_full.json
 pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_audit_venv.json
+pip-audit.exe -r backend\requirements.txt --format json -o security_reports/pip_audit_requirements.json
 ```
 
 > [!WARNING]
@@ -126,7 +129,7 @@ pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_a
 
 ---
 
-## 5. Kurulum Paketi Derleme ve Authenticode İmzalama
+## 5. Kurulum Paketi Derleme ve Authenticode İmzalama (`Sign-Installer.ps1`)
 
 Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe` paketini yeniden derleyip imzalamak için:
 
@@ -134,13 +137,17 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 .\build-desktop-launcher.ps1
 .\build-web-launcher.ps1
 .\build-cli-launcher.ps1
+.\build-keygen-launcher.ps1
 
 # Geliştirici sertifikasıyla Setup.exe derleme + iç/dış ikilileri imzalama:
 .\packaging\windows\Build-DeepPandaSetup.ps1 -SignWithDevCert
+.\Sign-Installer.ps1 -CreateSelfSignedDevCert
+
+# Mevcut EXE imza durumlarını sorgulama:
+.\Sign-Installer.ps1 -StatusOnly
 
 # Kurumsal sertifikayla imzalama:
-.\packaging\windows\Manage-SigningAndStartup.ps1 -Action SignBinaries `
-  -CertificateThumbprint <PARMAK_IZI> -TimestampServer http://timestamp.digicert.com
+.\Sign-Installer.ps1 -CertificateThumbprint <PARMAK_IZI> -TimestampServer http://timestamp.digicert.com
 ```
 
 ---
