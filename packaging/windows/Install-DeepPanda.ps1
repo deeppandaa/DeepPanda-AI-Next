@@ -122,6 +122,11 @@ try {
     & (Join-Path $installRoot 'install-desktop.ps1')
     if ($LASTEXITCODE -ne 0) { throw "Python/Qt ortami hazirlanamadi (cikis kodu $LASTEXITCODE)." }
 
+    $freeLlmSetup = Join-Path $installRoot 'setup_freellmapi.ps1'
+    if (Test-Path -LiteralPath $freeLlmSetup -PathType Leaf) {
+        & $freeLlmSetup | Out-Null
+    }
+
     $venvPython = Join-Path $installRoot '.venv\Scripts\python.exe'
     $graphBuilder = Join-Path $installRoot 'tools\build_local_graph.py'
     if ((Test-Path -LiteralPath $venvPython -PathType Leaf) -and (Test-Path -LiteralPath $graphBuilder -PathType Leaf)) {
