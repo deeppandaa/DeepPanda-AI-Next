@@ -1,6 +1,6 @@
 {
   "errors": [],
-  "generated_at": "2026-12-03T20:41:29Z",
+  "generated_at": "2026-12-03T20:54:08Z",
   "metrics": {
     "_totals": {
       "CONFIDENCE.HIGH": 99,
@@ -11,7 +11,7 @@
       "SEVERITY.LOW": 101,
       "SEVERITY.MEDIUM": 45,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 61401,
+      "loc": 61936,
       "nosec": 0,
       "skipped_tests": 1
     },
@@ -142,6 +142,19 @@
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
       "loc": 42,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "backend/app\\dynamic_shapes.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 399,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -869,7 +882,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 539,
+      "loc": 646,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -895,7 +908,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 592,
+      "loc": 600,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -960,7 +973,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 249,
+      "loc": 256,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1467,7 +1480,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1623,
+      "loc": 1625,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1558,7 +1571,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1017,
+      "loc": 1029,
       "nosec": 0,
       "skipped_tests": 0
     },

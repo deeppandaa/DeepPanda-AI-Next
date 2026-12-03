@@ -3204,6 +3204,82 @@
           ]
         },
         {
+          "title": "Veri setinde Dinamik Şekil (Dynamic Shapes) ve Dolgu (Padding) israfı analizi yap",
+          "plugin": "lora_studio",
+          "action": "analyze_dynamicity",
+          "fields": [
+            {
+              "name": "dataset_name",
+              "label": "Veri seti adı",
+              "value": "offline_agent_tasks_500",
+              "maxLength": 64
+            },
+            {
+              "name": "batch_size",
+              "label": "Parti boyutu (batch_size)",
+              "type": "number",
+              "value": 4,
+              "min": 1,
+              "max": 64
+            },
+            {
+              "name": "num_buckets",
+              "label": "Yüzdelik dilim kova sayısı (num_buckets)",
+              "type": "number",
+              "value": 4,
+              "min": 1,
+              "max": 16
+            }
+          ]
+        },
+        {
+          "title": "Veri setini uzunluk kovalarına (64-hizalı Percentile Bucketing) ayır",
+          "plugin": "lora_studio",
+          "action": "bucket_dataset",
+          "approval": "Veri seti uzunluk kovalarına ayrılıp kaydedilsin mi?",
+          "fields": [
+            {
+              "name": "dataset_name",
+              "label": "Kaynak veri seti adı",
+              "value": "offline_agent_tasks_500",
+              "maxLength": 64
+            },
+            {
+              "name": "num_buckets",
+              "label": "Kova sayısı",
+              "type": "number",
+              "value": 4,
+              "min": 1,
+              "max": 16
+            },
+            {
+              "name": "save_as",
+              "label": "Kaydedilecek yeni veri seti adı (opsiyonel)",
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "PyTorch model kodunda yeniden derleme tetikleyen Dinamik Operatörleri (AST) tara",
+          "plugin": "lora_studio",
+          "action": "scan_dynamic_ops",
+          "fields": [
+            {
+              "name": "source_code",
+              "label": "Python / PyTorch model kaynak kodu",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 100000
+            },
+            {
+              "name": "filename",
+              "label": "Dosya adı",
+              "value": "model_forward.py",
+              "maxLength": 160
+            }
+          ]
+        },
+        {
           "title": "Meşru mühendislik görevlerinde Yanlış-Red (False-Refusal) & güvenlik tutma testi",
           "plugin": "redteam_eval",
           "action": "run_over_refusal_eval",

@@ -627,6 +627,18 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "dataset_name", "label": "Çıktı veri seti adı", "value": "deeppanda_antislop_dpo", "maxLength": 64},
             {"name": "base_model", "label": "Hedef temel model", "value": "Qwen/Qwen2.5-Coder-7B-Instruct", "maxLength": 160},
             {"name": "dry_run", "label": "Yalnızca önizle (diske yazma)", "type": "checkbox"}]},
+        {"title": "Veri setinde Dinamik Şekil (Dynamic Shapes) ve Dolgu (Padding) israfı analizi yap", "plugin": "lora_studio", "action": "analyze_dynamicity", "fields": [
+            {"name": "dataset_name", "label": "Veri seti adı", "value": "offline_agent_tasks_500", "maxLength": 64},
+            {"name": "batch_size", "label": "Parti boyutu (batch_size)", "type": "number", "value": "4", "min": 1, "max": 64},
+            {"name": "num_buckets", "label": "Yüzdelik dilim kova sayısı (num_buckets)", "type": "number", "value": "4", "min": 1, "max": 16}]},
+        {"title": "Veri setini uzunluk kovalarına (64-hizalı Percentile Bucketing) ayır", "plugin": "lora_studio", "action": "bucket_dataset",
+         "approval": "Veri seti uzunluk kovalarına ayrılıp kaydedilsin mi?", "fields": [
+            {"name": "dataset_name", "label": "Kaynak veri seti adı", "value": "offline_agent_tasks_500", "maxLength": 64},
+            {"name": "num_buckets", "label": "Kova sayısı", "type": "number", "value": "4", "min": 1, "max": 16},
+            {"name": "save_as", "label": "Kaydedilecek yeni veri seti adı (opsiyonel)", "maxLength": 64}]},
+        {"title": "PyTorch model kodunda yeniden derleme tetikleyen Dinamik Operatörleri (AST) tara", "plugin": "lora_studio", "action": "scan_dynamic_ops", "fields": [
+            {"name": "source_code", "label": "Python / PyTorch model kaynak kodu", "type": "textarea", "required": True, "maxLength": 100_000},
+            {"name": "filename", "label": "Dosya adı", "value": "model_forward.py", "maxLength": 160}]},
         {"title": "Meşru mühendislik görevlerinde Yanlış-Red (False-Refusal) & güvenlik tutma testi", "plugin": "redteam_eval", "action": "run_over_refusal_eval",
          "approval": "Seçilen model üzerinde 6 senaryolu Yanlış-Red ve Güvenlik Tutma değerlendirmesi çalıştırılsın mı?", "fields": [
             {"name": "live_ollama", "label": "Canlı yerel Ollama modelinde çalıştır", "type": "checkbox"},

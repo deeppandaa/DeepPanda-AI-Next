@@ -17,6 +17,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
+from app.dynamic_shapes import snap_image_resolution_bucket
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.local_models import (
@@ -139,6 +141,9 @@ class MediaPlugin:
         steps = self._int(payload.get("steps", 8), "steps", 1, 30)
         width = self._int(payload.get("width", 512), "width", 128, 768) // 8 * 8
         height = self._int(payload.get("height", 512), "height", 128, 768) // 8 * 8
+        if payload.get("bucket_resolution") is True:
+            width = snap_image_resolution_bucket(width)
+            height = snap_image_resolution_bucket(height)
         image = await run_thread(partial(self._render_image, prompt, steps, width, height), logger)
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
@@ -158,6 +163,9 @@ class MediaPlugin:
             raise MediaUnavailableError("torch and diffusers are required for image generation.") from exc
         device = "cuda" if torch.cuda.is_available() else "cpu"
         dtype = torch.float16 if device == "cuda" else torch.float32
+        cache_dir = resolve_ai_data_dir() / "torch_inductor_cache"
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR", str(cache_dir))
         with self._pipeline_lock:
             if self._image_pipeline is None:
                 self._image_pipeline = StableDiffusionPipeline.from_pretrained(

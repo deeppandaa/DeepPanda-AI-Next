@@ -75,6 +75,7 @@ services:
         required: false
     environment:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      OLLAMA_CTX_BUCKET_FLOOR: ${OLLAMA_CTX_BUCKET_FLOOR:-8192}
       FREELLMAPI_BASE_URL: http://freellmapi:3001/v1
       MODEL_ROUTING_PREFERENCES: /workspace/model-area-priorities.json
       QDRANT_URL: http://qdrant:6333

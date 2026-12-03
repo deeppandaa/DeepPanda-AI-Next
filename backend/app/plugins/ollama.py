@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 from app.chat_streaming import completion_streaming, emit
+from app.dynamic_shapes import snap_ollama_ctx_bucket
 from app.plugins.contracts import PluginManifest
 
 
@@ -161,7 +162,13 @@ class OllamaPlugin:
                         or not 1_024 <= max_context_tokens <= 32_768
                     ):
                         raise ValueError("max_context_tokens must be an integer from 1024 to 32768.")
-                    options["num_ctx"] = max_context_tokens
+                    raw_floor = os.getenv("OLLAMA_CTX_BUCKET_FLOOR", "").strip()
+                    ctx_floor = int(raw_floor) if raw_floor.isdigit() else 0
+                    options["num_ctx"] = (
+                        snap_ollama_ctx_bucket(max_context_tokens, floor_ctx=ctx_floor)
+                        if ctx_floor > 0
+                        else max_context_tokens
+                    )
                 if "temperature" in payload and payload["temperature"] is not None:
                     temp = payload["temperature"]
                     if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not 0.0 <= float(temp) <= 2.0:

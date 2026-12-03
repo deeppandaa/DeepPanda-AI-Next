@@ -5,6 +5,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.3.0] — 2026-12-03
+
+### Added
+- **Dynamic Shape Detection, 64-Aligned Percentile Bucketing & Recompilation Tracker (`backend/app/dynamic_shapes.py`)**:
+  - Implemented Clean-Room PyTorch / CUDA / LLM dynamic-shape optimization suite inspired by Intel Habana's Dynamic Shapes methodology:
+    1. `analyze_sequence_dynamicity()` — profiles unique `(batch, seq_len)` shapes, `drop_last=False` tail-batch recompilations, and naive static max-padding FLOP waste.
+    2. `compute_sequence_buckets()` — builds 64-token CUDA Tensor-Core / FlashAttention-aligned percentile buckets and simulates length-grouped batching (`recompilation_reduction_pct` & `bucketed_pad_waste_ratio`).
+    3. `scan_python_dynamic_ops()` — static AST detector flagging boolean mask indexing (`x[x > 0]`), `nonzero`, `unique`, `masked_select`, `argwhere`, `.item()`/`.tolist()` sync graph breaks inside `forward()`, and `DataLoader` calls missing `drop_last=True`, with static `torch.where` remedies.
+    4. `ShapeRecompilationTracker` — runtime forward-hook & shape-trace profiler separating input-driven recompilations from suspected dynamic ops (`new_in=False, new_out=True`).
+    5. `snap_ollama_ctx_bucket()` & `snap_image_resolution_bucket()` — prevents GPU KV-cache runner reallocation ping-pong (`OLLAMA_CTX_BUCKET_FLOOR`) and snaps UNet image resolutions to standard 64-aligned buckets + persistent `TORCHINDUCTOR_CACHE_DIR`.
+  - Exposed `lora_studio.analyze_dynamicity`, `lora_studio.bucket_dataset`, and `lora_studio.scan_dynamic_ops` across FastAPI, Web Studio (`frontend/tools.js`), and Qt Control Center (`desktop/tool_forms.json`, `285` forms), and added `--group_by_length --dataloader_drop_last` + `TORCHINDUCTOR_CACHE_DIR` to `lora_studio.generate_training_plan`.
+  - Added unit test suite [`backend/tests/test_dynamic_shapes.py`](backend/tests/test_dynamic_shapes.py).
+
+---
+
 ## [1.2.9] — 2026-12-03
 
 ### Added

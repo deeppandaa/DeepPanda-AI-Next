@@ -99,6 +99,8 @@ READ_ONLY_ACTIONS = {
     ("repair_capsules", "status"), ("repair_capsules", "list_capsules"), ("repair_capsules", "verify_capsule"),
     ("redteam_eval", "status"), ("redteam_eval", "list_eval_artifacts"), ("redteam_eval", "verify_artifact_provenance"),
     ("lora_studio", "status"),
+    ("lora_studio", "analyze_dynamicity"),
+    ("lora_studio", "scan_dynamic_ops"),
     ("arc_lan", "arc_primitives"), ("arc_lan", "arc_analyze_grid"),
     ("memory", "list_decision_cards"),
     ("ktransformers", "status"), ("ktransformers", "hardware_plan"),

@@ -18,6 +18,12 @@ from app.behavioral_steering import (
     strip_conversational_slop,
 )
 from app.data_paths import resolve_ai_data_dir
+from app.dynamic_shapes import (
+    analyze_sequence_dynamicity,
+    compute_sequence_buckets,
+    estimate_message_tokens,
+    scan_python_dynamic_ops,
+)
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -143,6 +149,9 @@ class LoraStudioPlugin:
             "score_slop",
             "clean_slop",
             "export_dpo_pairs",
+            "analyze_dynamicity",
+            "bucket_dataset",
+            "scan_dynamic_ops",
         ),
     )
 
@@ -169,6 +178,9 @@ class LoraStudioPlugin:
             "score_slop": partial(self._score_slop, payload),
             "clean_slop": partial(self._clean_slop, payload),
             "export_dpo_pairs": partial(self._export_dpo_pairs, payload),
+            "analyze_dynamicity": partial(self._analyze_dynamicity, payload),
+            "bucket_dataset": partial(self._bucket_dataset, payload),
+            "scan_dynamic_ops": partial(self._scan_dynamic_ops, payload),
         }
         handler = sync_handlers.get(action)
         if handler is None:
@@ -476,12 +488,13 @@ class LoraStudioPlugin:
         adapter_name = f"deeppanda-{re.sub(r'[^a-z0-9]+', '-', ds_name.lower()).strip('-')}-lora"
 
         wsl_command = (
-            f"python -m trl sft "
+            f"TORCHINDUCTOR_CACHE_DIR=./.torchinductor_cache python -m trl sft "
             f"--model_name_or_path {shlex.quote(base_model)} "
             f"--dataset_name {shlex.quote(f'splits/{ds_name}/train.jsonl')} "
             f"--use_peft --lora_r {lora_rank} --lora_alpha {lora_rank * 2} "
             f"{'--load_in_4bit ' if use_4bit else ''}"
             f"--per_device_train_batch_size 1 --gradient_accumulation_steps 8 "
+            f"--group_by_length --dataloader_drop_last "
             f"--max_seq_length {max_seq} --bf16 --output_dir {shlex.quote(f'outputs/{adapter_name}')}"
         )
         safe_from = re.sub(r"[^a-z0-9._:-]+", "", base_model.split("/")[-1].lower()) or "qwen2.5-coder"
@@ -595,3 +608,109 @@ class LoraStudioPlugin:
             "trl_dpo_command": trl_dpo_cmd,
             "pairs": pairs,
         }
+
+    def _resolve_existing_dataset_lines(self, dataset_name: str) -> tuple[str, list[str]]:
+        clean = str(dataset_name or "offline_agent_tasks_500").strip().lower().removesuffix(".jsonl")
+        if not DATASET_NAME_RE.fullmatch(clean):
+            raise ValueError("dataset_name küçük harf, rakam, tire ve alt çizgi içermelidir (2-64 karakter).")
+        local_candidate = (self.datasets_dir / f"{clean}.jsonl").resolve() if self.datasets_dir.is_dir() else None
+        if local_candidate and local_candidate.is_relative_to(self.datasets_dir) and local_candidate.is_file():
+            raw = local_candidate.read_text(encoding="utf-8")
+            return clean, [ln for ln in raw.splitlines() if ln.strip()]
+        seed_dir = self._seed_datasets_dir()
+        seed_candidate = (seed_dir / f"{clean}.jsonl").resolve()
+        if seed_candidate.is_relative_to(seed_dir) and seed_candidate.is_file():
+            raw = seed_candidate.read_text(encoding="utf-8")
+            return clean, [ln for ln in raw.splitlines() if ln.strip()]
+        raise ValueError(f"Veri seti bulunamadı: {clean}")
+
+    def _analyze_dynamicity(self, payload: dict[str, Any]) -> dict[str, Any]:
+        ds_name, lines = self._resolve_existing_dataset_lines(
+            str(payload.get("dataset_name") or "offline_agent_tasks_500")
+        )
+        batch_size = int(payload.get("batch_size") or 4)
+        num_buckets = int(payload.get("num_buckets") or 4)
+        align_to = int(payload.get("align_to") or 64)
+
+        lengths: list[int] = []
+        for ln in lines:
+            rec = json.loads(ln)
+            msgs = rec.get("messages") if isinstance(rec, dict) else None
+            if isinstance(msgs, list):
+                lengths.append(estimate_message_tokens(msgs))
+            else:
+                lengths.append(max(16, len(ln) // 4))
+
+        dyn_report = analyze_sequence_dynamicity(lengths, batch_size=batch_size, drop_last=False, align_to=1)
+        bucket_plan = compute_sequence_buckets(
+            lengths,
+            num_buckets=num_buckets,
+            align_to=align_to,
+            batch_size=batch_size,
+            drop_last=True,
+        )
+        return {
+            "dataset_name": ds_name,
+            "dynamicity": dyn_report,
+            "bucketing_plan": bucket_plan,
+        }
+
+    def _bucket_dataset(self, payload: dict[str, Any]) -> dict[str, Any]:
+        ds_name, lines = self._resolve_existing_dataset_lines(
+            str(payload.get("dataset_name") or "offline_agent_tasks_500")
+        )
+        num_buckets = int(payload.get("num_buckets") or 4)
+        align_to = int(payload.get("align_to") or 64)
+        batch_size = int(payload.get("batch_size") or 4)
+        save_as = str(payload.get("save_as") or "").strip()
+        if save_as and payload.get("approved") is not True:
+            raise LoraStudioApprovalRequired("Kovalanmış (bucketed) veri setini diske kaydetmek için approved=true gereklidir.")
+
+        parsed_rows: list[tuple[int, dict[str, Any]]] = []
+        for ln in lines:
+            rec = json.loads(ln)
+            msgs = rec.get("messages") if isinstance(rec, dict) else None
+            tok_len = estimate_message_tokens(msgs) if isinstance(msgs, list) else max(16, len(ln) // 4)
+            parsed_rows.append((tok_len, rec))
+
+        lengths = [t for t, _ in parsed_rows]
+        plan = compute_sequence_buckets(
+            lengths,
+            num_buckets=num_buckets,
+            align_to=align_to,
+            batch_size=batch_size,
+            drop_last=True,
+        )
+        buckets = plan["buckets"]
+
+        # Sort records by sequence length so DataLoader batches group identical bucket sizes together
+        parsed_rows.sort(key=lambda item: item[0])
+        out_lines: list[str] = []
+        for tok_len, rec in parsed_rows:
+            assigned_bucket = next(b for b in buckets if b >= tok_len)
+            enriched = {
+                **rec,
+                "estimated_tokens": tok_len,
+                "bucket_seq_len": assigned_bucket,
+            }
+            out_lines.append(json.dumps(enriched, ensure_ascii=False))
+
+        saved_path: str | None = None
+        if save_as:
+            _, dest = self._safe_dataset_path(save_as)
+            dest.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+            saved_path = str(dest)
+
+        return {
+            "status": "bucketed_saved" if saved_path else "bucketed_preview",
+            "dataset_name": ds_name,
+            "record_count": len(out_lines),
+            "buckets": buckets,
+            "bucketing_plan": plan,
+            "saved_path": saved_path,
+        }
+
+    def _scan_dynamic_ops(self, payload: dict[str, Any]) -> dict[str, Any]:
+        source_code = str(payload.get("source_code") or "")
+        filename = str(payload.get("filename") or "model_forward.py")[:160]
+        return scan_python_dynamic_ops(source_code, filename=filename)
