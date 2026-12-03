@@ -5,8 +5,8 @@ from pathlib import Path
 from tools.git_guard import (
     INLINE_ALLOW_MARKER,
     check_python_ast_and_hygiene,
-    install_pre_commit_hook,
     inspect_paths,
+    install_pre_commit_hook,
     is_forbidden_filename,
     scan_text_for_secrets,
 )

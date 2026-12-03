@@ -7,8 +7,13 @@
     "node": ">=24.22.1 <25"
   },
   "dependencies": {
+<<<<<<< HEAD
     "@modelcontextprotocol/server-filesystem": "2.2.0",
     "@modelcontextprotocol/server-sequential-thinking": "2.2.0",
+=======
+    "@modelcontextprotocol/server-filesystem": "2.4.1",
+    "@modelcontextprotocol/server-sequential-thinking": "2.1.1",
+>>>>>>> origin/main
     "@playwright/mcp": "0.0.84",
     "chrome-devtools-mcp": "1.12.0",
     "rea-agents": "6.10.1"

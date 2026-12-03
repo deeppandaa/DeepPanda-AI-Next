@@ -501,14 +501,19 @@ def _try_isolated_stdlib_self_test(py_blocks: list[str]) -> tuple[bool, str]:
                 if len(parts) > 1 or any(a.name not in {"TestCase", "main"} for a in node.names):
                     return False, ""
                 uses_unittest = True
-        elif isinstance(node, ast.Name) and node.id in _FORBIDDEN_SANDBOX_NAMES:
+        elif (
+            (isinstance(node, ast.Name) and node.id in _FORBIDDEN_SANDBOX_NAMES)
+            or (
+                isinstance(node, ast.Attribute)
+                and (node.attr.startswith("__") or node.attr in {"open", "system", "popen", "loader", "mock"})
+            )
+            or (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Name)
+                and node.func.id in _FORBIDDEN_SANDBOX_CALLS
+            )
+        ):
             return False, ""
-        elif isinstance(node, ast.Attribute):
-            if node.attr.startswith("__") or node.attr in {"open", "system", "popen", "loader", "mock"}:
-                return False, ""
-        elif isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Name) and node.func.id in _FORBIDDEN_SANDBOX_CALLS:
-                return False, ""
 
     runner_src = combined
     if uses_unittest and "unittest.main" not in runner_src:

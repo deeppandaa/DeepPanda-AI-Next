@@ -30,7 +30,13 @@ class CapabilityStressTests(unittest.IsolatedAsyncioTestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.temp_dir = Path(self.temporary.name).resolve()
-        self.env_patch = patch.dict(os.environ, {"AI_DATA_DIR": str(self.temp_dir / "ai_data")})
+        self.env_patch = patch.dict(os.environ, {
+            "AI_DATA_DIR": str(self.temp_dir / "ai_data"),
+            # CI'da gerçek lisans anahtarı yok; Shopier lisans akışı test anahtarıyla çalışır.
+            "LICENSE_PRIVATE_KEY_B64": base64.b64encode(
+                Ed25519PrivateKey.generate().private_bytes_raw()
+            ).decode("ascii"),
+        })
         self.env_patch.start()
         self.addCleanup(self.env_patch.stop)
         self.app = create_app()

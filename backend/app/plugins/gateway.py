@@ -256,7 +256,7 @@ class PluginGateway:
                         duration_ms=dur_ms,
                         owner_user_id=owner,
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.warning("Trace observer failed for %s:%s", plugin_id, action, exc_info=True)
 
     async def invoke(self, plugin_id: str, action: str, payload: dict[str, Any] | None = None) -> Any:

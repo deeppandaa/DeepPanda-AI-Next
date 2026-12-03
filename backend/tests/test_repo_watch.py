@@ -12,10 +12,13 @@ from typing import Any, ClassVar, Self
 from unittest.mock import patch
 
 import httpx
-
 from app.main import create_app
 from app.plugins.gateway import PluginGateway
-from app.plugins.repo_watch import RepoWatchApprovalRequired, RepoWatchPlugin, RepoWatchRateLimitError
+from app.plugins.repo_watch import (
+    RepoWatchApprovalRequired,
+    RepoWatchPlugin,
+    RepoWatchRateLimitError,
+)
 
 
 class RepoWatchPluginTests(unittest.TestCase):
@@ -61,7 +64,7 @@ class RepoWatchPluginTests(unittest.TestCase):
             async def __aenter__(self) -> FakeClient:
                 return self
 
-            async def __aexit__(self, *_: Any) -> None:
+            async def __aexit__(self, *_: object) -> None:
                 return None
 
             async def get(self, path: str) -> FakeResponse:
@@ -119,7 +122,7 @@ class RepoWatchPluginTests(unittest.TestCase):
             async def __aenter__(self) -> FakeClient:
                 return self
 
-            async def __aexit__(self, *_: Any) -> None:
+            async def __aexit__(self, *_: object) -> None:
                 return None
 
             async def get(self, path: str) -> FakeResponse:
@@ -170,7 +173,7 @@ class RepoWatchPluginTests(unittest.TestCase):
             async def __aenter__(self) -> FakeClient:
                 return self
 
-            async def __aexit__(self, *_: Any) -> None:
+            async def __aexit__(self, *_: object) -> None:
                 return None
 
             async def get(self, path: str) -> FakeResponse:
@@ -291,7 +294,7 @@ class RepoWatchPluginTests(unittest.TestCase):
             async def __aenter__(self) -> FakeClient:
                 return self
 
-            async def __aexit__(self, *_: Any) -> None:
+            async def __aexit__(self, *_: object) -> None:
                 return None
 
             async def get(self, path: str) -> FakeResponse:
@@ -382,7 +385,7 @@ class RepoWatchPluginTests(unittest.TestCase):
             async def __aenter__(self) -> FakeClient:
                 return self
 
-            async def __aexit__(self, *_: Any) -> None:
+            async def __aexit__(self, *_: object) -> None:
                 return None
 
             async def get(self, endpoint: str) -> FakeResponse:

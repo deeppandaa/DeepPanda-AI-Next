@@ -353,6 +353,10 @@ class IntegrationTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = QApplication.instance() or QApplication(["windows-host-tests", "-platform", "offscreen"])
 
+    def setUp(self) -> None:
+        if os.name != "nt":
+            self.skipTest("WindowsHost araçları yalnız Windows'ta çalışır.")
+
     def test_package_form_does_not_label_failed_result_as_success(self) -> None:
         spec = next(form for form in HOST_FORMS if form["action"] == "project_package")
         form = FormWidget(AppContext(Settings()), {"plugin": "windows_host", **spec})

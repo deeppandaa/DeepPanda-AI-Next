@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import threading
 import time
 from collections import OrderedDict, deque
-import contextlib
 from urllib.parse import urlparse
 
 logger = logging.getLogger(__name__)

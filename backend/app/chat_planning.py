@@ -65,9 +65,11 @@ def _bounded_json(value: Any, *, schema: bool = False, depth: int = 0) -> None:
                     raise ValueError("External schema references are not allowed.")
             if "pattern" in value and isinstance(value["pattern"], str) and len(value["pattern"]) > 256:
                 raise ValueError("Schema regex pattern exceeds 256 characters.")
-            if "patternProperties" in value and isinstance(value["patternProperties"], dict):
-                if len(value["patternProperties"]) > 16 or any(len(str(k)) > 256 for k in value["patternProperties"]):
-                    raise ValueError("Schema patternProperties exceeds safety limits.")
+            if "patternProperties" in value and isinstance(value["patternProperties"], dict) and (
+                len(value["patternProperties"]) > 16
+                or any(len(str(k)) > 256 for k in value["patternProperties"])
+            ):
+                raise ValueError("Schema patternProperties exceeds safety limits.")
         for item in value.values():
             _bounded_json(item, schema=schema, depth=depth + 1)
     elif isinstance(value, list):

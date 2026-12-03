@@ -1,0 +1,7 @@
+# DeepPanda ruff yapılandırması.
+# Varsayılan kural kümesi korunur; yalnızca test sahtelerine özgü desenler muaf tutulur.
+
+[lint.per-file-ignores]
+# Sahte httpx/asyncio test çiftleri: __aenter__ self döndürür (PYI034) ve sınıf
+# seviyesinde değişebilir öznitelikler bilinçli kullanılır (RUF012).
+"backend/tests/**" = ["PYI034", "RUF012"]

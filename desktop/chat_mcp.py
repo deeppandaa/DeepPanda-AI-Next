@@ -16,7 +16,7 @@ from desktop.chat_context import ChatCancelled
 from desktop.config import ensure_backend_importable
 
 ensure_backend_importable()
-from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
+from app.plugins.integration_errors import IntegrationUnavailableError
 
 logger = logging.getLogger(__name__)
 IDLE_SECONDS = 600
@@ -118,10 +118,10 @@ class ChatMcpRuntime:
                 turn, self._active = request
                 try:
                     result = await turn(state)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - tur hatası izole edilir, sahibi kuyruk çalışmaya devam eder
                     try:
                         await state.reset()
-                    except BaseException as reset_exc:
+                    except BaseException as reset_exc:  # noqa: BLE001 - reset asla tur hatasını maskelememeli
                         logger.debug("MCP state reset error after turn failure: %s", reset_exc)
                     # Consumers may clear traceback frames; never expose this still-running owner frame.
                     self._active.set_exception(exc.with_traceback(None))
