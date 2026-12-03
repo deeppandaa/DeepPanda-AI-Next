@@ -9,8 +9,8 @@
   "dependencies": {
     "@modelcontextprotocol/server-filesystem": "2.4.1",
     "@modelcontextprotocol/server-sequential-thinking": "2.1.1",
-    "@playwright/mcp": "0.0.84",
-    "chrome-devtools-mcp": "1.14.0",
+    "@playwright/mcp": "0.0.86",
+    "chrome-devtools-mcp": "1.12.0",
     "rea-agents": "6.10.1"
   },
   "deeppanda": {
