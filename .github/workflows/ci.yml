@@ -18,8 +18,8 @@ jobs:
     name: Frontend Syntax & Form Sync
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Check JavaScript & MJS syntax
@@ -37,12 +37,12 @@ jobs:
     name: Security Gate (Ruff, Bandit, pip-audit, Hadolint, Git Guard)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Lint Dockerfiles with Hadolint
         run: |
           docker run --rm -i hadolint/hadolint < backend/Dockerfile
           docker run --rm -i hadolint/hadolint < frontend/Dockerfile
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Install security & lint tools
@@ -70,14 +70,14 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       PYTHONPATH: ${{ github.workspace }}/backend:${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install system libraries for PySide6 & OCR/Media
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             ffmpeg tesseract-ocr libegl1 libgl1 libxkbcommon0 \
             libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-3 libfontconfig1
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
