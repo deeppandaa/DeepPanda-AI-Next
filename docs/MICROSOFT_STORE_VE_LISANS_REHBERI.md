@@ -71,10 +71,12 @@ Microsoft Store masaüstü uygulamaları için **iki resmi dağıtım yolunu** d
 
 1. `https://partner.microsoft.com/dashboard` adresinden **Windows & Xbox Developer** hesabı açın (Bireysel hesap tek seferlik ~19 USD, Şirket hesabı ~99 USD).
 2. **Apps and games -> New product -> MSIX or PWA app** adımıyla **`DeepPanda AI`** adını rezerve edin.
-3. Sol menüden **Product management -> Product identity** sayfasını açın ve Microsoft'un size atadığı şu 3 değeri kopyalayın:
-   - `Package/Identity/Name` *(ör. `12345DeepPanda.DeepPandaAI`)*
-   - `Package/Identity/Publisher` *(ör. `CN=XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX`)*
-   - `Package/Properties/PublisherDisplayName` *(ör. `DeepPanda`)*
+3. Sol menüden **Product management -> Product identity** sayfasını açın ve Microsoft'un size atadığı şu 3 değeri kopyalayın (**Kayıtlı Resmi `DeepPanda AI` Kimliğiniz**):
+   - **Store ID:** `9ND83RZ2W84R` (`https://apps.microsoft.com/detail/9ND83RZ2W84R`)
+   - **Package Family Name (PFN):** `DeepPanda.DeepPandaAI_mc4azn1jmda5a`
+   - `Package/Identity/Name`: **`DeepPanda.DeepPandaAI`**
+   - `Package/Identity/Publisher`: **`CN=A61A0E3A-3B0F-4875-87D5-B946F640BAAD`**
+   - `Package/Properties/PublisherDisplayName`: **`DeepPanda`**
 
 ### 2.2 Partner Center Kimliğiyle `.msix` Paketini Üretme
 
@@ -82,11 +84,12 @@ PowerShell'de proje kök dizininde (`F:\DeepPanda Agentic Al`) tek komutla mağa
 
 ```powershell
 .\packaging\microsoft-store\Build-MicrosoftStorePackage.ps1 `
-  -IdentityName "PartnerCenter_Identity_Name_Buraya" `
-  -Publisher "CN=PartnerCenter_Publisher_GUID_Buraya" `
+  -IdentityName "DeepPanda.DeepPandaAI" `
+  -Publisher "CN=A61A0E3A-3B0F-4875-87D5-B946F640BAAD" `
   -PublisherDisplayName "DeepPanda" `
   -DisplayName "DeepPanda AI" `
-  -Version "1.3.2.0"
+  -Version "1.3.3.0" `
+  -OutputName "DeepPanda-Store-PartnerCenter.msix"
 ```
 
 > [!NOTE]
