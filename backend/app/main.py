@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
+from app.agent_sse import build_agent_sse_router
 from app.chat_attachments import (
     AttachmentApprovalRequired,
     AttachmentRequest,
@@ -487,13 +488,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.2.8", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.2.9", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
     application.state.rate_limiter = rate_limiter
     legacy_upload_lock = asyncio.Lock()
     application.include_router(build_openai_compat_router())
+    application.include_router(build_agent_sse_router())
 
     async def route_intent(message: str, model: str | None) -> dict[str, Any]:
         try:

@@ -78,6 +78,7 @@ docker compose exec ollama ollama pull qwen2.5-coder:7b
   ```
 - **Kontrol adresleri:**
   - API Sağlık: `http://127.0.0.1:8787/api/health` ve `http://127.0.0.1:8787/api/health/startup`
+  - Çok Adımlı SSE Tool-Calling Akışı (`text/event-stream`): `POST http://127.0.0.1:8787/api/agent/stream` (veya `http://127.0.0.1:8788/api/agent/stream`)
   - OpenAI Uyumlu Yerel IDE Köprüsü (Continue / Cline / Cursor): `http://127.0.0.1:8787/v1` (veya `http://127.0.0.1:8788/v1`, model: `deeppanda-auto`)
   - Web Studio: `http://127.0.0.1:8788/`
   - Lisans & SaaS Portalı: `http://127.0.0.1:8788/portal.html`

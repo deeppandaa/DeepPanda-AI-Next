@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.2.9] — 2026-12-03
+
+### Added
+- **Multi-Step SSE Tool-Calling Agent Endpoint (`backend/app/agent_sse.py`, `frontend/nginx.conf`)**:
+  - Added `POST /api/agent/stream` (`media_type="text/event-stream"`, `Cache-Control: no-cache`, `Connection: keep-alive`, `X-Accel-Buffering: no`) streaming `step_start`, `tool_call`, `tool_result`, live incremental `token` chunks, `final_answer`, `error`, and `done` events.
+  - Integrated all 7 local read-only chat tools plus `search_docs` (documents + semantic memory RAG lookup) and `calculate_vram_usage` (`q8_0` / `fp16` / `q4_0` KV cache & GPU budget estimator), multi-turn `session_id` persistence, duplicate-call loop protection, SSE `: keep-alive` comments, and clean `asyncio.CancelledError` client-disconnect cancellation.
+  - Added unbuffered Nginx `location = /api/agent/stream` proxy block (`proxy_buffering off; proxy_cache off;`) and unit test suite [`backend/tests/test_agent_sse_stream.py`](backend/tests/test_agent_sse_stream.py).
+
+---
+
 ## [1.2.8] — 2026-12-03
 
 ### Added
