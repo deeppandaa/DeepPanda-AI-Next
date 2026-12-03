@@ -12,19 +12,20 @@ Features:
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
 import hashlib
 import io
 import json
 import os
-from pathlib import Path, PurePosixPath
 import shutil
 import sqlite3
 import struct
 import sys
 import tarfile
 import tempfile
-from typing import Any, Sequence
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -166,7 +167,7 @@ def create_backup(
     output_root = output_dir.resolve()
     output_root.mkdir(parents=True, exist_ok=True)
 
-    created_utc = datetime.now(timezone.utc)
+    created_utc = datetime.now(UTC)
     stamp = created_utc.strftime("%Y%m%dT%H%M%SZ")
     archive_path = output_root / f"{prefix}-{stamp}.dpbak"
     counter = 1

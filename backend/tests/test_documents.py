@@ -6,10 +6,9 @@ import unittest
 from pathlib import Path
 
 import httpx
-
 from app.main import create_app
+from app.plugins.documents import DocumentsPlugin, DocumentUploadApprovalRequired
 from app.plugins.gateway import PluginGateway
-from app.plugins.documents import DocumentUploadApprovalRequired, DocumentsPlugin
 
 
 class DocumentsPluginTests(unittest.TestCase):

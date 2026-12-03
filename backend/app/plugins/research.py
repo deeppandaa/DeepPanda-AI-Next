@@ -17,20 +17,20 @@ from functools import partial
 from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
-from defusedxml import ElementTree
 
 import httpx
 from app.model_routing import ModelRoutingPreferences
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.jobs import JobApprovalRequired
-from app.tenant_context import current_tenant_role
 from app.plugins.worker_lifecycle import (
     drain_registered_workers,
     persist_cancellation,
     run_thread,
     start_worker,
 )
+from app.tenant_context import current_tenant_role
+from defusedxml import ElementTree
 
 LOGGER = logging.getLogger(__name__)
 

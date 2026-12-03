@@ -6,13 +6,12 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
-
 from app.main import create_app
-from app.plugins.gateway import PluginGateway
 from app.plugins.browser_inspection import (
     BrowserInspectionApprovalRequired,
     BrowserInspectionPlugin,
 )
+from app.plugins.gateway import PluginGateway
 
 
 class BrowserInspectionPluginTests(unittest.TestCase):
@@ -51,9 +50,11 @@ class BrowserInspectionPluginTests(unittest.TestCase):
         asyncio.run(unlisted())
         private_result = [(None, None, None, None, ("10.0.0.5", 0))]
         plugin = BrowserInspectionPlugin(allowed_hosts={"example.com"})
-        with patch("app.plugins.browser_inspection.socket.getaddrinfo", return_value=private_result):
-            with self.assertRaisesRegex(ValueError, "private or non-public"):
-                asyncio.run(plugin.invoke("inspect", {"approved": True, "url": "https://example.com/"}))
+        with (
+            patch("app.plugins.browser_inspection.socket.getaddrinfo", return_value=private_result),
+            self.assertRaisesRegex(ValueError, "private or non-public"),
+        ):
+            asyncio.run(plugin.invoke("inspect", {"approved": True, "url": "https://example.com/"}))
 
     def test_snapshot_is_get_only_and_blocks_unlisted_subresources(self) -> None:
         class FakeRequest:

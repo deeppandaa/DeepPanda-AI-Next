@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
-
 from app.main import create_app
 from app.plugins.gateway import PluginGateway
 from app.plugins.knowledge import KnowledgeApprovalRequired, KnowledgePlugin

@@ -10,14 +10,13 @@ from typing import Any
 from unittest.mock import patch
 
 import httpx
-
 from app.main import create_app
-from app.plugins.gateway import PluginGateway
 from app.plugins.analysis_workflow import (
     AnalysisWorkflowApprovalRequired,
     AnalysisWorkflowPlugin,
     AnalysisWorkflowProviderError,
 )
+from app.plugins.gateway import PluginGateway
 
 
 class AnalysisWorkflowPluginTests(unittest.TestCase):
