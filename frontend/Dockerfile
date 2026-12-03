@@ -1,4 +1,4 @@
-FROM nginx:1.30.7-alpine3.24-slim
+FROM nginx:1.31-alpine3.24-slim
 RUN apk upgrade --no-cache
 RUN sed -i 's|^[[:space:]]*pid[[:space:]].*;[[:space:]]*$|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
     && grep -q '^pid /tmp/nginx.pid;$' /etc/nginx/nginx.conf
