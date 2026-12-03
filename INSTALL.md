@@ -60,6 +60,9 @@ docker compose --profile web up -d
 
 # 4. Varsayılan yerel kodlama modelini indirin
 docker compose exec ollama ollama pull qwen2.5-coder:7b
+
+# 5. 8 GB VRAM optimize Modelfile profillerini (qwen2.5-fast:7b, qwen2.5-rag-coder:7b, qwen2.5-tool-agent:7b) derleyin
+.\packaging\ollama\Register-OllamaProfiles.ps1
 ```
 
 > [!IMPORTANT]

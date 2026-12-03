@@ -5,6 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.2.8] — 2026-12-03
+
+### Added
+- **8 GB VRAM Ollama Runtime & Modelfile Profiles (`docker-compose.yml`, `packaging/ollama/*`)**:
+  - Enabled `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1`, and `OLLAMA_KEEP_ALIVE=15m` in `docker-compose.yml` so 7B Q4_K_M models with 8K–16K KV cache stay `100% GPU` on 8 GB VRAM GPUs (RTX 4060 Laptop / Dell G15) without CPU RAM spillover.
+  - Added three native-template-preserving `Modelfile` profiles (`Modelfile.fast` → `qwen2.5-fast:7b`, `Modelfile.rag-coder` → `qwen2.5-rag-coder:7b`, `Modelfile.tool-agent` → `qwen2.5-tool-agent:7b`) and automated builder [`packaging/ollama/Register-OllamaProfiles.ps1`](packaging/ollama/Register-OllamaProfiles.ps1).
+- **Deterministic Tool-Calling & Loop Guards (`backend/app/plugins/ollama.py`, `backend/app/chat_planning.py`, `backend/app/chat_tools.py`)**:
+  - Added validated `temperature`, `top_p`, `repeat_penalty`, `num_keep`, and `num_gpu` option forwarding to `OllamaPlugin`.
+  - Pinned `temperature=0.0` and `num_keep=512` across `propose_tool` and `complete_with_read_only_tools`, added JSON-string `function.arguments` parsing, and added a duplicate `(tool_name, arguments)` cycle breaker in `complete_with_read_only_tools`.
+  - Added unit test suite [`backend/tests/test_ollama_vram_and_tool_loop.py`](backend/tests/test_ollama_vram_and_tool_loop.py).
+
+---
+
 ## [1.2.7] — 2026-12-03
 
 ### Added

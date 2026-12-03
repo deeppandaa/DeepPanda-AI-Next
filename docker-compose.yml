@@ -16,7 +16,11 @@ services:
     pids_limit: 512
     gpus: all
     environment:
-      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_FLASH_ATTENTION: "${OLLAMA_FLASH_ATTENTION:-1}"
+      OLLAMA_KV_CACHE_TYPE: "${OLLAMA_KV_CACHE_TYPE:-q8_0}"
+      OLLAMA_NUM_PARALLEL: "${OLLAMA_NUM_PARALLEL:-1}"
+      OLLAMA_MAX_LOADED_MODELS: "${OLLAMA_MAX_LOADED_MODELS:-1}"
+      OLLAMA_KEEP_ALIVE: "${OLLAMA_KEEP_ALIVE:-15m}"
     volumes:
       - ollama_data:/root/.ollama
     ports:
@@ -70,7 +74,7 @@ services:
       - path: .ai-next-cloud.env
         required: false
     environment:
-      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       FREELLMAPI_BASE_URL: http://freellmapi:3001/v1
       MODEL_ROUTING_PREFERENCES: /workspace/model-area-priorities.json
       QDRANT_URL: http://qdrant:6333

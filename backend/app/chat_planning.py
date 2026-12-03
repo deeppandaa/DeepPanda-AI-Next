@@ -169,6 +169,8 @@ async def propose_tool(gateway: PluginGateway, request: ToolPlanRequest, model: 
         response = await gateway.invoke("ollama", "chat", {
             "model": model,
             "format": "json",
+            "temperature": 0.0,
+            "num_keep": 512,
             "max_output_tokens": 256 if no_arguments else (8192 if writes_source else 4096),
             "max_context_tokens": max_context_tokens,
             "think": False,

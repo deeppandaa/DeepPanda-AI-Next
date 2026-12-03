@@ -162,6 +162,31 @@ class OllamaPlugin:
                     ):
                         raise ValueError("max_context_tokens must be an integer from 1024 to 32768.")
                     options["num_ctx"] = max_context_tokens
+                if "temperature" in payload and payload["temperature"] is not None:
+                    temp = payload["temperature"]
+                    if isinstance(temp, bool) or not isinstance(temp, (int, float)) or not 0.0 <= float(temp) <= 2.0:
+                        raise ValueError("temperature must be a number from 0.0 to 2.0.")
+                    options["temperature"] = float(temp)
+                if "top_p" in payload and payload["top_p"] is not None:
+                    top_p = payload["top_p"]
+                    if isinstance(top_p, bool) or not isinstance(top_p, (int, float)) or not 0.0 < float(top_p) <= 1.0:
+                        raise ValueError("top_p must be a number in (0.0, 1.0].")
+                    options["top_p"] = float(top_p)
+                if "repeat_penalty" in payload and payload["repeat_penalty"] is not None:
+                    rp = payload["repeat_penalty"]
+                    if isinstance(rp, bool) or not isinstance(rp, (int, float)) or not 0.5 <= float(rp) <= 2.0:
+                        raise ValueError("repeat_penalty must be a number from 0.5 to 2.0.")
+                    options["repeat_penalty"] = float(rp)
+                if "num_keep" in payload and payload["num_keep"] is not None:
+                    nk = payload["num_keep"]
+                    if isinstance(nk, bool) or not isinstance(nk, int) or not 0 <= nk <= 4_096:
+                        raise ValueError("num_keep must be an integer from 0 to 4096.")
+                    options["num_keep"] = nk
+                if "num_gpu" in payload and payload["num_gpu"] is not None:
+                    ng = payload["num_gpu"]
+                    if isinstance(ng, bool) or not isinstance(ng, int) or not 0 <= ng <= 999:
+                        raise ValueError("num_gpu must be an integer from 0 to 999.")
+                    options["num_gpu"] = ng
                 if options:
                     request_body["options"] = options
                 think = payload.get("think")

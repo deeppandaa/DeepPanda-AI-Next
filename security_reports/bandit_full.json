@@ -1,6 +1,6 @@
 {
   "errors": [],
-  "generated_at": "2026-12-03T20:19:13Z",
+  "generated_at": "2026-12-03T20:34:58Z",
   "metrics": {
     "_totals": {
       "CONFIDENCE.HIGH": 99,
@@ -11,7 +11,7 @@
       "SEVERITY.LOW": 101,
       "SEVERITY.MEDIUM": 45,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 60872,
+      "loc": 60929,
       "nosec": 0,
       "skipped_tests": 1
     },
@@ -76,7 +76,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 215,
+      "loc": 217,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -102,7 +102,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 251,
+      "loc": 281,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -947,7 +947,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 224,
+      "loc": 249,
       "nosec": 0,
       "skipped_tests": 0
     },

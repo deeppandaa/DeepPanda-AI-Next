@@ -191,10 +191,17 @@ async def complete_with_read_only_tools(
     gateway: PluginGateway,
     payload: dict[str, Any],
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
-    response = await gateway.invoke("ollama", "chat", {**payload, "tools": READ_ONLY_CHAT_TOOLS})
+    initial_payload = {
+        "temperature": 0.0,
+        "num_keep": 512,
+        **payload,
+        "tools": READ_ONLY_CHAT_TOOLS,
+    }
+    response = await gateway.invoke("ollama", "chat", initial_payload)
     context_messages = list(payload.get("messages") or [])
     context_messages.append({"role": "user", "content": payload["message"]})
     tools_used: list[dict[str, str]] = []
+    seen_signatures: set[str] = set()
     tool_calls_used = 0
 
     for round_index in range(MAX_TOOL_ROUNDS):
@@ -229,6 +236,11 @@ async def complete_with_read_only_tools(
             function = call.get("function") if isinstance(call, dict) else None
             name = function.get("name") if isinstance(function, dict) else None
             arguments = function.get("arguments") if isinstance(function, dict) else None
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError as exc:
+                    raise TypeError("Model returned invalid JSON string in tool call arguments.") from exc
             if not isinstance(name, str) or not isinstance(arguments, dict):
                 raise TypeError("Model returned malformed tool call arguments.")
             normalized = {"function": {"name": name, "arguments": arguments}}
@@ -242,8 +254,22 @@ async def complete_with_read_only_tools(
             "tool_calls": normalized_calls,
         })
 
+        duplicate_detected = False
         for call in normalized_calls:
             name = call["function"]["name"]
+            sig = json.dumps([name, call["function"]["arguments"]], sort_keys=True, ensure_ascii=False)
+            if sig in seen_signatures:
+                duplicate_detected = True
+                result, failed = {
+                    "note": "This exact read-only tool call was already executed above; answer using the previous tool output."
+                }, False
+                context_messages.append({
+                    "role": "tool",
+                    "tool_name": name,
+                    "content": _tool_message_content(result),
+                })
+                continue
+            seen_signatures.add(sig)
             if tool_calls_used >= MAX_TOOL_CALLS:
                 result, failed = {"error": "The read-only tool call limit for this turn was reached."}, True
             else:
@@ -263,7 +289,11 @@ async def complete_with_read_only_tools(
             if key not in {"message", "messages"}
         }
         follow_up["messages"] = context_messages
-        follow_up["tools"] = READ_ONLY_CHAT_TOOLS if round_index + 1 < MAX_TOOL_ROUNDS else []
+        has_next_tools = (round_index + 1 < MAX_TOOL_ROUNDS) and not duplicate_detected
+        follow_up["tools"] = READ_ONLY_CHAT_TOOLS if has_next_tools else []
+        if has_next_tools:
+            follow_up.setdefault("temperature", 0.0)
+            follow_up.setdefault("num_keep", 512)
         response = await gateway.invoke("ollama", "chat", follow_up)
 
     return response, tools_used

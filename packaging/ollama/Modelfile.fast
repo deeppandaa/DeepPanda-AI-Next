@@ -1,0 +1,8 @@
+FROM qwen2.5-coder:7b
+
+# 8 GB VRAM (RTX 4060 Laptop / Dell G15) maksimum hiz profili
+# Ozel TEMPLATE yazilmaz; Qwen2.5 yerlesik ChatML + .Tools sablonu korunur.
+PARAMETER num_gpu 99
+PARAMETER num_ctx 4096
+PARAMETER num_keep 512
+PARAMETER temperature 0.2
