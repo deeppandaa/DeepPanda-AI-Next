@@ -10,6 +10,7 @@ from app.plugins.gateway import (
     PluginNotFoundError,
 )
 from app.plugins.jobs import JobNotFoundError
+from app.tool_envelope import ToolCallBudgetTracker, wrap_tool_result
 
 READ_ONLY_CHAT_TOOLS: list[dict[str, Any]] = [
     {
@@ -202,6 +203,7 @@ async def complete_with_read_only_tools(
     context_messages.append({"role": "user", "content": payload["message"]})
     tools_used: list[dict[str, str]] = []
     seen_signatures: set[str] = set()
+    budget = ToolCallBudgetTracker(max_calls_per_tool=2, max_consecutive_non_ok=2)
     tool_calls_used = 0
 
     for round_index in range(MAX_TOOL_ROUNDS):
@@ -260,13 +262,16 @@ async def complete_with_read_only_tools(
             sig = json.dumps([name, call["function"]["arguments"]], sort_keys=True, ensure_ascii=False)
             if sig in seen_signatures:
                 duplicate_detected = True
-                result, failed = {
-                    "note": "This exact read-only tool call was already executed above; answer using the previous tool output."
-                }, False
+                wrapped_dup = wrap_tool_result(
+                    name,
+                    error="Aynı araç aynı argümanlarla zaten çalıştırıldı.",
+                    retry_hint="Aynı çağrıyı tekrarlama; az önce dönen sonucu kullanarak kullanıcıya yanıt ver.",
+                    call_count=budget.call_counts.get(name, 1) + 1,
+                )
                 context_messages.append({
                     "role": "tool",
                     "tool_name": name,
-                    "content": _tool_message_content(result),
+                    "content": wrapped_dup,
                 })
                 continue
             seen_signatures.add(sig)
@@ -277,10 +282,11 @@ async def complete_with_read_only_tools(
                     gateway, name, call["function"]["arguments"],
                 )
                 tool_calls_used += 1
+            envelope = budget.register_outcome(name, result, failed=failed)
             context_messages.append({
                 "role": "tool",
                 "tool_name": name,
-                "content": _tool_message_content(result),
+                "content": json.dumps(envelope, ensure_ascii=False, allow_nan=False),
             })
             tools_used.append({"name": name, "status": "error" if failed else "completed"})
 
@@ -289,8 +295,9 @@ async def complete_with_read_only_tools(
             if key not in {"message", "messages"}
         }
         follow_up["messages"] = context_messages
-        has_next_tools = (round_index + 1 < MAX_TOOL_ROUNDS) and not duplicate_detected
-        follow_up["tools"] = READ_ONLY_CHAT_TOOLS if has_next_tools else []
+        remaining_tools = budget.filter_tools(READ_ONLY_CHAT_TOOLS)
+        has_next_tools = (round_index + 1 < MAX_TOOL_ROUNDS) and not duplicate_detected and bool(remaining_tools)
+        follow_up["tools"] = remaining_tools if has_next_tools else []
         if has_next_tools:
             follow_up.setdefault("temperature", 0.0)
             follow_up.setdefault("num_keep", 512)

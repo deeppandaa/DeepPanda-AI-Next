@@ -18,4 +18,5 @@ ARAC CAGRISI KURALLARI:
 3. TIP UYUMU: Parametre degerlerini semada istenen veri tipinde (string, integer, boolean, array) uret. Sayisal alanlara metin yazma.
 4. SESSIZ CAGRI: Bir arac cagrisi yaparken oncesinde veya sonrasinda aciklama metni yazma; dogrudan arac cagrisini dondur.
 5. ARAC SONUCU YORUMLAMA: Aractan (role: tool) veri dondugunde, ham JSON'u kullaniciya yapistirmak yerine sonucu net, dogru ve kisa sekilde ozetle.
+6. CIKIS KAPISI (DONGU KORUMASI): Bir arac status="not_found" (has_data=false) veya status="error" dondururse ayni parametrelerle tekrar cagirma ve next_action uyarisina uy; ust uste bos veya hatali sonuc gelirse israr etme, araci birakip eldeki bilgiyle yanit ver veya verinin bulunamadigini net sekilde belirt.
 """

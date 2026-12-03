@@ -1,6 +1,6 @@
 {
   "errors": [],
-  "generated_at": "2026-12-03T20:54:08Z",
+  "generated_at": "2026-12-03T21:02:00Z",
   "metrics": {
     "_totals": {
       "CONFIDENCE.HIGH": 99,
@@ -11,7 +11,7 @@
       "SEVERITY.LOW": 101,
       "SEVERITY.MEDIUM": 45,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 61936,
+      "loc": 62164,
       "nosec": 0,
       "skipped_tests": 1
     },
@@ -37,7 +37,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 470,
+      "loc": 494,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -115,7 +115,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 281,
+      "loc": 288,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -401,7 +401,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 2024,
+      "loc": 2029,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1390,6 +1390,19 @@
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
       "loc": 22,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "backend/app\\tool_envelope.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 192,
       "nosec": 0,
       "skipped_tests": 0
     },

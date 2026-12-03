@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.3.1] — 2026-12-03
+
+### Added
+- **Standardized Tool Response Envelope & Anti-Loop Exit Gate (`backend/app/tool_envelope.py`, `chat_tools.py`, `agent_sse.py`, `Modelfile.tool-agent`)**:
+  - Added `wrap_tool_result()` and `build_tool_envelope()` wrapping every `role: "tool"` output in `{ok, has_data, status, tool, call_count, error, data, next_action}` with semantic empty-container detection (`results=[]`, `matches=[]`, `count=0`, `found=false`) and Python stack-trace sanitization (`<= 300` chars).
+  - Added `ToolCallBudgetTracker` (`call_counts`, `consecutive_non_ok`, automatic `exhausted_tools` schema pruning) across `/api/chat`, `/api/chat/stream`, and `/api/agent/stream` (`envelope` metadata included in `event: tool_result`), plus explicit Exit Gate rules in `main.py` and `Modelfile.tool-agent`.
+  - Added unit test suite [`backend/tests/test_tool_envelope_and_loop_breaker.py`](backend/tests/test_tool_envelope_and_loop_breaker.py).
+
+---
+
 ## [1.3.0] — 2026-12-03
 
 ### Added
