@@ -535,8 +535,22 @@ class ChatAgent:
                     )
         context = bounded_context(context_parts)
         if mode == "agent":
+            planner_context = context
+            if isinstance(self.api, DesktopApiClient) and re.search(
+                r"(?:masa\s*üstü|masaustu|desktop)", message, re.IGNORECASE
+            ):
+                desktop_dir = Path.home() / "Desktop"
+                if desktop_dir.is_dir():
+                    host_hint = (
+                        f"Windows Host Ortam Notu: Bu bilgisayardaki gerçek Masaüstü (Desktop) tam klasör yolu "
+                        f"'{desktop_dir}' konumudur. Masaüstünde klasör ve birden fazla dosya oluşturma isteklerinde: "
+                        f"1) Yeni alt klasör henüz yoksa önce 'windows_host.directory_create' ile tam yolu oluşturun, "
+                        f"2) Ardından istenen her bir dosyayı eksiksiz olarak sırayla 'windows_host.file_write' ile "
+                        f"tam yolda oluşturun; tüm dosyalar yazılmadan null döndürmeyin."
+                    )
+                    planner_context = bounded_context([host_hint, context]) if context else host_hint
             current_results = self._tools(
-                message, model, context, files, results, context_cloud_approved=context_cloud_approved
+                message, model, planner_context, files, results, context_cloud_approved=context_cloud_approved
             )
             results.extend(current_results)
         check_cancelled(self.cancelled)
@@ -917,10 +931,41 @@ class ChatAgent:
             and is_natural_exe_request(message)
         )
         desktop_delivery_requested = is_desktop_delivery_requested(message)
+        multi_step_host_files = bool(
+            not explicit_project_tools
+            and not natural_exe_build
+            and isinstance(self.api, DesktopApiClient)
+            and "api:windows_host" in targets
+            and re.search(
+                r"(?:masa\s*üstü|masaustu|desktop|klasör|klasor|folder|\b\d+\s+(?:spesifik\s+)?dosya)",
+                message,
+                re.IGNORECASE,
+            )
+            and re.search(
+                r"(?:oluştur|olustur|kaydet|yaz\b|create|write|save)",
+                message,
+                re.IGNORECASE,
+            )
+        )
+        created_host_dirs: list[str] = []
+        written_host_files: list[str] = []
+        requested_host_filenames: list[str] = []
+        if multi_step_host_files:
+            for raw_fn in re.findall(
+                r"(?<![A-Za-z0-9_\\/.-])([A-Za-z0-9_\u00C0-\u024F-]+\.(?:md|txt|json|csv|py|yaml|yml|toml|ini|html|css|js|ts|sql|xml|bat|ps1))\b",
+                message,
+                re.IGNORECASE,
+            ):
+                if raw_fn.casefold() != "deeppanda.exe" and raw_fn.casefold() not in {
+                    item.casefold() for item in requested_host_filenames
+                }:
+                    requested_host_filenames.append(raw_fn)
         if natural_exe_build:
             explicit_project_tools = True
             next_program_action = "windows_host.project_create"
             step_limit = program_step_limit
+        elif multi_step_host_files:
+            step_limit = max(step_limit, program_step_limit)
         deliver_after_tests = bool(
             natural_exe_build
             or (
@@ -934,10 +979,43 @@ class ChatAgent:
         if deliver_after_tests and next_program_action == "windows_host.project_test":
             next_program_action = "windows_host.project_environment"
         environment_prepared = False
-        for step in range(program_step_limit):
+        for step in range(max(program_step_limit, step_limit) + MAX_VALIDATION_RETRIES):
             if step >= step_limit:
                 break
             check_cancelled(self.cancelled)
+            written_basenames = {PureWindowsPath(p).name.casefold() for p in written_host_files}
+            missing_host_files = [
+                fn for fn in requested_host_filenames if fn.casefold() not in written_basenames
+            ]
+            host_progress_note = ""
+            if multi_step_host_files and (created_host_dirs or written_host_files):
+                next_hint = (
+                    f"- HENÜZ DİSKE YAZILMAMIŞ EKSİK DOSYALAR: {', '.join(missing_host_files)}\n"
+                    f"ŞİMDİKİ ADIM: Sıradaki eksik dosya olan '{missing_host_files[0]}' için hemen 'windows_host.file_write' "
+                    "(tam path ve tam content ile) çağırın; tool=null DÖNDÜRMEYİN."
+                    if missing_host_files
+                    else (
+                        "- İstenen tüm spesifik dosyalar diske yazıldı!\n"
+                        "ŞİMDİKİ ADIM: Başka istenen işlem kalmadıysa tool=null döndürün."
+                        if requested_host_filenames
+                        else "ŞİMDİKİ ADIM: Kullanıcının istediği tüm dosyalar yazıldıysa tool=null döndürün; "
+                        "eksik dosya varsa 'windows_host.file_write' çağırın."
+                    )
+                )
+                host_progress_note = (
+                    "\n\n[BU TURDA TAMAMLANAN WINDOWS DOSYA İŞLEMLERİ]\n"
+                    + (
+                        f"- Zaten oluşturulan klasörler (TEKRAR directory_create ÇAĞIRMAYIN): {', '.join(created_host_dirs)}\n"
+                        if created_host_dirs
+                        else ""
+                    )
+                    + (
+                        f"- Zaten diske yazılan dosyalar (TEKRAR file_write ÇAĞIRMAYIN): {', '.join(written_host_files)}\n"
+                        if written_host_files
+                        else "- Henüz diske hiçbir dosya yazılmadı!\n"
+                    )
+                    + next_hint
+                )
             state = bounded_context([
                 json.dumps(previous_results + completed, ensure_ascii=False), context, validation_feedback or "",
             ])
@@ -945,7 +1023,9 @@ class ChatAgent:
                 if explicit_project_tools and "api:windows_host" in targets:
                     selection = {"tool": "api:windows_host"}
                 else:
-                    selection = await self._plan_call(message, groups, state, planner_model, cloud_ok)
+                    selection = await self._plan_call(
+                        message + host_progress_note, groups, state, planner_model, cloud_ok
+                    )
             except (ApiError, ValueError) as exc:
                 item = {"name": "planner / group", "status": "failed", "result": {"error": str(exc)}}
                 completed.append(item)
@@ -954,6 +1034,14 @@ class ChatAgent:
             check_cancelled(self.cancelled)
             group_name = selection.get("tool")
             if group_name is None:
+                if multi_step_host_files and missing_host_files and validation_retries < MAX_VALIDATION_RETRIES:
+                    validation_retries += 1
+                    step_limit += 1
+                    validation_feedback = (
+                        f"HENÜZ BİTMEDİ: Şu istenen dosya(lar) henüz diske yazılmadı: {', '.join(missing_host_files)}. "
+                        f"'api:windows_host' grubunu seçip '{missing_host_files[0]}' dosyasını yazın."
+                    )
+                    continue
                 break
             if group_name not in targets:
                 raise ValueError("Ajan kayıtlı olmayan bir araç grubunu seçti.")
@@ -971,6 +1059,17 @@ class ChatAgent:
                             tool["parameters"]["properties"]["packages"]["contains"] = {
                                 "const": f"pyinstaller=={PACKAGER}",
                             }
+                elif key == "windows_host" and multi_step_host_files:
+                    allowed_host_tools = {
+                        "windows_host.directory_create",
+                        "windows_host.directory_list",
+                        "windows_host.file_write",
+                        "windows_host.file_read",
+                        "windows_host.python_run",
+                    }
+                    filtered_defs = [tool for tool in definitions if tool["name"] in allowed_host_tools]
+                    if filtered_defs:
+                        definitions = filtered_defs
             elif kind == "desktop":
                 definitions = [{
                     "name": name, "description": tool.description,
@@ -1032,7 +1131,7 @@ class ChatAgent:
                 definitions = pages[page_index]
             self.progress(f"{step + 1}/{step_limit}: {group_name} için eylem ve argümanlar hazırlanıyor.")
             try:
-                step_message = message
+                step_message = message + host_progress_note
                 if deliver_after_tests and next_program_action == "windows_host.project_create":
                     step_message += (
                         "\nCreate a complete, self-contained Python project under projects/ with a clear entrypoint "
@@ -1167,6 +1266,14 @@ class ChatAgent:
             check_cancelled(self.cancelled)
             name, arguments = proposed.get("tool"), proposed.get("arguments", {})
             if name is None:
+                if multi_step_host_files and missing_host_files and validation_retries < MAX_VALIDATION_RETRIES:
+                    validation_retries += 1
+                    step_limit += 1
+                    validation_feedback = (
+                        f"HENÜZ BİTMEDİ: Şu istenen dosya(lar) henüz diske yazılmadı: {', '.join(missing_host_files)}. "
+                        f"Sıradaki eksik dosya olan '{missing_host_files[0]}' için 'windows_host.file_write' çağırın."
+                    )
+                    continue
                 break
             if name not in {definition["name"] for definition in definitions} or not isinstance(arguments, dict):
                 raise ValueError("Ajan geçersiz bir araç/argüman önerdi.")
@@ -1193,6 +1300,15 @@ class ChatAgent:
                 self.progress("Başarısız test, onaylı dosya düzeltmesi olmadan yeniden çalıştırılmadı.", status="warning")
                 break
             if signature in calls and not retrying_test:
+                if multi_step_host_files and validation_retries < MAX_VALIDATION_RETRIES:
+                    validation_retries += 1
+                    step_limit += 1
+                    validation_feedback = (
+                        f"UYARI: '{actual_name}' ({arguments.get('path', '')}) bu turda zaten çalıştırıldı! "
+                        "Aynı çağrıyı tekrarlamayın: henüz yazılmamış bir sonraki dosya için 'windows_host.file_write' "
+                        "çağırın, istenen tüm dosyalar yazıldıysa tool=null döndürün."
+                    )
+                    continue
                 self.progress("Aynı çağrı tekrarlanmadı; eldeki sonuçlar özetlenecek.", status="warning")
                 break
             if actual_name == "windows_host.project_update" and failed_project is not None and (
@@ -1212,6 +1328,15 @@ class ChatAgent:
                     break
             write_target = file_write_target(actual_name, arguments) if kind == "api" else None
             if write_target is not None and write_target in written_files:
+                if multi_step_host_files and validation_retries < MAX_VALIDATION_RETRIES:
+                    validation_retries += 1
+                    step_limit += 1
+                    validation_feedback = (
+                        f"UYARI: '{arguments.get('path', '')}' dosyası zaten yazıldı! "
+                        "Henüz yazılmamış bir sonraki dosya için 'windows_host.file_write' çağırın, "
+                        "istenen tüm dosyalar yazıldıysa tool=null döndürün."
+                    )
+                    continue
                 self.progress("Aynı dosyaya tekrar yazılmadı; yeni değişiklik için yeni mesaj gerekir.", status="warning")
                 break
             calls.add(signature)
@@ -1309,6 +1434,14 @@ class ChatAgent:
                     tested_after_update = True
             if write_target is not None:
                 written_files.add(write_target)
+            if kind == "api" and actual_name == "windows_host.directory_create":
+                dir_p = str((result.get("path") if isinstance(result, dict) else "") or arguments.get("path") or "")
+                if dir_p and dir_p not in created_host_dirs:
+                    created_host_dirs.append(dir_p)
+            elif kind == "api" and actual_name == "windows_host.file_write":
+                file_p = str((result.get("path") if isinstance(result, dict) else "") or arguments.get("path") or "")
+                if file_p and file_p not in written_host_files:
+                    written_host_files.append(file_p)
             item = {"name": label, "status": "completed", "result": compact_result(result)}
             if kind == "api" and actual_name in {
                 "windows_host.project_create", "windows_host.project_update",

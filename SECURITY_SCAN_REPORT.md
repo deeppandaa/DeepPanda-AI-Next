@@ -1,6 +1,6 @@
 # Güvenlik Tarama ve Derin Denetim Raporu
 
-**Tarih:** 3 Aralık 2026 · **Sürüm:** v1.2.6 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz, CI/CD ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, `.github/workflows`, bağımlılıklar `.venv`, Docker `api` çalışma zamanı ve `tools/node_modules`, sabitlenmiş Dockerfile'lar, derlenmiş tüm EXE başlatıcılar ve `DeepPanda-Setup.exe`). Ayrıntılı denetim günlüğü için: [`PROJECT_AUDIT_LOG.md`](PROJECT_AUDIT_LOG.md) · sürüm geçmişi için: [`CHANGELOG.md`](CHANGELOG.md).
+**Tarih:** 3 Aralık 2026 · **Sürüm:** v1.2.7 · **Kapsam:** Depodaki tüm kaynak, yapılandırma, arayüz, CI/CD ve altyapı dosyaları (`backend/app`, `desktop`, `frontend`, `tools`, `graphify`, `deploy`, `packaging`, `.github/workflows`, bağımlılıklar `.venv`, Docker `api` çalışma zamanı ve `tools/node_modules`, sabitlenmiş Dockerfile'lar, derlenmiş tüm EXE başlatıcılar ve `DeepPanda-Setup.exe`). Ayrıntılı denetim günlüğü için: [`PROJECT_AUDIT_LOG.md`](PROJECT_AUDIT_LOG.md) · sürüm geçmişi için: [`CHANGELOG.md`](CHANGELOG.md).
 
 Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 
@@ -8,8 +8,8 @@ Ham tarama çıktıları [`security_reports/`](security_reports) altındadır.
 
 | Alan | Sonuç |
 |---|---|
-| Satır satır tam kod denetimi | **404+ izlenen dosya (%100 kapsam), 0 atlanan dosya** — tespit edilen tüm bulgular ve Windows `/data` kök sızıntıları kapatıldı |
-| Python + Qt + Playwright E2E test paketi (`pytest`) | **855 geçti, 1 atlandı, 0 hata** (`1.212` alt test; canlı + hermetik tarayıcı E2E ve `/v1` OpenAI köprüsü dahil) |
+| Satır satır tam kod denetimi | **405+ izlenen dosya (%100 kapsam), 0 atlanan dosya** — tespit edilen tüm bulgular, localhost CSRF/A2A kapıları ve Windows `/data` kök sızıntıları kapatıldı |
+| Python + Qt + Playwright E2E test paketi (`pytest`) | **859 geçti, 1 atlandı, 0 hata** (`1.212` alt test; canlı masaüstü ajan korumaları, tarayıcı E2E ve `/v1` OpenAI köprüsü dahil) |
 | Node.js & MCP entegrasyon kapısı | **16/16 test geçti**, 5 MCP sunucusu canlı doğrulandı (`331` araç) |
 | Git Guard (`tools/git_guard.py`) & Ruff (`F,E9,B`) | **0 bulgu** (yerel `.git/hooks/pre-commit` ve GitHub Actions kapısı aktif) |
 | Bandit SAST (`60.632` kod satırı) | **0 HIGH**, 45 MEDIUM, 101 LOW |

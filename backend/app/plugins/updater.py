@@ -31,7 +31,7 @@ from app.plugins.worker_lifecycle import run_thread
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "1.2.6"
+APP_VERSION = "1.2.7"
 UPDATE_MANIFEST_FORMAT = 1
 
 

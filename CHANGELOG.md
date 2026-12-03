@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.2.7] — 2026-12-03
+
+### Added
+- **Multi-File Desktop Agent Progress Ledger & Completion Gate (`desktop/chat_agent.py`, `desktop/windows_host.py`)**:
+  - Added Windows Desktop placeholder/shortcut path normalization (`_normalize_user_folder_path`) resolving `~\Desktop`, `%USERPROFILE%\Desktop`, `$env:USERPROFILE\Desktop`, `Desktop\...`, `Masaüstü\...`, and non-existent placeholder user paths (`C:\Users\YourUsername\Desktop\...`) to the real `Path.home() / "Desktop"`.
+  - Added multi-file `DesktopApiClient` step-budget expansion (`program_step_limit`), per-step completed folder/file progress ledger (`created_host_dirs`, `written_host_files`), and missing-filename completion gate so 7B local models (`qwen2.5-coder:7b`) reliably create target folders and all requested files in one turn without duplicate calls or premature termination.
+  - Returned canonical `path` and `bytes` metadata from `WindowsHost.apply("file_write")` / `file_delete`.
+- **Loopback CSRF, `/api/a2a` Content-Type & `API_BEARER_TOKEN` Hardening (`backend/app/main.py`, `desktop/windows_host.py`)**:
+  - Added `loopback_csrf_and_api_token_guard` HTTP middleware blocking cross-origin browser `Origin` headers (`403`) on state-changing `/api/*` and `/v1/*` requests (with configurable `DEEPPANDA_ALLOWED_ORIGINS`) and enforcing constant-time `API_BEARER_TOKEN` authentication (`401`) when configured.
+  - Enforced strict `Content-Type: application/json` (`415`) on `POST /api/a2a` to prevent browser `text/plain` simple-request CSRF smuggling.
+  - Hardened `WindowsHost._target()` against silent persistence/autorun paths (`.git`, `.hg`, `.svn`, `.vscode`, `.idea`, `.cursor`, `.claude`), `PUBLIC` folder writes, and shortcut/scriptlet suffixes (`.lnk`, `.url`, `.scf`, `.hta`, `.scr`, `.pif`, `.cpl`, `.pth`).
+  - Added unit test suite [`backend/tests/test_live_agent_and_csrf_guards.py`](backend/tests/test_live_agent_and_csrf_guards.py).
+
+### Fixed
+- **False `HTTP 502` on Action Requests (`backend/app/plugins/intent_router.py`, `backend/app/main.py`)**:
+  - Normalized `requires_local_tools = False` on `action_request` intents that do not query local model/workflow/job/codegraph metadata, and prevented 0-tool completions from raising a false `502` error.
+- **Windows Default `WORKSPACE_ROOT` (`backend/app/plugins/workspace.py`)**:
+  - Defaulted `WORKSPACE_ROOT` fallback to `REPO_ROOT` on Windows when unset instead of Unix `"/workspace"`.
+
+---
+
 ## [1.2.6] — 2026-12-03
 
 ### Added

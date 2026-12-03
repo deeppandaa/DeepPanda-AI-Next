@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path, PureWindowsPath
 from typing import Any, ClassVar
 
-from app.data_paths import resolve_ai_data_dir
+from app.data_paths import REPO_ROOT, resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -71,7 +71,8 @@ class WorkspacePlugin:
     max_timeout_seconds = 120
 
     def __init__(self, root: str | Path | None = None, backup_root: str | Path | None = None) -> None:
-        self.root = Path(root or os.getenv("WORKSPACE_ROOT", "/workspace")).expanduser().resolve()
+        default_ws = "/workspace" if (os.name != "nt" and Path("/workspace").is_dir()) else str(REPO_ROOT)
+        self.root = Path(root or os.getenv("WORKSPACE_ROOT") or default_ws).expanduser().resolve()
         if backup_root is not None:
             resolved_backup = Path(backup_root).expanduser().resolve()
         else:

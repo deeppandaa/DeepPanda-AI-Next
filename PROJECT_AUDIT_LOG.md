@@ -1,6 +1,6 @@
 # DeepPanda AI Next — Proje Denetim Günlüğü (`PROJECT_AUDIT_LOG.md`)
 
-**Son Güncelleme:** 3 Aralık 2026 · **Sürüm:** `v1.2.6` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
+**Son Güncelleme:** 3 Aralık 2026 · **Sürüm:** `v1.2.7` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
 
 İlgili belgeler: [CHANGELOG.md](CHANGELOG.md) · [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) · [INSTALL.md](INSTALL.md) · [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) · [README.md](README.md)
 
@@ -14,7 +14,7 @@ Bu denetim günlüğü; önceki otomatik betik olayının (`fix_bandit_issues.py
 | :--- | :--- | :--- |
 | **Python AST / `__future__` / `safe_extract` Hijyeni** | **0 sözdizimi hatası**, **0 yanlış konumlu `__future__`**, **0 özyinelemeli `safe_extract`** | AST doğrulayıcısı (`backend`, `desktop`, `tools`, `graphify`) |
 | **Tam Kod Tabanı Denetimi** | **385/385 dosya incelendi**, **108 bulgu kapatıldı** (`8 CRITICAL`, `43 HIGH`, `42 MEDIUM`, `15 LOW`) | [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) |
-| **Tam Test Süiti (`pytest` + Playwright E2E)** | **855 geçti, 1 atlandı (`offscreen`), 0 hata** (`1.212` alt test) | `backend/tests` + `desktop/tests` + `test_live_web_e2e.py` |
+| **Tam Test Süiti (`pytest` + Playwright E2E)** | **859 geçti, 1 atlandı (`offscreen`), 0 hata** (`1.212` alt test) | `backend/tests` + `desktop/tests` + `test_live_agent_and_csrf_guards.py` |
 | **Node.js & Yerel MCP Kapısı** | **16/16 test geçti**, 5 MCP sunucusu canlı doğrulandı (`331` araç) | `tools/test-*.mjs`, `tools/verify-mcp.mjs` |
 | **Git Guard & Ruff (`F,E9,B`)** | **0 bulgu** (yerel `pre-commit` kancası + CI kapısı aktif) | [`tools/git_guard.py`](tools/git_guard.py), [`security_reports/ruff_app.json`](security_reports/ruff_app.json) |
 | **Bandit SAST (`60.632` LOC)** | **0 HIGH**, 45 MEDIUM (incelendi/kabul edildi), 101 LOW | [`security_reports/bandit_full.json`](security_reports/bandit_full.json) |

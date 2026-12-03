@@ -1,5 +1,20 @@
 # Geliştirici Notları
 
+## 3 Aralık 2026: Canlı Masaüstü Çoklu Dosya Ajan Testi ve Localhost Güvenlik Sıkılaştırması (`v1.2.7`)
+
+### 1. Canlı Çalıştırma Sırasında Yakalanan 5 Gerçek Sorun ve Çözümleri
+1. **7B Model Yer Tutucu Kullanıcı Adı Döngüsü (`C:\Users\YourUsername\Desktop\...`):** Yerel 7B model Windows kullanıcı adını bilmediğinde yer tutucu yol önerip `422` şema/üst klasör hatasına düşüyordu. `desktop/windows_host.py` içine `_normalize_user_folder_path()` eklendi ve `desktop/chat_agent.py` planlayıcı bağlamına gerçek `Path.home() / "Desktop"` ortam notu enjekte edildi.
+2. **İkinci Adımda `directory_create` Tekrarı ve Erken `tool=null` Çıkışı:** Klasör açıldıktan sonra 7B model ilerleme çetelesi görmediğinde ya `directory_create` eylemini tekrarlıyor ya da 4 dosyadan 3'ünü yazıp erken çıkıyordu. `_tool_steps` içine `created_host_dirs`, `written_host_files` ve `missing_host_files` tamamlanma kapısı eklenerek 4 spesifik dosyanın (`sistem_ozeti.md`, `ayarlar.json`, `envanter.csv`, `dogrula.py`) tek turda eksiksiz oluşturulup çalıştırılması canlı doğrulandı.
+3. **`WindowsHost.apply("file_write")` Dönüş Kanıtı Eksikliği:** `file_write` dönüş sözlüğüne kanonik `path` ve `bytes` alanları eklendi; özet aşamasında yazılmamış bir dosyanın yazılmış gibi raporlanması sistem istemiyle yasaklandı.
+4. **`action_request` Üzerinde Yanlış `HTTP 502` Hatası:** Masaüstü eylem isteklerinde `intent_router` `requires_local_tools=True` döndürdüğünde sunucudaki salt-okunur 7 araç eşleşmediği için `tools_used == []` ile `502` oluşuyordu; `intent_router.py` ve `main.py` düzeltildi.
+5. **Windows `WORKSPACE_ROOT` Varsayılanı:** `workspace.py` içinde Windows'ta tanımsız `WORKSPACE_ROOT` için `"/workspace"` yerine `REPO_ROOT` varsayılanı atandı.
+
+### 2. Araştırılan ve Kapatılan Ek Güvenlik Açıkları
+1. **Tarayıcıdan Localhost CSRF ve `/api/a2a` Simple-Request Sızıntısı (`backend/app/main.py`):** Zararlı bir dış web sayfasının kullanıcının tarayıcısından `http://127.0.0.1:8787` adresine çapraz kökenli `POST` göndermesini önlemek için `loopback_csrf_and_api_token_guard` eklendi (`Origin` doğrulaması → `403`, `/api/a2a` `Content-Type: application/json` zorunluluğu → `415`, isteğe bağlı sabit zamanlı `API_BEARER_TOKEN` → `401`).
+2. **Windows Host Kalıcılık / Kısayol / IDE Kancası Koruması (`desktop/windows_host.py`):** `.git/hooks`, `.vscode/tasks.json`, `.cursor`, `.claude`, `PUBLIC` dizini ve `.lnk`, `.url`, `.scf`, `.hta`, `.scr`, `.pif`, `.cpl`, `.pth` uzantıları `WindowsHost._target()` içinde engellendi.
+
+---
+
 ## 30 Kasım 2026: Sıfır Atlanan Dosya Derin Denetimi ve Güvenlik Sıkılaştırması (`v1.2.2`)
 
 ### 1. Kapsam ve Yöntem

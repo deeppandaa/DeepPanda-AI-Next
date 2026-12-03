@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, ClassVar
 
 import httpx
@@ -184,6 +185,12 @@ class IntentRouterPlugin:
             }
         if result["intent"] != "learn":
             normalized_learning = None
+        if result["intent"] == "action_request" and not re.search(
+            r"\b(?:model|ollama|workflow|iş\s*akışı|job|arka\s*plan|codegraph|kod\s*graf|sembol|symbol)\w*",
+            str(payload.get("message") or ""),
+            re.IGNORECASE,
+        ):
+            requires_local_tools = False
 
         return {
             "intent": result["intent"],

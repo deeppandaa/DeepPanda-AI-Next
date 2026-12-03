@@ -51,6 +51,45 @@ from app.plugins.windows_host import (
 
 logger = logging.getLogger(__name__)
 MAX_FILE_BYTES = 1_000_000
+BLOCKED_PATH_PARTS = frozenset({
+    ".ssh", ".aws", ".azure", ".gnupg", ".kube", "system volume information",
+    ".git", ".hg", ".svn", ".vscode", ".idea", ".cursor", ".claude",
+})
+BLOCKED_FILE_SUFFIXES = frozenset({
+    ".pem", ".key", ".pfx", ".p12", ".kdbx",
+    ".lnk", ".url", ".scf", ".hta", ".scr", ".pif", ".cpl", ".pth",
+})
+PROTECTED_ENV_ROOTS = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA", "PUBLIC")
+_PLACEHOLDER_USERS = frozenset({
+    "user", "username", "yourusername", "your_username", "your-username",
+    "kullanici", "kullanıcı", "kullaniciadi", "kullanıcıadı", "admin", "default",
+})
+
+
+def _normalize_user_folder_path(raw_path: str) -> str:
+    text = str(raw_path or "").strip()
+    if not text or text.startswith("\\\\"):
+        return text
+    desktop_dir = Path.home() / "Desktop"
+    if not desktop_dir.is_dir():
+        return text
+    norm = text.replace("/", "\\")
+    for prefix in ("~\\Desktop", "%USERPROFILE%\\Desktop", "$env:USERPROFILE\\Desktop"):
+        if norm.casefold() == prefix.casefold():
+            return str(desktop_dir)
+        if norm.casefold().startswith(prefix.casefold() + "\\"):
+            return str(desktop_dir / norm[len(prefix) + 1 :])
+    for rel_prefix in ("Desktop\\", "Masaüstü\\", "Masaustu\\"):
+        if norm.casefold().startswith(rel_prefix.casefold()):
+            return str(desktop_dir / norm[len(rel_prefix) :])
+    m = re.match(r"^([A-Za-z]:\\Users\\)([^\\]+)(\\Desktop(?:\\.*)?)$", norm, re.IGNORECASE)
+    if m:
+        candidate_user = m.group(2).strip("<> ")
+        user_dir = Path(m.group(1) + m.group(2))
+        if candidate_user.casefold() in _PLACEHOLDER_USERS and not user_dir.exists():
+            suffix = m.group(3)[len("\\Desktop") :].lstrip("\\")
+            return str(desktop_dir / suffix) if suffix else str(desktop_dir)
+    return text
 CRITICAL_CLASSES = {
     "system", "computer", "processor", "firmware", "diskdrive", "scsiadapter", "hdc",
     "volume", "net", "display", "keyboard", "mouse", "hidclass", "battery", "securitydevices",
@@ -127,6 +166,8 @@ class WindowsHost:
         for field in spec["fields"]:
             if field["name"] not in data and "value" in field:
                 data[field["name"]] = int(field["value"]) if field.get("type") == "number" else field["value"]
+        if action in {"directory_create", "directory_list", "file_read", "file_write", "file_delete", "python_run"} and isinstance(data.get("path"), str):
+            data["path"] = _normalize_user_folder_path(data["path"])
         try:
             Draft202012Validator(form_schema(spec)).validate(data)
         except ValidationError as exc:
@@ -135,30 +176,30 @@ class WindowsHost:
 
     @staticmethod
     def _target(path: str) -> Path:
-        target = Path(path)
+        target = Path(_normalize_user_folder_path(path))
         if not target.is_absolute() or ".." in target.parts or str(target).startswith("\\\\") or any(":" in part for part in target.parts[1:]):
             raise ValueError("Yerel diskte mutlak dosya yolu gerekir; UNC, aygıt yolu ve ADS desteklenmez.")
         if any(part != part.rstrip(" .") for part in target.parts[1:]):
             raise ValueError("Nokta veya boşlukla biten Windows yol takma adları kabul edilmez.")
-        if any(part.casefold() in {".ssh", ".aws", ".azure", ".gnupg", ".kube", "system volume information"} for part in target.parts):
-            raise ValueError("Gizli / sistem yolu dışlanmıştır.")
-        for key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA"):
+        if any(part.casefold() in BLOCKED_PATH_PARTS for part in target.parts):
+            raise ValueError("Gizli / sistem veya otomatik çalıştırma yolu dışlanmıştır.")
+        for key in PROTECTED_ENV_ROOTS:
             if os.environ.get(key) and target.is_relative_to(Path(os.environ[key])):
                 raise ValueError("Windows, program veya özel uygulama dizinlerine genel dosya erişimi verilmez.")
         if not target.exists() and not target.parent.is_dir():
             raise ValueError("Hedefin üst klasörü mevcut olmalıdır; üst klasörler otomatik oluşturulmaz.")
         validated_base = validate_attachment_path(target if target.exists() else target.parent)
         canonical = validated_base if target.exists() else (validated_base / target.name)
-        if any(part.casefold() in {".ssh", ".aws", ".azure", ".gnupg", ".kube", "system volume information"} for part in canonical.parts):
-            raise ValueError("Gizli / sistem yolu dışlanmıştır.")
-        for key in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA"):
+        if any(part.casefold() in BLOCKED_PATH_PARTS for part in canonical.parts):
+            raise ValueError("Gizli / sistem veya otomatik çalıştırma yolu dışlanmıştır.")
+        for key in PROTECTED_ENV_ROOTS:
             env_val = os.environ.get(key)
             if env_val:
                 resolved_root = Path(env_val).resolve()
                 if canonical.is_relative_to(resolved_root):
                     raise ValueError("Windows, program veya özel uygulama dizinlerine genel dosya erişimi verilmez.")
-        if canonical.name.casefold().endswith(".env") or canonical.name.casefold().startswith(".env.") or canonical.suffix.casefold() in {".pem", ".key", ".pfx", ".p12", ".kdbx"}:
-            raise ValueError("Gizli dosya hedefi dışlanmıştır.")
+        if canonical.name.casefold().endswith(".env") or canonical.name.casefold().startswith(".env.") or canonical.suffix.casefold() in BLOCKED_FILE_SUFFIXES:
+            raise ValueError("Gizli veya kısayol/otomatik çalıştırma dosya hedefi dışlanmıştır.")
         return canonical
 
     @staticmethod
@@ -427,9 +468,14 @@ class WindowsHost:
                 raise HostError(409, "Klasör oluşturuldu ancak doğrulanamadı; hedefi inceleyin.")
             return {"path": str(target)}
         if action == "file_write":
-            self._atomic(self._file(data["path"]), data["content"].encode("utf-8"))
-        elif action == "file_delete":
-            self._file(data["path"]).unlink()
+            target = self._file(data["path"])
+            encoded = data["content"].encode("utf-8")
+            self._atomic(target, encoded)
+            return {"path": str(target), "bytes": len(encoded)}
+        if action == "file_delete":
+            target = self._file(data["path"])
+            target.unlink()
+            return {"path": str(target)}
         elif action.startswith("registry_"):
             target = registry_target(data["key"], data.get("name", ""), data.get("view", "64"), writing=True)
             plan["missing_keys"] = missing_registry_keys(target)
