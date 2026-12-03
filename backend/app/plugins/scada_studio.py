@@ -36,6 +36,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 from app.sql_join_guard import execute_guarded_join_query
@@ -309,7 +310,7 @@ class ScadaStudioPlugin:
     )
 
     def __init__(self, data_dir: str | Path | None = None) -> None:
-        self.data_dir = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        self.data_dir = resolve_ai_data_dir(data_dir)
         self.db_path = self.data_dir / "scada_studio.db"
         self.projects_dir = self.data_dir / "scada-projects"
 

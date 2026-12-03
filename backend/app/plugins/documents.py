@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.sql_join_guard import build_safe_numeric_in_clause, execute_guarded_join_query
 from app.tenant_context import current_tenant_user_id
@@ -56,7 +57,7 @@ class DocumentsPlugin:
         chunk_chars: int = 4_000,
         chunk_overlap: int = 400,
     ) -> None:
-        self.data_dir = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        self.data_dir = resolve_ai_data_dir(data_dir)
         self.documents_dir = self.data_dir / "documents"
         self.database_path = self.data_dir / "documents.db"
         self.max_upload_bytes = max_upload_bytes

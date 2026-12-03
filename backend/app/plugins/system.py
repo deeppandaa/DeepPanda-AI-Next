@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -143,7 +144,7 @@ class SystemPlugin:
 
     def __init__(self, gateway: PluginGateway, data_dir: str | Path | None = None) -> None:
         self.gateway = gateway
-        self.data_dir = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        self.data_dir = resolve_ai_data_dir(data_dir)
         self.profile_path = self.data_dir / "runtime_profile.json"
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:

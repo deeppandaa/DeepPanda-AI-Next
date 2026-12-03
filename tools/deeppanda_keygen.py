@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import csv
+from datetime import datetime, timezone
 import json
 import os
 import sys
@@ -213,6 +215,98 @@ def verify_license_string(license_key: str, public_key_b64: str) -> dict[str, An
     return {"valid": True, "signature_valid": True, "expired": False, "payload": payload}
 
 
+def transfer_license(
+    existing_license_key: str,
+    new_machine_id: str,
+    *,
+    private_key_path: str | Path | None = None,
+    expected_old_machine_id: str | None = None,
+    reason: str = "Onaylanan cihaz değişikliği",
+    audit_csv_path: Path | None = None,
+    now: float | None = None,
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """Issue a replacement VANA1 license bound to a new machine_id WITHOUT extending expiry."""
+    priv = load_private_key(private_key_path)
+    pub_raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    pub_b64 = base64.b64encode(pub_raw).decode("ascii")
+
+    verified = verify_license_string(existing_license_key, pub_b64)
+    if not verified.get("signature_valid"):
+        raise ValueError(verified.get("message") or "Eski lisans mevcut vendor anahtarıyla doğrulanamadı.")
+    original = verified.get("payload")
+    if not isinstance(original, dict):
+        raise ValueError("Eski lisans gövdesi geçersiz.")
+
+    current_ts = float(time.time() if now is None else now)
+    issued_at = int(original.get("issued_at", 0))
+    expires_at = int(original.get("expires_at", 0))
+    if expires_at <= current_ts:
+        raise ValueError("Süresi dolmuş lisans yeni cihaza transfer edilemez.")
+
+    plan = str(original.get("plan") or "")
+    if plan not in PLAN_DURATIONS:
+        raise ValueError(f"Desteklenmeyen plan: {plan!r}")
+    if expires_at <= issued_at or expires_at > issued_at + PLAN_DURATIONS[plan] + 120:
+        raise ValueError("Eski lisansın geçerlilik süresi plan sınırlarıyla uyuşmuyor.")
+
+    old_mid = normalize_machine_id(str(original.get("machine_id") or ""))
+    if expected_old_machine_id:
+        expected_norm = normalize_machine_id(expected_old_machine_id)
+        if old_mid != expected_norm:
+            raise ValueError("Eski kurulum kimliği lisans içindeki kimlikle eşleşmiyor.")
+
+    new_mid = normalize_machine_id(new_machine_id)
+    if new_mid == UNIVERSAL_MACHINE_ID:
+        raise ValueError("Cihaz transferi evrensel (universal) anahtara dönüştürülemez.")
+    if new_mid == old_mid:
+        raise ValueError("Yeni kurulum kimliği eski kurulum kimliğinden farklı olmalıdır.")
+
+    new_payload: dict[str, Any] = {
+        **original,
+        "license_id": uuid.uuid4().hex,
+        "machine_id": new_mid,
+        "transferred_from_license_id": str(original.get("license_id") or ""),
+    }
+    raw_json = json.dumps(new_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    sig = priv.sign(raw_json)
+    replacement_key = f"{PREFIX}.{b64url_encode(raw_json)}.{b64url_encode(sig)}"
+
+    csv_target = audit_csv_path or (DEFAULT_KEYS_DIR / "records" / "license_transfers.csv")
+    csv_target.parent.mkdir(parents=True, exist_ok=True)
+    write_header = not csv_target.exists()
+    with csv_target.open("a", encoding="utf-8", newline="") as fh:
+        writer = csv.writer(fh)
+        if write_header:
+            writer.writerow(
+                [
+                    "transferred_utc",
+                    "customer",
+                    "plan",
+                    "old_license_id",
+                    "new_license_id",
+                    "old_machine_id",
+                    "new_machine_id",
+                    "expires_at",
+                    "reason",
+                ]
+            )
+        writer.writerow(
+            [
+                datetime.now(timezone.utc).isoformat(),
+                str(original.get("customer") or ""),
+                plan,
+                str(original.get("license_id") or ""),
+                new_payload["license_id"],
+                old_mid,
+                new_mid,
+                expires_at,
+                reason.strip(),
+            ]
+        )
+
+    return replacement_key, new_payload, original
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="DeepPanda AI Next — Lisans Üreteci (Keygen)")
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -233,6 +327,17 @@ def main() -> None:
     sub_verify = subparsers.add_parser("verify", help="Üretilen lisans anahtarını doğrular")
     sub_verify.add_argument("--key", required=True, help="Doğrulanacak VANA1 lisans anahtarı")
     sub_verify.add_argument("--pub-key", required=False, help="Genel anahtar (Base64). Boşsa kod içindeki kullanılır")
+
+    # transfer
+    sub_transfer = subparsers.add_parser(
+        "transfer",
+        help="Mevcut geçerli lisansı bitiş süresini uzatmadan yeni Kurulum Kimliğine (cihaza) aktarır",
+    )
+    sub_transfer.add_argument("--old-key", required=True, help="Mevcut VANA1 lisans anahtarı veya .txt dosya yolu")
+    sub_transfer.add_argument("--new-machine-id", required=True, help="Yeni cihazın 64 karakterli HEX Kurulum Kimliği")
+    sub_transfer.add_argument("--old-machine-id", required=False, help="Opsiyonel eski Kurulum Kimliği doğrulaması")
+    sub_transfer.add_argument("--reason", default="Onaylanan cihaz değişikliği", help="Denetim izi gerekçesi")
+    sub_transfer.add_argument("--key-path", type=Path, default=None, help="Özel anahtar (PEM) dosya yolu")
 
     args = parser.parse_args()
 
@@ -284,6 +389,29 @@ def main() -> None:
             print(json.dumps(res["payload"], indent=2, ensure_ascii=False))
         else:
             print(f"GEÇERSİZ: {res['message']}", file=sys.stderr)
+            sys.exit(1)
+
+    elif args.command == "transfer":
+        try:
+            raw_old = str(args.old_key).strip()
+            candidate_file = Path(raw_old)
+            if not raw_old.startswith(f"{PREFIX}.") and candidate_file.is_file():
+                raw_old = candidate_file.read_text(encoding="utf-8-sig").strip()
+            new_key, new_payload, _ = transfer_license(
+                raw_old,
+                args.new_machine_id,
+                private_key_path=args.key_path,
+                expected_old_machine_id=args.old_machine_id,
+                reason=args.reason,
+            )
+            print("\n=== KONTROLLÜ CİHAZ TRANSFERİ TAMAMLANDI ===")
+            print(f"Müşteri:         {new_payload.get('customer')}")
+            print(f"Plan:            {new_payload.get('plan')}")
+            print(f"Yeni Cihaz ID:   {new_payload.get('machine_id')}")
+            print(f"Korunan Bitiş:   {new_payload.get('expires_at')}")
+            print(f"Yeni Anahtar:\n{new_key}\n")
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"HATA: Cihaz transferi başarısız: {exc}", file=sys.stderr)
             sys.exit(1)
 
 

@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import yaml
 from app.agency_nexus import AGENCY_DIVISIONS, NON_DIVISION_DIRS
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.integration_errors import (
@@ -88,7 +89,7 @@ class SkillsPlugin:
 
     def __init__(self, gateway: PluginGateway | None = None, roots: list[Path] | None = None) -> None:
         self.gateway = gateway
-        data_dir = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+        data_dir = resolve_ai_data_dir()
         self.install_root = (data_dir / "skills").resolve()
         if roots is None:
             configured = os.getenv("SKILLS_DIRS", "")

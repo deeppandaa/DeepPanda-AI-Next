@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 
 try:
@@ -73,7 +74,7 @@ class ShopierPlugin:
         database_path: Path | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
+        data_dir = resolve_ai_data_dir()
         self.store_path = store_path or data_dir / "shopier.json"
         self.database_path = database_path or data_dir / "shopier-events.db"
         self.transport = transport

@@ -1,6 +1,6 @@
 {
   "errors": [],
-  "generated_at": "2026-11-29T21:57:42Z",
+  "generated_at": "2026-12-03T17:18:14Z",
   "metrics": {
     "_totals": {
       "CONFIDENCE.HIGH": 99,
@@ -11,7 +11,7 @@
       "SEVERITY.LOW": 101,
       "SEVERITY.MEDIUM": 45,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 59769,
+      "loc": 60632,
       "nosec": 0,
       "skipped_tests": 1
     },
@@ -24,7 +24,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 873,
+      "loc": 878,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -76,7 +76,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 213,
+      "loc": 215,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -115,7 +115,20 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 2,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 480,
+      "loc": 481,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "backend/app\\data_paths.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 42,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -362,7 +375,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1961,
+      "loc": 1967,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -388,7 +401,20 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 291,
+      "loc": 292,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "backend/app\\openai_compat.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 214,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -427,7 +453,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 2049,
+      "loc": 2050,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -440,7 +466,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1204,
+      "loc": 1205,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -466,7 +492,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 409,
+      "loc": 410,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -479,7 +505,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 1,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 307,
+      "loc": 308,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -531,7 +557,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 156,
+      "loc": 157,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -557,7 +583,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 555,
+      "loc": 556,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -570,7 +596,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 515,
+      "loc": 517,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -596,7 +622,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 1,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 391,
+      "loc": 392,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -635,7 +661,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 1,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 648,
+      "loc": 649,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -648,7 +674,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 277,
+      "loc": 278,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -674,7 +700,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 264,
+      "loc": 266,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -752,7 +778,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 736,
+      "loc": 737,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -778,7 +804,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 494,
+      "loc": 495,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -804,7 +830,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 376,
+      "loc": 377,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -817,7 +843,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 52,
+      "loc": 53,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -830,7 +856,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 502,
+      "loc": 539,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -869,7 +895,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 1,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1379,
+      "loc": 1380,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -882,7 +908,7 @@
       "SEVERITY.LOW": 1,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 925,
+      "loc": 926,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -895,7 +921,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 308,
+      "loc": 309,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -934,7 +960,7 @@
       "SEVERITY.LOW": 15,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 975,
+      "loc": 976,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -947,7 +973,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 187,
+      "loc": 188,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -960,7 +986,7 @@
       "SEVERITY.LOW": 3,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 483,
+      "loc": 484,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -973,7 +999,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 444,
+      "loc": 445,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1025,7 +1051,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 607,
+      "loc": 608,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1038,7 +1064,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1329,
+      "loc": 1330,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1051,7 +1077,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 233,
+      "loc": 234,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1077,7 +1103,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 390,
+      "loc": 391,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1090,7 +1116,7 @@
       "SEVERITY.LOW": 1,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1011,
+      "loc": 1012,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1103,7 +1129,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 755,
+      "loc": 756,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1116,7 +1142,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 378,
+      "loc": 379,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1142,7 +1168,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 1,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 485,
+      "loc": 486,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1172,6 +1198,19 @@
       "nosec": 0,
       "skipped_tests": 0
     },
+    "backend/app\\plugins\\updater.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 252,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
     "backend/app\\plugins\\venture_factory.py": {
       "CONFIDENCE.HIGH": 2,
       "CONFIDENCE.LOW": 0,
@@ -1181,7 +1220,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 556,
+      "loc": 557,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1207,7 +1246,7 @@
       "SEVERITY.LOW": 4,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 422,
+      "loc": 423,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1246,7 +1285,7 @@
       "SEVERITY.LOW": 2,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 311,
+      "loc": 312,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1337,7 +1376,7 @@
       "SEVERITY.LOW": 1,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 327,
+      "loc": 330,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1701,7 +1740,7 @@
       "SEVERITY.LOW": 4,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 209,
+      "loc": 210,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1857,7 +1896,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 373,
+      "loc": 374,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1922,7 +1961,7 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 233,
+      "loc": 348,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1935,7 +1974,20 @@
       "SEVERITY.LOW": 0,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 1000,
+      "loc": 1002,
+      "nosec": 0,
+      "skipped_tests": 0
+    },
+    "tools\\deeppanda_update_publisher.py": {
+      "CONFIDENCE.HIGH": 0,
+      "CONFIDENCE.LOW": 0,
+      "CONFIDENCE.MEDIUM": 0,
+      "CONFIDENCE.UNDEFINED": 0,
+      "SEVERITY.HIGH": 0,
+      "SEVERITY.LOW": 0,
+      "SEVERITY.MEDIUM": 0,
+      "SEVERITY.UNDEFINED": 0,
+      "loc": 147,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -1961,7 +2013,7 @@
       "SEVERITY.LOW": 4,
       "SEVERITY.MEDIUM": 0,
       "SEVERITY.UNDEFINED": 0,
-      "loc": 341,
+      "loc": 340,
       "nosec": 0,
       "skipped_tests": 0
     },
@@ -2014,7 +2066,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "531             })\n532             proc = subprocess.run(\n533                 [sys.executable, \"-I\", str(script)],\n534                 cwd=td,\n535                 env=clean_env,\n536                 stdin=subprocess.DEVNULL,\n537                 capture_output=True,\n538                 text=True,\n539                 encoding=\"utf-8\",\n540                 errors=\"replace\",\n541                 timeout=6,\n542                 check=False,\n543             )\n544     except subprocess.TimeoutExpired:\n",
+      "code": "536             })\n537             proc = subprocess.run(\n538                 [sys.executable, \"-I\", str(script)],\n539                 cwd=td,\n540                 env=clean_env,\n541                 stdin=subprocess.DEVNULL,\n542                 capture_output=True,\n543                 text=True,\n544                 encoding=\"utf-8\",\n545                 errors=\"replace\",\n546                 timeout=6,\n547                 check=False,\n548             )\n549     except subprocess.TimeoutExpired:\n",
       "col_offset": 19,
       "end_col_offset": 13,
       "filename": "backend/app\\agency_nexus.py",
@@ -2025,20 +2077,20 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 532,
+      "line_number": 537,
       "line_range": [
-        532,
-        533,
-        534,
-        535,
-        536,
         537,
         538,
         539,
         540,
         541,
         542,
-        543
+        543,
+        544,
+        545,
+        546,
+        547,
+        548
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -2065,7 +2117,7 @@
       "test_name": "assert_used"
     },
     {
-      "code": "366                         continue\n367                     total_rows = int(conn.execute(f'SELECT COUNT(*) FROM \"{table}\" WHERE {where_clause}').fetchone()[0])\n368                     removable = max(0, total_rows - keep_latest)\n",
+      "code": "367                         continue\n368                     total_rows = int(conn.execute(f'SELECT COUNT(*) FROM \"{table}\" WHERE {where_clause}').fetchone()[0])\n369                     removable = max(0, total_rows - keep_latest)\n",
       "col_offset": 52,
       "end_col_offset": 74,
       "filename": "backend/app\\cleanup_engine.py",
@@ -2076,16 +2128,16 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "line_number": 367,
+      "line_number": 368,
       "line_range": [
-        367
+        368
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
       "test_id": "B608",
       "test_name": "hardcoded_sql_expressions"
     },
     {
-      "code": "372                             conn.execute(\n373                                 f'DELETE FROM \"{table}\" WHERE rowid IN ('\n374                                 f'SELECT rowid FROM \"{table}\" WHERE {where_clause} ORDER BY rowid ASC LIMIT ?'\n375                                 f')',\n376                                 (removable,),\n",
+      "code": "373                             conn.execute(\n374                                 f'DELETE FROM \"{table}\" WHERE rowid IN ('\n375                                 f'SELECT rowid FROM \"{table}\" WHERE {where_clause} ORDER BY rowid ASC LIMIT ?'\n376                                 f')',\n377                                 (removable,),\n",
       "col_offset": 34,
       "end_col_offset": 47,
       "filename": "backend/app\\cleanup_engine.py",
@@ -2096,11 +2148,11 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "line_number": 373,
+      "line_number": 374,
       "line_range": [
-        373,
         374,
-        375
+        375,
+        376
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
       "test_id": "B608",
@@ -2154,7 +2206,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "206             values.append(kind)\n207         sql = f\"SELECT * FROM assets WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, asset_id LIMIT ?\"\n208         values.append(limit)\n",
+      "code": "207             values.append(kind)\n208         sql = f\"SELECT * FROM assets WHERE {' AND '.join(clauses)} ORDER BY created_at DESC, asset_id LIMIT ?\"\n209         values.append(limit)\n",
       "col_offset": 16,
       "end_col_offset": 43,
       "filename": "backend/app\\plugins\\assets.py",
@@ -2165,16 +2217,16 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "line_number": 207,
+      "line_number": 208,
       "line_range": [
-        207
+        208
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
       "test_id": "B608",
       "test_name": "hardcoded_sql_expressions"
     },
     {
-      "code": "266                         ],\n267                         capture_output=True, text=True, timeout=5, check=False, shell=False,\n268                     )\n269                     if proc.returncode == 0 and proc.stdout.strip():\n270                         details[\"ffprobe\"] = json.loads(proc.stdout)\n271                 except (OSError, subprocess.SubprocessError, ValueError):\n272                     details[\"ffprobe_unavailable\"] = True\n273         elif ext == \".pdf\":\n274             from pypdf import PdfReader\n275 \n",
+      "code": "267                         ],\n268                         capture_output=True, text=True, timeout=5, check=False, shell=False,\n269                     )\n270                     if proc.returncode == 0 and proc.stdout.strip():\n271                         details[\"ffprobe\"] = json.loads(proc.stdout)\n272                 except (OSError, subprocess.SubprocessError, ValueError):\n273                     details[\"ffprobe_unavailable\"] = True\n274         elif ext == \".pdf\":\n275             from pypdf import PdfReader\n276 \n",
       "col_offset": 27,
       "end_col_offset": 21,
       "filename": "backend/app\\plugins\\assets.py",
@@ -2185,23 +2237,23 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 267,
+      "line_number": 268,
       "line_range": [
-        261,
         262,
         263,
         264,
         265,
         266,
         267,
-        268
+        268,
+        269
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "158                 ]\n159                 rows = connection.execute(f\"SELECT COUNT(*) FROM {quoted}\").fetchone()[0]\n160                 tables.append({\"name\": name, \"rows\": rows, \"columns\": columns})\n",
+      "code": "159                 ]\n160                 rows = connection.execute(f\"SELECT COUNT(*) FROM {quoted}\").fetchone()[0]\n161                 tables.append({\"name\": name, \"rows\": rows, \"columns\": columns})\n",
       "col_offset": 44,
       "end_col_offset": 65,
       "filename": "backend/app\\plugins\\database.py",
@@ -2212,9 +2264,9 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "line_number": 159,
+      "line_number": 160,
       "line_range": [
-        159
+        160
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
       "test_id": "B608",
@@ -2309,7 +2361,7 @@
       "test_name": "hardcoded_tmp_directory"
     },
     {
-      "code": "374                 connection,\n375                 \"SELECT d.document_id,d.filename,c.chunk_index,c.start_char,c.end_char,c.content \"\n376                 \"FROM document_chunks c JOIN documents d ON d.document_id=c.document_id \"\n377                 f\"WHERE ({clauses}){owner_sql}{chunk_sql} LIMIT 500\",\n378                 patterns,\n",
+      "code": "375                 connection,\n376                 \"SELECT d.document_id,d.filename,c.chunk_index,c.start_char,c.end_char,c.content \"\n377                 \"FROM document_chunks c JOIN documents d ON d.document_id=c.document_id \"\n378                 f\"WHERE ({clauses}){owner_sql}{chunk_sql} LIMIT 500\",\n379                 patterns,\n",
       "col_offset": 16,
       "end_col_offset": 25,
       "filename": "backend/app\\plugins\\documents.py",
@@ -2320,11 +2372,11 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "line_number": 375,
+      "line_number": 376,
       "line_range": [
-        375,
         376,
-        377
+        377,
+        378
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
       "test_id": "B608",
@@ -2351,7 +2403,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "224                 [sys.executable, \"-m\", \"unittest\", \"discover\", \"-s\", \"tests\"],\n225                 cwd=self.backend_root, capture_output=True, text=True, timeout=self.timeout_seconds, check=False, shell=False,\n226                 env={**os.environ, \"PYTHONDONTWRITEBYTECODE\": \"1\"},\n227             )\n228         except subprocess.TimeoutExpired:\n229             return {\"passed\": False, \"returncode\": None, \"output\": \"Test suite timed out.\"}\n230         output = (completed.stdout + completed.stderr)[-self.max_output_chars:]\n",
+      "code": "225                 [sys.executable, \"-m\", \"unittest\", \"discover\", \"-s\", \"tests\"],\n226                 cwd=self.backend_root, capture_output=True, text=True, timeout=self.timeout_seconds, check=False, shell=False,\n227                 env={**os.environ, \"PYTHONDONTWRITEBYTECODE\": \"1\"},\n228             )\n229         except subprocess.TimeoutExpired:\n230             return {\"passed\": False, \"returncode\": None, \"output\": \"Test suite timed out.\"}\n231         output = (completed.stdout + completed.stderr)[-self.max_output_chars:]\n",
       "col_offset": 24,
       "end_col_offset": 13,
       "filename": "backend/app\\plugins\\evaluation.py",
@@ -2362,13 +2414,13 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 225,
+      "line_number": 226,
       "line_range": [
-        223,
         224,
         225,
         226,
-        227
+        227,
+        228
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -2444,7 +2496,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "129         try:\n130             proc = subprocess.run(\n131                 [nvidia_smi, \"--query-gpu=name,memory.total\", \"--format=csv,noheader,nounits\"],\n132                 capture_output=True,\n133                 text=True,\n134                 timeout=3,\n135                 check=False,\n136             )\n137             if proc.returncode == 0 and proc.stdout.strip():\n",
+      "code": "130         try:\n131             proc = subprocess.run(\n132                 [nvidia_smi, \"--query-gpu=name,memory.total\", \"--format=csv,noheader,nounits\"],\n133                 capture_output=True,\n134                 text=True,\n135                 timeout=3,\n136                 check=False,\n137             )\n138             if proc.returncode == 0 and proc.stdout.strip():\n",
       "col_offset": 19,
       "end_col_offset": 13,
       "filename": "backend/app\\plugins\\ktransformers_bridge.py",
@@ -2455,15 +2507,15 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 130,
+      "line_number": 131,
       "line_range": [
-        130,
         131,
         132,
         133,
         134,
         135,
-        136
+        136,
+        137
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -2510,7 +2562,7 @@
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "1409             rows = conn.execute(\n1410                 f\"SELECT fact_id, entity, relation, value, valid_from, invalidated_at, superseded_by, source, confidence \"\n1411                 f\"FROM temporal_facts WHERE {' AND '.join(clauses)} ORDER BY valid_from DESC LIMIT ?\",\n1412                 params,\n",
+      "code": "1411             rows = conn.execute(\n1412                 f\"SELECT fact_id, entity, relation, value, valid_from, invalidated_at, superseded_by, source, confidence \"\n1413                 f\"FROM temporal_facts WHERE {' AND '.join(clauses)} ORDER BY valid_from DESC LIMIT ?\",\n1414                 params,\n",
       "col_offset": 18,
       "end_col_offset": 44,
       "filename": "backend/app\\plugins\\memory.py",
@@ -2521,10 +2573,10 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Possible SQL injection vector through string-based query construction.",
-      "line_number": 1410,
+      "line_number": 1412,
       "line_range": [
-        1410,
-        1411
+        1412,
+        1413
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b608_hardcoded_sql_expressions.html",
       "test_id": "B608",
@@ -2571,7 +2623,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "525             try:\n526                 proc = subprocess.run(\n527                     [sys.executable, \"-I\", str(runner_file)],\n528                     cwd=str(sb),\n529                     env=_isolated_subprocess_env(sb),\n530                     capture_output=True,\n531                     text=True,\n532                     encoding=\"utf-8\",\n533                     errors=\"replace\",\n534                     timeout=timeout_s,\n535                     check=False,\n536                 )\n537                 wall_ms = round((time.perf_counter() - t_wall) * 1000.0, 3)\n",
+      "code": "526             try:\n527                 proc = subprocess.run(\n528                     [sys.executable, \"-I\", str(runner_file)],\n529                     cwd=str(sb),\n530                     env=_isolated_subprocess_env(sb),\n531                     capture_output=True,\n532                     text=True,\n533                     encoding=\"utf-8\",\n534                     errors=\"replace\",\n535                     timeout=timeout_s,\n536                     check=False,\n537                 )\n538                 wall_ms = round((time.perf_counter() - t_wall) * 1000.0, 3)\n",
       "col_offset": 23,
       "end_col_offset": 17,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2582,9 +2634,8 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 526,
+      "line_number": 527,
       "line_range": [
-        526,
         527,
         528,
         529,
@@ -2594,14 +2645,15 @@
         533,
         534,
         535,
-        536
+        536,
+        537
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "894                 val, status = scale_4_20ma(ma, emin, emax)\n895                 assert emin - 1e-3 <= val <= emax + 1e-3\n896                 if ma < 3.6:\n",
+      "code": "895                 val, status = scale_4_20ma(ma, emin, emax)\n896                 assert emin - 1e-3 <= val <= emax + 1e-3\n897                 if ma < 3.6:\n",
       "col_offset": 16,
       "end_col_offset": 56,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2612,16 +2664,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 895,
+      "line_number": 896,
       "line_range": [
-        895
+        896
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "896                 if ma < 3.6:\n897                     assert status == \"WIRE_BREAK_UNDER_3_6MA\"\n898                 elif ma > 20.5:\n",
+      "code": "897                 if ma < 3.6:\n898                     assert status == \"WIRE_BREAK_UNDER_3_6MA\"\n899                 elif ma > 20.5:\n",
       "col_offset": 20,
       "end_col_offset": 61,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2632,16 +2684,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 897,
+      "line_number": 898,
       "line_range": [
-        897
+        898
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "898                 elif ma > 20.5:\n899                     assert status == \"OVERRANGE_ABOVE_20_5MA\"\n900                 else:\n",
+      "code": "899                 elif ma > 20.5:\n900                     assert status == \"OVERRANGE_ABOVE_20_5MA\"\n901                 else:\n",
       "col_offset": 20,
       "end_col_offset": 61,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2652,16 +2704,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 899,
+      "line_number": 900,
       "line_range": [
-        899
+        900
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "900                 else:\n901                     assert status == \"OK\"\n902                 framed = append_modbus_crc16(pdu)\n",
+      "code": "901                 else:\n902                     assert status == \"OK\"\n903                 framed = append_modbus_crc16(pdu)\n",
       "col_offset": 20,
       "end_col_offset": 41,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2672,16 +2724,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 901,
+      "line_number": 902,
       "line_range": [
-        901
+        902
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "903                 recv_crc = framed[-2] | (framed[-1] << 8)\n904                 assert recv_crc == compute_modbus_crc16(pdu)\n905                 # residue property: CRC-16 over (pdu + crc_lsb_msb) is always 0!\n",
+      "code": "904                 recv_crc = framed[-2] | (framed[-1] << 8)\n905                 assert recv_crc == compute_modbus_crc16(pdu)\n906                 # residue property: CRC-16 over (pdu + crc_lsb_msb) is always 0!\n",
       "col_offset": 16,
       "end_col_offset": 60,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2692,16 +2744,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 904,
+      "line_number": 905,
       "line_range": [
-        904
+        905
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "905                 # residue property: CRC-16 over (pdu + crc_lsb_msb) is always 0!\n906                 assert compute_modbus_crc16(framed) == 0\n907 \n",
+      "code": "906                 # residue property: CRC-16 over (pdu + crc_lsb_msb) is always 0!\n907                 assert compute_modbus_crc16(framed) == 0\n908 \n",
       "col_offset": 16,
       "end_col_offset": 56,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2712,38 +2764,18 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 906,
+      "line_number": 907,
       "line_range": [
-        906
+        907
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "921                 clean_rep = inspect_list_for_non_numeric(nums, mode=\"strict\", strict_integer=True)\n922                 assert clean_rep[\"valid\"] is True\n923                 assert clean_rep[\"normalized_numbers\"] == nums\n",
+      "code": "922                 clean_rep = inspect_list_for_non_numeric(nums, mode=\"strict\", strict_integer=True)\n923                 assert clean_rep[\"valid\"] is True\n924                 assert clean_rep[\"normalized_numbers\"] == nums\n",
       "col_offset": 16,
       "end_col_offset": 49,
-      "filename": "backend/app\\plugins\\poc_lab.py",
-      "issue_confidence": "HIGH",
-      "issue_cwe": {
-        "id": 703,
-        "link": "https://cwe.mitre.org/data/definitions/703.html"
-      },
-      "issue_severity": "LOW",
-      "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 922,
-      "line_range": [
-        922
-      ],
-      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
-      "test_id": "B101",
-      "test_name": "assert_used"
-    },
-    {
-      "code": "922                 assert clean_rep[\"valid\"] is True\n923                 assert clean_rep[\"normalized_numbers\"] == nums\n924                 mixed_rep = inspect_list_for_non_numeric([*nums, rogue], mode=\"auto\", strict_integer=True)\n",
-      "col_offset": 16,
-      "end_col_offset": 62,
       "filename": "backend/app\\plugins\\poc_lab.py",
       "issue_confidence": "HIGH",
       "issue_cwe": {
@@ -2761,9 +2793,9 @@
       "test_name": "assert_used"
     },
     {
-      "code": "924                 mixed_rep = inspect_list_for_non_numeric([*nums, rogue], mode=\"auto\", strict_integer=True)\n925                 assert mixed_rep[\"hard_error\"] is True\n926                 assert mixed_rep[\"invalid_count\"] == 1\n",
+      "code": "923                 assert clean_rep[\"valid\"] is True\n924                 assert clean_rep[\"normalized_numbers\"] == nums\n925                 mixed_rep = inspect_list_for_non_numeric([*nums, rogue], mode=\"auto\", strict_integer=True)\n",
       "col_offset": 16,
-      "end_col_offset": 54,
+      "end_col_offset": 62,
       "filename": "backend/app\\plugins\\poc_lab.py",
       "issue_confidence": "HIGH",
       "issue_cwe": {
@@ -2772,16 +2804,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 925,
+      "line_number": 924,
       "line_range": [
-        925
+        924
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "925                 assert mixed_rep[\"hard_error\"] is True\n926                 assert mixed_rep[\"invalid_count\"] == 1\n927                 assert mixed_rep[\"normalized_numbers\"] == nums\n",
+      "code": "925                 mixed_rep = inspect_list_for_non_numeric([*nums, rogue], mode=\"auto\", strict_integer=True)\n926                 assert mixed_rep[\"hard_error\"] is True\n927                 assert mixed_rep[\"invalid_count\"] == 1\n",
       "col_offset": 16,
       "end_col_offset": 54,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2801,9 +2833,9 @@
       "test_name": "assert_used"
     },
     {
-      "code": "926                 assert mixed_rep[\"invalid_count\"] == 1\n927                 assert mixed_rep[\"normalized_numbers\"] == nums\n928 \n",
+      "code": "926                 assert mixed_rep[\"hard_error\"] is True\n927                 assert mixed_rep[\"invalid_count\"] == 1\n928                 assert mixed_rep[\"normalized_numbers\"] == nums\n",
       "col_offset": 16,
-      "end_col_offset": 62,
+      "end_col_offset": 54,
       "filename": "backend/app\\plugins\\poc_lab.py",
       "issue_confidence": "HIGH",
       "issue_cwe": {
@@ -2821,7 +2853,27 @@
       "test_name": "assert_used"
     },
     {
-      "code": "957                     if sale <= cost + ship:\n958                         assert res[\"safe_to_sell\"] is False\n959 \n",
+      "code": "927                 assert mixed_rep[\"invalid_count\"] == 1\n928                 assert mixed_rep[\"normalized_numbers\"] == nums\n929 \n",
+      "col_offset": 16,
+      "end_col_offset": 62,
+      "filename": "backend/app\\plugins\\poc_lab.py",
+      "issue_confidence": "HIGH",
+      "issue_cwe": {
+        "id": 703,
+        "link": "https://cwe.mitre.org/data/definitions/703.html"
+      },
+      "issue_severity": "LOW",
+      "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
+      "line_number": 928,
+      "line_range": [
+        928
+      ],
+      "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
+      "test_id": "B101",
+      "test_name": "assert_used"
+    },
+    {
+      "code": "958                     if sale <= cost + ship:\n959                         assert res[\"safe_to_sell\"] is False\n960 \n",
       "col_offset": 24,
       "end_col_offset": 59,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2832,16 +2884,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 958,
+      "line_number": 959,
       "line_range": [
-        958
+        959
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "1015                 env[\"PYTHONPATH\"] = os.pathsep.join(site_dirs)\n1016             proc = subprocess.run(\n1017                 [sys.executable, \"-I\", \"_run_fuzz.py\"],\n1018                 cwd=s_path,\n1019                 env=env,\n1020                 capture_output=True,\n1021                 text=True,\n1022                 timeout=self.MAX_TIMEOUT_SECONDS,\n1023                 check=False,\n1024             )\n1025 \n",
+      "code": "1016                 env[\"PYTHONPATH\"] = os.pathsep.join(site_dirs)\n1017             proc = subprocess.run(\n1018                 [sys.executable, \"-I\", \"_run_fuzz.py\"],\n1019                 cwd=s_path,\n1020                 env=env,\n1021                 capture_output=True,\n1022                 text=True,\n1023                 timeout=self.MAX_TIMEOUT_SECONDS,\n1024                 check=False,\n1025             )\n1026 \n",
       "col_offset": 19,
       "end_col_offset": 13,
       "filename": "backend/app\\plugins\\poc_lab.py",
@@ -2852,9 +2904,8 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 1016,
+      "line_number": 1017,
       "line_range": [
-        1016,
         1017,
         1018,
         1019,
@@ -2862,7 +2913,8 @@
         1021,
         1022,
         1023,
-        1024
+        1024,
+        1025
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -2889,7 +2941,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "149             try:\n150                 proc = subprocess.run(\n151                     [git_bin, \"rev-parse\", \"--short=12\", \"HEAD\"],\n152                     cwd=self.repo_root,\n153                     capture_output=True,\n154                     text=True,\n155                     timeout=3,\n156                     check=False,\n157                 )\n158                 if proc.returncode == 0 and proc.stdout.strip():\n",
+      "code": "150             try:\n151                 proc = subprocess.run(\n152                     [git_bin, \"rev-parse\", \"--short=12\", \"HEAD\"],\n153                     cwd=self.repo_root,\n154                     capture_output=True,\n155                     text=True,\n156                     timeout=3,\n157                     check=False,\n158                 )\n159                 if proc.returncode == 0 and proc.stdout.strip():\n",
       "col_offset": 23,
       "end_col_offset": 17,
       "filename": "backend/app\\plugins\\redteam_eval.py",
@@ -2900,23 +2952,23 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 150,
+      "line_number": 151,
       "line_range": [
-        150,
         151,
         152,
         153,
         154,
         155,
         156,
-        157
+        157,
+        158
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "222             core = AgenticCorePlugin(gw, database_path=tmp / \"core.db\")\n223             rc = RepairCapsulesPlugin(database_path=tmp / \"rc.db\", workspace_root=tmp / \"ws\", secret_key=\"rt-secret-key\")\n224             (tmp / \"ws\").mkdir(parents=True, exist_ok=True)\n",
+      "code": "223             core = AgenticCorePlugin(gw, database_path=tmp / \"core.db\")\n224             rc = RepairCapsulesPlugin(database_path=tmp / \"rc.db\", workspace_root=tmp / \"ws\", secret_key=\"rt-secret-key\")\n225             (tmp / \"ws\").mkdir(parents=True, exist_ok=True)\n",
       "col_offset": 17,
       "end_col_offset": 121,
       "filename": "backend/app\\plugins\\redteam_eval.py",
@@ -2927,9 +2979,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Possible hardcoded password: 'rt-secret-key'",
-      "line_number": 223,
+      "line_number": 224,
       "line_range": [
-        223
+        224
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b106_hardcoded_password_funcarg.html",
       "test_id": "B106",
@@ -2956,7 +3008,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "1221                     check=False,\n1222                     shell=False,\n1223                 )\n1224                 status = \"flashed\" if proc.returncode == 0 else f\"failed_rc_{proc.returncode}\"\n1225                 combined = (proc.stdout or \"\") + \"\\n\" + (proc.stderr or \"\")\n1226                 output_excerpt = f\"[{round(time.monotonic() - started, 2)}s] \" + combined.strip()[-1200:]\n1227 \n1228         flash_id = f\"fls-{uuid.uuid4().hex[:12]}\"\n1229         now = datetime.now(UTC).isoformat(timespec=\"seconds\")\n1230         with self._connection() as conn:\n",
+      "code": "1222                     check=False,\n1223                     shell=False,\n1224                 )\n1225                 status = \"flashed\" if proc.returncode == 0 else f\"failed_rc_{proc.returncode}\"\n1226                 combined = (proc.stdout or \"\") + \"\\n\" + (proc.stderr or \"\")\n1227                 output_excerpt = f\"[{round(time.monotonic() - started, 2)}s] \" + combined.strip()[-1200:]\n1228 \n1229         flash_id = f\"fls-{uuid.uuid4().hex[:12]}\"\n1230         now = datetime.now(UTC).isoformat(timespec=\"seconds\")\n1231         with self._connection() as conn:\n",
       "col_offset": 23,
       "end_col_offset": 17,
       "filename": "backend/app\\plugins\\scada_studio.py",
@@ -2967,16 +3019,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 1222,
+      "line_number": 1223,
       "line_range": [
-        1216,
         1217,
         1218,
         1219,
         1220,
         1221,
         1222,
-        1223
+        1223,
+        1224
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -3037,7 +3089,7 @@
       "test_name": "hardcoded_sql_expressions"
     },
     {
-      "code": "327         if webhook_secret is None:\n328             webhook_secret = \"\"\n329         if not isinstance(webhook_secret, str) or len(webhook_secret) > 512:\n",
+      "code": "328         if webhook_secret is None:\n329             webhook_secret = \"\"\n330         if not isinstance(webhook_secret, str) or len(webhook_secret) > 512:\n",
       "col_offset": 29,
       "end_col_offset": 31,
       "filename": "backend/app\\plugins\\shopify.py",
@@ -3048,16 +3100,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Possible hardcoded password: ''",
-      "line_number": 328,
+      "line_number": 329,
       "line_range": [
-        328
+        329
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
       "test_id": "B105",
       "test_name": "hardcoded_password_string"
     },
     {
-      "code": "232         elif base_url != prev_base_url:\n233             current[\"cj_access_token\"] = \"\"\n234         secret = payload.get(\"webhook_secret\")\n",
+      "code": "233         elif base_url != prev_base_url:\n234             current[\"cj_access_token\"] = \"\"\n235         secret = payload.get(\"webhook_secret\")\n",
       "col_offset": 20,
       "end_col_offset": 37,
       "filename": "backend/app\\plugins\\shopify_cj.py",
@@ -3068,16 +3120,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Possible hardcoded password: ''",
-      "line_number": 233,
+      "line_number": 234,
       "line_range": [
-        233
+        234
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
       "test_id": "B105",
       "test_name": "hardcoded_password_string"
     },
     {
-      "code": "644     async def _run_sync_worker(self, job_id: str, orders: list[Any], dry_run: bool) -> None:\n645         assert self.gateway is not None\n646         worker = {\"job_id\": job_id, \"worker_id\": self.worker_id}\n",
+      "code": "645     async def _run_sync_worker(self, job_id: str, orders: list[Any], dry_run: bool) -> None:\n646         assert self.gateway is not None\n647         worker = {\"job_id\": job_id, \"worker_id\": self.worker_id}\n",
       "col_offset": 8,
       "end_col_offset": 39,
       "filename": "backend/app\\plugins\\shopify_cj.py",
@@ -3088,9 +3140,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 645,
+      "line_number": 646,
       "line_range": [
-        645
+        646
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
@@ -3160,7 +3212,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "208                 [nvidia, \"--query-gpu=name,memory.total\", \"--format=csv,noheader,nounits\"],\n209                 capture_output=True, text=True, timeout=5, check=True, shell=False,\n210             ).stdout.splitlines()[0]\n211             name, memory_mb = (part.strip() for part in output.split(\",\", 1))\n212             return {\"available\": True, \"name\": name, \"memory_mb\": int(memory_mb), \"error\": None}\n213         except (OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:\n",
+      "code": "209                 [nvidia, \"--query-gpu=name,memory.total\", \"--format=csv,noheader,nounits\"],\n210                 capture_output=True, text=True, timeout=5, check=True, shell=False,\n211             ).stdout.splitlines()[0]\n212             name, memory_mb = (part.strip() for part in output.split(\",\", 1))\n213             return {\"available\": True, \"name\": name, \"memory_mb\": int(memory_mb), \"error\": None}\n214         except (OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:\n",
       "col_offset": 21,
       "end_col_offset": 13,
       "filename": "backend/app\\plugins\\system.py",
@@ -3171,19 +3223,19 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 209,
+      "line_number": 210,
       "line_range": [
-        207,
         208,
         209,
-        210
+        210,
+        211
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "242                 if safe_name and safe_path:\n243                     modelfile = f\"/tmp/deeppanda-{uuid.uuid4().hex}.Modelfile\"\n244                     import_command = (\n",
+      "code": "243                 if safe_name and safe_path:\n244                     modelfile = f\"/tmp/deeppanda-{uuid.uuid4().hex}.Modelfile\"\n245                     import_command = (\n",
       "col_offset": 34,
       "end_col_offset": 49,
       "filename": "backend/app\\plugins\\system.py",
@@ -3194,9 +3246,9 @@
       },
       "issue_severity": "MEDIUM",
       "issue_text": "Probable insecure usage of temp file/directory.",
-      "line_number": 243,
+      "line_number": 244,
       "line_range": [
-        243
+        244
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b108_hardcoded_tmp_directory.html",
       "test_id": "B108",
@@ -3272,7 +3324,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "414             }\n415             proc = subprocess.run(\n416                 cmd,\n417                 cwd=venture_path,\n418                 env=safe_env,\n419                 stdin=subprocess.DEVNULL,\n420                 capture_output=True,\n421                 text=True,\n422                 encoding=\"utf-8\",\n423                 errors=\"replace\",\n424                 timeout=300,\n425                 check=False,\n426                 creationflags=getattr(subprocess, \"CREATE_NO_WINDOW\", 0),\n427             )\n428             if proc.returncode != 0:\n",
+      "code": "415             }\n416             proc = subprocess.run(\n417                 cmd,\n418                 cwd=venture_path,\n419                 env=safe_env,\n420                 stdin=subprocess.DEVNULL,\n421                 capture_output=True,\n422                 text=True,\n423                 encoding=\"utf-8\",\n424                 errors=\"replace\",\n425                 timeout=300,\n426                 check=False,\n427                 creationflags=getattr(subprocess, \"CREATE_NO_WINDOW\", 0),\n428             )\n429             if proc.returncode != 0:\n",
       "col_offset": 19,
       "end_col_offset": 13,
       "filename": "backend/app\\plugins\\venture_factory.py",
@@ -3283,9 +3335,8 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 415,
+      "line_number": 416,
       "line_range": [
-        415,
         416,
         417,
         418,
@@ -3297,7 +3348,8 @@
         424,
         425,
         426,
-        427
+        427,
+        428
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -3324,7 +3376,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "93             try:\n94                 proc = subprocess.run(\n95                     [\"tasklist\", \"/FO\", \"CSV\", \"/NH\"],\n96                     stdin=subprocess.DEVNULL,\n97                     capture_output=True,\n98                     text=True,\n99                     encoding=\"utf-8\",\n100                     errors=\"replace\",\n101                     timeout=10,\n102                     check=False,\n103                     creationflags=getattr(subprocess, \"CREATE_NO_WINDOW\", 0),\n104                 )\n105                 running: set[str] = set()\n",
+      "code": "94             try:\n95                 proc = subprocess.run(\n96                     [\"tasklist\", \"/FO\", \"CSV\", \"/NH\"],\n97                     stdin=subprocess.DEVNULL,\n98                     capture_output=True,\n99                     text=True,\n100                     encoding=\"utf-8\",\n101                     errors=\"replace\",\n102                     timeout=10,\n103                     check=False,\n104                     creationflags=getattr(subprocess, \"CREATE_NO_WINDOW\", 0),\n105                 )\n106                 running: set[str] = set()\n",
       "col_offset": 23,
       "end_col_offset": 17,
       "filename": "backend/app\\plugins\\windows_watchdog.py",
@@ -3335,9 +3387,8 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Starting a process with a partial executable path",
-      "line_number": 94,
+      "line_number": 95,
       "line_range": [
-        94,
         95,
         96,
         97,
@@ -3347,14 +3398,15 @@
         101,
         102,
         103,
-        104
+        104,
+        105
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
       "test_id": "B607",
       "test_name": "start_process_with_partial_path"
     },
     {
-      "code": "93             try:\n94                 proc = subprocess.run(\n95                     [\"tasklist\", \"/FO\", \"CSV\", \"/NH\"],\n96                     stdin=subprocess.DEVNULL,\n97                     capture_output=True,\n98                     text=True,\n99                     encoding=\"utf-8\",\n100                     errors=\"replace\",\n101                     timeout=10,\n102                     check=False,\n103                     creationflags=getattr(subprocess, \"CREATE_NO_WINDOW\", 0),\n104                 )\n105                 running: set[str] = set()\n",
+      "code": "94             try:\n95                 proc = subprocess.run(\n96                     [\"tasklist\", \"/FO\", \"CSV\", \"/NH\"],\n97                     stdin=subprocess.DEVNULL,\n98                     capture_output=True,\n99                     text=True,\n100                     encoding=\"utf-8\",\n101                     errors=\"replace\",\n102                     timeout=10,\n103                     check=False,\n104                     creationflags=getattr(subprocess, \"CREATE_NO_WINDOW\", 0),\n105                 )\n106                 running: set[str] = set()\n",
       "col_offset": 23,
       "end_col_offset": 17,
       "filename": "backend/app\\plugins\\windows_watchdog.py",
@@ -3365,9 +3417,8 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 94,
+      "line_number": 95,
       "line_range": [
-        94,
         95,
         96,
         97,
@@ -3377,14 +3428,15 @@
         101,
         102,
         103,
-        104
+        104,
+        105
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "130             argv,\n131             shell=False,\n132             cwd=cwd,\n133             env=safe_env,\n134             stdin=subprocess.DEVNULL,\n135             stdout=subprocess.DEVNULL,\n136             stderr=subprocess.DEVNULL,\n137         )\n138 \n139     def _read_state(self) -> dict[str, Any]:\n140         try:\n",
+      "code": "131             argv,\n132             shell=False,\n133             cwd=cwd,\n134             env=safe_env,\n135             stdin=subprocess.DEVNULL,\n136             stdout=subprocess.DEVNULL,\n137             stderr=subprocess.DEVNULL,\n138         )\n139 \n140     def _read_state(self) -> dict[str, Any]:\n141         try:\n",
       "col_offset": 8,
       "end_col_offset": 9,
       "filename": "backend/app\\plugins\\windows_watchdog.py",
@@ -3395,9 +3447,8 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 131,
+      "line_number": 132,
       "line_range": [
-        129,
         130,
         131,
         132,
@@ -3405,7 +3456,8 @@
         134,
         135,
         136,
-        137
+        137,
+        138
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -3432,7 +3484,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "321             timeout=timeout,\n322             shell=False,\n323             check=False,\n324             env=_command_environment(),\n325         )\n326         return {\n327             \"passed\": result.returncode == 0,\n328             \"returncode\": result.returncode,\n329             \"command\": command,\n330             \"stdout\": result.stdout[-12_000:],\n331             \"stderr\": result.stderr[-12_000:],\n332         }\n",
+      "code": "322             timeout=timeout,\n323             shell=False,\n324             check=False,\n325             env=_command_environment(),\n326         )\n327         return {\n328             \"passed\": result.returncode == 0,\n329             \"returncode\": result.returncode,\n330             \"command\": command,\n331             \"stdout\": result.stdout[-12_000:],\n332             \"stderr\": result.stderr[-12_000:],\n333         }\n",
       "col_offset": 17,
       "end_col_offset": 9,
       "filename": "backend/app\\plugins\\workspace.py",
@@ -3443,9 +3495,8 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 322,
+      "line_number": 323,
       "line_range": [
-        316,
         317,
         318,
         319,
@@ -3454,7 +3505,8 @@
         322,
         323,
         324,
-        325
+        325,
+        326
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
@@ -4038,7 +4090,7 @@
       "test_name": "hardcoded_sql_expressions"
     },
     {
-      "code": "161         return YaraPattern(ident=ident, regexes=(_hex_to_regex(hex_lit),))\n162     assert text_lit is not None\n163     clean = _unescape_yara_string(text_lit)\n",
+      "code": "164         return YaraPattern(ident=ident, regexes=(_hex_to_regex(hex_lit),))\n165     assert text_lit is not None\n166     clean = _unescape_yara_string(text_lit)\n",
       "col_offset": 4,
       "end_col_offset": 31,
       "filename": "backend/app\\yara_engine.py",
@@ -4049,9 +4101,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 162,
+      "line_number": 165,
       "line_range": [
-        162
+        165
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
@@ -4402,7 +4454,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "46     if shutil.which(\"gh\") is None:\n47         _CACHED_GH_TOKEN = \"\"\n48         return \"\"\n",
+      "code": "45     if shutil.which(\"gh\") is None:\n46         _CACHED_GH_TOKEN = \"\"\n47         return \"\"\n",
       "col_offset": 27,
       "end_col_offset": 29,
       "filename": "desktop\\page_mcp.py",
@@ -4413,16 +4465,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Possible hardcoded password: ''",
-      "line_number": 47,
+      "line_number": 46,
       "line_range": [
-        47
+        46
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
       "test_id": "B105",
       "test_name": "hardcoded_password_string"
     },
     {
-      "code": "49     try:\n50         completed = subprocess.run(\n51             [\"gh\", \"auth\", \"token\"],\n52             capture_output=True,\n53             text=True,\n54             timeout=15,\n55             check=False,\n56             creationflags=CREATE_NO_WINDOW,\n57         )\n58     except (OSError, subprocess.TimeoutExpired):\n",
+      "code": "48     try:\n49         completed = subprocess.run(\n50             [\"gh\", \"auth\", \"token\"],\n51             capture_output=True,\n52             text=True,\n53             timeout=15,\n54             check=False,\n55             creationflags=CREATE_NO_WINDOW,\n56         )\n57     except (OSError, subprocess.TimeoutExpired):\n",
       "col_offset": 20,
       "end_col_offset": 9,
       "filename": "desktop\\page_mcp.py",
@@ -4433,23 +4485,23 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Starting a process with a partial executable path",
-      "line_number": 50,
+      "line_number": 49,
       "line_range": [
+        49,
         50,
         51,
         52,
         53,
         54,
         55,
-        56,
-        57
+        56
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
       "test_id": "B607",
       "test_name": "start_process_with_partial_path"
     },
     {
-      "code": "49     try:\n50         completed = subprocess.run(\n51             [\"gh\", \"auth\", \"token\"],\n52             capture_output=True,\n53             text=True,\n54             timeout=15,\n55             check=False,\n56             creationflags=CREATE_NO_WINDOW,\n57         )\n58     except (OSError, subprocess.TimeoutExpired):\n",
+      "code": "48     try:\n49         completed = subprocess.run(\n50             [\"gh\", \"auth\", \"token\"],\n51             capture_output=True,\n52             text=True,\n53             timeout=15,\n54             check=False,\n55             creationflags=CREATE_NO_WINDOW,\n56         )\n57     except (OSError, subprocess.TimeoutExpired):\n",
       "col_offset": 20,
       "end_col_offset": 9,
       "filename": "desktop\\page_mcp.py",
@@ -4460,23 +4512,23 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 50,
+      "line_number": 49,
       "line_range": [
+        49,
         50,
         51,
         52,
         53,
         54,
         55,
-        56,
-        57
+        56
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "58     except (OSError, subprocess.TimeoutExpired):\n59         _CACHED_GH_TOKEN = \"\"\n60         return \"\"\n",
+      "code": "57     except (OSError, subprocess.TimeoutExpired):\n58         _CACHED_GH_TOKEN = \"\"\n59         return \"\"\n",
       "col_offset": 27,
       "end_col_offset": 29,
       "filename": "desktop\\page_mcp.py",
@@ -4487,9 +4539,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Possible hardcoded password: ''",
-      "line_number": 59,
+      "line_number": 58,
       "line_range": [
-        59
+        58
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b105_hardcoded_password_string.html",
       "test_id": "B105",
@@ -4516,7 +4568,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "175             cwd=path.parent, env=environment if environment is not None else execution_environment(root), stdin=subprocess.PIPE,\n176             stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,\n177             creationflags=subprocess.CREATE_NO_WINDOW,\n178         )\n179         # The trusted bootstrap blocks on stdin until containment is established.\n180         job.assign(process.pid)\n181         if cancelled is not None:\n182             check_cancelled(cancelled)\n",
+      "code": "177             cwd=path.parent, env=environment if environment is not None else execution_environment(root), stdin=subprocess.PIPE,\n178             stdout=subprocess.PIPE, stderr=subprocess.PIPE, shell=False,\n179             creationflags=subprocess.CREATE_NO_WINDOW,\n180         )\n181         # The trusted bootstrap blocks on stdin until containment is established.\n182         job.assign(process.pid)\n183         if cancelled is not None:\n184             check_cancelled(cancelled)\n",
       "col_offset": 18,
       "end_col_offset": 9,
       "filename": "desktop\\python_runner.py",
@@ -4527,21 +4579,21 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 176,
+      "line_number": 178,
       "line_range": [
-        173,
-        174,
         175,
         176,
         177,
-        178
+        178,
+        179,
+        180
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "192         }\n193         assert process.stdin is not None\n194         process.stdin.write((json.dumps(payload) + \"\\n\").encode(\"utf-8\"))\n",
+      "code": "194         }\n195         assert process.stdin is not None\n196         process.stdin.write((json.dumps(payload) + \"\\n\").encode(\"utf-8\"))\n",
       "col_offset": 8,
       "end_col_offset": 40,
       "filename": "desktop\\python_runner.py",
@@ -4552,16 +4604,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 193,
+      "line_number": 195,
       "line_range": [
-        193
+        195
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
       "test_name": "assert_used"
     },
     {
-      "code": "227         raise reader_errors[0]\n228     assert process is not None\n229     return {\n",
+      "code": "229         raise reader_errors[0]\n230     assert process is not None\n231     return {\n",
       "col_offset": 4,
       "end_col_offset": 30,
       "filename": "desktop\\python_runner.py",
@@ -4572,9 +4624,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Use of assert detected. The enclosed code will be removed when compiling to optimised byte code.",
-      "line_number": 228,
+      "line_number": 230,
       "line_range": [
-        228
+        230
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b101_assert_used.html",
       "test_id": "B101",
@@ -5041,7 +5093,7 @@
       "test_name": "blacklist"
     },
     {
-      "code": "80 def _run_passthrough(cmd: list[str], env: dict[str, str] | None = None) -> int:\n81     completed = subprocess.run(cmd, check=False, cwd=ROOT_DIR, env=env or os.environ)\n82     return int(completed.returncode)\n",
+      "code": "81 def _run_passthrough(cmd: list[str], env: dict[str, str] | None = None) -> int:\n82     completed = subprocess.run(cmd, check=False, cwd=ROOT_DIR, env=env or os.environ)\n83     return int(completed.returncode)\n",
       "col_offset": 16,
       "end_col_offset": 85,
       "filename": "tools\\dp_mcp_cli.py",
@@ -5052,16 +5104,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 81,
+      "line_number": 82,
       "line_range": [
-        81
+        82
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "20 import stat\n21 import subprocess\n22 import sys\n",
+      "code": "17 import stat\n18 import subprocess\n19 import sys\n",
       "col_offset": 0,
       "end_col_offset": 17,
       "filename": "tools\\git_guard.py",
@@ -5072,16 +5124,16 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Consider possible security implications associated with the subprocess module.",
-      "line_number": 21,
+      "line_number": 18,
       "line_range": [
-        21
+        18
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/blacklists/blacklist_imports.html#b404-import-subprocess",
       "test_id": "B404",
       "test_name": "blacklist"
     },
     {
-      "code": "89 def _run_git(repo_root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:\n90     return subprocess.run(\n91         [\"git\", *args],\n92         cwd=str(repo_root),\n93         capture_output=True,\n94         text=True,\n95         encoding=\"utf-8\",\n96         errors=\"replace\",\n97         check=False,\n98     )\n99 \n",
+      "code": "88 def _run_git(repo_root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:\n89     return subprocess.run(\n90         [\"git\", *args],\n91         cwd=str(repo_root),\n92         capture_output=True,\n93         text=True,\n94         encoding=\"utf-8\",\n95         errors=\"replace\",\n96         check=False,\n97     )\n98 \n",
       "col_offset": 11,
       "end_col_offset": 5,
       "filename": "tools\\git_guard.py",
@@ -5092,8 +5144,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "Starting a process with a partial executable path",
-      "line_number": 90,
+      "line_number": 89,
       "line_range": [
+        89,
         90,
         91,
         92,
@@ -5101,15 +5154,14 @@
         94,
         95,
         96,
-        97,
-        98
+        97
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b607_start_process_with_partial_path.html",
       "test_id": "B607",
       "test_name": "start_process_with_partial_path"
     },
     {
-      "code": "89 def _run_git(repo_root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:\n90     return subprocess.run(\n91         [\"git\", *args],\n92         cwd=str(repo_root),\n93         capture_output=True,\n94         text=True,\n95         encoding=\"utf-8\",\n96         errors=\"replace\",\n97         check=False,\n98     )\n99 \n",
+      "code": "88 def _run_git(repo_root: Path, args: Sequence[str]) -> subprocess.CompletedProcess[str]:\n89     return subprocess.run(\n90         [\"git\", *args],\n91         cwd=str(repo_root),\n92         capture_output=True,\n93         text=True,\n94         encoding=\"utf-8\",\n95         errors=\"replace\",\n96         check=False,\n97     )\n98 \n",
       "col_offset": 11,
       "end_col_offset": 5,
       "filename": "tools\\git_guard.py",
@@ -5120,8 +5172,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 90,
+      "line_number": 89,
       "line_range": [
+        89,
         90,
         91,
         92,
@@ -5129,15 +5182,14 @@
         94,
         95,
         96,
-        97,
-        98
+        97
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",
       "test_name": "subprocess_without_shell_equals_true"
     },
     {
-      "code": "241         return []\n242     proc = subprocess.run(\n243         [ruff_bin, \"check\", \"--select\", \"F,E9,B\", \"--output-format\", \"concise\", *filtered],\n244         cwd=str(repo_root),\n245         capture_output=True,\n246         text=True,\n247         encoding=\"utf-8\",\n248         errors=\"replace\",\n249         check=False,\n250     )\n251     if proc.returncode == 0:\n",
+      "code": "240         return []\n241     proc = subprocess.run(\n242         [ruff_bin, \"check\", \"--select\", \"F,E9,B\", \"--output-format\", \"concise\", *filtered],\n243         cwd=str(repo_root),\n244         capture_output=True,\n245         text=True,\n246         encoding=\"utf-8\",\n247         errors=\"replace\",\n248         check=False,\n249     )\n250     if proc.returncode == 0:\n",
       "col_offset": 11,
       "end_col_offset": 5,
       "filename": "tools\\git_guard.py",
@@ -5148,8 +5200,9 @@
       },
       "issue_severity": "LOW",
       "issue_text": "subprocess call - check for execution of untrusted input.",
-      "line_number": 242,
+      "line_number": 241,
       "line_range": [
+        241,
         242,
         243,
         244,
@@ -5157,8 +5210,7 @@
         246,
         247,
         248,
-        249,
-        250
+        249
       ],
       "more_info": "https://bandit.readthedocs.io/en/1.9.4/plugins/b603_subprocess_without_shell_equals_true.html",
       "test_id": "B603",

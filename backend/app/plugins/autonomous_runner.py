@@ -6,10 +6,10 @@ import logging
 import os
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -84,7 +84,7 @@ class AutonomousRunnerPlugin:
         self._active_runners: dict[str, dict[str, Any]] = {}
 
         # Persist runner state to disk for Docker/multi-process environments
-        self._state_dir = Path(os.getenv("AI_DATA_DIR", "/data")) / "autonomous_runners"
+        self._state_dir = resolve_ai_data_dir() / "autonomous_runners"
         self._state_dir.mkdir(parents=True, exist_ok=True)
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._background_tasks_by_runner: dict[str, asyncio.Task[None]] = {}

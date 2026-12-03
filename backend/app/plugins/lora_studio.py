@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 import re
 from collections import Counter
 from datetime import UTC, datetime
@@ -18,6 +17,7 @@ from app.behavioral_steering import (
     score_slop_and_conciseness,
     strip_conversational_slop,
 )
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -137,6 +137,7 @@ class LoraStudioPlugin:
             "status",
             "validate_dataset",
             "harvest_from_memory",
+            "import_seed_dataset",
             "split_dataset",
             "generate_training_plan",
             "score_slop",
@@ -153,7 +154,7 @@ class LoraStudioPlugin:
         datasets_dir: str | Path | None = None,
     ) -> None:
         self.gateway = gateway
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        data_root = resolve_ai_data_dir()
         self.datasets_dir = Path(datasets_dir or (data_root / "lora_datasets")).expanduser().resolve()
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -162,6 +163,7 @@ class LoraStudioPlugin:
         sync_handlers = {
             "status": self._status,
             "validate_dataset": partial(self._validate_dataset, payload),
+            "import_seed_dataset": partial(self._import_seed_dataset, payload),
             "split_dataset": partial(self._split_dataset, payload),
             "generate_training_plan": partial(self._generate_training_plan, payload),
             "score_slop": partial(self._score_slop, payload),
@@ -184,17 +186,55 @@ class LoraStudioPlugin:
             raise ValueError("Geçersiz veri seti yolu.")
         return clean, dest
 
+    @staticmethod
+    def _seed_datasets_dir() -> Path:
+        return (Path(__file__).resolve().parents[1] / "resources" / "datasets").resolve()
+
     def _status(self) -> dict[str, Any]:
         files = sorted(self.datasets_dir.glob("*.jsonl")) if self.datasets_dir.is_dir() else []
         datasets = []
         for f in files[:30]:
             line_cnt = sum(1 for line in f.read_text(encoding="utf-8", errors="ignore").splitlines() if line.strip())
             datasets.append({"name": f.stem, "records": line_cnt, "bytes": f.stat().st_size})
+
+        seed_dir = self._seed_datasets_dir()
+        seed_datasets = []
+        if seed_dir.is_dir():
+            for sf in sorted(seed_dir.glob("*.jsonl")):
+                if sf.stem == "quality_eval_cases":
+                    continue
+                cnt = sum(1 for line in sf.read_text(encoding="utf-8", errors="ignore").splitlines() if line.strip())
+                seed_datasets.append({"name": sf.stem, "records": cnt, "bytes": sf.stat().st_size})
         return {
             "status": "ready",
             "datasets_dir": str(self.datasets_dir),
             "datasets": datasets,
+            "seed_datasets": seed_datasets,
             "quality_rules": list(QUALITY_RULES),
+        }
+
+    def _import_seed_dataset(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise LoraStudioApprovalRequired("Hazır veri setini içe aktarmak için approved=true gereklidir.")
+        seed_name = str(payload.get("seed_name") or "offline_agent_tasks_500").strip().lower().removesuffix(".jsonl")
+        if not DATASET_NAME_RE.fullmatch(seed_name) or seed_name == "quality_eval_cases":
+            raise ValueError("Geçersiz seed_name.")
+        seed_dir = self._seed_datasets_dir()
+        src = (seed_dir / f"{seed_name}.jsonl").resolve()
+        if not src.is_relative_to(seed_dir) or not src.is_file():
+            raise ValueError(f"Hazır veri seti bulunamadı: {seed_name}")
+        target_name = str(payload.get("dataset_name") or seed_name)
+        clean_name, dest = self._safe_dataset_path(target_name)
+        raw_text = src.read_text(encoding="utf-8")
+        lines = [line for line in raw_text.splitlines() if line.strip()]
+        validation = self._validate_records(lines)
+        dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return {
+            "status": "imported",
+            "seed_name": seed_name,
+            "dataset_name": clean_name,
+            "path": str(dest),
+            "validation": validation,
         }
 
     @classmethod

@@ -30,6 +30,9 @@ rule Suspicious_PowerShell_Execution {
         $p13 = "CreateRemoteThread" ascii wide
         $p14 = "ReflectiveLoader" ascii wide
         $p15 = "mshta" ascii wide nocase
+        $p16 = "CreateObject" ascii wide nocase
+        $p17 = "http://" ascii wide nocase
+        $p18 = "https://" ascii wide nocase
     condition:
         4 of them
 }

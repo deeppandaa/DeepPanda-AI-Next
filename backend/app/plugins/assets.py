@@ -20,6 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 from app.tenant_context import current_tenant_user_id
@@ -50,7 +51,7 @@ class AssetsPlugin:
     max_metadata_bytes: ClassVar[int] = 20_000
 
     def __init__(self, data_dir: str | Path | None = None) -> None:
-        self.data_dir = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        self.data_dir = resolve_ai_data_dir(data_dir)
         self.assets_dir = self.data_dir / "assets"
         self.staging_path = self.assets_dir / "staging"
         self.database_path = self.data_dir / "assets.db"

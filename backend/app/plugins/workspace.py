@@ -13,6 +13,7 @@ from functools import partial
 from pathlib import Path, PureWindowsPath
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -78,7 +79,7 @@ class WorkspacePlugin:
             if env_backup:
                 resolved_backup = Path(env_backup).expanduser().resolve()
             else:
-                default_backup = (Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "workspace-backups").resolve()
+                default_backup = (resolve_ai_data_dir() / "workspace-backups").resolve()
                 if default_backup == self.root or self.root in default_backup.parents:
                     ext_base = Path(os.getenv("LOCALAPPDATA") or tempfile.gettempdir()).expanduser().resolve()
                     resolved_backup = ext_base / "DeepPanda-Backups" / "workspace-backups"

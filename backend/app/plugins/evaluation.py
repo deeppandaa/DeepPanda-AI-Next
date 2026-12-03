@@ -12,6 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.worker_lifecycle import (
@@ -51,7 +52,7 @@ class EvaluationPlugin:
     def __init__(self, gateway: PluginGateway, reports_dir: str | Path | None = None, backend_root: str | Path | None = None) -> None:
         self.gateway = gateway
         if reports_dir is None:
-            reports_dir = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "evaluations"
+            reports_dir = resolve_ai_data_dir() / "evaluations"
         self.reports_dir = Path(reports_dir).expanduser().resolve()
         self.backend_root = Path(backend_root).resolve() if backend_root else self._find_backend_root()
         self.timeout_seconds = max(30, int(os.getenv("EVALUATION_TIMEOUT_SECONDS", "1800")))

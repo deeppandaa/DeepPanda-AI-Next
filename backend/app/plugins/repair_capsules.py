@@ -20,6 +20,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -85,7 +86,7 @@ class RepairCapsulesPlugin:
         workspace_root: str | Path | None = None,
         secret_key: str | None = None,
     ) -> None:
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        data_root = resolve_ai_data_dir()
         self.database_path = Path(database_path or (data_root / "repair_capsules.db")).expanduser().resolve()
         raw_ws = workspace_root or os.getenv("DIAGNOSTICS_ROOT")
         if raw_ws:

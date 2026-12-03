@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -37,7 +38,7 @@ class PromptLibraryPlugin:
     )
 
     def __init__(self, data_dir: str | Path | None = None, transport: httpx.AsyncBaseTransport | None = None) -> None:
-        self.path = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")) / "prompt-library.json"
+        self.path = resolve_ai_data_dir(data_dir) / "prompt-library.json"
         self.transport = transport
         self.lock = asyncio.Lock()
 

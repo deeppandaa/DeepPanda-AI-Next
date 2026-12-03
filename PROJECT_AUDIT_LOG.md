@@ -1,6 +1,6 @@
 # DeepPanda AI Next — Proje Denetim Günlüğü (`PROJECT_AUDIT_LOG.md`)
 
-**Son Güncelleme:** 30 Kasım 2026 · **Sürüm:** `v1.2.5` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
+**Son Güncelleme:** 3 Aralık 2026 · **Sürüm:** `v1.2.6` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
 
 İlgili belgeler: [CHANGELOG.md](CHANGELOG.md) · [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) · [INSTALL.md](INSTALL.md) · [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) · [README.md](README.md)
 
@@ -14,10 +14,10 @@ Bu denetim günlüğü; önceki otomatik betik olayının (`fix_bandit_issues.py
 | :--- | :--- | :--- |
 | **Python AST / `__future__` / `safe_extract` Hijyeni** | **0 sözdizimi hatası**, **0 yanlış konumlu `__future__`**, **0 özyinelemeli `safe_extract`** | AST doğrulayıcısı (`backend`, `desktop`, `tools`, `graphify`) |
 | **Tam Kod Tabanı Denetimi** | **385/385 dosya incelendi**, **108 bulgu kapatıldı** (`8 CRITICAL`, `43 HIGH`, `42 MEDIUM`, `15 LOW`) | [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) |
-| **Tam Test Süiti (`pytest` + Playwright E2E)** | **851 geçti, 1 atlandı (`offscreen`), 0 hata** (`1.209` alt test) | `backend/tests` + `desktop/tests` + `test_live_web_e2e.py` |
+| **Tam Test Süiti (`pytest` + Playwright E2E)** | **855 geçti, 1 atlandı (`offscreen`), 0 hata** (`1.212` alt test) | `backend/tests` + `desktop/tests` + `test_live_web_e2e.py` |
 | **Node.js & Yerel MCP Kapısı** | **16/16 test geçti**, 5 MCP sunucusu canlı doğrulandı (`331` araç) | `tools/test-*.mjs`, `tools/verify-mcp.mjs` |
 | **Git Guard & Ruff (`F,E9,B`)** | **0 bulgu** (yerel `pre-commit` kancası + CI kapısı aktif) | [`tools/git_guard.py`](tools/git_guard.py), [`security_reports/ruff_app.json`](security_reports/ruff_app.json) |
-| **Bandit SAST (`59.769` LOC)** | **0 HIGH**, 45 MEDIUM (incelendi/kabul edildi), 101 LOW | [`security_reports/bandit_full.json`](security_reports/bandit_full.json) |
+| **Bandit SAST (`60.632` LOC)** | **0 HIGH**, 45 MEDIUM (incelendi/kabul edildi), 101 LOW | [`security_reports/bandit_full.json`](security_reports/bandit_full.json) |
 | **`pip-audit` (`.venv`, Docker `api`, `requirements.txt`)** | **`.venv` (`133` paket): 0 açık** · **Docker `api` (`104` paket): 0 açık** · **`backend/requirements.txt` & `desktop/requirements.txt`: 0 açık** | [`security_reports/pip_audit_venv.json`](security_reports/pip_audit_venv.json), [`security_reports/pip_audit_docker_api.json`](security_reports/pip_audit_docker_api.json), [`security_reports/pip_audit_requirements.json`](security_reports/pip_audit_requirements.json), [`security_reports/pip_audit_desktop_requirements.json`](security_reports/pip_audit_desktop_requirements.json) |
 | **`npm audit` (`tools/`)** | **0 CRITICAL, 0 HIGH** (`rea-agents` `6.8.0` → `6.10.1`) | [`security_reports/npm_audit_tools.json`](security_reports/npm_audit_tools.json) |
 | **Dockerfile Sabitleme & `hadolint`** | `python:3.12.16-slim-trixie` ve `nginx:1.30.7-alpine3.24-slim` sabitlendi; **0 hata** | [`security_reports/hadolint_backend.txt`](security_reports/hadolint_backend.txt), [`security_reports/hadolint_frontend.txt`](security_reports/hadolint_frontend.txt) |

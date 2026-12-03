@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import sqlite3
 import uuid
@@ -11,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.sql_join_guard import build_safe_numeric_in_clause, execute_guarded_join_query
 from app.tenant_context import current_tenant_user_id
@@ -48,7 +48,7 @@ class TasksPlugin:
 
     def __init__(self, database_path: str | Path | None = None) -> None:
         if database_path is None:
-            data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+            data_root = resolve_ai_data_dir()
             database_path = data_root / "tasks.db"
         self.database_path = Path(database_path).expanduser().resolve()
 

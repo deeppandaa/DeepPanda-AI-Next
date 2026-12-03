@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import drain_registered_workers
 
@@ -71,7 +72,7 @@ class WindowsWatchdogPlugin:
         process_lister: Any = None,
     ) -> None:
         self.gateway = gateway
-        data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
+        data_dir = resolve_ai_data_dir()
         self.state_dir = (state_dir or data_dir / "watchdog").resolve()
         self.state_dir.mkdir(parents=True, exist_ok=True)
         self._db_file = self.state_dir / "watchdog_state.json"

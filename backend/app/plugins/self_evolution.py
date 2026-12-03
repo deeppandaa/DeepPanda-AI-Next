@@ -19,6 +19,7 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import Plugin, PluginManifest
 from app.plugins.gateway import PluginPermissionDeniedError
 from app.tenant_context import current_tenant_role
@@ -58,7 +59,7 @@ class SelfEvolutionPlugin:
 
     def __init__(self, gateway: PluginGateway, dynamic_dir: Path | None = None) -> None:
         self.gateway = gateway
-        data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
+        data_dir = resolve_ai_data_dir()
         self.dynamic_dir = (dynamic_dir or data_dir / "dynamic_plugins").resolve()
         self.dynamic_dir.mkdir(parents=True, exist_ok=True)
         self._meta_file = self.dynamic_dir / "synthesized_meta.json"

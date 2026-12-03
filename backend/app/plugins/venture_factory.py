@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from app.agency_nexus import audit_venture_readiness
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 
 if TYPE_CHECKING:
@@ -78,7 +79,7 @@ class VentureFactoryPlugin:
         exe_builder: Any = None,
     ) -> None:
         self.gateway = gateway
-        data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
+        data_dir = resolve_ai_data_dir()
         self.ventures_dir = (ventures_dir or data_dir / "ventures").resolve()
         self.ventures_dir.mkdir(parents=True, exist_ok=True)
         self._db_file = self.ventures_dir / "ventures_index.json"

@@ -5,13 +5,15 @@ import os
 from pathlib import Path
 from typing import Any
 
+from app.data_paths import resolve_ai_data_dir, resolve_models_dir, resolve_runtimes_dir
+
 
 def models_dir() -> Path:
-    return Path(os.getenv("DEEPPANDA_MODELS_DIR", "/models")).expanduser()
+    return resolve_models_dir()
 
 
 def runtimes_dir() -> Path:
-    return Path(os.getenv("DEEPPANDA_RUNTIMES_DIR", "/runtimes")).expanduser()
+    return resolve_runtimes_dir()
 
 
 def model_path(setting: str, default: str) -> Path:
@@ -44,7 +46,7 @@ def whisper_download_root() -> Path:
     bundled = models_dir() / "whisper"
     if bundled.is_dir() and not whisper_download_allowed():
         return bundled
-    return Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "models" / "whisper"
+    return resolve_ai_data_dir() / "models" / "whisper"
 
 
 def decode_upload(payload: dict[str, Any], max_bytes: int, key: str = "content_base64") -> bytes:

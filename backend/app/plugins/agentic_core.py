@@ -15,6 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     ADMIN_ONLY_ACTIONS,
@@ -201,7 +202,7 @@ class AgenticCorePlugin:
     ) -> None:
         self.gateway = gateway
         if database_path is None:
-            data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+            data_root = resolve_ai_data_dir()
             database_path = data_root / "agentic_core.db"
         self.database_path = Path(database_path).expanduser().resolve()
         self._scheduler_task: asyncio.Task[None] | None = None

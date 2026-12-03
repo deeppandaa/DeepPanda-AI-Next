@@ -103,7 +103,7 @@ try {
     }
     Copy-Tree (Join-Path $root 'desktop') (Join-Path $payloadRoot 'desktop') @('tests', '__pycache__', '.pytest_cache') @('*.pyc', 'settings.ini')
     Copy-Tree (Join-Path $root 'frontend') (Join-Path $payloadRoot 'frontend') @('node_modules', 'dist', '__pycache__') @('*.pyc')
-    Copy-Tree (Join-Path $root 'tools') (Join-Path $payloadRoot 'tools') @('node_modules', 'license_admin', '__pycache__', '.pytest_cache') @('*.pyc', '.npmrc', 'deeppanda_keygen.py', 'deeppanda_keygen_gui.py', 'DeepPandaKeygenLauncher.cs')
+    Copy-Tree (Join-Path $root 'tools') (Join-Path $payloadRoot 'tools') @('node_modules', 'license_admin', '__pycache__', '.pytest_cache') @('*.pyc', '.npmrc', 'deeppanda_keygen.py', 'deeppanda_keygen_gui.py', 'deeppanda_update_publisher.py', 'DeepPandaKeygenLauncher.cs')
     Copy-Tree (Join-Path $root 'runtimes\python-3.12.10') `
         (Join-Path $payloadRoot 'runtimes\python-3.12.10') @('__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree $PSScriptRoot (Join-Path $payloadRoot 'packaging\windows') @('__pycache__') @('*.pyc', 'Build-DeepPandaSetup.ps1', 'DeepPandaSetup.cs')

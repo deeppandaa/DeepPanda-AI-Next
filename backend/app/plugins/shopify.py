@@ -17,6 +17,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 
 
@@ -84,7 +85,7 @@ class ShopifyPlugin:
         database_path: Path | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
+        data_dir = resolve_ai_data_dir()
         self.store_path = store_path or data_dir / "shopify.json"
         self.database_path = database_path or data_dir / "shopify-events.db"
         self.transport = transport

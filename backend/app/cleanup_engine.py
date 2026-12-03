@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from app.data_paths import resolve_ai_data_dir
 from app.sqlite_hardening import discover_database_files, run_database_maintenance
 
 
@@ -198,7 +199,7 @@ def _resolve_roots(
     data_dir: str | Path | None = None,
     workspace_root: str | Path | None = None,
 ) -> tuple[Path, Path | None]:
-    d_root = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+    d_root = resolve_ai_data_dir(data_dir)
     ws_env = workspace_root or os.getenv("DIAGNOSTICS_ROOT")
     if ws_env:
         w_cand = Path(ws_env).expanduser().resolve()

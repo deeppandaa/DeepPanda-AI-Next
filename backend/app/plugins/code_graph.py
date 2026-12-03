@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from app.data_paths import REPO_ROOT, resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 from ast_grep_py import SgRoot
@@ -139,8 +140,9 @@ class CodeGraphPlugin:
     max_seconds = 120
 
     def __init__(self, root: str | Path | None = None, data_dir: str | Path | None = None) -> None:
-        self.root = Path(root or os.getenv("DIAGNOSTICS_ROOT", "/workspace")).expanduser().resolve()
-        self.data_dir = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        default_ws = "/workspace" if (os.name != "nt" and Path("/workspace").is_dir()) else str(REPO_ROOT)
+        self.root = Path(root or os.getenv("DIAGNOSTICS_ROOT") or default_ws).expanduser().resolve()
+        self.data_dir = resolve_ai_data_dir(data_dir)
         self.graph_path = self.data_dir / "code_graph.json"
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:

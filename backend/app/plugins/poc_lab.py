@@ -37,6 +37,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -292,7 +293,7 @@ class PocLabPlugin:
     def __init__(self, gateway: PluginGateway, database_path: str | Path | None = None) -> None:
         self.gateway = gateway
         if database_path is None:
-            database_path = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "poc_lab.db"
+            database_path = resolve_ai_data_dir() / "poc_lab.db"
         self.database_path = Path(database_path).expanduser().resolve()
         self._init_db()
 

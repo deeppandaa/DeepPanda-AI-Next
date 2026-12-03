@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.agentic_core import PUBLIC_WEB_BLOCKED_PLUGINS, classify_action_risk
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
@@ -232,7 +233,7 @@ class AgentHarnessPlugin:
     ) -> None:
         self.gateway = gateway
         if database_path is None:
-            database_path = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "agent_harness.db"
+            database_path = resolve_ai_data_dir() / "agent_harness.db"
         self.database_path = Path(database_path).expanduser().resolve()
         self.transport = transport
         self._init_db()

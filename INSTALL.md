@@ -1,4 +1,4 @@
-# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.5)
+# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.2.6)
 
 Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, şifreli yedeklemeyi, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), sürüm geçmişi için [CHANGELOG.md](CHANGELOG.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md), tüm değişiklik günlüğü için [PROJECT_AUDIT_LOG.md](PROJECT_AUDIT_LOG.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
 
@@ -75,6 +75,7 @@ docker compose exec ollama ollama pull qwen2.5-coder:7b
   ```
 - **Kontrol adresleri:**
   - API Sağlık: `http://127.0.0.1:8787/api/health` ve `http://127.0.0.1:8787/api/health/startup`
+  - OpenAI Uyumlu Yerel IDE Köprüsü (Continue / Cline / Cursor): `http://127.0.0.1:8787/v1` (veya `http://127.0.0.1:8788/v1`, model: `deeppanda-auto`)
   - Web Studio: `http://127.0.0.1:8788/`
   - Lisans & SaaS Portalı: `http://127.0.0.1:8788/portal.html`
   - PE / Binary Lab: `http://127.0.0.1:8788/pe-lab.html`
@@ -177,6 +178,13 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 # Kurumsal sertifikayla imzalama:
 .\Sign-Installer.ps1 -CertificateThumbprint <PARMAK_IZI> -TimestampServer http://timestamp.digicert.com
+
+# Ed25519 imzalı update-manifest.json üretme ve doğrulama (Vendor):
+.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py init-keys
+.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py sign-manifest --version 1.2.6 --download-url https://updates.deeppanda.com.tr/DeepPanda-Setup.exe
+
+# Kontrollü lisans cihaz transferi (orijinal bitiş süresini korur, license_transfers.csv denetim izi tutar):
+.\.venv\Scripts\python.exe .\tools\deeppanda_keygen.py transfer --old-key ".\eski_lisans.txt" --new-machine-id "<YENI_64_HEX_KIMLIK>" --reason "Onaylanan cihaz değişikliği"
 ```
 
 ---

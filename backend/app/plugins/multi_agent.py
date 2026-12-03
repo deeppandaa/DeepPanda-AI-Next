@@ -19,6 +19,7 @@ from app.agency_nexus import (
     list_nexus_rosters,
     render_handoff_markdown,
 )
+from app.data_paths import resolve_ai_data_dir
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
 from app.plugins.cloud_providers import CloudProviderAuthRequired, CloudProviderError
 from app.plugins.contracts import PluginManifest
@@ -512,7 +513,7 @@ class MultiAgentPlugin:
             clean_proj = save_project.strip().lower()
             if not _SAFE_PROJECT_RE.fullmatch(clean_proj) or clean_proj in _WINDOWS_RESERVED:
                 raise ValueError("save_project yalnızca küçük harf, rakam ve alt çizgi (2-64 karakter) içerebilir.")
-            base_projects = (Path(os.getenv("AI_DATA_DIR", "/data")) / "projects").resolve()
+            base_projects = (resolve_ai_data_dir() / "projects").resolve()
             tenant_uid = re.sub(r"[^A-Za-z0-9_-]", "_", current_tenant_user_id() or "").strip("_")
             scoped_base = (base_projects / tenant_uid).resolve() if tenant_uid else base_projects
             if not scoped_base.is_relative_to(base_projects):

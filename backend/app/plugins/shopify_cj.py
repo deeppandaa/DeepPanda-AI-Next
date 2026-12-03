@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -103,7 +104,7 @@ class ShopifyCjPlugin:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.gateway = gateway
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+        data_root = resolve_ai_data_dir()
         self.store_path = Path(store_path or (data_root / "shopify_cj.json")).expanduser().resolve()
         self.database_path = Path(database_path or (data_root / "shopify_cj.db")).expanduser().resolve()
         self.transport = transport

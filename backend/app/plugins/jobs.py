@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import urlparse
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.worker_lifecycle import run_thread
@@ -89,7 +90,7 @@ class JobsPlugin:
     ) -> None:
         self.gateway = gateway
         if database_path is None:
-            data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+            data_root = resolve_ai_data_dir()
             database_path = data_root / "jobs.db"
         self.database_path = Path(database_path).expanduser().resolve()
         raw_redis = os.getenv("REDIS_URL", "") if redis_url is None else redis_url

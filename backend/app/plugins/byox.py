@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.integration_errors import (
@@ -63,7 +64,7 @@ class BuildYourOwnXPlugin:
     def __init__(self, gateway: PluginGateway | None = None, data_dir: str | Path | None = None,
                  transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.gateway = gateway
-        root = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser()
+        root = resolve_ai_data_dir(data_dir)
         self.cache_path = root / "byox" / "catalog.json"
         self.source_url = os.getenv("BYOX_SOURCE_URL", SOURCE_URL)
         self.transport = transport

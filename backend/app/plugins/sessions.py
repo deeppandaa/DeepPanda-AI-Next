@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -13,6 +12,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from app.chat_context import MAX_CHAT_TEXT_CHARS
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 from app.sql_join_guard import build_safe_numeric_in_clause, execute_guarded_join_query
@@ -38,7 +38,7 @@ class SessionsPlugin:
 
     def __init__(self, database_path: str | Path | None = None) -> None:
         if database_path is None:
-            data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+            data_root = resolve_ai_data_dir()
             database_path = data_root / "memory.db"
         self.database_path = Path(database_path).expanduser().resolve()
 

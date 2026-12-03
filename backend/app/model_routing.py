@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.gateway import (
     PluginActionNotFoundError,
     PluginGateway,
@@ -44,7 +45,7 @@ class ModelRoutingPreferences:
             raise ValueError("DEEPPANDA_BRAIN_MODEL must name a local Qwen model.")
         configured_path = path or os.getenv("MODEL_ROUTING_PREFERENCES")
         if configured_path is None:
-            data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+            data_root = resolve_ai_data_dir()
             configured_path = data_root / "model-area-priorities.json"
         self.path = Path(configured_path).expanduser().resolve()
         raw_vram_gb = os.getenv("DEEPPANDA_VRAM_BUDGET_GB", "8.0").strip()

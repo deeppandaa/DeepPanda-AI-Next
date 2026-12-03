@@ -3645,6 +3645,45 @@
     ]
   },
   {
+    "id": "updater",
+    "label": "İmzalı Güncelleme",
+    "forms": [
+      {
+        "title": "Güncelleme yapılandırması ve aktif sürüm durumu",
+        "plugin": "updater",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "HTTPS imzalı update-manifest.json sürüm kontrolü",
+        "plugin": "updater",
+        "action": "check_remote",
+        "fields": [
+          {
+            "name": "manifest_url",
+            "label": "Manifest URL (https://.../update-manifest.json)",
+            "placeholder": "https://updates.deeppanda.com.tr/update-manifest.json",
+            "maxLength": 500
+          }
+        ]
+      },
+      {
+        "title": "Güncelleme manifest adresini kaydet",
+        "plugin": "updater",
+        "action": "configure",
+        "approval": "İmzalı güncelleme manifest adresi güncellensin mi?",
+        "fields": [
+          {
+            "name": "manifest_url",
+            "label": "Manifest URL (https://...)",
+            "required": true,
+            "maxLength": 500
+          }
+        ]
+      }
+    ]
+  },
+  {
     "id": "assets",
     "label": "Dosyalar & Önizleme",
     "forms": [

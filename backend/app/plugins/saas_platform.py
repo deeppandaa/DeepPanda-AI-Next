@@ -19,6 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -94,7 +95,7 @@ class SaasPlatformPlugin:
         jwt_secret: str | None = None,
         clock: Any = None,
     ) -> None:
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+        data_root = resolve_ai_data_dir()
         self.database_path = Path(database_path or (data_root / "saas_platform.db")).expanduser().resolve()
         self.secrets_path = Path(secrets_path or (data_root / "saas_gateways.json")).expanduser().resolve()
         self._jwt_secret_file = self.database_path.parent / "saas_jwt.secret"

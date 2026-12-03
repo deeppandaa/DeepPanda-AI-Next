@@ -7,7 +7,6 @@ import binascii
 import hashlib
 import json
 import math
-import os
 import re
 from collections import Counter
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import Any, ClassVar
 
 import capstone
 import lief
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.yara_engine import load_all_yara_rules, parse_yara_source, scan_bytes_with_yara
 
@@ -145,7 +145,7 @@ class BinaryAnalysisPlugin:
     supported_variants: ClassVar[tuple[str, ...]] = ("auto", "cli_hardened", "desktop_studio", "service_api")
 
     def _yara_dir(self) -> Path:
-        return (Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "yara_rules").resolve()
+        return (resolve_ai_data_dir() / "yara_rules").resolve()
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "inspect":
@@ -607,7 +607,7 @@ class BinaryAnalysisPlugin:
         else:
             variant = requested_variant
 
-        base_projects = (Path(os.getenv("AI_DATA_DIR", "/data")) / "projects").resolve()
+        base_projects = (resolve_ai_data_dir() / "projects").resolve()
         projects_dir = (base_projects / target_name).resolve()
         if not projects_dir.is_relative_to(base_projects) or projects_dir == base_projects:
             raise ValueError("Geçersiz klon hedef dizini.")

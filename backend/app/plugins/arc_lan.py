@@ -17,6 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -232,7 +233,7 @@ class ArcLanPlugin:
     max_bundle_bytes: ClassVar[int] = 10_000_000
 
     def __init__(self, bundles_dir: str | Path | None = None) -> None:
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        data_root = resolve_ai_data_dir()
         self.bundles_dir = Path(bundles_dir or (data_root / "lan_bundles")).expanduser().resolve()
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:

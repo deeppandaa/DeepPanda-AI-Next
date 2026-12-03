@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any, ClassVar
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from cryptography.exceptions import InvalidSignature
 
@@ -68,7 +69,7 @@ class LicensingPlugin:
         clock: Any = None,
     ) -> None:
         if state_dir is None:
-            state_dir = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser() / "license"
+            state_dir = resolve_ai_data_dir() / "license"
         self.state_dir = Path(state_dir).expanduser().resolve()
         self.license_path = self.state_dir / "license.json"
         self.trial_path = self.state_dir / "trial_state.json"

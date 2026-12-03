@@ -2,7 +2,7 @@
 
 Yeni, tek başına çalışan AI ürünü. Eski LocalQwenAgent bu alandan bağımsız kalır.
 
-[Mimari ağacı, güven sınırları ve tek kuruculu temiz başlangıç yol haritası](ARCHITECTURE.md) · [Kurulum Kılavuzu (v1.2.5)](INSTALL.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu (v1.2.5)](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
+[Mimari ağacı, güven sınırları ve tek kuruculu temiz başlangıç yol haritası](ARCHITECTURE.md) · [Kurulum Kılavuzu (v1.2.6)](INSTALL.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu (v1.2.6)](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
 
 ## Mimari sınır
 

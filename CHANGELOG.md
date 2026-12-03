@@ -5,6 +5,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.2.6] — 2026-12-03
+
+### Added
+- **OpenAI-Compatible Local IDE Bridge (`backend/app/openai_compat.py`)**:
+  - Exposed `GET /v1/models` and `POST /v1/chat/completions` (supporting both JSON and SSE `stream: true` `data: [DONE]`, plus `deeppanda-auto` area-aware routing) on `127.0.0.1:8787/v1` and Nginx `127.0.0.1:8788/v1` for VS Code Continue, Cline, Cursor, and OpenAI SDK clients.
+- **Ed25519 Signed Release Updater (`backend/app/plugins/updater.py` & `tools/deeppanda_update_publisher.py`)**:
+  - Ported and hardened legacy `UpdateService` as plugin `updater` (`status`, `verify_manifest`, `check_remote` with HTTPS + SSRF validation, `verify_installer_file` SHA-256 check, and approval-gated `configure`) plus vendor CLI `deeppanda_update_publisher.py` (`init-keys`, `sign-manifest`, `verify-manifest`).
+- **Controlled License Device Transfer (`tools/deeppanda_keygen.py transfer`)**:
+  - Added `transfer_license()` and CLI `transfer` subcommand preserving exact original `issued_at`/`expires_at` (zero free duration extension), rejecting expired/universal/same-device transfers, and appending audit records to `license_transfers.csv`.
+- **Seed SFT Datasets & Architectural Decision Cards**:
+  - Imported PII-sanitized `offline_agent_tasks_500.jsonl` (`480` records), `offline_agent_tasks.jsonl` (`24` records), `integration_corrections.jsonl` (`3` records), and `quality_eval_cases.jsonl` into `backend/app/resources/datasets/` with `lora_studio.import_seed_dataset`, plus 12 open-source architecture decision cards under `docs/decision-notes/`.
+
+### Fixed
+- **Cross-Platform `AI_DATA_DIR` / `MODELS_DIR` Resolution (`backend/app/data_paths.py`)**:
+  - Replaced all 42 bare `"/data"`, `"/models"`, and `"/runtimes"` defaults across `backend/app` with `resolve_ai_data_dir()`, `resolve_models_dir()`, and `resolve_runtimes_dir()`, preventing stray `C:\data` and `F:\data` drive-root writes on Windows Standalone, CLI, and test runs.
+
+### Changed
+- Consolidated all merged Dependabot dependency updates (`fastapi>=0.165.0`, `httpx>=0.29.0`, `playwright>=1.65.2`, `PySide6>=6.12.0`, `uvicorn>=0.54.0`, `sqlglot>=30.35.0`, MCP servers, Nginx, and GitHub Actions), relocated `99.79 GiB` local model weights (`piper-voices`, `tiny-sd`, `text-to-video-ms-1.7b`, `Qwen3.5-35B-A3B-GGUF`, `Qwen3.6-35B-A3B`) into `models/`, rebuilt Docker `api`/`web` images, signed `v1.2.6` Windows binaries, and upgraded `%LOCALAPPDATA%\Programs\DeepPanda` to `1.2.6`.
+
+---
+
 ## [1.2.5] — 2026-11-30
 
 ### Added

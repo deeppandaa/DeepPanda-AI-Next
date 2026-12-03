@@ -4,7 +4,6 @@ import asyncio
 import base64
 import binascii
 import json
-import os
 import re
 import sqlite3
 from collections.abc import Callable, Iterator
@@ -15,6 +14,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 
@@ -65,7 +65,7 @@ class RepoWatchPlugin:
         gateway: PluginGateway | None = None,
     ) -> None:
         if database_path is None:
-            data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+            data_root = resolve_ai_data_dir()
             database_path = data_root / "repo_watch.db"
         self.database_path = Path(database_path).expanduser().resolve()
         self.client_factory = client_factory

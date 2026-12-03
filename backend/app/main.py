@@ -30,6 +30,7 @@ from app.chat_streaming import (
     stream_chat,
 )
 from app.chat_tools import complete_with_read_only_tools
+from app.data_paths import resolve_ai_data_dir
 from app.legacy_memory_browser import LegacyMemoryNotFound, LegacyMemoryUnavailable
 from app.llm import (
     CloudLLMProvider,
@@ -43,6 +44,7 @@ from app.llm import (
 )
 from app.llm.comparator import LLMComparisonError
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
+from app.openai_compat import build_openai_compat_router
 from app.plugins.action_contracts import PluginPayloadError
 from app.plugins.agent_harness import (
     AgentHarnessApprovalRequired,
@@ -264,6 +266,7 @@ from app.plugins.task_assistant import (
     TaskAssistantProviderError,
 )
 from app.plugins.tasks import TaskApprovalRequired, TaskNotFoundError, TasksPlugin
+from app.plugins.updater import UpdaterApprovalRequired, UpdaterPlugin
 from app.plugins.venture_factory import (
     VentureApprovalRequired,
     VentureBuildError,
@@ -442,12 +445,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.set_trace_observer(agent_harness_plugin.record_gateway_span_sync)
         plugin_gateway.register(PocLabPlugin(plugin_gateway))
         plugin_gateway.register(ScadaStudioPlugin())
+        plugin_gateway.register(UpdaterPlugin())
         # Register SelfEvolutionPlugin last so all core built-in plugin IDs (including
         # saas_platform, agent_harness, agentic_core, repair_capsules) are protected.
         plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
         try:
             harden_all_databases(
-                os.getenv("AI_DATA_DIR", "/data"),
+                resolve_ai_data_dir(),
                 run_quick_check=False,
                 run_optimize=False,
             )
@@ -482,12 +486,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="0.1.0", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.2.6", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
     application.state.rate_limiter = rate_limiter
     legacy_upload_lock = asyncio.Lock()
+    application.include_router(build_openai_compat_router())
 
     async def route_intent(message: str, model: str | None) -> dict[str, Any]:
         try:
@@ -536,7 +541,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     async def license_enforcement(request: Request, call_next: Any) -> Response:
         if (
             os.getenv("LICENSE_ENFORCEMENT", "off").casefold() not in {"1", "true", "on", "yes"}
-            or not request.url.path.startswith("/api/")
+            or not request.url.path.startswith(("/api/", "/v1/"))
             or request.url.path.startswith(license_exempt_prefixes)
         ):
             return await call_next(request)
@@ -584,7 +589,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     @application.middleware("http")
     async def distributed_rate_limit_middleware(request: Request, call_next: Any) -> Response:
         path = request.url.path
-        if path in {"/api/health", "/api/health/startup"} or not path.startswith("/api/"):
+        if path in {"/api/health", "/api/health/startup"} or not path.startswith(("/api/", "/v1/")):
             return await call_next(request)
         pub_web = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
         raw_api_rpm = os.getenv("DEEPPANDA_RATE_LIMIT_RPM", "").strip()
@@ -636,7 +641,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     async def saas_jwt_enforcement(request: Request, call_next: Any) -> Response:
         if (
             os.getenv("DEEPPANDA_REQUIRE_JWT", "off").casefold() not in {"1", "true", "on", "yes"}
-            or not request.url.path.startswith("/api/")
+            or not request.url.path.startswith(("/api/", "/v1/"))
             or request.url.path in jwt_exempt_paths
             or request.url.path.startswith(jwt_exempt_prefixes)
         ):
@@ -1199,6 +1204,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             PocSafetyViolationError,
             ScadaApprovalRequired,
             ScadaSafetyViolationError,
+            UpdaterApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:

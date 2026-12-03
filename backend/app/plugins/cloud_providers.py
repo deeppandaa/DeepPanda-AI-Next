@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 from app.chat_streaming import completion_streaming, emit
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 
 
@@ -189,7 +190,7 @@ class CloudProvidersPlugin:
         store_path: Path | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        data_dir = Path(os.getenv("AI_DATA_DIR", "/data"))
+        data_dir = resolve_ai_data_dir()
         self.store_path = store_path or data_dir / "cloud-providers.json"
         self.transport = transport
         self._lock = asyncio.Lock()

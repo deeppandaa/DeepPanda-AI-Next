@@ -84,6 +84,8 @@ ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
     ("repo_watch", "configure_polling"),
     ("binary_analysis", "save_yara_rule"),
     ("binary_analysis", "clone_software"),
+    ("updater", "configure"),
+    ("updater", "verify_installer_file"),
 })
 
 _active_trace_id: contextvars.ContextVar[str] = contextvars.ContextVar("dp_active_trace_id", default="")

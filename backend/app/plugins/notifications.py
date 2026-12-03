@@ -17,6 +17,7 @@ from typing import Any, ClassVar
 from urllib.parse import urlparse
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.memory import memory_rejection_reason
 from app.plugins.worker_lifecycle import run_thread
@@ -92,7 +93,7 @@ class NotificationsPlugin:
         config_path: str | Path | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+        data_root = resolve_ai_data_dir()
         self.database_path = Path(database_path or (data_root / "notifications.db")).expanduser().resolve()
         self.config_path = Path(config_path or (data_root / "notifications-channels.json")).expanduser().resolve()
         self.transport = transport

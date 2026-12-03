@@ -9,6 +9,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import IntegrationNotFoundError, require_approval
 from app.plugins.worker_lifecycle import run_thread
@@ -91,7 +92,7 @@ class DatabasePlugin:
     max_rows = 500
 
     def __init__(self, data_dir: str | Path | None = None) -> None:
-        self.data_dir = Path(data_dir or os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        self.data_dir = resolve_ai_data_dir(data_dir)
         self.manager_url = os.getenv("DB_MANAGER_URL", "http://127.0.0.1:8789")
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:

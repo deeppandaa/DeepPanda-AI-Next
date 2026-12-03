@@ -31,7 +31,7 @@ class PluginGatewayTests(unittest.TestCase):
             "shopier",
             "shopify",
             "shopify_cj",
-            "skills", "speech", "system", "task_assistant", "tasks", "venture_factory",
+            "skills", "speech", "system", "task_assistant", "tasks", "updater", "venture_factory",
             "windows_host", "windows_watchdog", "workflows", "workspace",
         })
         self.assertTrue(all(actions for actions in plugin_actions.values()))

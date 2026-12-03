@@ -19,6 +19,7 @@ from app.behavioral_steering import (
     OVER_REFUSAL_BENCHMARK_CASES,
     evaluate_over_refusal_and_slop,
 )
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.agentic_core import (
     AgenticCorePlugin,
     AgenticPolicyViolation,
@@ -122,7 +123,7 @@ class RedTeamEvalPlugin:
         artifacts_dir: str | Path | None = None,
         repo_root: str | Path | None = None,
     ) -> None:
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser().resolve()
+        data_root = resolve_ai_data_dir()
         self.artifacts_dir = Path(artifacts_dir or (data_root / "eval_artifacts")).expanduser().resolve()
         raw_repo = repo_root or os.getenv("DIAGNOSTICS_ROOT") or Path(__file__).resolve().parents[3]
         self.repo_root = Path(raw_repo).expanduser().resolve()

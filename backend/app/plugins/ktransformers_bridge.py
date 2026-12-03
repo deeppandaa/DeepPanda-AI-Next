@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
+from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -182,7 +183,7 @@ class KTransformersPlugin:
         base_url: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        data_root = Path(os.getenv("AI_DATA_DIR", "/data")).expanduser()
+        data_root = resolve_ai_data_dir()
         self.database_path = Path(database_path or (data_root / "kt_prefix_cache.db")).expanduser().resolve()
         raw_url = os.getenv("KTRANSFORMERS_BASE_URL", "http://127.0.0.1:10002/v1") if base_url is None else base_url
         self.base_url = raw_url.strip().rstrip("/")
