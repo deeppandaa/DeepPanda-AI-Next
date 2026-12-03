@@ -32,6 +32,29 @@ class LicenseStateError(Exception):
     pass
 
 
+def detect_msix_package_identity() -> str | None:
+    """Detect whether the current Windows process is running inside an MSIX / Microsoft Store package."""
+    env_override = os.getenv("DEEPPANDA_MSIX_PACKAGE_FULL_NAME", "").strip()
+    if env_override:
+        return env_override[:256]
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        length = ctypes.c_uint32(0)
+        rc = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None)
+        # APPMODEL_ERROR_NO_PACKAGE == 15700; ERROR_INSUFFICIENT_BUFFER == 122
+        if rc != 122 or length.value == 0 or length.value > 512:
+            return None
+        buf = ctypes.create_unicode_buffer(length.value)
+        if ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), buf) == 0:
+            return buf.value or None
+    except (AttributeError, OSError):
+        return None
+    return None
+
+
 class LicensingPlugin:
     """Offline Ed25519 (VANA1) license verification with a 30-day trial, ported from LocalQwenAgent."""
 
@@ -193,6 +216,13 @@ class LicensingPlugin:
 
     def status(self) -> dict[str, Any]:
         current = float(self._clock())
+        msix_pkg = detect_msix_package_identity()
+        explicit_channel = os.getenv("DEEPPANDA_DISTRIBUTION_CHANNEL", "").strip().lower()
+        is_msix = bool(msix_pkg) or explicit_channel == "microsoft_store_msix"
+        channel_info = {
+            "distribution_channel": "microsoft_store_msix" if is_msix else "direct_win32",
+            "msix_package_full_name": msix_pkg,
+        }
         with self._lock:
             if self.license_path.is_file():
                 try:
@@ -200,8 +230,8 @@ class LicensingPlugin:
                     result = self.verify_key(str(stored.get("license_key", "")), now=current)
                 except (OSError, ValueError, AttributeError):
                     result = {"status": "invalid", "active": False, "message": "Lisans dosyası okunamadı."}
-                return {**result, "installation_id": self.installation_id()}
-            return self._trial_status(current)
+                return {**result, **channel_info, "installation_id": self.installation_id()}
+            return {**self._trial_status(current), **channel_info}
 
     def _trial_status(self, now: float) -> dict[str, Any]:
         first_seen = last_seen = now

@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.3.2] — 2026-12-04
+
+### Added
+- **Microsoft Store (MSIX) + WinGet Packaging Pipeline (`packaging/microsoft-store/*`)**:
+  - Added `Build-MicrosoftStorePackage.ps1` producing a schema-validated, Authenticode-signed `dist\DeepPanda-Store.msix` (`+ .sha256`) via Windows 10/11 SDK `MakeAppx.exe`, plus Microsoft `winget-pkgs` 1.6.0 manifests (`packaging/microsoft-store/winget/*.yaml`).
+  - Added read-only `WindowsApps`-compliant bootstrapper `DeepPandaStoreBootstrap.cs` (`DeepPanda-StoreLauncher.exe`), `AppxManifest.template.xml` (`Windows.FullTrustApplication` / `rescap:runFullTrust`), deterministic Pillow tile generator `generate_store_assets.py` (`44x44`, `50x50`, `150x150`, `310x150`, `310x310`), and automated payload secret-leak verification.
+  - Included `packaging\ollama` Modelfiles inside `Build-DeepPandaSetup.ps1` customer payload while strictly excluding `tools/license_admin` and vendor signing tools.
+- **VANA1 Licensing Completion & MSIX Channel Detection (`backend/app/plugins/licensing.py`, `tools/deeppanda_keygen_gui.py`, `docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md`)**:
+  - Added `detect_msix_package_identity()` (Win32 `GetCurrentPackageFullName` + `DEEPPANDA_MSIX_PACKAGE_FULL_NAME` / `DEEPPANDA_DISTRIBUTION_CHANNEL`) exposing `distribution_channel` (`"microsoft_store_msix"` | `"direct_win32"`) and `msix_package_full_name` in `licensing.status`.
+  - Added 6th tab **`⇄ Cihaz Transferi`** to `DeepPanda-License-Studio.exe` (`tools/deeppanda_keygen_gui.py`) wired to `transfer_license()` with remaining-day preservation and ledger recording.
+  - Added operations & Microsoft Partner Center submission guide [`docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md`](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) and unit test suite [`backend/tests/test_ms_store_and_licensing_ready.py`](backend/tests/test_ms_store_and_licensing_ready.py).
+
+---
+
 ## [1.3.1] — 2026-12-03
 
 ### Added

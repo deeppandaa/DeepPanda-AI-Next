@@ -107,6 +107,9 @@ try {
     Copy-Tree (Join-Path $root 'runtimes\python-3.12.10') `
         (Join-Path $payloadRoot 'runtimes\python-3.12.10') @('__pycache__', '.pytest_cache') @('*.pyc')
     Copy-Tree $PSScriptRoot (Join-Path $payloadRoot 'packaging\windows') @('__pycache__') @('*.pyc', 'Build-DeepPandaSetup.ps1', 'DeepPandaSetup.cs')
+    if (Test-Path -LiteralPath (Join-Path $root 'packaging\ollama')) {
+        Copy-Tree (Join-Path $root 'packaging\ollama') (Join-Path $payloadRoot 'packaging\ollama') @('__pycache__') @('*.pyc')
+    }
     if (Test-Path -LiteralPath (Join-Path $root 'docs')) {
         Copy-Tree (Join-Path $root 'docs') (Join-Path $payloadRoot 'docs') @('__pycache__') @('*.pyc')
     }

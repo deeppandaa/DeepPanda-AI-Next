@@ -61,6 +61,7 @@ from tools.deeppanda_keygen import (
     issue_license,
     load_private_key,
     normalize_machine_id,
+    transfer_license,
     verify_license_string,
 )
 from tools.deeppanda_keygen import (
@@ -194,6 +195,7 @@ class KeygenWindow(QMainWindow):
         self.setWindowTitle("DeepPanda · Lisans Üretim ve Yönetim Stüdyosu (VANA1 Admin)")
         self.resize(1080, 740)
         self._last_issued_entry: dict[str, Any] | None = None
+        self._last_transferred_key: str = ""
         self._batch_results: list[dict[str, Any]] = []
 
         central = QWidget()
@@ -229,6 +231,7 @@ class KeygenWindow(QMainWindow):
         for tab_widget, tab_label in (
             (self._build_single_tab(), "✦ Tekil Üret"),
             (self._build_batch_tab(), "⊞ Toplu CSV"),
+            (self._build_transfer_tab(), "⇄ Cihaz Transferi"),
             (self._build_inspector_tab(), "🔍 Çözümleyici"),
             (self._build_ledger_tab(), "▤ Lisans Defteri"),
             (self._build_keypair_tab(), "🔐 Anahtar & Sunucu"),
@@ -1127,6 +1130,118 @@ class KeygenWindow(QMainWindow):
             self.server_details.setPlainText(json.dumps(_unwrap_api_json(res), ensure_ascii=False, indent=2))
         except Exception as exc:  # noqa: BLE001
             self.server_details.setPlainText(f"Hata: {exc}")
+
+    def _build_transfer_tab(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(12)
+
+        card = QFrame()
+        card.setObjectName("card")
+        form_layout = QVBoxLayout(card)
+        form_layout.setContentsMargins(16, 14, 16, 14)
+        form_layout.setSpacing(10)
+
+        heading = QLabel("KONTROLLÜ CİHAZ TRANSFERİ (SÜRE SIFIRLAMADAN TAŞIMA)")
+        heading.setObjectName("groupLabel")
+        hint = QLabel(
+            "Müşterinin mevcut geçerli VANA1 anahtarını yeni bilgisayarının 64-HEX Kurulum Kimliğine "
+            "taşır. Orijinal issued_at ve expires_at tarihleri birebir korunur (ücretsiz süre uzamaz) "
+            "ve işlem license_transfers.csv denetim günlüğüne kaydedilir."
+        )
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        form_layout.addWidget(heading)
+        form_layout.addWidget(hint)
+
+        form = QFormLayout()
+        self.transfer_old_key = QPlainTextEdit()
+        self.transfer_old_key.setFixedHeight(74)
+        self.transfer_old_key.setPlaceholderText("Mevcut geçerli VANA1.<payload>.<imza> anahtarı…")
+        self.transfer_new_mid = QLineEdit()
+        self.transfer_new_mid.setPlaceholderText("Yeni cihazın 64 karakterli Kurulum Kimliği (XXXX-XXXX-…)")
+        self.transfer_reason = QLineEdit()
+        self.transfer_reason.setPlaceholderText("Örn: Müşteri bilgisayar değişikliği talebi (#TKT-104)")
+        form.addRow("Eski VANA1 Anahtarı", self.transfer_old_key)
+        form.addRow("Yeni Kurulum Kimliği", self.transfer_new_mid)
+        form.addRow("Transfer Gerekçesi", self.transfer_reason)
+        form_layout.addLayout(form)
+
+        btn_row = QHBoxLayout()
+        run_btn = QPushButton("⇄ Cihaza Transfer Et ve İmzala")
+        run_btn.setObjectName("primary")
+        run_btn.clicked.connect(self._execute_gui_transfer)
+        copy_btn = QPushButton("Yeni Anahtarı Kopyala")
+        copy_btn.clicked.connect(
+            lambda: QApplication.clipboard().setText(
+                self._last_transferred_key or self.transfer_output.toPlainText().strip()
+            )
+        )
+        btn_row.addWidget(run_btn)
+        btn_row.addWidget(copy_btn)
+        btn_row.addStretch(1)
+        form_layout.addLayout(btn_row)
+
+        self.transfer_output = QPlainTextEdit()
+        self.transfer_output.setReadOnly(True)
+        self.transfer_output.setMinimumHeight(180)
+        self.transfer_output.setPlaceholderText("Transfer edilen yeni VANA1 anahtarı ve denetim özeti burada görünür…")
+        form_layout.addWidget(self.transfer_output)
+
+        layout.addWidget(card)
+        layout.addStretch(1)
+        return page
+
+    def _execute_gui_transfer(self) -> None:
+        old_key = self.transfer_old_key.toPlainText().strip()
+        new_mid = self.transfer_new_mid.text().strip()
+        reason = self.transfer_reason.text().strip() or "GUI Studio device transfer"
+        if not old_key or not new_mid:
+            QMessageBox.warning(self, "Eksik Bilgi", "Lütfen eski VANA1 anahtarını ve yeni Kurulum Kimliğini girin.")
+            return
+        try:
+            replacement_key, new_payload, original = transfer_license(
+                old_key,
+                new_mid,
+                reason=reason,
+            )
+            self._last_transferred_key = replacement_key
+            rem_days = max(0, int(float(new_payload.get("expires_at", 0)) - time.time()) + 86399) // 86400
+            _append_ledger_entry(
+                {
+                    "license_id": new_payload.get("license_id"),
+                    "customer": new_payload.get("customer"),
+                    "plan": new_payload.get("plan"),
+                    "days": rem_days,
+                    "issued_at": new_payload.get("issued_at"),
+                    "expires_at": new_payload.get("expires_at"),
+                    "machine_id": new_payload.get("machine_id"),
+                    "channel": "device_transfer",
+                    "order_ref": f"from:{original.get('license_id', '')}",
+                    "notes": reason,
+                    "license_key": replacement_key,
+                }
+            )
+            self._reload_ledger_table()
+            audit_summary = {
+                "old_license_id": original.get("license_id"),
+                "new_license_id": new_payload.get("license_id"),
+                "customer": new_payload.get("customer"),
+                "plan": new_payload.get("plan"),
+                "old_machine_id": original.get("machine_id"),
+                "new_machine_id": new_payload.get("machine_id"),
+                "expires_at": new_payload.get("expires_at"),
+                "remaining_days": rem_days,
+                "reason": reason,
+            }
+            self.transfer_output.setPlainText(
+                f"YENİ VANA1 ANAHTARI:\n{replacement_key}\n\n"
+                f"DENETİM KAYDI:\n{json.dumps(audit_summary, ensure_ascii=False, indent=2)}"
+            )
+            self.footer_status.setText(f"Cihaz transferi tamamlandı: {new_payload.get('license_id')}")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "Transfer Hatası", str(exc))
 
 
 def main() -> int:
