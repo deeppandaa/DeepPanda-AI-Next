@@ -7,6 +7,7 @@ import hmac
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import httpx
@@ -24,6 +25,13 @@ class ShopierPluginTests(unittest.TestCase):
         root = Path(self.temporary.name)
         self.store = root / "shopier.json"
         self.database = root / "shopier-events.db"
+        # CI'da gerçek yönetici anahtarı yok; lisans üretimi geçici Ed25519 anahtarıyla çalışır.
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        key_b64 = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode("ascii")
+        self._key_patch = unittest.mock.patch.dict("os.environ", {"LICENSE_PRIVATE_KEY_B64": key_b64})
+        self._key_patch.start()
+        self.addCleanup(self._key_patch.stop)
 
     @staticmethod
     def execute(value: object) -> object:

@@ -691,7 +691,8 @@ class MemoryPlugin:
         return {
             "proposals": [
                 {
-                    **{key: row[key] for key in row.keys() if key not in {"expires_at", "owner_user_id"}},
+                    # SIM118 önerisi burada hatalı olurdu: sqlite3.Row'da `key in row` anahtarları değil DEĞERLERİ itereler.
+                    **{key: row[key] for key in row.keys() if key not in {"expires_at", "owner_user_id"}},  # noqa: SIM118
                     "expires_in": max(0, int(row["expires_at"] - now)),
                 }
                 for row in rows

@@ -27,6 +27,8 @@ services:
     image: ghcr.io/tashfeenahmed/freellmapi:v0.16.30
     restart: unless-stopped
     cap_drop: [ALL]
+    # Image entrypoint uses setpriv to drop root -> node; that requires SETUID/SETGID.
+    cap_add: [SETUID, SETGID]
     security_opt: ["no-new-privileges:true"]
     pids_limit: 256
     env_file:
@@ -184,7 +186,9 @@ services:
       - type: volume
         source: ai_data
         target: /data
-        read_only: ${DB_MANAGER_DATA_READ_ONLY:-true}
+        # WAL-mode SQLite veritabanları salt-okunur mount'ta açılamaz (-shm/-wal gerekir).
+        # Uygulama katmanında yine salt-okunur kalır: DB_MANAGER_MODE=readonly.
+        read_only: ${DB_MANAGER_DATA_READ_ONLY:-false}
     ports:
       - "127.0.0.1:${DB_MANAGER_HOST_PORT:-8789}:8080"
     entrypoint: ["/bin/sh", "-c"]

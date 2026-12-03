@@ -5,7 +5,6 @@ import unittest
 from pathlib import Path
 
 import httpx
-
 from app.main import create_app
 from app.plugins.contracts import PluginManifest
 from app.plugins.diagnostics import DiagnosticsPlugin

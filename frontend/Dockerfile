@@ -18,4 +18,5 @@ COPY pe-lab.css /usr/share/nginx/html/pe-lab.css
 COPY portal.html /usr/share/nginx/html/portal.html
 COPY portal.js /usr/share/nginx/html/portal.js
 
+# hadolint ignore=DL3066
 USER nginx

@@ -12,7 +12,6 @@ import tarfile
 import zipfile
 from pathlib import PurePosixPath
 from typing import Any
-from defusedxml.ElementTree import ParseError
 
 from app.plugins.binary_analysis import BinaryAnalysisApprovalRequired
 from app.plugins.contracts import PluginManifest
@@ -24,6 +23,7 @@ from app.plugins.gateway import (
 )
 from app.plugins.ocr import OcrUnavailableError
 from app.plugins.speech import SpeechUnavailableError
+from defusedxml.ElementTree import ParseError
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 MAX_FILE_BYTES = 10 * 1024 * 1024

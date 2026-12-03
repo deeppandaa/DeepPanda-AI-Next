@@ -32,7 +32,7 @@ for cand in (str(BACKEND_DIR), str(ROOT_DIR)):
     if cand not in sys.path:
         sys.path.insert(0, cand)
 
-from app.plugins.ktransformers_bridge import KTransformersPlugin  # noqa: E402
+from app.plugins.ktransformers_bridge import KTransformersPlugin
 
 
 def _gpu_vram_gb() -> float:

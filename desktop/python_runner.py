@@ -128,8 +128,10 @@ def wsl_path(path: Path) -> str:
 
 def wsl_command(path: Path) -> list[str]:
     # Opt-in: DEEPPANDA_PYTHON_ISOLATION=wsl2 runs the script with the distro's own Linux Python.
+    # PureWindowsPath: komut satırı POSIX'te de (CI) üretilebilsin diye sürücü harfi korunur.
     distro = os.environ.get("DEEPPANDA_WSL_DISTRO", "Ubuntu")
-    return ["wsl.exe", "-d", distro, "--cd", wsl_path(path.parent), "--exec",
+    win = PureWindowsPath(path)
+    return ["wsl.exe", "-d", distro, "--cd", wsl_path(win.parent), "--exec",
             "python3", "-I", "-B", "-X", "utf8", "-u", "-c", BOOTSTRAP]
 
 
