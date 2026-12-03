@@ -6,7 +6,10 @@ import unittest
 import uuid
 from pathlib import Path
 
-from app.plugins.docker_volume_manager import DockerizedTaskExecutor, DockerVolumeManager
+from app.plugins.docker_volume_manager import (
+    DockerizedTaskExecutor,
+    DockerVolumeManager,
+)
 
 
 class DockerVolumeManagerIdTests(unittest.TestCase):
@@ -15,9 +18,8 @@ class DockerVolumeManagerIdTests(unittest.TestCase):
             root = Path(directory) / "shared"
             manager = DockerVolumeManager(str(root))
             for bad_id in ["../escape", "a/b", "..", "", "x" * 200]:
-                with self.subTest(bad_id=bad_id):
-                    with self.assertRaises(ValueError):
-                        asyncio.run(manager.save_task_state(bad_id, {"status": "x"}))
+                with self.subTest(bad_id=bad_id), self.assertRaises(ValueError):
+                    asyncio.run(manager.save_task_state(bad_id, {"status": "x"}))
             self.assertFalse((Path(directory) / "escape").exists())
             self.assertEqual(list((root / "tasks").iterdir()), [])
 

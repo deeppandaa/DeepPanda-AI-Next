@@ -1,5 +1,4 @@
 import pytest
-
 from app.plugins.action_contracts import PluginPayloadError, validate_action_payload
 
 

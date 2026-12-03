@@ -1287,7 +1287,10 @@ class ProgrammingAgentTests(unittest.TestCase):
         self.assertFalse(result["program_verification"]["tests_passed"])
 
     def test_natural_turkish_desktop_exe_request_drives_full_onefile_desktop_pipeline(self) -> None:
-        from desktop.chat_agent import is_desktop_delivery_requested, is_natural_exe_request
+        from desktop.chat_agent import (
+            is_desktop_delivery_requested,
+            is_natural_exe_request,
+        )
 
         prompt = "finansal tablo için masa üstüne exe oluşturur musun"
         self.assertTrue(is_natural_exe_request(prompt))

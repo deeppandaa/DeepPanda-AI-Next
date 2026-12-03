@@ -547,7 +547,7 @@ class MediaPlugin:
         max_b64_chars = ((self.max_image_bytes + 2) // 3) * 4 + 128
         for idx, item in enumerate(items, start=1):
             if not isinstance(item, dict):
-                raise ValueError(f"items[{idx - 1}] must be an object.")
+                raise TypeError(f"items[{idx - 1}] must be an object.")
             fname = str(item.get("filename") or f"item-{idx}.png")
             upload_suffix({"filename": fname}, self.image_suffixes)
             b64 = item.get("content_base64")

@@ -11,22 +11,20 @@ Covers two execution layers:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 import os
-from pathlib import Path
 import socket
 import struct
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from fastapi.staticfiles import StaticFiles
 import httpx
 import pytest
 import uvicorn
-
 from app.main import create_app
 from app.plugins.binary_analysis import BinaryAnalysisPlugin
 from app.plugins.contracts import PluginManifest
@@ -36,6 +34,7 @@ from app.plugins.memory import MemoryPlugin
 from app.plugins.saas_platform import SaasPlatformPlugin
 from app.plugins.sessions import SessionsPlugin
 from app.plugins.workflows import WorkflowsPlugin
+from fastapi.staticfiles import StaticFiles
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_DIR = REPO_ROOT / "frontend"
@@ -139,7 +138,7 @@ def _launch_browser_or_skip() -> Iterator[Any]:
                     else p.chromium.launch(headless=True)
                 )
                 break
-            except Exception:
+            except Exception:  # noqa: BLE001, S112 - tarayıcı kanalı yoksa bir sonraki denenir
                 continue
         if browser is None:
             pytest.skip("No headless Chromium/Chrome/Edge browser executable available for Playwright.")
@@ -202,7 +201,7 @@ def _run_hermetic_web_server(tmp_path: Path) -> Iterator[tuple[str, _Determinist
                 if r.status_code == 200:
                     ready = True
                     break
-            except Exception:
+            except Exception:  # noqa: BLE001 - sunucu hazır olana dek yoklama hatası beklenir
                 time.sleep(0.1)
         if not ready:
             server.should_exit = True
@@ -319,7 +318,7 @@ def test_live_docker_nginx_web_studio_smoke(tmp_path: Path) -> None:
         probe = httpx.get(f"{live_url}/api/health", timeout=2.5)
         if probe.status_code != 200:
             raise RuntimeError(f"Unexpected status {probe.status_code}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - her bağlantı hatası isteğe bağlı skip'e düşer
         if require_live:
             pytest.fail(f"Live Web Studio at {live_url} is required but unreachable: {exc}")
         pytest.skip(f"Live Docker Web Studio at {live_url} is not running ({exc}).")

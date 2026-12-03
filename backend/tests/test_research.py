@@ -339,7 +339,7 @@ class ResearchPluginTests(unittest.TestCase):
             b'<a class="result__snippet">Public API reference.</a></div>'
         )
         with tempfile.TemporaryDirectory() as directory:
-            gateway, research, _calls = self.make_gateway(directory, html)
+            gateway, _research, _calls = self.make_gateway(directory, html)
 
             async def exercise() -> tuple[dict[str, Any], dict[str, Any]]:
                 result = await gateway.invoke("research", "search", {"query": "local plugin gateway", "limit": 2})

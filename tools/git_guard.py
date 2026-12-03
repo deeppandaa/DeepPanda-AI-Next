@@ -12,15 +12,14 @@ from __future__ import annotations
 
 import argparse
 import ast
-from dataclasses import dataclass
-from pathlib import PurePosixPath
-from pathlib import Path
 import re
 import shutil
 import stat
 import subprocess
 import sys
-from typing import Iterable, Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 
 DEFAULT_MAX_BYTES = 10 * 1024 * 1024  # 10 MiB
 
