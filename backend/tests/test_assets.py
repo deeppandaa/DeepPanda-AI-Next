@@ -22,8 +22,10 @@ class AssetDeleteTests(unittest.TestCase):
             }))
             asset_id = stored["asset_id"]
 
-            with patch.object(Path, "unlink", side_effect=OSError("locked")):
-                with self.assertRaises(OSError):
-                    asyncio.run(plugin.invoke("delete", {"approved": True, "asset_id": asset_id}))
+            with (
+                patch.object(Path, "unlink", side_effect=OSError("locked")),
+                self.assertRaises(OSError),
+            ):
+                asyncio.run(plugin.invoke("delete", {"approved": True, "asset_id": asset_id}))
 
             self.assertEqual(asyncio.run(plugin.invoke("get", {"asset_id": asset_id}))["asset"]["asset_id"], asset_id)
