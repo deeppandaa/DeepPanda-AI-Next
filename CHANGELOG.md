@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.3.3] — 2026-12-05
+
+### Added
+- **From-Scratch Native Brain (`DeepPandaBrainCore`) & 8-Micro-Agent EXE Pipeline (`backend/app/native_brain_core.py`, `backend/app/plugins/deeppanda_native_brain.py`, `setup-native-brain.ps1`)**:
+  - Built a complete from-scratch ByteLevel BPE Tokenizer (`vocab_size=4096`) and Decoder-Only Transformer (`RMSNorm` + `SwiGLU` + `RoPE` + PyTorch 2.x SDPA FlashAttention + BF16 mixed precision + `weights_only=True` safe checkpointing) trained across 4 structured task tags: `<TASK=PLAN>`, `<TASK=CODE>`, `<TASK=QA>`, and `<TASK=DECIDE>`.
+  - Added 100% Clean-Room proprietary mathematical scorers (`kl_divergence`, `keyword_rate`, `response_length_ratio`, `hidden_shift_score`) with zero AGPL third-party dependency, 90/10 train/validation dataset splitting, and a `live_telemetry.jsonl` self-feeding flywheel.
+  - Added 8-agent autonomous production & self-healing pipeline (`agent_01_planner` → `agent_02_code_fixer` → `agent_03_py_writer` → `agent_04_test_runner` → `agent_05_qa_critic` → `agent_06_exe_builder` → `agent_07_mounter` → `agent_08_smoke_tester`) supporting both `zero_qwen` (100% native scratch weights) and `hybrid_flywheel` (local Ollama teacher distillation), isolated GPU execution via `.venv-native-brain` (preserving the 17 MB core installer), Qt Control Center & Web Studio UI forms, and unit/GPU test suite [`backend/tests/test_deeppanda_native_brain.py`](backend/tests/test_deeppanda_native_brain.py).
+
+---
+
 ## [1.3.2] — 2026-12-04
 
 ### Added

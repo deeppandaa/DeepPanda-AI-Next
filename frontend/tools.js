@@ -16,6 +16,234 @@
       ]
     },
     {
+      "id": "deeppanda_native_brain",
+      "label": "Sıfırdan Native Beyin & 8 Mikro Ajan",
+      "forms": [
+        {
+          "title": "Native Beyin ve GPU çalışma ortamı durumu",
+          "plugin": "deeppanda_native_brain",
+          "action": "status",
+          "fields": []
+        },
+        {
+          "title": "Eğitim veri seti, telemetri ve ağırlık istatistikleri",
+          "plugin": "deeppanda_native_brain",
+          "action": "dataset_stats",
+          "fields": []
+        },
+        {
+          "title": "Çok görevli sıfırdan eğitim veri seti üret ve birleştir (PLAN/CODE/QA/DECIDE)",
+          "plugin": "deeppanda_native_brain",
+          "action": "build_dataset",
+          "approval": "Sıfırdan eğitim veri seti ve canlı telemetri kayıtları derlenip birleştirilsin mi?",
+          "fields": [
+            {
+              "name": "repeat_factor",
+              "label": "Çoğaltma / dengeleme katsayısı",
+              "type": "number",
+              "value": "35",
+              "min": 1,
+              "max": 200
+            }
+          ]
+        },
+        {
+          "title": "Sıfırdan BPE Tokenizer + Transformer eğit (DeepPandaBrainCore)",
+          "plugin": "deeppanda_native_brain",
+          "action": "train_scratch",
+          "approval": "BPE Tokenizer ve Decoder-Only Transformer modeli sıfırdan eğitilip canlı ağırlıklara yüklensin mi?",
+          "fields": [
+            {
+              "name": "profile",
+              "label": "Model ölçek profili",
+              "type": "select",
+              "options": [
+                "balanced",
+                "prototype",
+                "deep_coder"
+              ],
+              "value": "balanced"
+            },
+            {
+              "name": "epochs",
+              "label": "Epoch sayısı",
+              "type": "number",
+              "value": "14",
+              "min": 1,
+              "max": 80
+            },
+            {
+              "name": "batch_size",
+              "label": "Batch boyutu",
+              "type": "number",
+              "value": "32",
+              "min": 4,
+              "max": 128
+            },
+            {
+              "name": "lr",
+              "label": "Öğrenme oranı (LR)",
+              "type": "number",
+              "value": "0.0004",
+              "step": "any",
+              "min": 0.000001,
+              "max": 0.05
+            },
+            {
+              "name": "repeat_factor",
+              "label": "Veri seti çoğaltma katsayısı",
+              "type": "number",
+              "value": "35",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "vocab_size",
+              "label": "BPE sözlük boyutu (vocab_size)",
+              "type": "number",
+              "value": "4096",
+              "min": 512,
+              "max": 16384
+            }
+          ]
+        },
+        {
+          "title": "Native Beyin doğrudan çıkarım (PLAN / CODE / QA / DECIDE)",
+          "plugin": "deeppanda_native_brain",
+          "action": "infer",
+          "fields": [
+            {
+              "name": "task",
+              "label": "Görev etiketi",
+              "type": "select",
+              "options": [
+                "CODE",
+                "PLAN",
+                "QA",
+                "DECIDE"
+              ],
+              "value": "CODE"
+            },
+            {
+              "name": "input",
+              "label": "Girdi (örn: gorev=sistem saati ve durum raporu json cli | hata=yok)",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 8000,
+              "value": "gorev=sistem saati ve durum raporu json cli | hata=yok"
+            },
+            {
+              "name": "max_new_tokens",
+              "label": "Maksimum yeni token",
+              "type": "number",
+              "value": "240",
+              "min": 8,
+              "max": 512
+            }
+          ]
+        },
+        {
+          "title": "Adım metrikleri ve Mikro Yönetici kararı (KL / Keyword / Shift)",
+          "plugin": "deeppanda_native_brain",
+          "action": "evaluate_step",
+          "fields": [
+            {
+              "name": "sender",
+              "label": "Gönderen ajan adımı",
+              "type": "select",
+              "options": [
+                "agent_01_planner",
+                "agent_02_code_fixer",
+                "agent_03_py_writer",
+                "agent_04_test_runner",
+                "agent_05_qa_critic",
+                "agent_06_exe_builder",
+                "agent_07_mounter",
+                "agent_08_smoke_tester"
+              ],
+              "value": "agent_04_test_runner"
+            },
+            {
+              "name": "exit_code",
+              "label": "Çıkış kodu (exit_code)",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 255
+            },
+            {
+              "name": "candidate_output",
+              "label": "Aday çıktı (stdout / kod)",
+              "type": "textarea",
+              "maxLength": 12000
+            },
+            {
+              "name": "hidden_shift_score",
+              "label": "Gizli katman kayma skoru",
+              "type": "number",
+              "value": "0.25",
+              "step": "any",
+              "min": 0,
+              "max": 20
+            }
+          ]
+        },
+        {
+          "title": "8 Mikro Ajan uçtan uca üretim ve EXE paketleme hattını çalıştır",
+          "plugin": "deeppanda_native_brain",
+          "action": "run_pipeline",
+          "approval": "8 mikro ajanlı üretim, otomatik hata onarımı, PyInstaller EXE derleme ve duman testi (smoke_test) hattı çalıştırılsın mı?",
+          "fields": [
+            {
+              "name": "project_name",
+              "label": "Proje adı (projects/<ad>)",
+              "required": true,
+              "value": "dp_native_cli",
+              "maxLength": 48
+            },
+            {
+              "name": "task_prompt",
+              "label": "Hedef görev tanımı",
+              "type": "textarea",
+              "required": true,
+              "value": "sistem saati ve durum raporu json cli",
+              "maxLength": 4000
+            },
+            {
+              "name": "engine_mode",
+              "label": "Çekirdek çalışma modu",
+              "type": "select",
+              "options": [
+                "zero_qwen",
+                "hybrid_flywheel"
+              ],
+              "value": "zero_qwen"
+            },
+            {
+              "name": "initial_code",
+              "label": "Başlangıç kodu (opsiyonel — self-healing onarım testi için hatalı kod verebilirsiniz)",
+              "type": "textarea",
+              "maxLength": 20000
+            },
+            {
+              "name": "max_retries",
+              "label": "Maksimum onarım döngüsü (0 = sınırsız onaylı yerel döngü)",
+              "type": "number",
+              "value": "0",
+              "min": 0,
+              "max": 50
+            },
+            {
+              "name": "build_exe",
+              "label": "PyInstaller ile tek parça .exe derle ve monte et",
+              "type": "checkbox",
+              "checked": true
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "multi_agent",
       "label": "Çoklu Ajan & Ortak Hibrit Konsey",
       "forms": [

@@ -29,7 +29,9 @@ def _load_asset_generator():
 
 
 def test_updater_app_version_bumped_to_1_3_2() -> None:
-    assert APP_VERSION == "1.3.2"
+    from app.plugins.updater import parse_semver_tuple
+
+    assert parse_semver_tuple(APP_VERSION) >= (1, 3, 2)
 
 
 def test_detect_msix_package_identity_and_distribution_channel(

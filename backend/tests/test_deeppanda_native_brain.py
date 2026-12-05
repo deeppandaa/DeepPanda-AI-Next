@@ -1,0 +1,154 @@
+"""Unit & integration tests for DeepPanda Native Brain (`deeppanda_native_brain`)."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+import pytest
+
+from app.native_brain_core import (
+    CODE_RECIPES,
+    PIPELINE_SEQUENCE,
+    build_multitask_dataset,
+    compute_keyword_rate,
+    compute_kl_divergence,
+    compute_response_length_ratio,
+    get_dataset_stats,
+    measure_cleanroom_metrics,
+    resolve_gpu_worker_python,
+    sanitize_project_name,
+    validate_python_ast,
+)
+from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
+from app.plugins.integration_errors import IntegrationApprovalRequired
+
+
+def test_all_seed_recipes_have_valid_ast_and_broken_code_examples() -> None:
+    assert len(CODE_RECIPES) >= 8
+    for recipe in CODE_RECIPES:
+        ok_clean, err_clean = validate_python_ast(recipe["clean_code"])
+        assert ok_clean is True, f"Clean recipe {recipe['intent']} failed AST: {err_clean}"
+        assert "__name__" in recipe["clean_code"]
+        assert recipe["stderr"]
+
+
+def test_cleanroom_scorers_math_and_safety() -> None:
+    assert compute_kl_divergence([0.5, 0.5], [0.5, 0.5]) == 0.0
+    kl_shifted = compute_kl_divergence([0.9, 0.1], [0.2, 0.8])
+    assert kl_shifted > 1.0
+
+    assert compute_keyword_rate("STATS_OK: lines=2 words=5", ["STATS_OK", "words="]) == 1.0
+    assert compute_keyword_rate("STATS_OK: lines=2", ["STATS_OK", "missing_token"]) == 0.5
+    assert compute_response_length_ratio("1234567890", "12345") == 0.5
+
+    m = measure_cleanroom_metrics(
+        {
+            "baseline_output": "hello world",
+            "candidate_output": "hello world ok",
+            "expected_keywords": ["hello", "ok"],
+            "base_probs": [0.7, 0.3],
+            "cand_probs": [0.68, 0.32],
+            "hidden_shift_score": 0.15,
+        }
+    )
+    assert m["scorer_engine"] == "deeppanda_cleanroom_math_v1"
+    assert m["keyword_rate"] == 1.0
+    assert 0.0 <= m["kl_divergence"] < 0.05
+    assert m["hidden_shift_score"] == 0.15
+
+
+def test_sanitize_project_name_blocks_traversal_and_reserved() -> None:
+    assert sanitize_project_name("dp_native_app") == "dp_native_app"
+    with pytest.raises(ValueError):
+        sanitize_project_name(".hidden")
+    with pytest.raises(ValueError):
+        sanitize_project_name("my_env_secret")
+    with pytest.raises(ValueError):
+        sanitize_project_name("CON")
+
+
+def test_multitask_dataset_builder_splits_and_merges_telemetry(tmp_path: Path) -> None:
+    bdir = tmp_path / "native_brain"
+    bdir.mkdir(parents=True)
+    (bdir / "live_telemetry.jsonl").write_text(
+        '{"task": "CODE", "prompt": "<TASK=CODE> <INPUT> gorev=custom <OUTPUT>", "completion": "print(1)"}\n',
+        encoding="utf-8",
+    )
+    res = build_multitask_dataset(base_dir=bdir, repeat_factor=2)
+    assert res["status"] == "dataset_built"
+    assert res["telemetry_samples_merged"] == 1
+    assert res["train_samples"] + res["val_samples"] == res["total_samples"]
+    assert set(res["task_distribution"].keys()) == {"PLAN", "CODE", "QA", "DECIDE"}
+
+    stats = get_dataset_stats(bdir)
+    assert stats["merged_samples"] == res["total_samples"]
+    assert stats["live_telemetry_samples"] == 1
+
+
+def test_plugin_approval_gates_and_readonly_actions(tmp_path: Path) -> None:
+    async def _run() -> None:
+        plugin = DeepPandaNativeBrainPlugin(base_dir=tmp_path / "nb_plugin")
+        st = await plugin.invoke("status", {})
+        assert st["plugin"] == "deeppanda_native_brain"
+        assert st["qwen_dependency"] is False
+        assert list(PIPELINE_SEQUENCE) == st["pipeline_agents"]
+
+        for mutating in ("build_dataset", "train_scratch", "run_pipeline"):
+            with pytest.raises(IntegrationApprovalRequired):
+                await plugin.invoke(mutating, {})
+
+        built = await plugin.invoke("build_dataset", {"approved": True, "repeat_factor": 2})
+        assert built["total_samples"] > 50
+
+        eval_ok = await plugin.invoke(
+            "evaluate_step",
+            {"sender": "agent_04_test_runner", "exit_code": 0, "candidate_output": "OK"},
+        )
+        assert eval_ok["sender"] == "agent_04_test_runner"
+        assert eval_ok["decision_output"] is not None
+
+    asyncio.run(_run())
+
+
+def test_prototype_scratch_training_and_fast_py_pipeline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if resolve_gpu_worker_python() is None:
+        pytest.skip(".venv-native-brain not provisioned on this runner")
+
+    async def _run() -> None:
+        projects_tmp = tmp_path / "projects"
+        monkeypatch.setenv("DEEPPANDA_PROJECTS_DIR", str(projects_tmp))
+        plugin = DeepPandaNativeBrainPlugin(base_dir=tmp_path / "nb_train")
+
+        trained = await plugin.invoke(
+            "train_scratch",
+            {
+                "approved": True,
+                "profile": "prototype",
+                "epochs": 4,
+                "batch_size": 32,
+                "lr": 0.0008,
+                "repeat_factor": 4,
+                "vocab_size": 2048,
+            },
+        )
+        assert trained["status"] == "trained_from_scratch"
+        assert trained["hot_reloaded"] is True
+        assert Path(trained["checkpoint_path"]).is_file()
+
+        pipe = await plugin.invoke(
+            "run_pipeline",
+            {
+                "approved": True,
+                "project_name": "nb_fast_test",
+                "task_prompt": "hesap makinesi ve toplama ortalamasi cli",
+                "engine_mode": "zero_qwen",
+                "build_exe": False,
+            },
+        )
+        assert pipe["final_status"] == "approve"
+        assert Path(pipe["final_artifact"]).is_file()
+        assert len(pipe["history"]) >= 8
+
+    asyncio.run(_run())

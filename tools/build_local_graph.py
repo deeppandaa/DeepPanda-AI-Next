@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 EXCLUDED_DIRS = frozenset({
-    ".git", ".tools", ".venv", "__pycache__", "_tmp", "build", "data",
+    ".git", ".tools", ".venv", ".venv-native-brain", "__pycache__", "_tmp", "_build", "build", "data",
     "dist", "graphify-out", "models", "node_modules", "runtimes", ".pytest_cache",
 })
 MAX_SOURCE_FILES = 5_000
@@ -31,7 +31,9 @@ def _module_names(relative: Path) -> set[str]:
 def _source_paths(root: Path) -> list[Path]:
     sources: list[Path] = []
     for current, directories, filenames in os.walk(root):
-        directories[:] = sorted(name for name in directories if name not in EXCLUDED_DIRS)
+        directories[:] = sorted(
+            name for name in directories if name not in EXCLUDED_DIRS and not name.startswith(".venv")
+        )
         current_path = Path(current)
         for name in filenames:
             path = current_path / name

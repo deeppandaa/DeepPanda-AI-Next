@@ -268,6 +268,7 @@ from app.plugins.task_assistant import (
     TaskAssistantProviderError,
 )
 from app.plugins.tasks import TaskApprovalRequired, TaskNotFoundError, TasksPlugin
+from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
 from app.plugins.updater import UpdaterApprovalRequired, UpdaterPlugin
 from app.plugins.venture_factory import (
     VentureApprovalRequired,
@@ -448,6 +449,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(PocLabPlugin(plugin_gateway))
         plugin_gateway.register(ScadaStudioPlugin())
         plugin_gateway.register(UpdaterPlugin())
+        plugin_gateway.register(DeepPandaNativeBrainPlugin())
         # Register SelfEvolutionPlugin last so all core built-in plugin IDs (including
         # saas_platform, agent_harness, agentic_core, repair_capsules) are protected.
         plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
@@ -488,7 +490,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.3.2", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.3.3", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -584,6 +586,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("jobs", "progress"),
         ("jobs", "complete"),
         ("jobs", "fail"),
+        ("deeppanda_native_brain", "build_dataset"),
+        ("deeppanda_native_brain", "train_scratch"),
+        ("deeppanda_native_brain", "run_pipeline"),
     })
 
     # Starlette's @application.middleware("http") wraps in LIFO order:

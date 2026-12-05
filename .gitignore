@@ -12,6 +12,7 @@ runtimes/
 __pycache__/
 .pytest_cache/
 .venv/
+.venv-native-brain/
 _arsiv/
 .ruff_cache/
 _tmp/
