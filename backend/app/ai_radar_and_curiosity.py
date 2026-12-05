@@ -693,9 +693,14 @@ class SovereignCuriosityAndRadarEngine:
         self._stop_event.clear()
 
         def _loop() -> None:
+            from app.disk_curiosity_explorer import get_disk_curiosity_explorer
+
+            disk_exp = get_disk_curiosity_explorer(self.base_dir)
             while not self._stop_event.is_set():
                 try:
                     self.run_autonomous_scan_and_curiosity_pass(max_curiosity_inspections=5)
+                    if disk_exp.status().get("auto_explore_enabled", True):
+                        disk_exp.explore_batch(max_items_to_learn=6, max_walk_files=1500)
                 except Exception:  # noqa: BLE001
                     pass
                 self._stop_event.wait(clean_int)

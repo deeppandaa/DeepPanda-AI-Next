@@ -20,6 +20,7 @@ import subprocess  # nosec B404
 from typing import Any
 
 from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
+from app.disk_curiosity_explorer import get_disk_curiosity_explorer
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.native_brain_core import (
     MODEL_PROFILES,
@@ -78,6 +79,7 @@ class DeepPandaNativeBrainPlugin:
             "curiosity_feed",
             "inspect_software",
             "idle_evolve_status",
+            "disk_curiosity_status",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
@@ -85,6 +87,7 @@ class DeepPandaNativeBrainPlugin:
             "watch_workflow",
             "autonomous_radar_daemon",
             "configure_idle_evolution",
+            "explore_disk_curiosity",
             "evolve_now",
         ),
     )
@@ -95,6 +98,7 @@ class DeepPandaNativeBrainPlugin:
         self._harvester = get_shadow_harvester(self.base_dir)
         self._sensor = get_workflow_sensor(self.base_dir)
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
+        self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._evolve_now_sync)
 
@@ -224,6 +228,7 @@ class DeepPandaNativeBrainPlugin:
                 self._radar._daemon_thread and self._radar._daemon_thread.is_alive()
             ),
             "idle_dream_evolver": self._dream.status(),
+            "disk_curiosity": self._disk.status(),
             "cataloged_binaries_count": len(self._radar._known.get("inspected_binaries", {})),
             **runtime_info,
             "data_dir": str(self.base_dir),
@@ -472,6 +477,8 @@ class DeepPandaNativeBrainPlugin:
             )
         if action == "idle_evolve_status":
             return await run_thread(self._dream.status, logger)
+        if action == "disk_curiosity_status":
+            return await run_thread(self._disk.status, logger)
 
         if action in {
             "build_dataset",
@@ -481,12 +488,32 @@ class DeepPandaNativeBrainPlugin:
             "watch_workflow",
             "autonomous_radar_daemon",
             "configure_idle_evolution",
+            "explore_disk_curiosity",
             "evolve_now",
         }:
             if data.get("approved") is not True:
                 raise IntegrationApprovalRequired(
                     f"'{action}' işlemi için açık kullanıcı onayı (approved=true) gereklidir."
                 )
+
+        if action == "explore_disk_curiosity":
+            target_root = str(data.get("target_root", "")).strip() or None
+            max_learn = max(1, min(int(data.get("max_items_to_learn", 20)), 80))
+            max_walk = max(50, min(int(data.get("max_walk_files", 2500)), 15_000))
+            if target_root and data.get("persist_root") is True:
+                self._disk.configure_roots(
+                    [target_root],
+                    auto_explore_enabled=data.get("auto_explore_enabled", True) is not False,
+                )
+            return await run_thread(
+                partial(
+                    self._disk.explore_batch,
+                    target_root=target_root,
+                    max_items_to_learn=max_learn,
+                    max_walk_files=max_walk,
+                ),
+                logger,
+            )
 
         if action == "configure_idle_evolution":
             return await run_thread(partial(self._dream.configure, data), logger)

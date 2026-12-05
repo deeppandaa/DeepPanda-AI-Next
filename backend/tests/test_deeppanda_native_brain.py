@@ -164,6 +164,24 @@ def test_local_ai_radar_and_metadata_inspector(tmp_path: Path) -> None:
         assert "pending_unabsorbed_lessons" in idle_st
         assert "gpu_status" in idle_st
 
+        sample_dir = tmp_path / "f_drive_mock"
+        sample_dir.mkdir(parents=True)
+        (sample_dir / "DeepPanda-License-Admin").mkdir()
+        (sample_dir / "DeepPanda-License-Admin" / "secret.py").write_text("x = 1\n", encoding="utf-8")
+        (sample_dir / "algo.py").write_text(
+            "def fib_step(a: int, b: int) -> tuple[int, int]:\n"
+            "    '''Advance Fibonacci pair.'''\n"
+            "    nxt = a + b\n"
+            "    return b, nxt\n",
+            encoding="utf-8",
+        )
+        disk_res = await plugin.invoke(
+            "explore_disk_curiosity",
+            {"approved": True, "target_root": str(sample_dir), "max_items_to_learn": 5},
+        )
+        assert disk_res["protected_items_skipped"] >= 1
+        assert disk_res["new_lessons_queued_for_idle_gpu"] == 1
+
     asyncio.run(_run())
 
 

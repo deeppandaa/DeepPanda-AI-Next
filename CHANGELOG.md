@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.4.3] — 2026-12-05
+
+### Added
+- **Curiosity-Driven Disk Explorer (`DiskCuriosityExplorer`, `backend/app/disk_curiosity_explorer.py`)**:
+  - Autonomously walks configured drives/roots (defaulting to `F:\`) in curiosity-ranked batches while strictly skipping system folders (`$RECYCLE.BIN`, `System Volume Information`), license/key vaults (`*License-Admin*`, `license_admin`), Docker volumes (`*Docker-Data*`), and any file containing secret/token patterns.
+  - Distills standalone Python functions/dataclasses into `DP-PureCode` (`<TASK=PURECODE>`), Markdown engineering docs & Ollama `Modelfile` profiles into `<TASK=PLAN>`, and `.exe` headers into architecture lessons, queuing them into `live_telemetry.jsonl` for automatic idle GPU consolidation via `IdleDreamEvolver`.
+
+---
+
 ## [1.4.2] — 2026-12-05
 
 ### Added

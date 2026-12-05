@@ -22,6 +22,48 @@
         "fields": []
       },
       {
+        "title": "Disk merak kaşifi durumu ve öğrenilen dosya istatistikleri (F:\\)",
+        "plugin": "deeppanda_native_brain",
+        "action": "disk_curiosity_status",
+        "fields": []
+      },
+      {
+        "title": "Hedef diski / klasörü merak sırasıyla tara ve öğren (F:\\ Disk Curiosity Explorer)",
+        "plugin": "deeppanda_native_brain",
+        "action": "explore_disk_curiosity",
+        "approval": "Seçilen disk veya klasör (sistem ve özel anahtar kasaları hariç tutularak) merak sırasıyla taranıp DP-PureCode derslerine dönüştürülsün mü?",
+        "fields": [
+          {
+            "name": "target_root",
+            "label": "Taranacak disk veya klasör kökü",
+            "value": "F:\\",
+            "maxLength": 260
+          },
+          {
+            "name": "max_items_to_learn",
+            "label": "Bu turda öğrenilecek maksimum merak öğesi",
+            "type": "number",
+            "value": "25",
+            "min": 1,
+            "max": 80
+          },
+          {
+            "name": "max_walk_files",
+            "label": "Maksimum dosya tarama bütçesi",
+            "type": "number",
+            "value": "3000",
+            "min": 50,
+            "max": 15000
+          },
+          {
+            "name": "persist_root",
+            "label": "Bu diski arka plan otonom izleme listesine kaydet",
+            "type": "checkbox",
+            "checked": true
+          }
+        ]
+      },
+      {
         "title": "Boşta otomatik öz-evrim (Idle Dream) durumu ve bekleyen ders sayısı",
         "plugin": "deeppanda_native_brain",
         "action": "idle_evolve_status",
