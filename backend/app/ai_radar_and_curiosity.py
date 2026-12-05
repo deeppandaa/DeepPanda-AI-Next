@@ -25,20 +25,19 @@ respecting OS permissions, ACLs, and secret/credential boundaries:
 from __future__ import annotations
 
 import csv
-from datetime import datetime, timezone
 import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import struct
 import subprocess  # nosec B404
 import threading
 import urllib.error
 import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from app.data_paths import resolve_ai_data_dir
 from app.sovereign_cortex import (
     analyze_dp_code_signature,
     canonicalize_to_dp_purecode,
@@ -443,7 +442,9 @@ class SovereignCuriosityAndRadarEngine:
     """Combines AI Radar, Curiosity Binary Inspection, and Workspace Code Diff Harvesting."""
 
     def __init__(self, base_dir: Path | None = None, watch_roots: list[Path] | None = None) -> None:
-        self.base_dir = base_dir or (resolve_ai_data_dir() / "native_brain")
+        from app.data_paths import resolve_native_brain_dir
+
+        self.base_dir = resolve_native_brain_dir(base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.curiosity_log_path = self.base_dir / "curiosity_discoveries.jsonl"
         self.known_state_path = self.base_dir / "radar_known_state.json"
@@ -569,7 +570,7 @@ class SovereignCuriosityAndRadarEngine:
                     curiosity_candidates.append(p)
 
         curiosity_findings: list[dict[str, Any]] = []
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
 
         with self._lock:
             for cand in curiosity_candidates[: max(1, min(int(max_curiosity_inspections), 25))]:
@@ -651,7 +652,7 @@ class SovereignCuriosityAndRadarEngine:
                         break
         info = inspect_pe_binary_static(p)
         if info.get("ok"):
-            now_iso = datetime.now(timezone.utc).isoformat()
+            now_iso = datetime.now(UTC).isoformat()
             with self._lock:
                 self._known["inspected_binaries"][str(p)] = {
                     "inspected_utc": now_iso,
@@ -725,8 +726,9 @@ def get_radar_and_curiosity_engine(
     base_dir: Path | None = None,
 ) -> SovereignCuriosityAndRadarEngine:
     global _RADAR_SINGLETON
-    if _RADAR_SINGLETON is None or (
-        base_dir is not None and _RADAR_SINGLETON.base_dir != base_dir
-    ):
-        _RADAR_SINGLETON = SovereignCuriosityAndRadarEngine(base_dir=base_dir)
+    from app.data_paths import resolve_native_brain_dir
+
+    target = resolve_native_brain_dir(base_dir)
+    if _RADAR_SINGLETON is None or _RADAR_SINGLETON.base_dir != target:
+        _RADAR_SINGLETON = SovereignCuriosityAndRadarEngine(base_dir=target)
     return _RADAR_SINGLETON

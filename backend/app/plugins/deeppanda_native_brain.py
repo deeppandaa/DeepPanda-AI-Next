@@ -11,15 +11,21 @@ executive command with:
 
 from __future__ import annotations
 
-from functools import partial
 import json
 import logging
 import os
-from pathlib import Path
+import shutil
 import subprocess  # nosec B404
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
+from app.data_paths import (
+    describe_native_brain_location,
+    reset_native_brain_location_settings,
+    save_native_brain_location_settings,
+)
 from app.disk_curiosity_explorer import get_disk_curiosity_explorer
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.native_brain_core import (
@@ -69,6 +75,9 @@ class DeepPandaNativeBrainPlugin:
         ),
         actions=(
             "status",
+            "get_brain_location",
+            "set_brain_location",
+            "reset_brain_location",
             "dataset_stats",
             "infer",
             "evaluate_step",
@@ -93,7 +102,8 @@ class DeepPandaNativeBrainPlugin:
     )
 
     def __init__(self, base_dir: str | Path | None = None) -> None:
-        self.base_dir = Path(base_dir).resolve() if base_dir else native_brain_data_dir()
+        self._explicit_base_dir = Path(base_dir).resolve() if base_dir else None
+        self.base_dir = self._explicit_base_dir or native_brain_data_dir()
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self._harvester = get_shadow_harvester(self.base_dir)
         self._sensor = get_workflow_sensor(self.base_dir)
@@ -101,6 +111,107 @@ class DeepPandaNativeBrainPlugin:
         self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._evolve_now_sync)
+
+    def _rebind_base_dir(self, new_dir: Path) -> None:
+        target = new_dir.resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        if target == self.base_dir:
+            return
+        was_sensor = bool(self._sensor._daemon_thread and self._sensor._daemon_thread.is_alive())
+        was_radar = bool(self._radar._daemon_thread and self._radar._daemon_thread.is_alive())
+        was_dream = bool(self._dream._daemon_thread and self._dream._daemon_thread.is_alive())
+        if was_sensor:
+            self._sensor.stop_background_watcher()
+        if was_radar:
+            self._radar.stop_autonomous_daemon()
+        if was_dream:
+            self._dream.stop_daemon()
+        self._explicit_base_dir = None
+        self.base_dir = target
+        self._harvester = get_shadow_harvester(self.base_dir)
+        self._sensor = get_workflow_sensor(self.base_dir)
+        self._radar = get_radar_and_curiosity_engine(self.base_dir)
+        self._disk = get_disk_curiosity_explorer(self.base_dir)
+        self._dream = get_idle_dream_evolver(self.base_dir)
+        self._dream.bind_evolve_callback(self._evolve_now_sync)
+        if was_sensor:
+            self._sensor.start_background_watcher(interval_seconds=30.0)
+        if was_radar:
+            self._radar.start_autonomous_daemon(interval_seconds=45.0)
+        if was_dream:
+            self._dream.start_daemon(check_interval_seconds=45.0)
+
+    def _get_brain_location_sync(self) -> dict[str, Any]:
+        loc = describe_native_brain_location(explicit=self._explicit_base_dir)
+        stats = get_dataset_stats(self.base_dir)
+        ckpt_path = self.base_dir / "deeppanda_brain_core.pt"
+        ckpt_mb = round(ckpt_path.stat().st_size / (1024 * 1024), 2) if ckpt_path.is_file() else 0.0
+        dream_st = self._dream.status()
+        return {
+            **loc,
+            "active_brain_dir": str(self.base_dir),
+            "checkpoint_exists": stats["checkpoint_exists"],
+            "checkpoint_size_mb": ckpt_mb,
+            "tokenizer_exists": stats["tokenizer_exists"],
+            "live_telemetry_samples": stats["live_telemetry_samples"],
+            "dream_cycles_completed": dream_st.get("total_dream_cycles", 0),
+            "pending_unabsorbed_lessons": dream_st.get("pending_unabsorbed_lessons", 0),
+            "trained_model_meta": stats["trained_model_meta"],
+        }
+
+    def _set_brain_location_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        raw_dir = str(payload.get("brain_dir") or "").strip()
+        raw_py = str(payload.get("gpu_python") or "").strip() or None
+        copy_existing = bool(payload.get("copy_existing", False))
+        old_dir = self.base_dir
+        saved = save_native_brain_location_settings(raw_dir, raw_py)
+        new_dir = Path(saved["custom_brain_dir"]).resolve()
+
+        copied_files: list[str] = []
+        if copy_existing and old_dir != new_dir and old_dir.is_dir():
+            for fname in (
+                "deeppanda_brain_core.pt",
+                "tokenizer.json",
+                "brain_config.json",
+                "live_telemetry.jsonl",
+                "idle_dream_state.json",
+                "dream_consolidation_log.jsonl",
+                "disk_curiosity_index.json",
+                "disk_curiosity_discoveries.jsonl",
+                "curiosity_discoveries.jsonl",
+                "radar_known_state.json",
+                "self_reflection_ledger.jsonl",
+                "shadow_harvest_log.jsonl",
+                "workflow_events.jsonl",
+            ):
+                src = old_dir / fname
+                dst = new_dir / fname
+                if src.is_file() and not dst.exists():
+                    shutil.copy2(src, dst)
+                    copied_files.append(fname)
+
+        self._rebind_base_dir(new_dir)
+        info = self._get_brain_location_sync()
+        return {
+            **info,
+            "status": "brain_location_updated",
+            "previous_brain_dir": str(old_dir),
+            "copied_files": copied_files,
+            "copied_files_count": len(copied_files),
+        }
+
+    def _reset_brain_location_sync(self) -> dict[str, Any]:
+        old_dir = self.base_dir
+        res = reset_native_brain_location_settings()
+        new_dir = Path(res["active_brain_dir"]).resolve()
+        self._rebind_base_dir(new_dir)
+        info = self._get_brain_location_sync()
+        return {
+            **info,
+            "status": "brain_location_reset_to_default",
+            "previous_brain_dir": str(old_dir),
+            "had_custom_override": res["had_custom_override"],
+        }
 
     def start_handsfree_daemons_sync(self) -> dict[str, Any]:
         w_st = self._sensor.start_background_watcher(interval_seconds=30.0)
@@ -120,7 +231,7 @@ class DeepPandaNativeBrainPlugin:
     def _dispatch_gpu_worker_sync(
         self, action: str, payload: dict[str, Any], timeout_s: float = 300.0
     ) -> dict[str, Any]:
-        worker_py = resolve_gpu_worker_python()
+        worker_py = resolve_gpu_worker_python(self.base_dir)
         if worker_py is None:
             raise IntegrationUnavailableError(
                 "PyTorch / Tokenizers ortamı bulunamadı. GPU eğitim/çıkarım ortamını hazırlamak için "
@@ -176,7 +287,7 @@ class DeepPandaNativeBrainPlugin:
         stats = get_dataset_stats(self.base_dir)
         reflection = summarize_self_reflection(self.base_dir)
         inproc = torch_and_tokenizers_available()
-        worker_py = resolve_gpu_worker_python()
+        worker_py = resolve_gpu_worker_python(self.base_dir)
         runtime_info: dict[str, Any] = {
             "execution_backend": "unavailable",
             "torch_available": False,
@@ -232,6 +343,7 @@ class DeepPandaNativeBrainPlugin:
             "cataloged_binaries_count": len(self._radar._known.get("inspected_binaries", {})),
             **runtime_info,
             "data_dir": str(self.base_dir),
+            "location_info": describe_native_brain_location(explicit=self._explicit_base_dir),
             "checkpoint_exists": stats["checkpoint_exists"],
             "trained_model_meta": stats["trained_model_meta"],
             "sovereign_telemetry": reflection,
@@ -444,6 +556,8 @@ class DeepPandaNativeBrainPlugin:
         data = dict(payload or {})
         if action == "status":
             return await run_thread(self._status_sync, logger)
+        if action == "get_brain_location":
+            return await run_thread(self._get_brain_location_sync, logger)
         if action == "dataset_stats":
             return await run_thread(partial(get_dataset_stats, self.base_dir), logger)
         if action == "infer":
@@ -481,6 +595,8 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._disk.status, logger)
 
         if action in {
+            "set_brain_location",
+            "reset_brain_location",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
@@ -495,6 +611,11 @@ class DeepPandaNativeBrainPlugin:
                 raise IntegrationApprovalRequired(
                     f"'{action}' işlemi için açık kullanıcı onayı (approved=true) gereklidir."
                 )
+
+        if action == "set_brain_location":
+            return await run_thread(partial(self._set_brain_location_sync, data), logger)
+        if action == "reset_brain_location":
+            return await run_thread(self._reset_brain_location_sync, logger)
 
         if action == "explore_disk_curiosity":
             target_root = str(data.get("target_root", "")).strip() or None

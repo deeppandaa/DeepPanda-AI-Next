@@ -16,16 +16,15 @@ Strict Security & Vault Boundaries:
 from __future__ import annotations
 
 import ast
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import re
 import threading
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from app.ai_radar_and_curiosity import inspect_pe_binary_static
-from app.data_paths import resolve_ai_data_dir
 from app.sovereign_cortex import (
     analyze_dp_code_signature,
     canonicalize_to_dp_purecode,
@@ -164,7 +163,9 @@ class DiskCuriosityExplorer:
     """Incremental, privacy-guarded curiosity scanner for `F:\\` or custom roots."""
 
     def __init__(self, base_dir: Path | None = None) -> None:
-        self.base_dir = base_dir or (resolve_ai_data_dir() / "native_brain")
+        from app.data_paths import resolve_native_brain_dir
+
+        self.base_dir = resolve_native_brain_dir(base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.index_path = self.base_dir / "disk_curiosity_index.json"
         self.discoveries_path = self.base_dir / "disk_curiosity_discoveries.jsonl"
@@ -298,7 +299,7 @@ class DiskCuriosityExplorer:
 
         learned_entries: list[dict[str, Any]] = []
         telemetry_rows: list[dict[str, Any]] = []
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
 
         for pre_score, fpath, kind, mtime in candidates:
             if len(learned_entries) >= cap_learn:
@@ -477,8 +478,9 @@ _DISK_EXPLORER_SINGLETON: DiskCuriosityExplorer | None = None
 
 def get_disk_curiosity_explorer(base_dir: Path | None = None) -> DiskCuriosityExplorer:
     global _DISK_EXPLORER_SINGLETON
-    if _DISK_EXPLORER_SINGLETON is None or (
-        base_dir is not None and _DISK_EXPLORER_SINGLETON.base_dir != base_dir
-    ):
-        _DISK_EXPLORER_SINGLETON = DiskCuriosityExplorer(base_dir=base_dir)
+    from app.data_paths import resolve_native_brain_dir
+
+    target = resolve_native_brain_dir(base_dir)
+    if _DISK_EXPLORER_SINGLETON is None or _DISK_EXPLORER_SINGLETON.base_dir != target:
+        _DISK_EXPLORER_SINGLETON = DiskCuriosityExplorer(base_dir=target)
     return _DISK_EXPLORER_SINGLETON

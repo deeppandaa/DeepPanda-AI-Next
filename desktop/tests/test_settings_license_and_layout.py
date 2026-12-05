@@ -92,6 +92,66 @@ class SettingsLicenseAndLayoutTests(unittest.TestCase):
             self.assertEqual(deact_call.args[3], {"approved": True})
             deact_call.kwargs["on_done"]({"status": "trial", "active": True, "plan": "trial"})
 
+    def test_brain_location_card_save_reset_and_open_folder(self) -> None:
+        self.page.brain_dir_edit.clear()
+        self.page.save_brain_location()
+        self.ctx.call_action.assert_not_called()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target_dir = str(Path(tmp) / "custom_brain")
+            Path(target_dir).mkdir(parents=True, exist_ok=True)
+            self.page.brain_dir_edit.setText(target_dir)
+            self.page.brain_python_edit.setText("")
+            self.page.brain_copy_existing.setChecked(True)
+
+            with patch("desktop.page_settings.confirm", return_value=True):
+                self.page.save_brain_location()
+                save_call = self.ctx.call_action.call_args
+                self.assertEqual(save_call.args[1:3], ("deeppanda_native_brain", "set_brain_location"))
+                self.assertEqual(
+                    save_call.args[3],
+                    {
+                        "approved": True,
+                        "brain_dir": target_dir,
+                        "gpu_python": "",
+                        "copy_existing": True,
+                    },
+                )
+                save_call.kwargs["on_done"](
+                    {
+                        "active_brain_dir": target_dir,
+                        "source_label_tr": "Kullanıcı Özel Konumu (Ayarlar)",
+                        "checkpoint_exists": True,
+                        "checkpoint_size_mb": 44.42,
+                        "live_telemetry_samples": 82,
+                        "dream_cycles_completed": 1,
+                        "copied_files_count": 3,
+                    }
+                )
+            self.assertIn("Kullanıcı Özel Konumu", self.page.brain_loc_summary.text())
+            self.assertIn("44.42 MB", self.page.brain_loc_summary.text())
+
+            self.page.open_brain_folder()
+            self.ctx.open_url.assert_called_once()
+
+            self.ctx.call_action.reset_mock()
+            with patch("desktop.page_settings.confirm", return_value=True):
+                self.page.reset_brain_location()
+                rst_call = self.ctx.call_action.call_args
+                self.assertEqual(rst_call.args[1:3], ("deeppanda_native_brain", "reset_brain_location"))
+                self.assertEqual(rst_call.args[3], {"approved": True})
+                rst_call.kwargs["on_done"](
+                    {
+                        "active_brain_dir": target_dir,
+                        "source_label_tr": "Sabit Varsayılan Alan",
+                        "checkpoint_exists": False,
+                        "checkpoint_size_mb": 0.0,
+                        "live_telemetry_samples": 0,
+                        "dream_cycles_completed": 0,
+                    }
+                )
+            self.assertIn("Sabit Varsayılan Alan", self.page.brain_loc_summary.text())
+
     def test_api_key_show_hide_toggles_preserve_password_default(self) -> None:
         self.assertEqual(self.page.cloud_key.echoMode(), QLineEdit.EchoMode.Password)
         self.assertEqual(self.page.nvidia_key.echoMode(), QLineEdit.EchoMode.Password)

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-import pytest
 
+import pytest
 from app.native_brain_core import (
     CODE_RECIPES,
     PIPELINE_SEQUENCE,
@@ -144,6 +144,7 @@ def test_sovereign_dp_purecode_shadow_harvester_and_workflow_sensor(tmp_path: Pa
 
 def test_local_ai_radar_and_metadata_inspector(tmp_path: Path) -> None:
     import sys
+
     from app.ai_radar_and_curiosity import inspect_pe_binary_static
 
     info = inspect_pe_binary_static(sys.executable)
@@ -206,6 +207,53 @@ def test_plugin_approval_gates_and_readonly_actions(tmp_path: Path) -> None:
         )
         assert eval_ok["sender"] == "agent_04_test_runner"
         assert eval_ok["decision_output"] is not None
+
+    asyncio.run(_run())
+
+
+def test_brain_location_settings_per_user_override_and_default_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg_file = tmp_path / "user_profile" / "native_brain_location.json"
+    monkeypatch.setenv("DEEPPANDA_BRAIN_LOCATION_CONFIG", str(cfg_file))
+    monkeypatch.delenv("DEEPPANDA_NATIVE_BRAIN_DIR", raising=False)
+
+    async def _run() -> None:
+        plugin = DeepPandaNativeBrainPlugin()
+        loc_default = await plugin.invoke("get_brain_location", {})
+        assert loc_default["source"] == "fixed_default"
+        assert loc_default["is_custom"] is False
+
+        with pytest.raises(IntegrationApprovalRequired):
+            await plugin.invoke("set_brain_location", {"brain_dir": str(tmp_path / "my_brain")})
+
+        # Seed a sample file in initial dir to verify copy_existing
+        initial_dir = Path(loc_default["active_brain_dir"])
+        initial_dir.mkdir(parents=True, exist_ok=True)
+        (initial_dir / "brain_config.json").write_text('{"profile": "prototype"}', encoding="utf-8")
+
+        custom_dir = tmp_path / "custom_learning_hub"
+        updated = await plugin.invoke(
+            "set_brain_location",
+            {"approved": True, "brain_dir": str(custom_dir), "copy_existing": True},
+        )
+        assert updated["status"] == "brain_location_updated"
+        assert updated["source"] == "user_settings"
+        assert updated["is_custom"] is True
+        assert Path(updated["active_brain_dir"]) == custom_dir.resolve()
+        assert (custom_dir / "brain_config.json").is_file()
+
+        # Unsafe paths must be rejected
+        with pytest.raises(ValueError):
+            await plugin.invoke(
+                "set_brain_location",
+                {"approved": True, "brain_dir": str(tmp_path / "DeepPanda-License-Admin")},
+            )
+
+        reset_res = await plugin.invoke("reset_brain_location", {"approved": True})
+        assert reset_res["status"] == "brain_location_reset_to_default"
+        assert reset_res["source"] == "fixed_default"
+        assert reset_res["is_custom"] is False
 
     asyncio.run(_run())
 

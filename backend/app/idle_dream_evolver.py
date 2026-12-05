@@ -11,16 +11,15 @@ low-priority GPU Experience-Replay consolidation ONLY when:
 from __future__ import annotations
 
 import ctypes
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import subprocess  # nosec B404
 import threading
 import time
-from typing import Any, Callable
-
-from app.data_paths import resolve_ai_data_dir
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 
@@ -100,7 +99,9 @@ class IdleDreamEvolver:
     """Background sleep-consolidation scheduler for DeepPanda Sovereign Cortex."""
 
     def __init__(self, base_dir: Path | None = None) -> None:
-        self.base_dir = base_dir or (resolve_ai_data_dir() / "native_brain")
+        from app.data_paths import resolve_native_brain_dir
+
+        self.base_dir = resolve_native_brain_dir(base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self.telemetry_path = self.base_dir / "live_telemetry.jsonl"
         self.state_path = self.base_dir / "idle_dream_state.json"
@@ -242,7 +243,7 @@ class IdleDreamEvolver:
             )
             train_sum = res.get("training_summary", res)
             final_loss = train_sum.get("final_train_loss")
-            now_iso = datetime.now(timezone.utc).isoformat()
+            now_iso = datetime.now(UTC).isoformat()
             new_total_lines = _count_nonempty_lines(self.telemetry_path)
 
             with self._lock:
@@ -334,8 +335,9 @@ _DREAM_SINGLETON: IdleDreamEvolver | None = None
 
 def get_idle_dream_evolver(base_dir: Path | None = None) -> IdleDreamEvolver:
     global _DREAM_SINGLETON
-    if _DREAM_SINGLETON is None or (
-        base_dir is not None and _DREAM_SINGLETON.base_dir != base_dir
-    ):
-        _DREAM_SINGLETON = IdleDreamEvolver(base_dir=base_dir)
+    from app.data_paths import resolve_native_brain_dir
+
+    target = resolve_native_brain_dir(base_dir)
+    if _DREAM_SINGLETON is None or _DREAM_SINGLETON.base_dir != target:
+        _DREAM_SINGLETON = IdleDreamEvolver(base_dir=target)
     return _DREAM_SINGLETON

@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QGridLayout,
@@ -179,6 +181,87 @@ class SettingsPage(QWidget):
         self.license_status = StatusLabel("Çevrimdışı VANA1 doğrulayıcı hazır.")
         license_layout.addWidget(self.license_status)
         layout.addWidget(license_card)
+
+        # Sovereign Cortex Learning & Brain Location Card
+        brain_card = QFrame()
+        brain_card.setObjectName("card")
+        brain_layout = QVBoxLayout(brain_card)
+        brain_layout.setContentsMargins(16, 14, 16, 14)
+        brain_layout.setSpacing(10)
+        brain_heading = QLabel("ÖĞRENME VE YÖNETİCİ BEYİN KONUMU (SOVEREIGN CORTEX)")
+        brain_heading.setObjectName("groupLabel")
+        brain_heading.setWordWrap(True)
+        brain_layout.addWidget(brain_heading)
+        brain_hint = QLabel(
+            "Sıfırdan eğitilen sinir ağı ağırlıklarının (deeppanda_brain_core.pt), canlı öğrenme derslerinin "
+            "ve rüya/evrim hafızasının tutulduğu klasörü görüntüleyin veya değiştirin. Özel bir yol seçilmediğinde "
+            "diğer tüm kullanıcılar için sabit varsayılan veri alanı kullanılır."
+        )
+        brain_hint.setObjectName("hint")
+        brain_hint.setWordWrap(True)
+        brain_layout.addWidget(brain_hint)
+
+        brain_form = QFormLayout()
+        brain_form.setVerticalSpacing(9)
+        brain_form.setHorizontalSpacing(16)
+
+        self.brain_loc_summary = QLabel("Henüz sorgulanmadı — sekme açılışında veya 'Beyin konumunu sorgula' ile güncellenir.")
+        self.brain_loc_summary.setWordWrap(True)
+        self.brain_loc_summary.setObjectName("hint")
+
+        brain_dir_wrap = QWidget()
+        brain_dir_row = QHBoxLayout(brain_dir_wrap)
+        brain_dir_row.setContentsMargins(0, 0, 0, 0)
+        brain_dir_row.setSpacing(6)
+        self.brain_dir_edit = QLineEdit()
+        self.brain_dir_edit.setFont(mono_font())
+        self.brain_dir_edit.setPlaceholderText("Sabit varsayılan alan (%LOCALAPPDATA%\\DeepPanda\\ai_data\\native_brain)")
+        self.browse_brain_dir_btn = QPushButton("Gözat…")
+        self.browse_brain_dir_btn.clicked.connect(self.browse_brain_directory)
+        brain_dir_row.addWidget(self.brain_dir_edit, 1)
+        brain_dir_row.addWidget(self.browse_brain_dir_btn)
+
+        brain_py_wrap = QWidget()
+        brain_py_row = QHBoxLayout(brain_py_wrap)
+        brain_py_row.setContentsMargins(0, 0, 0, 0)
+        brain_py_row.setSpacing(6)
+        self.brain_python_edit = QLineEdit()
+        self.brain_python_edit.setFont(mono_font())
+        self.brain_python_edit.setPlaceholderText("İsteğe bağlı GPU Python (.venv-native-brain otomatik algılanır)")
+        self.browse_brain_py_btn = QPushButton("Seç…")
+        self.browse_brain_py_btn.clicked.connect(self.browse_brain_python)
+        brain_py_row.addWidget(self.brain_python_edit, 1)
+        brain_py_row.addWidget(self.browse_brain_py_btn)
+
+        brain_form.addRow("Aktif durum", self.brain_loc_summary)
+        brain_form.addRow("Öğrenme klasörü", brain_dir_wrap)
+        brain_form.addRow("GPU Python", brain_py_wrap)
+        brain_layout.addLayout(brain_form)
+
+        self.brain_copy_existing = QCheckBox("Yeni klasöre geçerken mevcut ağırlık ve hafıza dosyalarını da kopyala")
+        self.brain_copy_existing.setChecked(True)
+        brain_layout.addWidget(self.brain_copy_existing)
+
+        self._brain_loc_busy = False
+        self._brain_loc_buttons: list[QPushButton] = []
+        brain_grid = QGridLayout()
+        brain_grid.setSpacing(8)
+        for idx, (label, callback) in enumerate((
+            ("Konumu kaydet ve bağla", self.save_brain_location),
+            ("Sabit varsayılan alana dön", self.reset_brain_location),
+            ("Beyin konumunu sorgula", lambda: self.refresh_brain_location(quiet=False)),
+            ("Beyin klasörünü aç", self.open_brain_folder),
+        )):
+            bbtn = QPushButton(label)
+            if label == "Konumu kaydet ve bağla":
+                bbtn.setObjectName("primary")
+            bbtn.clicked.connect(callback)
+            self._brain_loc_buttons.append(bbtn)
+            brain_grid.addWidget(bbtn, idx // 2, idx % 2)
+        brain_layout.addLayout(brain_grid)
+        self.brain_loc_status = StatusLabel("Öğrenme ve yönetici beyin konumu hazır.")
+        brain_layout.addWidget(self.brain_loc_status)
+        layout.addWidget(brain_card)
 
         general_card = QFrame()
         general_card.setObjectName("card")
@@ -384,6 +467,169 @@ class SettingsPage(QWidget):
 
     def activate(self) -> None:
         self.refresh_license_status(quiet=True)
+        self.refresh_brain_location(quiet=True)
+
+    def browse_brain_directory(self) -> None:
+        start_dir = self.brain_dir_edit.text().strip() or self.project_dir.text().strip()
+        chosen = QFileDialog.getExistingDirectory(
+            self,
+            "Öğrenme ve Yönetici Beyin Klasörünü Seç",
+            start_dir,
+        )
+        if chosen:
+            self.brain_dir_edit.setText(str(Path(chosen)))
+
+    def browse_brain_python(self) -> None:
+        start_dir = self.brain_python_edit.text().strip() or self.project_dir.text().strip()
+        chosen, _flt = QFileDialog.getOpenFileName(
+            self,
+            "İzole GPU Python Yürütücüsünü Seç (python.exe)",
+            start_dir,
+            "Python Yürütücüsü (python*.exe);;Tüm Dosyalar (*.*)",
+        )
+        if chosen:
+            self.brain_python_edit.setText(str(Path(chosen)))
+
+    def open_brain_folder(self) -> None:
+        raw = self.brain_dir_edit.text().strip()
+        if not raw:
+            self.brain_loc_status.set("Önce 'Beyin konumunu sorgula' ile aktif klasörü alın.", "warn")
+            return
+        target = Path(raw)
+        if not target.exists():
+            self.brain_loc_status.set(f"Klasör henüz mevcut değil: {target}", "warn")
+            return
+        self.ctx.open_url(QUrl.fromLocalFile(str(target)).toString())
+
+    def _apply_brain_location_view(self, data: dict[str, Any]) -> None:
+        active_dir = str(data.get("active_brain_dir") or "").strip()
+        if active_dir:
+            self.brain_dir_edit.setText(active_dir)
+        gpu_py = str(data.get("custom_gpu_python") or data.get("resolved_gpu_python") or "").strip()
+        if gpu_py:
+            self.brain_python_edit.setText(gpu_py)
+        else:
+            self.brain_python_edit.clear()
+        src_label = str(data.get("source_label_tr") or "Sabit Varsayılan Alan")
+        ckpt_ok = bool(data.get("checkpoint_exists"))
+        ckpt_mb = data.get("checkpoint_size_mb", 0.0)
+        lessons = data.get("live_telemetry_samples", 0)
+        dreams = data.get("dream_cycles_completed", 0)
+        ckpt_part = f"Ağırlık: Hazır ({ckpt_mb} MB)" if ckpt_ok else "Ağırlık: Henüz eğitilmedi"
+        self.brain_loc_summary.setText(
+            f"Mod: {src_label}  ·  {ckpt_part}  ·  Canlı ders: {lessons}  ·  Rüya evrimi: {dreams}"
+        )
+
+    def _brain_loc_call(self, action: str, payload: dict[str, Any], on_done: Callable[[Any], None]) -> None:
+        widgets = [
+            *self._brain_loc_buttons,
+            self.brain_dir_edit,
+            self.browse_brain_dir_btn,
+            self.brain_python_edit,
+            self.browse_brain_py_btn,
+            self.brain_copy_existing,
+        ]
+
+        def finish() -> None:
+            self._brain_loc_busy = False
+            for w in widgets:
+                w.setEnabled(True)
+
+        def done(result: Any) -> None:
+            finish()
+            on_done(result)
+
+        def failed(error: Exception) -> None:
+            finish()
+            self.brain_loc_status.set(error_text(error), "error")
+
+        self._brain_loc_busy = True
+        for w in widgets:
+            w.setEnabled(False)
+        self.brain_loc_status.set("Beyin konumu işlemi yürütülüyor…", "busy")
+        self.ctx.call_action(self, "deeppanda_native_brain", action, payload, on_done=done, on_error=failed)
+
+    def refresh_brain_location(self, quiet: bool = False) -> None:
+        if self._brain_loc_busy:
+            return
+        api_url = self.current().api_url
+
+        def fetch() -> dict[str, Any]:
+            client = ApiClient(api_url, 8)
+            return client.action("deeppanda_native_brain", "get_brain_location", {})
+
+        def done(res: dict[str, Any]) -> None:
+            self._apply_brain_location_view(res)
+            active_dir = str(res.get("active_brain_dir") or "")
+            self.brain_loc_status.set(f"Aktif beyin konumu: {active_dir}", "ok")
+
+        def failed(error: Exception) -> None:
+            if not quiet:
+                self.brain_loc_status.set(error_text(error), "error")
+
+        if not quiet:
+            self.brain_loc_status.set("Beyin ve öğrenme konumu sorgulanıyor…", "busy")
+        run_background(fetch, done, failed)
+
+    def save_brain_location(self) -> None:
+        if self._brain_loc_busy:
+            return
+        target_dir = self.brain_dir_edit.text().strip()
+        if not target_dir:
+            self.brain_loc_status.set("Kaydetmek için geçerli bir öğrenme/beyin klasörü girin veya seçin.", "warn")
+            return
+        gpu_py = self.brain_python_edit.text().strip()
+        copy_flag = self.brain_copy_existing.isChecked()
+        if not confirm(
+            self,
+            "Öğrenme ve Yönetici Beyin konumu bu kullanıcı için güncellensin mi?",
+            details=(
+                f"Yeni klasör: {target_dir}\n"
+                f"GPU Python: {gpu_py or 'Otomatik algıla'}\n"
+                f"Mevcut dosyaları kopyala: {'Evet' if copy_flag else 'Hayır'}\n"
+                "Bu ayar yalnızca bu bilgisayardaki kullanıcı profilinizde saklanır."
+            ),
+        ):
+            return
+
+        def saved(res: dict[str, Any]) -> None:
+            self._apply_brain_location_view(res)
+            copied = res.get("copied_files_count", 0)
+            extra = f" ({copied} dosya kopyalandı)" if copied else ""
+            self.brain_loc_status.set(
+                f"Beyin konumu bağlandı: {res.get('active_brain_dir')}{extra}",
+                "ok",
+            )
+
+        self._brain_loc_call(
+            "set_brain_location",
+            {
+                "approved": True,
+                "brain_dir": target_dir,
+                "gpu_python": gpu_py,
+                "copy_existing": copy_flag,
+            },
+            saved,
+        )
+
+    def reset_brain_location(self) -> None:
+        if self._brain_loc_busy:
+            return
+        if not confirm(
+            self,
+            "Özel beyin konumu kaldırılıp standart sabit varsayılan alana dönülsün mü?",
+            details="Özel klasördeki dosyalarınız silinmez; yalnızca aktif öğrenme yolu sabit varsayılan alana döner.",
+        ):
+            return
+
+        def reset_done(res: dict[str, Any]) -> None:
+            self._apply_brain_location_view(res)
+            self.brain_loc_status.set(
+                f"Sabit varsayılan alana dönüldü: {res.get('active_brain_dir')}",
+                "info",
+            )
+
+        self._brain_loc_call("reset_brain_location", {"approved": True}, reset_done)
 
     def open_license_portal(self) -> None:
         import httpx

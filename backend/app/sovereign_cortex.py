@@ -22,19 +22,17 @@ Gives DeepPanda's from-scratch brain (`DeepPandaBrainCore`) four genuinely uniqu
 from __future__ import annotations
 
 import ast
-from collections import Counter, deque
-from datetime import datetime, timezone
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import subprocess  # nosec B404
 import sys
 import threading
+from collections import Counter, deque
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
-
-from app.data_paths import resolve_ai_data_dir
 
 SENSITIVE_TITLE_PATTERNS = re.compile(
     r"(?i)(password|parola|şifre|sifre|login|giriş|bank|kredi|kart|wallet|private|incognito|gizli\s+sekme|1password|bitwarden|keepass)"
@@ -62,9 +60,9 @@ DEV_PROCESS_CATEGORIES: dict[str, str] = {
 
 
 def sovereign_data_dir(base_dir: Path | None = None) -> Path:
-    d = base_dir or (resolve_ai_data_dir() / "native_brain")
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    from app.data_paths import resolve_native_brain_dir
+
+    return resolve_native_brain_dir(base_dir)
 
 
 # =====================================================================
@@ -378,7 +376,7 @@ class MultiAIShadowHarvester:
         if len(prompt_clean) < 6 or len(reply_clean) < 12:
             return {"harvested": False, "reason": "too_short"}
 
-        digest = hashlib.sha256(f"{prompt_clean[:300]}||{reply_clean[:600]}".encode("utf-8")).hexdigest()[:24]
+        digest = hashlib.sha256(f"{prompt_clean[:300]}||{reply_clean[:600]}".encode()).hexdigest()[:24]
         with self._lock:
             if digest in self._seen_hashes:
                 return {"harvested": False, "reason": "duplicate"}
@@ -438,7 +436,7 @@ class MultiAIShadowHarvester:
                 overlap = len(pred_tokens & real_tokens) / max(1, len(pred_tokens | real_tokens))
                 surprise = round(1.0 - overlap, 4)
 
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         with self._lock:
             if harvested_items:
                 with self.telemetry_path.open("a", encoding="utf-8") as fh:
@@ -591,7 +589,7 @@ class WorkflowActivitySensor:
             else ("gunduz_gelistirme" if datetime.now().hour < 18 else "aksam_iterasyon")
         )
         return {
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "category": category,
             "window_hint": safe_title,
             "foreground_kind": fg_proc or category,
@@ -760,7 +758,7 @@ def record_self_reflection(
     bdir = sovereign_data_dir(base_dir)
     ledger = bdir / "self_reflection_ledger.jsonl"
     entry = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "action": action,
         "succeeded": bool(succeeded),
         "surprise_score": round(float(surprise_score), 4),
@@ -834,17 +832,15 @@ _SENSOR_SINGLETON: WorkflowActivitySensor | None = None
 
 def get_shadow_harvester(base_dir: Path | None = None) -> MultiAIShadowHarvester:
     global _HARVESTER_SINGLETON
-    if _HARVESTER_SINGLETON is None or (
-        base_dir is not None and _HARVESTER_SINGLETON.base_dir != base_dir
-    ):
-        _HARVESTER_SINGLETON = MultiAIShadowHarvester(base_dir=base_dir)
+    target = sovereign_data_dir(base_dir)
+    if _HARVESTER_SINGLETON is None or _HARVESTER_SINGLETON.base_dir != target:
+        _HARVESTER_SINGLETON = MultiAIShadowHarvester(base_dir=target)
     return _HARVESTER_SINGLETON
 
 
 def get_workflow_sensor(base_dir: Path | None = None) -> WorkflowActivitySensor:
     global _SENSOR_SINGLETON
-    if _SENSOR_SINGLETON is None or (
-        base_dir is not None and _SENSOR_SINGLETON.base_dir != base_dir
-    ):
-        _SENSOR_SINGLETON = WorkflowActivitySensor(base_dir=base_dir)
+    target = sovereign_data_dir(base_dir)
+    if _SENSOR_SINGLETON is None or _SENSOR_SINGLETON.base_dir != target:
+        _SENSOR_SINGLETON = WorkflowActivitySensor(base_dir=target)
     return _SENSOR_SINGLETON

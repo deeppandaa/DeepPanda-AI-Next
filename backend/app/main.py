@@ -603,6 +603,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("jobs", "progress"),
         ("jobs", "complete"),
         ("jobs", "fail"),
+        ("deeppanda_native_brain", "set_brain_location"),
+        ("deeppanda_native_brain", "reset_brain_location"),
         ("deeppanda_native_brain", "build_dataset"),
         ("deeppanda_native_brain", "train_scratch"),
         ("deeppanda_native_brain", "run_pipeline"),

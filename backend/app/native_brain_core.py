@@ -15,22 +15,25 @@ Implements:
 from __future__ import annotations
 
 import ast
-from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import random
 import re
 import shutil
 import subprocess  # nosec B404
 import sys
 import time
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from app.data_paths import resolve_ai_data_dir
+from app.data_paths import (
+    resolve_native_brain_dir,
+    resolve_native_brain_python,
+)
 from app.sovereign_cortex import (
     EXECUTIVE_SEED_PAIRS,
     PURECODE_SEED_RECIPES,
@@ -326,9 +329,7 @@ def repo_root_dir() -> Path:
 
 
 def native_brain_data_dir() -> Path:
-    d = resolve_ai_data_dir() / "native_brain"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    return resolve_native_brain_dir()
 
 
 def workspace_projects_dir() -> Path:
@@ -358,22 +359,9 @@ def sanitize_project_name(name: str) -> str:
     return cleaned[:48]
 
 
-def resolve_gpu_worker_python() -> Path | None:
+def resolve_gpu_worker_python(active_brain_dir: Path | None = None) -> Path | None:
     """Locate isolated `.venv-native-brain` Python interpreter if present."""
-    override = os.getenv("DEEPPANDA_NATIVE_BRAIN_PYTHON", "").strip()
-    if override:
-        cand = Path(override)
-        if cand.is_file():
-            return cand.resolve()
-    root = repo_root_dir()
-    for rel in (
-        Path(".venv-native-brain") / "Scripts" / "python.exe",
-        Path(".venv-native-brain") / "bin" / "python",
-    ):
-        cand = root / rel
-        if cand.is_file():
-            return cand.resolve()
-    return None
+    return resolve_native_brain_python(active_brain_dir or native_brain_data_dir())
 
 
 def torch_and_tokenizers_available() -> bool:
@@ -659,7 +647,7 @@ def append_flywheel_telemetry(
     bdir = base_dir or native_brain_data_dir()
     telemetry_path = bdir / "live_telemetry.jsonl"
     rec = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "task": task,
         "prompt": prompt,
         "completion": completion,
@@ -719,8 +707,8 @@ class NativeBrainConfig:
 
 def _build_torch_classes() -> tuple[Any, Any]:
     import torch
-    import torch.nn as nn
     import torch.nn.functional as F
+    from torch import nn
 
     class RMSNorm(nn.Module):
         def __init__(self, dim: int, eps: float = 1e-6) -> None:
@@ -1066,7 +1054,7 @@ def train_from_scratch_inprocess(
     elapsed_s = round(time.perf_counter() - t0, 2)
 
     meta = {
-        "trained_utc": datetime.now(timezone.utc).isoformat(),
+        "trained_utc": datetime.now(UTC).isoformat(),
         "profile": profile if profile in MODEL_PROFILES else "balanced",
         "parameters": param_count,
         "device": str(device),
