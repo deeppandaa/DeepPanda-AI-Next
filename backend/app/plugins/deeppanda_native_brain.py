@@ -60,7 +60,7 @@ from app.sovereign_cortex import (
 logger = logging.getLogger(__name__)
 
 VALID_INFER_TASKS = frozenset(
-    {"PLAN", "CODE", "PURECODE", "QA", "DECIDE", "PREDICT", "EXECUTIVE"}
+    {"PLAN", "CODE", "PURECODE", "QA", "DECIDE", "PREDICT", "EXECUTIVE", "CHAT"}
 )
 
 

@@ -35,7 +35,9 @@ from app.data_paths import (
     resolve_native_brain_python,
 )
 from app.sovereign_cortex import (
+    CHAT_SEED_PAIRS,
     EXECUTIVE_SEED_PAIRS,
+    PLAN_SEED_PAIRS,
     PURECODE_SEED_RECIPES,
     record_self_reflection,
 )
@@ -52,6 +54,7 @@ SPECIAL_TOKENS: list[str] = [
     "<TASK=QA>",
     "<TASK=PREDICT>",
     "<TASK=EXECUTIVE>",
+    "<TASK=CHAT>",
     "<INPUT>",
     "<OUTPUT>",
     "<APPROVE>",
@@ -60,6 +63,7 @@ SPECIAL_TOKENS: list[str] = [
     "<PASS>",
     "<FAIL>",
     "<NATIVE_DIRECT>",
+    "<CHAT_DIRECT>",
     "<PIPELINE_8_AGENT>",
     "<DELEGATE_AND_HARVEST>",
     "<PREDICT_NEXT>",
@@ -586,6 +590,26 @@ def build_multitask_dataset(
                 }
             )
 
+        # 9) Natural Turkish Identity, Self-Awareness & Dialogue (`<TASK=CHAT>`)
+        for ch_in, ch_out in CHAT_SEED_PAIRS:
+            records.append(
+                {
+                    "task": "CHAT",
+                    "prompt": f"<TASK=CHAT> <INPUT> mesaj={ch_in} <OUTPUT>",
+                    "completion": ch_out,
+                }
+            )
+
+        # 10) Architectural Turkish Planning Seeds (`<TASK=PLAN>`)
+        for pl_in, pl_out in PLAN_SEED_PAIRS:
+            records.append(
+                {
+                    "task": "PLAN",
+                    "prompt": f"<TASK=PLAN> <INPUT> gorev={pl_in} <OUTPUT>",
+                    "completion": pl_out,
+                }
+            )
+
     with seed_path.open("w", encoding="utf-8") as fh:
         for rec in records:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -602,13 +626,14 @@ def build_multitask_dataset(
                 except ValueError:
                     continue
                 if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
-                    records.append(
-                        {
-                            "task": str(obj.get("task", "CODE")),
-                            "prompt": str(obj["prompt"]),
-                            "completion": str(obj["completion"]),
-                        }
-                    )
+                    telem_rec = {
+                        "task": str(obj.get("task", "CODE")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    replay_times = max(1, repeat // 3)
+                    for _ in range(replay_times):
+                        records.append(dict(telem_rec))
                     telemetry_added += 1
 
     rng.shuffle(records)
@@ -934,161 +959,191 @@ def train_from_scratch_inprocess(
 
     DeepPandaBrainCore, torch = _build_torch_classes()
     bdir = base_dir or native_brain_data_dir()
+    bdir.mkdir(parents=True, exist_ok=True)
+    lock_path = bdir / "training.lock"
+    if lock_path.is_file():
+        try:
+            age_s = time.time() - lock_path.stat().st_mtime
+            if age_s < 900:
+                return {
+                    "status": "training_already_in_progress",
+                    "lock_age_seconds": round(age_s, 1),
+                    "checkpoint_path": str(bdir / "deeppanda_brain_core.pt"),
+                }
+        except OSError:
+            pass
+    lock_path.write_text(str(os.getpid()), encoding="utf-8")
     t0 = time.perf_counter()
 
-    ds_info = build_multitask_dataset(base_dir=bdir, repeat_factor=repeat_factor)
-    train_records = [
-        json.loads(line)
-        for line in (bdir / "train_split.jsonl").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    val_records = [
-        json.loads(line)
-        for line in (bdir / "val_split.jsonl").read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    try:
+        ds_info = build_multitask_dataset(base_dir=bdir, repeat_factor=repeat_factor)
+        train_records = [
+            json.loads(line)
+            for line in (bdir / "train_split.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        val_records = [
+            json.loads(line)
+            for line in (bdir / "val_split.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
 
-    tok = Tokenizer(BPE(unk_token="<UNK>"))
-    tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
-    tok.decoder = ByteLevelDecoder()
-    clean_vocab = max(512, min(int(vocab_size), 16384))
-    trainer = BpeTrainer(vocab_size=clean_vocab, special_tokens=SPECIAL_TOKENS)
-    tok.train_from_iterator(
-        [f"{r['prompt']} {r['completion']}" for r in (*train_records, *val_records)],
-        trainer=trainer,
-    )
-    tok_path = bdir / "tokenizer.json"
-    tok.save(str(tok_path))
+        tok = Tokenizer(BPE(unk_token="<UNK>"))
+        tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
+        tok.decoder = ByteLevelDecoder()
+        clean_vocab = max(512, min(int(vocab_size), 16384))
+        trainer = BpeTrainer(vocab_size=clean_vocab, special_tokens=SPECIAL_TOKENS)
+        tok.train_from_iterator(
+            [f"{r['prompt']} {r['completion']}" for r in (*train_records, *val_records)],
+            trainer=trainer,
+        )
+        tok_path = bdir / "tokenizer.json"
+        tok_tmp_path = bdir / "tokenizer.json.tmp"
+        # Stage tokenizer to .tmp first — NEVER overwrite live tokenizer.json until weights finish!
+        tok.save(str(tok_tmp_path))
 
-    prof = MODEL_PROFILES.get(profile, MODEL_PROFILES["balanced"])
-    cfg = NativeBrainConfig(
-        vocab_size=tok.get_vocab_size(),
-        max_seq_len=prof["max_seq_len"],
-        n_layers=prof["n_layers"],
-        n_heads=prof["n_heads"],
-        d_model=prof["d_model"],
-        d_ff=prof["d_ff"],
-    )
+        prof = MODEL_PROFILES.get(profile, MODEL_PROFILES["balanced"])
+        cfg = NativeBrainConfig(
+            vocab_size=tok.get_vocab_size(),
+            max_seq_len=prof["max_seq_len"],
+            n_layers=prof["n_layers"],
+            n_heads=prof["n_heads"],
+            d_model=prof["d_model"],
+            d_ff=prof["d_ff"],
+        )
 
-    class _EncodedDataset(Dataset):
-        def __init__(self, rows: list[dict[str, str]]) -> None:
-            self.samples: list[tuple[Any, Any]] = []
-            bos = tok.token_to_id("<BOS>")
-            eos = tok.token_to_id("<EOS>")
-            pad = tok.token_to_id("<PAD>")
-            for row in rows:
-                p_ids = tok.encode(row["prompt"]).ids
-                c_ids = tok.encode(row["completion"]).ids
-                full = [bos, *p_ids, *c_ids, eos][: cfg.max_seq_len]
-                p_len = min(len(full), 1 + len(p_ids))
-                labels = [-100] * p_len + full[p_len:]
-                pad_n = cfg.max_seq_len - len(full)
-                inp = full + [pad] * pad_n
-                tgt = labels + [-100] * pad_n
-                self.samples.append(
-                    (
-                        torch.tensor(inp[:-1], dtype=torch.long),
-                        torch.tensor(tgt[1:], dtype=torch.long),
+        class _EncodedDataset(Dataset):
+            def __init__(self, rows: list[dict[str, str]]) -> None:
+                self.samples: list[tuple[Any, Any]] = []
+                bos = tok.token_to_id("<BOS>")
+                eos = tok.token_to_id("<EOS>")
+                pad = tok.token_to_id("<PAD>")
+                for row in rows:
+                    p_ids = tok.encode(row["prompt"]).ids
+                    c_ids = tok.encode(row["completion"]).ids
+                    full = [bos, *p_ids, *c_ids, eos][: cfg.max_seq_len]
+                    p_len = min(len(full), 1 + len(p_ids))
+                    labels = [-100] * p_len + full[p_len:]
+                    pad_n = cfg.max_seq_len - len(full)
+                    inp = full + [pad] * pad_n
+                    tgt = labels + [-100] * pad_n
+                    self.samples.append(
+                        (
+                            torch.tensor(inp[:-1], dtype=torch.long),
+                            torch.tensor(tgt[1:], dtype=torch.long),
+                        )
                     )
-                )
 
-        def __len__(self) -> int:
-            return len(self.samples)
+            def __len__(self) -> int:
+                return len(self.samples)
 
-        def __getitem__(self, idx: int) -> tuple[Any, Any]:
-            return self.samples[idx]
+            def __getitem__(self, idx: int) -> tuple[Any, Any]:
+                return self.samples[idx]
 
-    train_ds = _EncodedDataset(train_records)
-    val_ds = _EncodedDataset(val_records)
-    clean_bs = max(4, min(int(batch_size), 128))
-    train_loader = DataLoader(
-        train_ds, batch_size=clean_bs, shuffle=True, drop_last=len(train_ds) > clean_bs
-    )
-    val_loader = DataLoader(val_ds, batch_size=clean_bs, shuffle=False)
+        train_ds = _EncodedDataset(train_records)
+        val_ds = _EncodedDataset(val_records)
+        clean_bs = max(4, min(int(batch_size), 128))
+        train_loader = DataLoader(
+            train_ds, batch_size=clean_bs, shuffle=True, drop_last=len(train_ds) > clean_bs
+        )
+        val_loader = DataLoader(val_ds, batch_size=clean_bs, shuffle=False)
 
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
-    use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+        use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
 
-    model = DeepPandaBrainCore(cfg).to(device)
-    param_count = sum(p.numel() for p in model.parameters())
-    clean_epochs = max(1, min(int(epochs), 80))
-    optimizer = torch.optim.AdamW(model.parameters(), lr=float(lr), weight_decay=0.01)
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=clean_epochs)
+        model = DeepPandaBrainCore(cfg).to(device)
+        param_count = sum(p.numel() for p in model.parameters())
+        clean_epochs = max(1, min(int(epochs), 80))
+        optimizer = torch.optim.AdamW(model.parameters(), lr=float(lr), weight_decay=0.01)
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=clean_epochs)
 
-    train_loss = 0.0
-    val_loss = 0.0
-    loss_curve: list[dict[str, float]] = []
+        train_loss = 0.0
+        val_loss = 0.0
+        loss_curve: list[dict[str, float]] = []
 
-    for ep in range(1, clean_epochs + 1):
-        model.train()
-        ep_total = 0.0
-        for x, y in train_loader:
-            x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
-            optimizer.zero_grad(set_to_none=True)
-            if use_bf16:
-                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+        for ep in range(1, clean_epochs + 1):
+            model.train()
+            ep_total = 0.0
+            for x, y in train_loader:
+                x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+                optimizer.zero_grad(set_to_none=True)
+                if use_bf16:
+                    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                        _, loss = model(x, y)
+                else:
                     _, loss = model(x, y)
-            else:
-                _, loss = model(x, y)
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-            ep_total += float(loss.item())
-        scheduler.step()
-        train_loss = round(ep_total / max(1, len(train_loader)), 6)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimizer.step()
+                ep_total += float(loss.item())
+            scheduler.step()
+            train_loss = round(ep_total / max(1, len(train_loader)), 6)
 
-        model.eval()
-        v_total = 0.0
-        with torch.no_grad():
-            for vx, vy in val_loader:
-                vx, vy = vx.to(device), vy.to(device)
-                _, vloss = model(vx, vy)
-                v_total += float(vloss.item())
-        val_loss = round(v_total / max(1, len(val_loader)), 6)
-        loss_curve.append({"epoch": ep, "train_loss": train_loss, "val_loss": val_loss})
+            model.eval()
+            v_total = 0.0
+            with torch.no_grad():
+                for vx, vy in val_loader:
+                    vx, vy = vx.to(device), vy.to(device)
+                    _, vloss = model(vx, vy)
+                    v_total += float(vloss.item())
+            val_loss = round(v_total / max(1, len(val_loader)), 6)
+            loss_curve.append({"epoch": ep, "train_loss": train_loss, "val_loss": val_loss})
 
-    ckpt_path = bdir / "deeppanda_brain_core.pt"
-    cfg_path = bdir / "brain_config.json"
-    torch.save(model.state_dict(), ckpt_path)
-    elapsed_s = round(time.perf_counter() - t0, 2)
+        ckpt_path = bdir / "deeppanda_brain_core.pt"
+        ckpt_tmp_path = bdir / "deeppanda_brain_core.pt.tmp"
+        cfg_path = bdir / "brain_config.json"
+        cfg_tmp_path = bdir / "brain_config.json.tmp"
+        torch.save(model.state_dict(), ckpt_tmp_path)
+        elapsed_s = round(time.perf_counter() - t0, 2)
 
-    meta = {
-        "trained_utc": datetime.now(UTC).isoformat(),
-        "profile": profile if profile in MODEL_PROFILES else "balanced",
-        "parameters": param_count,
-        "device": str(device),
-        "device_name": device_name,
-        "epochs": clean_epochs,
-        "final_train_loss": train_loss,
-        "final_val_loss": val_loss,
-        "elapsed_seconds": elapsed_s,
-        "model_config": asdict(cfg),
-    }
-    cfg_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+        meta = {
+            "trained_utc": datetime.now(UTC).isoformat(),
+            "profile": profile if profile in MODEL_PROFILES else "balanced",
+            "parameters": param_count,
+            "device": str(device),
+            "device_name": device_name,
+            "epochs": clean_epochs,
+            "final_train_loss": train_loss,
+            "final_val_loss": val_loss,
+            "elapsed_seconds": elapsed_s,
+            "model_config": asdict(cfg),
+        }
+        cfg_tmp_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
-    brain = _get_inprocess_brain(bdir)
-    hot_loaded = brain.ensure_loaded()
+        # Atomic commit: swap tokenizer + checkpoint + config together so live inference never sees mismatched IDs!
+        ckpt_tmp_path.replace(ckpt_path)
+        tok_tmp_path.replace(tok_path)
+        cfg_tmp_path.replace(cfg_path)
 
-    return {
-        "status": "trained_from_scratch",
-        "replaces_qwen": True,
-        "profile": meta["profile"],
-        "parameters": param_count,
-        "device": str(device),
-        "device_name": device_name,
-        "MixedPrecision_BF16": use_bf16,
-        "train_samples": ds_info["train_samples"],
-        "val_samples": ds_info["val_samples"],
-        "vocab_size": cfg.vocab_size,
-        "epochs": clean_epochs,
-        "final_train_loss": train_loss,
-        "final_val_loss": val_loss,
-        "elapsed_seconds": elapsed_s,
-        "hot_reloaded": hot_loaded,
-        "checkpoint_path": str(ckpt_path),
-        "loss_curve_tail": loss_curve[-5:],
-    }
+        brain = _get_inprocess_brain(bdir)
+        brain._loaded = False
+        hot_loaded = brain.ensure_loaded()
+
+        return {
+            "status": "trained_from_scratch",
+            "replaces_qwen": True,
+            "profile": meta["profile"],
+            "parameters": param_count,
+            "device": str(device),
+            "device_name": device_name,
+            "MixedPrecision_BF16": use_bf16,
+            "train_samples": ds_info["train_samples"],
+            "val_samples": ds_info["val_samples"],
+            "vocab_size": cfg.vocab_size,
+            "epochs": clean_epochs,
+            "final_train_loss": train_loss,
+            "final_val_loss": val_loss,
+            "elapsed_seconds": elapsed_s,
+            "hot_reloaded": hot_loaded,
+            "checkpoint_path": str(ckpt_path),
+            "loss_curve_tail": loss_curve[-5:],
+        }
+    finally:
+        try:
+            lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # =====================================================================

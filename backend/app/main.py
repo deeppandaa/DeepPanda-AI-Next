@@ -98,6 +98,7 @@ from app.plugins.cloud_providers import (
 )
 from app.plugins.code_graph import CodeGraphPlugin
 from app.plugins.database import DatabasePlugin
+from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
 from app.plugins.diagnostics import DiagnosticsPlugin
 from app.plugins.documents import (
     DocumentDeleteApprovalRequired,
@@ -268,9 +269,7 @@ from app.plugins.task_assistant import (
     TaskAssistantProviderError,
 )
 from app.plugins.tasks import TaskApprovalRequired, TaskNotFoundError, TasksPlugin
-from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
 from app.plugins.updater import UpdaterApprovalRequired, UpdaterPlugin
-from app.sovereign_cortex import canonicalize_to_dp_purecode, get_shadow_harvester
 from app.plugins.venture_factory import (
     VentureApprovalRequired,
     VentureBuildError,
@@ -286,6 +285,16 @@ from app.plugins.workspace import (
 )
 from app.program_verification import apply_program_verification
 from app.rate_limiter import DistributedRateLimiter
+from app.sovereign_cortex import (
+    append_direct_lesson_to_telemetry,
+    canonicalize_to_dp_purecode,
+    classify_sovereign_intent,
+    get_shadow_harvester,
+    normalize_chat_prompt_key,
+    verify_native_chat_relevance,
+    verify_native_code_relevance,
+    verify_native_plan_relevance,
+)
 from app.sqlite_hardening import harden_all_databases
 from app.tenant_context import tenant_scope
 from fastapi import FastAPI, HTTPException, Request
@@ -1605,41 +1614,204 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 "workflows", "get", {"mode": "plan" if request.mode == "plan" else request.workflow},
             )
             if request.model in {"deeppanda-sovereign", "native-brain"}:
+                sov_intent = classify_sovereign_intent(request.message, request.mode)
+                clean_msg = re.sub(r"\s+", " ", request.message.strip())
+                exec_kind = (
+                    "gunluk_sohbet_veya_kimlik"
+                    if sov_intent == "chat"
+                    else ("mimari_plan" if sov_intent == "plan" else "python_cli_araci")
+                )
                 exec_route = await plugin_gateway.invoke(
                     "deeppanda_native_brain",
                     "infer",
                     {
                         "task": "EXECUTIVE",
-                        "input": f"istek_turu={request.message[:90]} | karmasiklik={'yuksek' if len(request.message) > 220 else 'dusuk'} | native_hazir=evet",
+                        "input": f"istek_turu={exec_kind} | karmasiklik={'yuksek' if len(clean_msg) > 160 else 'dusuk'} | native_hazir=evet",
                         "max_new_tokens": 32,
                     },
                 )
-                pure_res = await plugin_gateway.invoke(
-                    "deeppanda_native_brain",
-                    "infer",
-                    {
-                        "task": "PURECODE" if request.mode != "plan" else "PLAN",
-                        "input": f"gorev={request.message[:180]}",
-                        "max_new_tokens": 320,
-                    },
-                )
                 pred_res = await plugin_gateway.invoke("deeppanda_native_brain", "predict_next", {})
-                raw_out = str(pure_res.get("output") or "").strip()
-                if request.mode == "plan":
-                    plan_body = raw_out or "1. İsteği ayrıştır\n2. DP-PureCode modülünü üret\n3. --selftest ile doğrula"
+                sov_tools: list[dict[str, str]] = [
+                    {"name": "deeppanda_native_brain.infer", "status": "completed"},
+                    {"name": "deeppanda_native_brain.predict_next", "status": "completed"},
+                ]
+
+                if sov_intent == "chat":
+                    norm_chat_in = normalize_chat_prompt_key(clean_msg)
+                    chat_res = await plugin_gateway.invoke(
+                        "deeppanda_native_brain",
+                        "infer",
+                        {"task": "CHAT", "input": f"mesaj={norm_chat_in[:160]}", "max_new_tokens": 180},
+                    )
+                    raw_chat = str(chat_res.get("output") or "").strip()
+                    if verify_native_chat_relevance(clean_msg, raw_chat):
+                        route_badge = "`<CHAT_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı"
+                        reply_body = raw_chat
+                    else:
+                        # Executive Delegation for novel open-ended conceptual questions + instant self-learning
+                        route_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez + Hafızaya Öğrenildi"
+                        try:
+                            cat = await plugin_gateway.invoke("ollama", "models", {})
+                            teacher_mdl = model_routing.choose("answer", None, cat)
+                            delegated = await plugin_gateway.invoke(
+                                "ollama",
+                                "chat",
+                                {
+                                    "model": teacher_mdl,
+                                    "message": request.message,
+                                    "system_prompt": (
+                                        "Sen DeepPanda Sovereign Cortex'sin (sıfırdan eğitilmiş kendi sinir ağı çekirdeği, "
+                                        "yerel AI radarı ve DP-PureCode kod ekolü olan yönetici yapay zeka). "
+                                        "Asla Qwen/OpenAI/Alibaba olduğunu söyleme. Türkçe, net, özlü ve samimi yanıt ver."
+                                    ),
+                                    "messages": [],
+                                },
+                            )
+                            reply_body = str((delegated.get("message") or {}).get("content") or raw_chat).strip()
+                            if reply_body:
+                                append_direct_lesson_to_telemetry(
+                                    task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
+                                )
+                                sov_tools.append({"name": "sovereign.delegate_and_learn", "status": "completed"})
+                        except Exception:  # noqa: BLE001
+                            reply_body = (
+                                raw_chat
+                                or "Selam! Ben DeepPanda Sovereign Cortex; çekirdek sinir ağım RTX GPU üzerinde aktif."
+                            )
+
+                    # Attach live self-awareness telemetry when user asks about learning/identity/status
+                    status_triggers = ("öğrendin", "ogrendin", "durum", "kimsin", "tanıt", "tanit", "izliyorsun", "beyin", "selam", "parametre")
+                    live_footer = ""
+                    if any(t in clean_msg.lower() for t in status_triggers):
+                        try:
+                            nb_st = await plugin_gateway.invoke("deeppanda_native_brain", "status", {})
+                            ds_st = await plugin_gateway.invoke("deeppanda_native_brain", "dataset_stats", {})
+                            dream_info = nb_st.get("idle_dream_evolver") or {}
+                            meta_cfg = nb_st.get("trained_model_meta") or {}
+                            raw_params = int(meta_cfg.get("parameters") or meta_cfg.get("param_count") or 0)
+                            params_m = round(raw_params / 1_000_000, 2)
+                            live_footer = (
+                                f"\n\n---\n"
+                                f"**Canlı Beyin Öz-Farkındalık Raporu:** "
+                                f"`{params_m}M` parametre (`{nb_st.get('device_name', 'GPU')}`) · "
+                                f"Canlı ders hafızası: **{ds_st.get('live_telemetry_samples', 0)}** · "
+                                f"İncelenen yazılım/AI ikilisi: **{nb_st.get('cataloged_binaries_count', 0)}** · "
+                                f"Tamamlanan rüya evrimi: **{dream_info.get('total_dream_cycles', 0)}**"
+                            )
+                        except Exception:  # noqa: BLE001
+                            live_footer = ""
+
                     exec_content = (
-                        f"### ⚡ DeepPanda Sovereign Cortex · Plan (`{exec_route.get('output') or '<NATIVE_DIRECT>'}`)\n\n"
+                        f"### ⚡ DeepPanda Sovereign Cortex ({route_badge})\n\n"
+                        f"{reply_body}{live_footer}\n\n"
+                        f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    )
+
+                elif sov_intent == "plan":
+                    plan_res = await plugin_gateway.invoke(
+                        "deeppanda_native_brain",
+                        "infer",
+                        {"task": "PLAN", "input": f"gorev={clean_msg[:180]}", "max_new_tokens": 220},
+                    )
+                    raw_plan = str(plan_res.get("output") or "").strip()
+                    if verify_native_plan_relevance(clean_msg, raw_plan):
+                        plan_badge = "`<NATIVE_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı"
+                        plan_body = raw_plan
+                    else:
+                        plan_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Plan Sentezi + Hafızaya Öğrenildi"
+                        plan_body = ""
+                        try:
+                            cat = await plugin_gateway.invoke("ollama", "models", {})
+                            planner_mdl = model_routing.choose("planning", None, cat)
+                            delegated = await plugin_gateway.invoke(
+                                "ollama",
+                                "chat",
+                                {
+                                    "model": planner_mdl,
+                                    "message": f"Yazılım mühendisliği görevi: {request.message}\n\nYalnızca 4-6 maddelik numaralı (1. ... 2. ...), somut yazılım/sistem mimarisi planı yaz.",
+                                    "system_prompt": "Sen DeepPanda Sovereign Cortex yazılım mimarisi planlayıcısısın.",
+                                    "messages": [],
+                                },
+                            )
+                            plan_body = str((delegated.get("message") or {}).get("content") or "").strip()
+                            if plan_body:
+                                append_direct_lesson_to_telemetry(
+                                    task="PLAN", prompt_body=clean_msg[:150], completion=plan_body[:600]
+                                )
+                                sov_tools.append({"name": "sovereign.delegate_and_learn_plan", "status": "completed"})
+                        except Exception:  # noqa: BLE001
+                            plan_body = ""
+                        if not plan_body:
+                            plan_body = "1. Gereksinimleri doğrula\n2. DP-PureCode modülünü tasarla\n3. _dp_selftest() ile kanıtla"
+
+                    exec_content = (
+                        f"### ⚡ DeepPanda Sovereign Cortex · Plan ({plan_badge})\n\n"
                         f"{plan_body}\n\n"
-                        f"**Tahmin Edilen Sonraki Adımınız:** `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                        f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                     )
+
                 else:
-                    dp_styled = canonicalize_to_dp_purecode(raw_out, task_hint=request.message[:80])
-                    code_body = dp_styled or raw_out or "# Sovereign Cortex bu görev için yeni ders bekliyor; boşta evrim döngüsüyle gelişecek."
-                    exec_content = (
-                        f"### ⚡ DeepPanda Sovereign Cortex (`{exec_route.get('output') or '<NATIVE_DIRECT>'}`)\n\n"
-                        f"```python\n{code_body.strip()}\n```\n\n"
-                        f"**Tahmin Edilen Sonraki Adımınız:** `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    pure_res = await plugin_gateway.invoke(
+                        "deeppanda_native_brain",
+                        "infer",
+                        {"task": "PURECODE", "input": f"gorev={clean_msg[:180]}", "max_new_tokens": 480},
                     )
+                    raw_code = str(pure_res.get("output") or "").strip()
+                    if verify_native_code_relevance(clean_msg, raw_code):
+                        dp_styled = canonicalize_to_dp_purecode(raw_code, task_hint=clean_msg[:80]) or raw_code
+                        code_badge = "`<NATIVE_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı"
+                    else:
+                        # Executive Delegation: consult specialist, convert to DP-PureCode signature & learn immediately!
+                        code_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez → DP-PureCode + Hafızaya Öğrenildi"
+                        dp_styled = ""
+                        try:
+                            cat = await plugin_gateway.invoke("ollama", "models", {})
+                            coder_mdl = model_routing.choose("code_change", None, cat)
+                            delegated = await plugin_gateway.invoke(
+                                "ollama",
+                                "chat",
+                                {
+                                    "model": coder_mdl,
+                                    "message": (
+                                        f"Görev: {request.message}\n\n"
+                                        "Kurallar:\n"
+                                        "1. Yalnızca tek bir ```python ... ``` kod bloğu döndür.\n"
+                                        "2. Mümkün olduğunca Python standart kütüphanesini (stdlib) kullan, tip dönüşlerini belirt, çıplak `except:` kullanma.\n"
+                                        "3. Dosyanın sonuna gerçek bir test çalıştıran `def _dp_selftest() -> int:` ekle."
+                                    ),
+                                    "system_prompt": "Sen DeepPanda Sovereign Cortex kod sentez motorusun. Temiz, deterministik, hatasız Python üret.",
+                                    "messages": [],
+                                },
+                            )
+                            teacher_reply = str((delegated.get("message") or {}).get("content") or "")
+                            converted = canonicalize_to_dp_purecode(teacher_reply, task_hint=clean_msg[:80])
+                            if converted:
+                                dp_styled = converted
+                                append_direct_lesson_to_telemetry(
+                                    task="PURECODE", prompt_body=clean_msg[:150], completion=converted
+                                )
+                                append_direct_lesson_to_telemetry(
+                                    task="CODE",
+                                    prompt_body=f"<TASK=CODE> <INPUT> gorev={clean_msg[:140]} | hata=yok <OUTPUT>",
+                                    completion=converted,
+                                )
+                                sov_tools.append({"name": "sovereign.delegate_and_learn_purecode", "status": "completed"})
+                            elif teacher_reply.strip():
+                                dp_styled = teacher_reply.strip()
+                        except Exception:  # noqa: BLE001
+                            dp_styled = ""
+
+                        if not dp_styled:
+                            dp_styled = canonicalize_to_dp_purecode(raw_code, task_hint=clean_msg[:80]) or raw_code
+
+                    code_out = dp_styled.strip()
+                    wrapped_code = code_out if code_out.startswith("```") else f"```python\n{code_out}\n```"
+                    exec_content = (
+                        f"### ⚡ DeepPanda Sovereign Cortex ({code_badge})\n\n"
+                        f"{wrapped_code}\n\n"
+                        f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    )
+
                 created_sid = request.session_id or (await plugin_gateway.invoke("sessions", "create", {"title": request.message[:80]}))["session_id"]
                 await plugin_gateway.invoke(
                     "sessions",
@@ -1657,11 +1829,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "model": request.model,
                     "message": {"role": "assistant", "content": exec_content},
                     "session_id": created_sid,
-                    "intent_route": {"intent": "sovereign_executive", "confidence": 1.0, "routing_status": "native_sovereign"},
-                    "tools_used": [
-                        {"name": "deeppanda_native_brain.infer", "status": "completed"},
-                        {"name": "deeppanda_native_brain.predict_next", "status": "completed"},
-                    ],
+                    "intent_route": {
+                        "intent": f"sovereign_{sov_intent}",
+                        "executive_decision": str(exec_route.get("output") or ""),
+                        "confidence": 1.0,
+                        "routing_status": "native_sovereign",
+                    },
+                    "tools_used": sov_tools,
                     "context_used": context_usage(request),
                     "judge_review": None,
                     "cloud_suggestion": None,

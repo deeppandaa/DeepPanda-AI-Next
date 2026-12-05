@@ -140,6 +140,12 @@ def _extract_curious_python_units(code_text: str) -> tuple[float, list[dict[str,
 
 
 def _extract_markdown_blueprint(md_text: str, stem: str) -> dict[str, str] | None:
+    low_md = md_text[:1500].lower()
+    if any(
+        noise in low_md
+        for noise in ("your identity", "your core mission", "agent personality", "system prompt:")
+    ):
+        return None
     headings: list[str] = []
     for raw in md_text.splitlines():
         s = raw.strip()
