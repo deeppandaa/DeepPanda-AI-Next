@@ -300,3 +300,80 @@ def test_prototype_scratch_training_and_fast_py_pipeline(
         assert len(pipe["history"]) >= 8
 
     asyncio.run(_run())
+
+
+def test_github_dataset_harvester_license_gate_and_dataset_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import app.github_dataset_harvester as gh_mod
+    from app.github_dataset_harvester import (
+        ALLOWED_SPDX_LICENSES,
+        GitHubDatasetHarvester,
+        _is_stdlib_pure_and_safe,
+        verify_github_repo_license,
+    )
+    from app.native_brain_core import MODEL_PROFILES
+    from app.sovereign_cortex import canonicalize_to_dp_purecode
+
+    assert "sovereign_ultra" in MODEL_PROFILES
+    assert MODEL_PROFILES["sovereign_ultra"]["n_layers"] == 12
+    assert MODEL_PROFILES["sovereign_ultra"]["d_model"] == 576
+    assert "MIT" in ALLOWED_SPDX_LICENSES
+    assert "GPL-3.0" not in ALLOWED_SPDX_LICENSES
+    assert "AGPL-3.0" not in ALLOWED_SPDX_LICENSES
+
+    # Copyleft GPL-3.0 repo must be rejected by verify_github_repo_license
+    monkeypatch.setattr(
+        gh_mod,
+        "_http_get_bytes",
+        lambda url, **_kw: json.dumps(
+            {"full_name": "copyleft/gpl-repo", "license": {"spdx_id": "GPL-3.0"}, "default_branch": "main"}
+        ).encode("utf-8"),
+    )
+    with pytest.raises(ValueError, match="ticari uyumlu"):
+        verify_github_repo_license("copyleft/gpl-repo")
+
+    # Permissive MIT repo must pass
+    monkeypatch.setattr(
+        gh_mod,
+        "_http_get_bytes",
+        lambda url, **_kw: json.dumps(
+            {"full_name": "permissive/mit-repo", "license": {"spdx_id": "MIT"}, "stargazers_count": 42, "default_branch": "main"}
+        ).encode("utf-8"),
+    )
+    lic_ok = verify_github_repo_license("permissive/mit-repo")
+    assert lic_ok["license"] == "MIT"
+    assert _is_stdlib_pure_and_safe(
+        "def binary_search(arr: list[int], target: int) -> int:\n    lo, hi = 0, len(arr) - 1\n    while lo <= hi:\n        mid = (lo + hi) // 2\n        if arr[mid] == target:\n            return mid\n        lo = mid + 1 if arr[mid] < target else lo\n        hi = mid - 1 if arr[mid] > target else hi\n    return -1\n"
+    )
+    assert not _is_stdlib_pure_and_safe("import os\ndef bad():\n    os.system('calc')\n")
+
+    bdir = tmp_path / "nb_gh"
+    harvester = GitHubDatasetHarvester(base_dir=bdir)
+    dp_code = canonicalize_to_dp_purecode(
+        "def binary_search(arr: list[int], target: int) -> int:\n    return arr.index(target) if target in arr else -1\n",
+        task_hint="binary_search",
+    )
+    assert dp_code is not None
+    with harvester.corpus_path.open("w", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "task": "PURECODE",
+                    "prompt": "<TASK=PURECODE> <INPUT> gorev=ikili arama binary search <OUTPUT>",
+                    "completion": dp_code,
+                    "source_repo": "permissive/mit-repo",
+                },
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+
+    st = harvester.status()
+    assert st["total_github_samples"] == 1
+    built = build_multitask_dataset(base_dir=bdir, repeat_factor=2)
+    assert built["github_samples_merged"] == 1
+
+

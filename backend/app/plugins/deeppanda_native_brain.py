@@ -27,12 +27,14 @@ from app.data_paths import (
     save_native_brain_location_settings,
 )
 from app.disk_curiosity_explorer import get_disk_curiosity_explorer
+from app.github_dataset_harvester import get_github_dataset_harvester
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.native_brain_core import (
     MODEL_PROFILES,
     PIPELINE_SEQUENCE,
     _get_inprocess_brain,
     build_multitask_dataset,
+    configure_gpu_accelerators,
     get_dataset_stats,
     measure_cleanroom_metrics,
     native_brain_data_dir,
@@ -89,6 +91,8 @@ class DeepPandaNativeBrainPlugin:
             "inspect_software",
             "idle_evolve_status",
             "disk_curiosity_status",
+            "github_dataset_status",
+            "harvest_github_datasets",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
@@ -109,6 +113,7 @@ class DeepPandaNativeBrainPlugin:
         self._sensor = get_workflow_sensor(self.base_dir)
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
+        self._gh = get_github_dataset_harvester(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._evolve_now_sync)
 
@@ -132,6 +137,7 @@ class DeepPandaNativeBrainPlugin:
         self._sensor = get_workflow_sensor(self.base_dir)
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
+        self._gh = get_github_dataset_harvester(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._evolve_now_sync)
         if was_sensor:
@@ -183,10 +189,13 @@ class DeepPandaNativeBrainPlugin:
                 "self_reflection_ledger.jsonl",
                 "shadow_harvest_log.jsonl",
                 "workflow_events.jsonl",
+                "github_datasets/github_corpus.jsonl",
+                "github_datasets/harvest_manifest.json",
             ):
                 src = old_dir / fname
                 dst = new_dir / fname
                 if src.is_file() and not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src, dst)
                     copied_files.append(fname)
 
@@ -340,6 +349,7 @@ class DeepPandaNativeBrainPlugin:
             ),
             "idle_dream_evolver": self._dream.status(),
             "disk_curiosity": self._disk.status(),
+            "github_datasets": self._gh.status(),
             "cataloged_binaries_count": len(self._radar._known.get("inspected_binaries", {})),
             **runtime_info,
             "data_dir": str(self.base_dir),
@@ -356,19 +366,37 @@ class DeepPandaNativeBrainPlugin:
         inp = str(payload.get("input", "")).strip()
         if not inp:
             raise ValueError("input alanı boş olamaz.")
-        max_tok = max(8, min(int(payload.get("max_new_tokens", 280)), 512))
-        clean_payload = {"task": task, "input": inp, "max_new_tokens": max_tok}
+        max_tok = max(8, min(int(payload.get("max_new_tokens", 280)), 700))
+        temp = max(0.0, min(float(payload.get("temperature", 0.0)), 1.5))
+        top_k = max(0, min(int(payload.get("top_k", 0)), 100))
+        rep_pen = max(1.0, min(float(payload.get("repetition_penalty", 1.0)), 1.5))
+        clean_payload = {
+            "task": task,
+            "input": inp,
+            "max_new_tokens": max_tok,
+            "temperature": temp,
+            "top_k": top_k,
+            "repetition_penalty": rep_pen,
+        }
 
         if torch_and_tokenizers_available():
             brain = _get_inprocess_brain(self.base_dir)
             loaded = brain.ensure_loaded()
-            out = brain.generate_text(task, inp, max_new_tokens=max_tok)
+            out = brain.generate_text(
+                task,
+                inp,
+                max_new_tokens=max_tok,
+                temperature=temp,
+                top_k=top_k,
+                repetition_penalty=rep_pen,
+            )
             return {
                 "task": task,
                 "input": inp,
                 "output": out,
                 "model_loaded": loaded,
                 "device": brain._device_str,
+                "accelerators": configure_gpu_accelerators(),
             }
         return self._dispatch_gpu_worker_sync("infer", clean_payload, timeout_s=60.0)
 
@@ -503,6 +531,7 @@ class DeepPandaNativeBrainPlugin:
             "lr": lr,
             "repeat_factor": repeat_factor,
             "vocab_size": vocab_size,
+            "resume_weights": bool(payload.get("resume_weights", False)),
         }
         if payload.get("_low_priority"):
             clean_req["_low_priority"] = True
@@ -524,17 +553,23 @@ class DeepPandaNativeBrainPlugin:
         """Experience-Replay GPU Evolution: consolidates harvested AI skills & workflow habits."""
         epochs = max(2, min(int(payload.get("epochs", 8)), 40))
         repeat_factor = max(5, min(int(payload.get("repeat_factor", 20)), 100))
-        saved_profile = str((get_dataset_stats(self.base_dir).get("trained_model_meta") or {}).get("profile") or "balanced")
+        saved_meta = get_dataset_stats(self.base_dir).get("trained_model_meta") or {}
+        saved_profile = str(saved_meta.get("profile") or "balanced")
         profile = str(payload.get("profile") or saved_profile).strip().lower()
+        if profile not in MODEL_PROFILES:
+            profile = "balanced"
+        saved_vocab = int(saved_meta.get("vocab_size") or (6144 if profile == "sovereign_ultra" else 4096))
+        default_bs = 24 if profile == "sovereign_ultra" else 32
         before = summarize_self_reflection(self.base_dir)
         trained = self._train_scratch_sync(
             {
-                "profile": profile if profile in MODEL_PROFILES else "balanced",
+                "profile": profile,
                 "epochs": epochs,
-                "batch_size": 32,
-                "lr": 0.00035,
+                "batch_size": int(payload.get("batch_size") or default_bs),
+                "lr": float(payload.get("lr") or 0.00022),
                 "repeat_factor": repeat_factor,
-                "vocab_size": 4096,
+                "vocab_size": int(payload.get("vocab_size") or saved_vocab),
+                "resume_weights": bool(payload.get("resume_weights", True)),
                 "_low_priority": bool(payload.get("_low_priority", False)),
             }
         )
@@ -594,29 +629,51 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._dream.status, logger)
         if action == "disk_curiosity_status":
             return await run_thread(self._disk.status, logger)
+        if action == "github_dataset_status":
+            return await run_thread(self._gh.status, logger)
 
-        if action in {
-            "set_brain_location",
-            "reset_brain_location",
-            "build_dataset",
-            "train_scratch",
-            "run_pipeline",
-            "observe_ai",
-            "watch_workflow",
-            "autonomous_radar_daemon",
-            "configure_idle_evolution",
-            "explore_disk_curiosity",
-            "evolve_now",
-        }:
-            if data.get("approved") is not True:
-                raise IntegrationApprovalRequired(
-                    f"'{action}' işlemi için açık kullanıcı onayı (approved=true) gereklidir."
-                )
+        if (
+            action
+            in {
+                "set_brain_location",
+                "reset_brain_location",
+                "harvest_github_datasets",
+                "build_dataset",
+                "train_scratch",
+                "run_pipeline",
+                "observe_ai",
+                "watch_workflow",
+                "autonomous_radar_daemon",
+                "configure_idle_evolution",
+                "explore_disk_curiosity",
+                "evolve_now",
+            }
+            and data.get("approved") is not True
+        ):
+            raise IntegrationApprovalRequired(
+                f"'{action}' işlemi için açık kullanıcı onayı (approved=true) gereklidir."
+            )
 
         if action == "set_brain_location":
             return await run_thread(partial(self._set_brain_location_sync, data), logger)
         if action == "reset_brain_location":
             return await run_thread(self._reset_brain_location_sync, logger)
+        if action == "harvest_github_datasets":
+            raw_sources = data.get("sources")
+            src_list = [str(s).strip() for s in raw_sources] if isinstance(raw_sources, list) else None
+            custom_repo = str(data.get("custom_repo") or "").strip()
+            custom_jsonl = str(data.get("custom_jsonl_path") or "").strip()
+            max_per = max(10, min(int(data.get("max_samples_per_source", 180)), 600))
+            return await run_thread(
+                partial(
+                    self._gh.harvest,
+                    sources=src_list,
+                    custom_repo=custom_repo,
+                    custom_jsonl_path=custom_jsonl,
+                    max_samples_per_source=max_per,
+                ),
+                logger,
+            )
 
         if action == "explore_disk_curiosity":
             target_root = str(data.get("target_root", "")).strip() or None

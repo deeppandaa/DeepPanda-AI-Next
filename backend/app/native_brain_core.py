@@ -85,6 +85,7 @@ MODEL_PROFILES: dict[str, dict[str, int]] = {
     "balanced": {"n_layers": 6, "n_heads": 6, "d_model": 384, "d_ff": 1024, "max_seq_len": 512},
     "sovereign_pro": {"n_layers": 8, "n_heads": 8, "d_model": 448, "d_ff": 1344, "max_seq_len": 640},
     "deep_coder": {"n_layers": 8, "n_heads": 8, "d_model": 512, "d_ff": 1536, "max_seq_len": 1024},
+    "sovereign_ultra": {"n_layers": 12, "n_heads": 9, "d_model": 576, "d_ff": 1536, "max_seq_len": 768},
 }
 
 # =====================================================================
@@ -637,6 +638,29 @@ def build_multitask_dataset(
                         records.append(dict(telem_rec))
                     telemetry_added += 1
 
+    github_added = 0
+    gh_corpus_path = bdir / "github_datasets" / "github_corpus.jsonl"
+    if gh_corpus_path.is_file():
+        gh_replay = max(1, min(3, repeat // 6))
+        with gh_corpus_path.open("r", encoding="utf-8") as gfh:
+            for raw_line in gfh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    gh_rec = {
+                        "task": str(obj.get("task", "PURECODE")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(gh_replay):
+                        records.append(dict(gh_rec))
+                    github_added += 1
+
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
     val_records = records[:val_count]
@@ -662,6 +686,7 @@ def build_multitask_dataset(
         "train_samples": len(train_records),
         "val_samples": len(val_records),
         "telemetry_samples_merged": telemetry_added,
+        "github_samples_merged": github_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }
@@ -731,10 +756,56 @@ class NativeBrainConfig:
     dropout: float = 0.06
 
 
+def configure_gpu_accelerators() -> dict[str, Any]:
+    """Activate all NVIDIA Tensor Core (TF32 + BF16), cuDNN, and FlashAttention-2 SDPA accelerators."""
+    info: dict[str, Any] = {
+        "cuda_available": False,
+        "tensor_cores_tf32": False,
+        "bf16_amp": False,
+        "flash_sdp": False,
+        "mem_efficient_sdp": False,
+        "fused_adamw": False,
+        "cudnn_benchmark": False,
+    }
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.backends.cuda.matmul.allow_tf32 = True
+            torch.backends.cudnn.allow_tf32 = True
+            torch.backends.cudnn.benchmark = True
+            torch.set_float32_matmul_precision("high")
+            if hasattr(torch.backends.cuda, "enable_flash_sdp"):
+                torch.backends.cuda.enable_flash_sdp(True)
+            if hasattr(torch.backends.cuda, "enable_mem_efficient_sdp"):
+                torch.backends.cuda.enable_mem_efficient_sdp(True)
+            cap = torch.cuda.get_device_capability(0)
+            props = torch.cuda.get_device_properties(0)
+            info = {
+                "cuda_available": True,
+                "device_name": torch.cuda.get_device_name(0),
+                "compute_capability": f"{cap[0]}.{cap[1]}",
+                "vram_total_gb": round(props.total_memory / (1024**3), 2),
+                "sm_multiprocessors": props.multi_processor_count,
+                "tensor_cores_tf32": cap[0] >= 8,
+                "bf16_amp": bool(torch.cuda.is_bf16_supported()),
+                "flash_sdp": bool(torch.backends.cuda.flash_sdp_enabled()),
+                "mem_efficient_sdp": bool(torch.backends.cuda.mem_efficient_sdp_enabled()),
+                "fused_adamw": True,
+                "cudnn_benchmark": True,
+                "cudnn_version": torch.backends.cudnn.version(),
+            }
+    except Exception as exc:  # noqa: BLE001
+        info["probe_note"] = str(exc)[:120]
+    return info
+
+
 def _build_torch_classes() -> tuple[Any, Any]:
     import torch
     import torch.nn.functional as F
     from torch import nn
+
+    configure_gpu_accelerators()
 
     class RMSNorm(nn.Module):
         def __init__(self, dim: int, eps: float = 1e-6) -> None:
@@ -745,18 +816,24 @@ def _build_torch_classes() -> tuple[Any, Any]:
         def forward(self, x: torch.Tensor) -> torch.Tensor:
             return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * self.weight
 
-    def apply_rope(x: torch.Tensor) -> torch.Tensor:
-        _bsz, _nh, seq_len, head_dim = x.shape
+    def build_rope_cache(max_len: int, head_dim: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
         half = head_dim // 2
         freqs = torch.exp(
             -math.log(10000.0)
-            * torch.arange(0, half, device=x.device, dtype=torch.float32)
+            * torch.arange(0, half, device=device, dtype=torch.float32)
             / max(1, half)
         )
-        pos = torch.arange(0, seq_len, device=x.device, dtype=torch.float32).unsqueeze(1)
+        pos = torch.arange(0, max_len, device=device, dtype=torch.float32).unsqueeze(1)
         angles = pos * freqs.unsqueeze(0)
-        cos = angles.cos().to(dtype=x.dtype).unsqueeze(0).unsqueeze(0)
-        sin = angles.sin().to(dtype=x.dtype).unsqueeze(0).unsqueeze(0)
+        return angles.cos().unsqueeze(0).unsqueeze(0), angles.sin().unsqueeze(0).unsqueeze(0)
+
+    def apply_rope_cached(
+        x: torch.Tensor, cos_cache: torch.Tensor, sin_cache: torch.Tensor, pos_offset: int = 0
+    ) -> torch.Tensor:
+        _bsz, _nh, seq_len, head_dim = x.shape
+        half = head_dim // 2
+        cos = cos_cache[:, :, pos_offset : pos_offset + seq_len, :].to(device=x.device, dtype=x.dtype)
+        sin = sin_cache[:, :, pos_offset : pos_offset + seq_len, :].to(device=x.device, dtype=x.dtype)
         x1, x2 = x[..., :half], x[..., half:]
         return torch.cat([x1 * cos - x2 * sin, x1 * sin + x2 * cos], dim=-1)
 
@@ -780,21 +857,34 @@ def _build_torch_classes() -> tuple[Any, Any]:
             self.out_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
             self.dropout_p = cfg.dropout
 
-        def forward(self, x: torch.Tensor) -> torch.Tensor:
+        def forward(
+            self,
+            x: torch.Tensor,
+            cos_cache: torch.Tensor,
+            sin_cache: torch.Tensor,
+            past_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
+            use_cache: bool = False,
+        ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
             bsz, seq_len, d_model = x.shape
+            pos_offset = past_kv[0].size(2) if past_kv is not None else 0
             qkv = self.qkv(x).view(bsz, seq_len, 3, self.n_heads, self.head_dim)
             q, k, v = (t.transpose(1, 2) for t in qkv.unbind(dim=2))
-            q = apply_rope(q)
-            k = apply_rope(k)
+            q = apply_rope_cached(q, cos_cache, sin_cache, pos_offset=pos_offset)
+            k = apply_rope_cached(k, cos_cache, sin_cache, pos_offset=pos_offset)
+            if past_kv is not None:
+                k = torch.cat([past_kv[0], k], dim=2)
+                v = torch.cat([past_kv[1], v], dim=2)
+            present_kv = (k, v) if use_cache else None
+            is_causal = past_kv is None and seq_len > 1
             out = F.scaled_dot_product_attention(
                 q,
                 k,
                 v,
                 dropout_p=self.dropout_p if self.training else 0.0,
-                is_causal=True,
+                is_causal=is_causal,
             )
             merged = out.transpose(1, 2).contiguous().view(bsz, seq_len, d_model)
-            return self.out_proj(merged)
+            return self.out_proj(merged), present_kv
 
     class TransformerBlock(nn.Module):
         def __init__(self, cfg: NativeBrainConfig) -> None:
@@ -804,10 +894,20 @@ def _build_torch_classes() -> tuple[Any, Any]:
             self.norm2 = RMSNorm(cfg.d_model)
             self.ffn = SwiGLU(cfg.d_model, cfg.d_ff, cfg.dropout)
 
-        def forward(self, x: torch.Tensor) -> torch.Tensor:
-            x = x + self.attn(self.norm1(x))
+        def forward(
+            self,
+            x: torch.Tensor,
+            cos_cache: torch.Tensor,
+            sin_cache: torch.Tensor,
+            past_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
+            use_cache: bool = False,
+        ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
+            attn_out, new_kv = self.attn(
+                self.norm1(x), cos_cache, sin_cache, past_kv=past_kv, use_cache=use_cache
+            )
+            x = x + attn_out
             x = x + self.ffn(self.norm2(x))
-            return x
+            return x, new_kv
 
     class DeepPandaBrainCore(nn.Module):
         def __init__(self, cfg: NativeBrainConfig) -> None:
@@ -818,30 +918,83 @@ def _build_torch_classes() -> tuple[Any, Any]:
             self.norm_out = RMSNorm(cfg.d_model)
             self.lm_head = nn.Linear(cfg.d_model, cfg.vocab_size, bias=False)
             self.lm_head.weight = self.tok_emb.weight
+            cos_c, sin_c = build_rope_cache(
+                max(2048, cfg.max_seq_len * 2), cfg.d_model // cfg.n_heads, torch.device("cpu")
+            )
+            self.register_buffer("_rope_cos", cos_c, persistent=False)
+            self.register_buffer("_rope_sin", sin_c, persistent=False)
 
         def forward(
-            self, input_ids: torch.Tensor, targets: torch.Tensor | None = None
-        ) -> tuple[torch.Tensor, torch.Tensor | None]:
+            self,
+            input_ids: torch.Tensor,
+            targets: torch.Tensor | None = None,
+            past_kvs: list[tuple[torch.Tensor, torch.Tensor]] | None = None,
+            use_cache: bool = False,
+        ) -> Any:
             x = self.tok_emb(input_ids)
-            for blk in self.blocks:
-                x = blk(x)
+            next_kvs: list[tuple[torch.Tensor, torch.Tensor]] = []
+            for idx, blk in enumerate(self.blocks):
+                pkv = past_kvs[idx] if past_kvs is not None else None
+                x, nkv = blk(x, self._rope_cos, self._rope_sin, past_kv=pkv, use_cache=use_cache)
+                if use_cache and nkv is not None:
+                    next_kvs.append(nkv)
             logits = self.lm_head(self.norm_out(x))
             loss = None
             if targets is not None:
                 loss = F.cross_entropy(
                     logits.view(-1, logits.size(-1)), targets.view(-1), ignore_index=-100
                 )
+            if use_cache:
+                return logits, loss, next_kvs
             return logits, loss
 
         @torch.no_grad()
         def generate(
-            self, input_ids: torch.Tensor, max_new_tokens: int = 240, eos_id: int = 2
+            self,
+            input_ids: torch.Tensor,
+            max_new_tokens: int = 240,
+            eos_id: int = 2,
+            temperature: float = 0.0,
+            top_k: int = 0,
+            repetition_penalty: float = 1.0,
         ) -> torch.Tensor:
             self.eval()
-            for _ in range(max_new_tokens):
-                idx_cond = input_ids[:, -self.cfg.max_seq_len :]
-                logits, _ = self(idx_cond)
-                next_tok = torch.argmax(logits[:, -1, :], dim=-1, keepdim=True)
+            idx_cond = input_ids[:, -self.cfg.max_seq_len :]
+            prompt_len = input_ids.size(1)
+            use_amp = idx_cond.device.type == "cuda" and torch.cuda.is_bf16_supported()
+            past_kvs: list[tuple[torch.Tensor, torch.Tensor]] | None = None
+
+            for _step in range(max_new_tokens):
+                if past_kvs is not None and past_kvs[0][0].size(2) >= self.cfg.max_seq_len - 1:
+                    # Sliding window reset if context exceeds max_seq_len
+                    idx_cond = input_ids[:, -(self.cfg.max_seq_len // 2) :]
+                    past_kvs = None
+                step_in = idx_cond if past_kvs is None else input_ids[:, -1:]
+                if use_amp:
+                    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                        logits, _, past_kvs = self(step_in, past_kvs=past_kvs, use_cache=True)
+                else:
+                    logits, _, past_kvs = self(step_in, past_kvs=past_kvs, use_cache=True)
+
+                next_logits = logits[:, -1, :].float()
+                if repetition_penalty > 1.0 and input_ids.size(1) > prompt_len:
+                    gen_start = max(prompt_len, input_ids.size(1) - 64)
+                    recent = input_ids[0, gen_start:].unique()
+                    scores = next_logits[0, recent]
+                    next_logits[0, recent] = torch.where(
+                        scores > 0, scores / repetition_penalty, scores * repetition_penalty
+                    )
+
+                if temperature > 0.02:
+                    scaled = next_logits / temperature
+                    if top_k > 0:
+                        v, _ = torch.topk(scaled, min(top_k, scaled.size(-1)))
+                        scaled[scaled < v[:, [-1]]] = -float("Inf")
+                    probs = F.softmax(scaled, dim=-1)
+                    next_tok = torch.multinomial(probs, num_samples=1)
+                else:
+                    next_tok = torch.argmax(next_logits, dim=-1, keepdim=True)
+
                 input_ids = torch.cat([input_ids, next_tok], dim=1)
                 if int(next_tok.item()) == eos_id:
                     break
@@ -892,7 +1045,13 @@ class InProcessNativeBrain:
         return True
 
     def generate_text(
-        self, task_tag: str, input_text: str, max_new_tokens: int = 240
+        self,
+        task_tag: str,
+        input_text: str,
+        max_new_tokens: int = 240,
+        temperature: float = 0.0,
+        top_k: int = 0,
+        repetition_penalty: float = 1.0,
     ) -> str | None:
         if not self.ensure_loaded():
             return None
@@ -907,9 +1066,14 @@ class InProcessNativeBrain:
             enc_ids = enc_ids[-max_prompt:]
         device = next(self._model.parameters()).device
         inp = torch.tensor([[bos_id, *enc_ids]], dtype=torch.long, device=device)
-        out_ids = self._model.generate(inp, max_new_tokens=max_new_tokens, eos_id=eos_id)[
-            0
-        ].tolist()
+        out_ids = self._model.generate(
+            inp,
+            max_new_tokens=max_new_tokens,
+            eos_id=eos_id,
+            temperature=temperature,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+        )[0].tolist()
         gen_only = out_ids[len(enc_ids) + 1 :]
         decoded = self._tokenizer.decode(gen_only, skip_special_tokens=False)
         keep_tags = {
@@ -951,6 +1115,7 @@ def train_from_scratch_inprocess(
     lr: float = 4e-4,
     repeat_factor: int = 35,
     vocab_size: int = 4096,
+    resume_weights: bool = False,
 ) -> dict[str, Any]:
     from tokenizers import Tokenizer
     from tokenizers.decoders import ByteLevel as ByteLevelDecoder
@@ -990,21 +1155,42 @@ def train_from_scratch_inprocess(
             if line.strip()
         ]
 
-        tok = Tokenizer(BPE(unk_token="<UNK>"))
-        tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
-        tok.decoder = ByteLevelDecoder()
-        clean_vocab = max(512, min(int(vocab_size), 16384))
-        trainer = BpeTrainer(vocab_size=clean_vocab, special_tokens=SPECIAL_TOKENS)
-        tok.train_from_iterator(
-            [f"{r['prompt']} {r['completion']}" for r in (*train_records, *val_records)],
-            trainer=trainer,
-        )
         tok_path = bdir / "tokenizer.json"
         tok_tmp_path = bdir / "tokenizer.json.tmp"
-        # Stage tokenizer to .tmp first — NEVER overwrite live tokenizer.json until weights finish!
-        tok.save(str(tok_tmp_path))
-
+        ckpt_existing = bdir / "deeppanda_brain_core.pt"
+        cfg_existing = bdir / "brain_config.json"
         prof = MODEL_PROFILES.get(profile, MODEL_PROFILES["balanced"])
+
+        can_resume = False
+        if resume_weights and tok_path.is_file() and ckpt_existing.is_file() and cfg_existing.is_file():
+            try:
+                old_meta = json.loads(cfg_existing.read_text(encoding="utf-8"))
+                old_mc = old_meta.get("model_config") or {}
+                if (
+                    int(old_mc.get("n_layers", -1)) == prof["n_layers"]
+                    and int(old_mc.get("d_model", -1)) == prof["d_model"]
+                    and int(old_mc.get("n_heads", -1)) == prof["n_heads"]
+                    and int(old_mc.get("d_ff", -1)) == prof["d_ff"]
+                ):
+                    tok = Tokenizer.from_file(str(tok_path))
+                    tok.save(str(tok_tmp_path))
+                    can_resume = True
+            except Exception:  # noqa: BLE001
+                can_resume = False
+
+        if not can_resume:
+            tok = Tokenizer(BPE(unk_token="<UNK>"))
+            tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
+            tok.decoder = ByteLevelDecoder()
+            clean_vocab = max(512, min(int(vocab_size), 16384))
+            trainer = BpeTrainer(vocab_size=clean_vocab, special_tokens=SPECIAL_TOKENS)
+            tok.train_from_iterator(
+                [f"{r['prompt']} {r['completion']}" for r in (*train_records, *val_records)],
+                trainer=trainer,
+            )
+            # Stage tokenizer to .tmp first — NEVER overwrite live tokenizer.json until weights finish!
+            tok.save(str(tok_tmp_path))
+
         cfg = NativeBrainConfig(
             vocab_size=tok.get_vocab_size(),
             max_seq_len=prof["max_seq_len"],
@@ -1015,82 +1201,201 @@ def train_from_scratch_inprocess(
         )
 
         class _EncodedDataset(Dataset):
-            def __init__(self, rows: list[dict[str, str]]) -> None:
-                self.samples: list[tuple[Any, Any]] = []
+            def __init__(self, rows: list[dict[str, str]], sort_by_len: bool = False) -> None:
+                raw_samples: list[tuple[list[int], list[int]]] = []
                 bos = tok.token_to_id("<BOS>")
                 eos = tok.token_to_id("<EOS>")
-                pad = tok.token_to_id("<PAD>")
                 for row in rows:
                     p_ids = tok.encode(row["prompt"]).ids
                     c_ids = tok.encode(row["completion"]).ids
                     full = [bos, *p_ids, *c_ids, eos][: cfg.max_seq_len]
+                    if len(full) < 4:
+                        continue
                     p_len = min(len(full), 1 + len(p_ids))
                     labels = [-100] * p_len + full[p_len:]
-                    pad_n = cfg.max_seq_len - len(full)
-                    inp = full + [pad] * pad_n
-                    tgt = labels + [-100] * pad_n
-                    self.samples.append(
-                        (
-                            torch.tensor(inp[:-1], dtype=torch.long),
-                            torch.tensor(tgt[1:], dtype=torch.long),
-                        )
-                    )
+                    raw_samples.append((full[:-1], labels[1:]))
+                if sort_by_len:
+                    raw_samples.sort(key=lambda pair: len(pair[0]))
+                self.samples = raw_samples
 
             def __len__(self) -> int:
                 return len(self.samples)
 
-            def __getitem__(self, idx: int) -> tuple[Any, Any]:
+            def __getitem__(self, idx: int) -> tuple[list[int], list[int]]:
                 return self.samples[idx]
 
-        train_ds = _EncodedDataset(train_records)
-        val_ds = _EncodedDataset(val_records)
-        clean_bs = max(4, min(int(batch_size), 128))
-        train_loader = DataLoader(
-            train_ds, batch_size=clean_bs, shuffle=True, drop_last=len(train_ds) > clean_bs
-        )
-        val_loader = DataLoader(val_ds, batch_size=clean_bs, shuffle=False)
+        pad_id = tok.token_to_id("<PAD>")
 
+        def _collate_tensor_core(batch: list[tuple[list[int], list[int]]]) -> tuple[Any, Any]:
+            max_len = max(len(x) for x, _ in batch)
+            # Align sequence length to multiple of 8 for Ada Lovelace Tensor Core warp tiles!
+            aligned_len = min(cfg.max_seq_len - 1, max(8, ((max_len + 7) // 8) * 8))
+            xs = []
+            ys = []
+            for inp_seq, tgt_seq in batch:
+                pad_n = aligned_len - len(inp_seq)
+                if pad_n > 0:
+                    xs.append([*inp_seq, *([pad_id] * pad_n)])
+                    ys.append([*tgt_seq, *([-100] * pad_n)])
+                else:
+                    xs.append(inp_seq[:aligned_len])
+                    ys.append(tgt_seq[:aligned_len])
+            return torch.tensor(xs, dtype=torch.long), torch.tensor(ys, dtype=torch.long)
+
+        accel_info = configure_gpu_accelerators()
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         device_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
         use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
+        use_pin = device.type == "cuda"
+
+        train_ds = _EncodedDataset(train_records, sort_by_len=False)
+        val_ds = _EncodedDataset(val_records, sort_by_len=True)
+        clean_bs = max(4, min(int(batch_size), 128))
+        # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 3.5 GB)
+        max_safe_micro = 12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24
+        micro_bs = min(clean_bs, max_safe_micro) if device.type == "cuda" else clean_bs
+        grad_accum = max(1, math.ceil(clean_bs / micro_bs))
+
+        class _BucketedBatchSampler:
+            """Groups similar sequence lengths into Tensor-Core-aligned micro-batches, shuffling batch order each epoch."""
+
+            def __init__(self, dataset: _EncodedDataset, bsize: int, seed: int = 1337) -> None:
+                self.dataset = dataset
+                self.bsize = bsize
+                self.epoch = 0
+                self.seed = seed
+
+            def __len__(self) -> int:
+                return max(1, math.ceil(len(self.dataset) / self.bsize))
+
+            def __iter__(self) -> Any:
+                erng = random.Random(self.seed + self.epoch)
+                self.epoch += 1
+                # Add tiny jitter (+/- 6 tokens) before sorting so bucket boundaries vary across epochs
+                indexed = [(idx, len(self.dataset.samples[idx][0]) + erng.randint(-6, 6)) for idx in range(len(self.dataset))]
+                indexed.sort(key=lambda item: item[1])
+                batches = [
+                    [pair[0] for pair in indexed[pos : pos + self.bsize]]
+                    for pos in range(0, len(indexed), self.bsize)
+                ]
+                erng.shuffle(batches)
+                yield from batches
+
+        bucket_sampler = _BucketedBatchSampler(train_ds, micro_bs)
+        train_loader = DataLoader(
+            train_ds,
+            batch_sampler=bucket_sampler,
+            collate_fn=_collate_tensor_core,
+            pin_memory=use_pin,
+        )
+        val_loader = DataLoader(
+            val_ds,
+            batch_size=micro_bs,
+            shuffle=False,
+            collate_fn=_collate_tensor_core,
+            pin_memory=use_pin,
+        )
 
         model = DeepPandaBrainCore(cfg).to(device)
+        resumed_from_checkpoint = False
+        if can_resume:
+            try:
+                prev_sd = torch.load(ckpt_existing, map_location=device, weights_only=True)
+                model.load_state_dict(prev_sd, strict=False)
+                resumed_from_checkpoint = True
+            except Exception:  # noqa: BLE001
+                resumed_from_checkpoint = False
         param_count = sum(p.numel() for p in model.parameters())
         clean_epochs = max(1, min(int(epochs), 80))
-        optimizer = torch.optim.AdamW(model.parameters(), lr=float(lr), weight_decay=0.01)
-        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=clean_epochs)
+        use_fused = device.type == "cuda"
+        try:
+            optimizer = torch.optim.AdamW(
+                model.parameters(), lr=float(lr), weight_decay=0.01, fused=use_fused
+            )
+        except TypeError:
+            optimizer = torch.optim.AdamW(model.parameters(), lr=float(lr), weight_decay=0.01)
+            use_fused = False
+
+        steps_per_epoch = max(1, math.ceil(len(train_loader) / grad_accum))
+        total_steps = max(1, clean_epochs * steps_per_epoch)
+        warmup_steps = max(1, total_steps // 10)
+
+        def _lr_lambda(step_idx: int) -> float:
+            if step_idx < warmup_steps:
+                return float(step_idx + 1) / float(warmup_steps)
+            progress = (step_idx - warmup_steps) / max(1, total_steps - warmup_steps)
+            return max(0.05, 0.5 * (1.0 + math.cos(math.pi * progress)))
+
+        scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=_lr_lambda)
+        scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda" and not use_bf16))
 
         train_loss = 0.0
         val_loss = 0.0
         loss_curve: list[dict[str, float]] = []
 
         for ep in range(1, clean_epochs + 1):
+            ep_t0 = time.perf_counter()
             model.train()
             ep_total = 0.0
-            for x, y in train_loader:
-                x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
-                optimizer.zero_grad(set_to_none=True)
+            optimizer.zero_grad(set_to_none=True)
+            for b_idx, (x, y) in enumerate(train_loader, start=1):
+                x = x.to(device, non_blocking=True)
+                y = y.to(device, non_blocking=True)
+                is_step = (b_idx % grad_accum == 0) or (b_idx == len(train_loader))
                 if use_bf16:
                     with torch.amp.autocast("cuda", dtype=torch.bfloat16):
-                        _, loss = model(x, y)
+                        _, raw_loss = model(x, y)
+                        scaled_loss = raw_loss / grad_accum
+                    scaled_loss.backward()
+                    if is_step:
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                        optimizer.step()
+                        optimizer.zero_grad(set_to_none=True)
+                        scheduler.step()
+                elif scaler.is_enabled():
+                    with torch.amp.autocast("cuda", dtype=torch.float16):
+                        _, raw_loss = model(x, y)
+                        scaled_loss = raw_loss / grad_accum
+                    scaler.scale(scaled_loss).backward()
+                    if is_step:
+                        scaler.unscale_(optimizer)
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                        scaler.step(optimizer)
+                        scaler.update()
+                        optimizer.zero_grad(set_to_none=True)
+                        scheduler.step()
                 else:
-                    _, loss = model(x, y)
-                loss.backward()
-                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-                optimizer.step()
-                ep_total += float(loss.item())
-            scheduler.step()
+                    _, raw_loss = model(x, y)
+                    scaled_loss = raw_loss / grad_accum
+                    scaled_loss.backward()
+                    if is_step:
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                        optimizer.step()
+                        optimizer.zero_grad(set_to_none=True)
+                        scheduler.step()
+                ep_total += float(raw_loss.item())
             train_loss = round(ep_total / max(1, len(train_loader)), 6)
 
             model.eval()
             v_total = 0.0
             with torch.no_grad():
                 for vx, vy in val_loader:
-                    vx, vy = vx.to(device), vy.to(device)
-                    _, vloss = model(vx, vy)
+                    vx = vx.to(device, non_blocking=True)
+                    vy = vy.to(device, non_blocking=True)
+                    if use_bf16:
+                        with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                            _, vloss = model(vx, vy)
+                    else:
+                        _, vloss = model(vx, vy)
                     v_total += float(vloss.item())
             val_loss = round(v_total / max(1, len(val_loader)), 6)
-            loss_curve.append({"epoch": ep, "train_loss": train_loss, "val_loss": val_loss})
+            ep_sec = round(time.perf_counter() - ep_t0, 2)
+            loss_curve.append({"epoch": ep, "train_loss": train_loss, "val_loss": val_loss, "seconds": ep_sec})
+            print(
+                f"[SovereignUltra] Epoch {ep}/{clean_epochs} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f} | {ep_sec}s",
+                file=sys.stderr,
+                flush=True,
+            )
 
         ckpt_path = bdir / "deeppanda_brain_core.pt"
         ckpt_tmp_path = bdir / "deeppanda_brain_core.pt.tmp"
@@ -1103,12 +1408,14 @@ def train_from_scratch_inprocess(
             "trained_utc": datetime.now(UTC).isoformat(),
             "profile": profile if profile in MODEL_PROFILES else "balanced",
             "parameters": param_count,
+            "vocab_size": cfg.vocab_size,
             "device": str(device),
             "device_name": device_name,
             "epochs": clean_epochs,
             "final_train_loss": train_loss,
             "final_val_loss": val_loss,
             "elapsed_seconds": elapsed_s,
+            "accelerators": accel_info,
             "model_config": asdict(cfg),
         }
         cfg_tmp_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1130,8 +1437,12 @@ def train_from_scratch_inprocess(
             "device": str(device),
             "device_name": device_name,
             "MixedPrecision_BF16": use_bf16,
+            "Fused_CUDA_AdamW": use_fused,
+            "resumed_from_checkpoint": resumed_from_checkpoint,
+            "Accelerators": accel_info,
             "train_samples": ds_info["train_samples"],
             "val_samples": ds_info["val_samples"],
+            "github_samples_merged": ds_info.get("github_samples_merged", 0),
             "vocab_size": cfg.vocab_size,
             "epochs": clean_epochs,
             "final_train_loss": train_loss,
@@ -1520,6 +1831,7 @@ def _worker_main() -> int:
             "device": "cuda" if torch.cuda.is_available() else "cpu",
             "device_name": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU",
             "scratch_core_loaded": loaded,
+            "accelerators": configure_gpu_accelerators(),
         }
     elif action == "train_scratch":
         out = train_from_scratch_inprocess(
@@ -1530,14 +1842,20 @@ def _worker_main() -> int:
             lr=float(payload.get("lr", 4e-4)),
             repeat_factor=int(payload.get("repeat_factor", 35)),
             vocab_size=int(payload.get("vocab_size", 4096)),
+            resume_weights=bool(payload.get("resume_weights", False)),
         )
     elif action == "infer":
         brain = _get_inprocess_brain(bdir)
         loaded = brain.ensure_loaded()
         task = str(payload.get("task", "CODE")).strip().upper()
         inp = str(payload.get("input", "")).strip()
-        max_tok = max(8, min(int(payload.get("max_new_tokens", 240)), 512))
-        gen = brain.generate_text(task, inp, max_new_tokens=max_tok)
+        max_tok = max(8, min(int(payload.get("max_new_tokens", 240)), 700))
+        temp = max(0.0, min(float(payload.get("temperature", 0.0)), 1.5))
+        top_k = max(0, min(int(payload.get("top_k", 0)), 100))
+        rep_pen = max(1.0, min(float(payload.get("repetition_penalty", 1.0)), 1.5))
+        gen = brain.generate_text(
+            task, inp, max_new_tokens=max_tok, temperature=temp, top_k=top_k, repetition_penalty=rep_pen
+        )
         out = {
             "task": task,
             "input": inp,
