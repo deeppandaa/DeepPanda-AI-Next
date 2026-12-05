@@ -92,6 +92,7 @@ MODEL_PROFILES: dict[str, dict[str, int]] = {
     "deep_coder": {"n_layers": 8, "n_heads": 8, "n_kv_heads": 8, "d_model": 512, "d_ff": 1536, "max_seq_len": 1024},
     "sovereign_ultra": {"n_layers": 12, "n_heads": 9, "n_kv_heads": 9, "d_model": 576, "d_ff": 1536, "max_seq_len": 768},
     "sovereign_titan": {"n_layers": 20, "n_heads": 12, "n_kv_heads": 4, "d_model": 768, "d_ff": 2304, "max_seq_len": 2048},
+    "sovereign_500m": {"n_layers": 28, "n_heads": 20, "n_kv_heads": 4, "d_model": 1280, "d_ff": 3584, "max_seq_len": 2048},
 }
 
 # =====================================================================
@@ -660,7 +661,7 @@ def build_multitask_dataset(
         bdir / "huggingface_datasets" / "hf_corpus.jsonl",
     ):
         if ext_corpus.is_file():
-            gh_replay = max(1, min(3, repeat // 6))
+            gh_replay = max(1, min(2, repeat // 5))
             with ext_corpus.open("r", encoding="utf-8") as gfh:
                 for raw_line in gfh:
                     line = raw_line.strip()
@@ -679,6 +680,29 @@ def build_multitask_dataset(
                         for _ in range(gh_replay):
                             records.append(dict(gh_rec))
                         github_added += 1
+
+    omniscient_added = 0
+    omni_path = bdir / "omniscient_deeppanda_corpus.jsonl"
+    if omni_path.is_file():
+        omni_replay = max(1, min(2, repeat // 4))
+        with omni_path.open("r", encoding="utf-8") as ofh:
+            for raw_line in ofh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    om_rec = {
+                        "task": str(obj.get("task", "CHAT")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(omni_replay):
+                        records.append(dict(om_rec))
+                    omniscient_added += 1
 
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
@@ -706,6 +730,7 @@ def build_multitask_dataset(
         "val_samples": len(val_records),
         "telemetry_samples_merged": telemetry_added,
         "github_samples_merged": github_added,
+        "omniscient_samples_merged": omniscient_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }
@@ -805,6 +830,11 @@ def configure_gpu_accelerators() -> dict[str, Any]:
                 torch.backends.cuda.enable_mem_efficient_sdp(True)
             cap = torch.cuda.get_device_capability(0)
             props = torch.cuda.get_device_properties(0)
+            vram_gb = round(props.total_memory / (1024**3), 2)
+            # On 8GB Windows WDDM GPUs, cap PyTorch's caching allocator at 78% (~6.39 GB) so cached
+            # variable-length buckets compact inside physical GDDR6 instead of spilling into 25W PCIe RAM!
+            if vram_gb <= 9.0 and hasattr(torch.cuda, "set_per_process_memory_fraction"):
+                torch.cuda.set_per_process_memory_fraction(0.78, 0)
             info = {
                 "cuda_available": True,
                 "device_name": torch.cuda.get_device_name(0),
@@ -959,6 +989,16 @@ def _build_torch_classes() -> tuple[Any, Any]:
             )
             self.register_buffer("_rope_cos", cos_c, persistent=False)
             self.register_buffer("_rope_sin", sin_c, persistent=False)
+            # GPT-2 / Llama-3 deep residual variance scaling (`1 / sqrt(2 * n_layers)`) for >= 16 layers
+            if cfg.n_layers >= 16:
+                res_std = 0.02 / math.sqrt(2.0 * cfg.n_layers)
+                nn.init.normal_(self.tok_emb.weight, mean=0.0, std=0.02)
+                for blk in self.blocks:
+                    nn.init.normal_(blk.attn.qkv.weight, mean=0.0, std=0.02)
+                    nn.init.normal_(blk.attn.out_proj.weight, mean=0.0, std=res_std)
+                    nn.init.normal_(blk.ffn.w1.weight, mean=0.0, std=0.02)
+                    nn.init.normal_(blk.ffn.w3.weight, mean=0.0, std=0.02)
+                    nn.init.normal_(blk.ffn.w2.weight, mean=0.0, std=res_std)
 
         def forward(
             self,
@@ -1148,7 +1188,12 @@ class InProcessNativeBrain:
         for sp in SPECIAL_TOKENS:
             if sp not in keep_tags:
                 decoded = decoded.replace(sp, "")
-        return decoded.strip() or None
+        cleaned_out = decoded.strip() or None
+        if cleaned_out and task_tag == "TOOL_CALL" and cleaned_out.startswith("<TOOL_EXEC>"):
+            from app.sovereign_cortex import ground_sovereign_tool_exec
+
+            cleaned_out = ground_sovereign_tool_exec(input_text, cleaned_out)
+        return cleaned_out
 
 
 _LOCAL_BRAIN_SINGLETON: InProcessNativeBrain | None = None
@@ -1264,7 +1309,7 @@ def train_from_scratch_inprocess(
                 raw_samples: list[tuple[list[int], list[int]]] = []
                 bos = tok.token_to_id("<BOS>")
                 eos = tok.token_to_id("<EOS>")
-                seq_cap = min(cfg.max_seq_len, 896)
+                seq_cap = min(cfg.max_seq_len, 640 if cfg.n_layers >= 24 else 896)
                 for row in rows:
                     p_ids = tok.encode(row["prompt"]).ids
                     c_ids = tok.encode(row["completion"]).ids
@@ -1311,8 +1356,12 @@ def train_from_scratch_inprocess(
         train_ds = _EncodedDataset(train_records, sort_by_len=False)
         val_ds = _EncodedDataset(val_records, sort_by_len=True)
         clean_bs = max(4, min(int(batch_size), 128))
-        # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 4.8 GB)
-        max_safe_micro = 6 if cfg.n_layers >= 16 else (12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24)
+        # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 5.6 GB)
+        max_safe_micro = (
+            3
+            if cfg.n_layers >= 24
+            else (6 if cfg.n_layers >= 16 else (12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24))
+        )
         micro_bs = min(clean_bs, max_safe_micro) if device.type == "cuda" else clean_bs
         grad_accum = max(1, math.ceil(clean_bs / micro_bs))
 
@@ -1356,32 +1405,105 @@ def train_from_scratch_inprocess(
             pin_memory=use_pin,
         )
 
-        model = DeepPandaBrainCore(cfg).to(device)
+        use_kahan_bf16 = bool(use_bf16 and cfg.n_layers >= 24)
+        model_dtype = torch.bfloat16 if use_kahan_bf16 else torch.float32
+        model = DeepPandaBrainCore(cfg).to(device=device, dtype=model_dtype)
         resumed_from_checkpoint = False
         if can_resume:
             try:
-                prev_sd = torch.load(ckpt_existing, map_location=device, weights_only=True)
+                prev_sd = torch.load(ckpt_existing, map_location="cpu", weights_only=True)
                 model.load_state_dict(prev_sd, strict=False)
+                del prev_sd
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
                 resumed_from_checkpoint = True
             except Exception:  # noqa: BLE001
                 resumed_from_checkpoint = False
         param_count = sum(p.numel() for p in model.parameters())
+        if param_count > 600_000_000:
+            raise ValueError(
+                f"8 GB VRAM güvenlik sınırı aşıldı: {param_count} parametre > 600M üst sınırı."
+            )
         clean_epochs = max(1, min(int(epochs), 80))
-        use_fused = device.type == "cuda"
-        try:
-            optimizer = torch.optim.AdamW(
-                model.parameters(),
-                lr=float(lr),
-                betas=(0.9, 0.95),
-                eps=1e-8,
-                weight_decay=0.01,
-                fused=use_fused,
+
+        class KahanBF16AdamW(torch.optim.Optimizer):
+            """8GB-VRAM-safe AnyPrecision/Kahan-Compensated BF16 AdamW (~10 bytes/param total)."""
+
+            def __init__(
+                self,
+                params: Any,
+                lr_val: float,
+                betas: tuple[float, float] = (0.9, 0.95),
+                eps: float = 1e-8,
+                weight_decay: float = 0.01,
+            ) -> None:
+                super().__init__(
+                    params,
+                    {"lr": lr_val, "betas": betas, "eps": eps, "weight_decay": weight_decay},
+                )
+
+            @torch.no_grad()
+            def step(self, closure: Any = None) -> Any:
+                loss_val = closure() if closure is not None else None
+                for group in self.param_groups:
+                    g_lr = float(group["lr"])
+                    b1, b2 = group["betas"]
+                    g_eps = float(group["eps"])
+                    wd = float(group["weight_decay"])
+                    for p in group["params"]:
+                        if p.grad is None:
+                            continue
+                        st = self.state[p]
+                        if len(st) == 0:
+                            st["step"] = 0
+                            st["exp_avg"] = torch.zeros_like(p, dtype=torch.bfloat16)
+                            st["exp_avg_sq"] = torch.zeros_like(p, dtype=torch.bfloat16)
+                            st["comp"] = torch.zeros_like(p, dtype=torch.bfloat16)
+                        st["step"] += 1
+                        s_i = st["step"]
+                        bc1 = 1.0 - (b1**s_i)
+                        bc2 = 1.0 - (b2**s_i)
+                        step_sz = g_lr / bc1
+
+                        p32 = p.float().add_(st["comp"].float())
+                        g32 = p.grad.float()
+                        m32 = st["exp_avg"].float().mul_(b1).add_(g32, alpha=1.0 - b1)
+                        v32 = st["exp_avg_sq"].float().mul_(b2).addcmul_(g32, g32, value=1.0 - b2)
+                        st["exp_avg"].copy_(m32.to(torch.bfloat16))
+                        st["exp_avg_sq"].copy_(v32.to(torch.bfloat16))
+
+                        if wd > 0.0:
+                            p32.mul_(1.0 - g_lr * wd)
+                        denom = v32.sqrt().div_(math.sqrt(bc2)).add_(g_eps)
+                        p32.addcdiv_(m32, denom, value=-step_sz)
+
+                        p_bf = p32.to(torch.bfloat16)
+                        st["comp"].copy_((p32 - p_bf.float()).to(torch.bfloat16))
+                        p.copy_(p_bf)
+                        p.grad = None
+                return loss_val
+
+        use_fused = device.type == "cuda" and not use_kahan_bf16
+        optimizer: torch.optim.Optimizer
+        if use_kahan_bf16:
+            optimizer = KahanBF16AdamW(
+                model.parameters(), lr_val=float(lr), betas=(0.9, 0.95), eps=1e-8, weight_decay=0.01
             )
-        except TypeError:
-            optimizer = torch.optim.AdamW(
-                model.parameters(), lr=float(lr), betas=(0.9, 0.95), eps=1e-8, weight_decay=0.01
-            )
-            use_fused = False
+        else:
+            try:
+                optimizer = torch.optim.AdamW(
+                    model.parameters(),
+                    lr=float(lr),
+                    betas=(0.9, 0.95),
+                    eps=1e-8,
+                    weight_decay=0.01,
+                    fused=use_fused,
+                )
+            except TypeError:
+                optimizer = torch.optim.AdamW(
+                    model.parameters(), lr=float(lr), betas=(0.9, 0.95), eps=1e-8, weight_decay=0.01
+                )
+                use_fused = False
 
         steps_per_epoch = max(1, math.ceil(len(train_loader) / grad_accum))
         total_steps = max(1, clean_epochs * steps_per_epoch)
@@ -1534,11 +1656,13 @@ def train_from_scratch_inprocess(
             "device_name": device_name,
             "MixedPrecision_BF16": use_bf16,
             "Fused_CUDA_AdamW": use_fused,
+            "Kahan_BF16_AdamW": use_kahan_bf16,
             "resumed_from_checkpoint": resumed_from_checkpoint,
             "Accelerators": accel_info,
             "train_samples": ds_info["train_samples"],
             "val_samples": ds_info["val_samples"],
             "github_samples_merged": ds_info.get("github_samples_merged", 0),
+            "omniscient_samples_merged": ds_info.get("omniscient_samples_merged", 0),
             "vocab_size": cfg.vocab_size,
             "epochs": clean_epochs,
             "final_train_loss": train_loss,

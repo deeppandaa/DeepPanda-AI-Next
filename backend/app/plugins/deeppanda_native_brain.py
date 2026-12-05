@@ -26,6 +26,7 @@ from app.data_paths import (
     reset_native_brain_location_settings,
     save_native_brain_location_settings,
 )
+from app.deeppanda_omniscient_dataset import audit_prune_and_enrich_dataset
 from app.disk_curiosity_explorer import get_disk_curiosity_explorer
 from app.github_dataset_harvester import get_github_dataset_harvester
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
@@ -97,6 +98,7 @@ class DeepPandaNativeBrainPlugin:
             "huggingface_dataset_status",
             "harvest_huggingface_datasets",
             "verify_purecode_sandbox",
+            "audit_and_curate_dataset",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
@@ -197,6 +199,8 @@ class DeepPandaNativeBrainPlugin:
                 "github_datasets/harvest_manifest.json",
                 "huggingface_datasets/hf_corpus.jsonl",
                 "huggingface_datasets/harvest_manifest.json",
+                "omniscient_deeppanda_corpus.jsonl",
+                "dataset_audit_report.json",
             ):
                 src = old_dir / fname
                 dst = new_dir / fname
@@ -565,9 +569,13 @@ class DeepPandaNativeBrainPlugin:
         profile = str(payload.get("profile") or saved_profile).strip().lower()
         if profile not in MODEL_PROFILES:
             profile = "balanced"
-        default_vocab = 8192 if profile == "sovereign_titan" else (6144 if profile == "sovereign_ultra" else 4096)
+        default_vocab = (
+            8192
+            if profile in {"sovereign_titan", "sovereign_500m"}
+            else (6144 if profile == "sovereign_ultra" else 4096)
+        )
         saved_vocab = int(saved_meta.get("vocab_size") or default_vocab)
-        default_bs = 24 if profile in {"sovereign_ultra", "sovereign_titan"} else 32
+        default_bs = 24 if profile in {"sovereign_ultra", "sovereign_titan", "sovereign_500m"} else 32
         before = summarize_self_reflection(self.base_dir)
         trained = self._train_scratch_sync(
             {
@@ -653,6 +661,7 @@ class DeepPandaNativeBrainPlugin:
                 "reset_brain_location",
                 "harvest_github_datasets",
                 "harvest_huggingface_datasets",
+                "audit_and_curate_dataset",
                 "build_dataset",
                 "train_scratch",
                 "run_pipeline",
@@ -737,6 +746,8 @@ class DeepPandaNativeBrainPlugin:
                 return await run_thread(self._radar.stop_autonomous_daemon, logger)
             raise ValueError("mode alanı 'start' veya 'stop' olmalıdır.")
 
+        if action == "audit_and_curate_dataset":
+            return await run_thread(partial(audit_prune_and_enrich_dataset, self.base_dir), logger)
         if action == "build_dataset":
             repeat = max(1, min(int(data.get("repeat_factor", 35)), 200))
             return await run_thread(

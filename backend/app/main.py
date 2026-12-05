@@ -295,6 +295,7 @@ from app.sovereign_cortex import (
     execute_dp_purecode_sandbox,
     get_shadow_harvester,
     normalize_chat_prompt_key,
+    normalize_tool_prompt,
     verify_native_chat_relevance,
     verify_native_code_relevance,
     verify_native_plan_relevance,
@@ -620,6 +621,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "reset_brain_location"),
         ("deeppanda_native_brain", "harvest_github_datasets"),
         ("deeppanda_native_brain", "harvest_huggingface_datasets"),
+        ("deeppanda_native_brain", "audit_and_curate_dataset"),
         ("deeppanda_native_brain", "build_dataset"),
         ("deeppanda_native_brain", "train_scratch"),
         ("deeppanda_native_brain", "run_pipeline"),
@@ -1565,7 +1567,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     tc_res = await plugin_gateway.invoke(
                         "deeppanda_native_brain",
                         "infer",
-                        {"task": "TOOL_CALL", "input": f"istek={normalize_chat_prompt_key(request.message)[:160]}", "max_new_tokens": 80},
+                        {"task": "TOOL_CALL", "input": f"istek={normalize_tool_prompt(request.message)[:360]}", "max_new_tokens": 180},
                     )
                     tc_out = str(tc_res.get("output") or "").strip()
                     if tc_out.startswith("<TOOL_EXEC>"):

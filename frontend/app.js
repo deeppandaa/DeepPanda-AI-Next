@@ -638,12 +638,12 @@ function updateModelDetails() {
 
   const privacySpan = document.querySelector('.composer-footer > span:first-child');
   if (selectedValue === 'deeppanda-sovereign') {
-    modelFamily.textContent = 'Sovereign Cortex Titan (20L GQA+RoPE+SwiGLU · 2048 Ctx)';
-    modelParameters.textContent = '144.0M (Native)';
-    modelQuantization.textContent = 'BF16 Tensor Core + GQA KV-Cache';
-    modelSize.textContent = '286.6 MB (BF16)';
-    modelStatus.textContent = '⚡ Sıfırdan Kendi Beyni · Canlı Sandbox + RAG + Ajan Modu';
-    if (privacySpan) privacySpan.textContent = 'Sovereign Cortex Titan · %100 Yerel Sinir Ağı';
+    modelFamily.textContent = 'Sovereign Cortex 500M (28L 5:1 GQA · 2048 Ctx)';
+    modelParameters.textContent = '506.0M (Native)';
+    modelQuantization.textContent = 'Kahan-BF16 Tensor Core + 5:1 GQA';
+    modelSize.textContent = '985.2 MB (BF16)';
+    modelStatus.textContent = '⚡ 506M Kendi Beyni · 61 Eklenti Otonom + Canlı Sandbox + RAG';
+    if (privacySpan) privacySpan.textContent = 'Sovereign Cortex 500M · %100 Yerel Sinir Ağı';
   } else if (modelName && modelName.startsWith('cloud:')) {
     modelStatus.textContent = 'Bulut API · soru seçili sağlayıcıya gönderilir';
     if (privacySpan) privacySpan.textContent = 'Bulut API · Seçili sağlayıcı üzerinden çalışır';

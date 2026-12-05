@@ -1128,8 +1128,8 @@ class ChatPage(QWidget):
             self.model_details.setText(f"{profile.get('status', 'untested')} · {description}{suffix}")
         elif name == SOVEREIGN_BRAIN:
             self.model_details.setText(
-                "⚡ DeepPanda Sovereign Cortex Titan (~144M · 20 Katman GQA 12Q/4KV · 2048 Bağlam · BF16 Tensor Core): "
-                "Canlı _dp_selftest() kendi kendini onaran sandbox, RAG hafıza/kod grafiği, ajan araç çağırma ve OpenAI /v1 IDE köprüsüyle yerel RTX GPU üzerinde çalışır."
+                "⚡ DeepPanda Sovereign Cortex 500M (506.0M · 28 Katman 5:1 GQA 20Q/4KV · 2048 Bağlam · Kahan-BF16): "
+                "61 eklenti + 373 eylem öz-farkındalığı, donanım/8GB VRAM yönetimi, canlı _dp_selftest() sandbox, RAG ve OpenAI /v1 IDE köprüsü."
             )
         elif name == CLINE:
             self.model_details.setText(

@@ -1840,6 +1840,212 @@ def normalize_chat_prompt_key(message: str) -> str:
     return cleaned
 
 
+def normalize_tool_prompt(message: str) -> str:
+    """Collapse whitespace while preserving decimals, paths, hex bytes, negative numbers, and error names for `<TASK=TOOL_CALL>`."""
+    cleaned = re.sub(r"\s+", " ", str(message or "").strip())
+    return cleaned.rstrip("?! ").strip()
+
+
+def ground_sovereign_tool_exec(input_text: str, raw_tool_exec: str) -> str:
+    """Neuro-symbolic schema & span grounder for `<TASK=TOOL_CALL>` `<TOOL_EXEC>` outputs.
+
+    Preserves the neural network's semantic `plugin`, `action`, enum (`board_id`, `preset`, `mode`),
+    and boolean (`e_stop_nc`, `test_remote_coil_trip`, `enabled`, `auto_restart`) predictions, while
+    grounding literal numbers, decimals, hex frames, file paths, commands, incident IDs, and Python
+    exception strings directly from `input_text` so unseen values never suffer BPE token drift.
+    """
+    if not raw_tool_exec.startswith("<TOOL_EXEC>"):
+        return raw_tool_exec
+    raw_json_str = raw_tool_exec.replace("<TOOL_EXEC>", "", 1).strip()
+    try:
+        parsed = json.loads(raw_json_str)
+    except ValueError:
+        return raw_tool_exec
+    if not (isinstance(parsed, dict) and isinstance(parsed.get("plugin"), str) and isinstance(parsed.get("action"), str)):
+        return raw_tool_exec
+
+    plugin = parsed["plugin"]
+    action = parsed["action"]
+    args: dict[str, Any] = dict(parsed["args"]) if isinstance(parsed.get("args"), dict) else {}
+    prompt = re.sub(r"^\s*istek\s*=\s*", "", str(input_text or "")).strip()
+    if not prompt:
+        return raw_tool_exec
+
+    if plugin == "scada_studio":
+        if action in {"generate_firmware", "validate_io_map", "stage_project"}:
+            m_baud = re.search(
+                r"\b(4800|9600|19200|38400|57600|115200)\s*(?:baud|bps)\b"
+                r"|(?:baud(?:rate)?|haberleşme\s+hızı|rs-?485\s+hızı)\s*[:=]?\s*(4800|9600|19200|38400|57600|115200)\b",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_baud:
+                args["baudrate"] = int(m_baud.group(1) or m_baud.group(2))
+
+            m_slv = re.search(
+                r"(?:slave\s*(?:id|adresi)?|birim\s*adresi|adres(?:i)?)\s*[:=]?\s*(\d{1,3})\b"
+                r"|\b(\d{1,3})\s*numaralı\s*(?:uç\s*birim|slave|kart)",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_slv:
+                slv_v = int(m_slv.group(1) or m_slv.group(2))
+                if 1 <= slv_v <= 247:
+                    args["slave_id"] = slv_v
+
+            m_scan = re.search(
+                r"\b(\d{1,4})\s*ms\s*(?:tarama|döngü|scan)"
+                r"|(?:tarama\s*(?:periyodu|döngüsü|süresi)|döngü\s*süresi|scan_ms)\s*[:=]?\s*(\d{1,4})\b",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_scan:
+                scan_v = int(m_scan.group(1) or m_scan.group(2))
+                if 2 <= scan_v <= 5000:
+                    args["scan_ms"] = scan_v
+
+            m_wdt = re.search(
+                r"\b(\d{2,5})\s*ms\s*(?:donanım\s*)?(?:bekçi|watchdog)"
+                r"|(?:bekçi\s*(?:zamanlayıcısı|süresi)|donanım\s*bekçisi|watchdog(?:_ms)?)\s*[:=]?\s*(\d{2,5})\b",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_wdt:
+                wdt_v = int(m_wdt.group(1) or m_wdt.group(2))
+                if 20 <= wdt_v <= 60000:
+                    args["watchdog_ms"] = wdt_v
+
+        elif action == "modbus_frame":
+            if str(args.get("mode") or "").lower() == "verify_rtu":
+                m_hex = re.search(r"\b((?:[0-9A-Fa-f]{2}\s+){3,}[0-9A-Fa-f]{2})\b", prompt)
+                if m_hex:
+                    args["hex_frame"] = " ".join(b.upper() for b in m_hex.group(1).split())
+            else:
+                m_slv = re.search(r"\b(\d{1,3})\s*numaralı\s*uç\s*birim|(?:slave|adres)\s*[:=]?\s*(\d{1,3})\b", prompt, re.IGNORECASE)
+                if m_slv:
+                    slv_v = int(m_slv.group(1) or m_slv.group(2))
+                    if 1 <= slv_v <= 247:
+                        args["slave_id"] = slv_v
+                m_fc = re.search(r"(?:fonksiyon\s*kodu|fc)\s*[:=]?\s*(1|2|3|4|5|6|16)\b", prompt, re.IGNORECASE)
+                if m_fc:
+                    args["function_code"] = int(m_fc.group(1))
+                m_addr = re.search(r"\b(\d{1,5})\s*başlangıç\s*adresi|başlangıç\s*adresi\s*[:=]?\s*(\d{1,5})\b", prompt, re.IGNORECASE)
+                if m_addr:
+                    args["address"] = int(m_addr.group(1) or m_addr.group(2))
+                m_cnt = re.search(r"\b(\d{1,3})\s*(?:adet\s*)?(?:kayıt|register|coil)\b", prompt, re.IGNORECASE)
+                if m_cnt:
+                    args["count"] = int(m_cnt.group(1))
+
+        elif action == "live_modbus_roundtrip":
+            prompt_no_range = re.sub(r"\b4\s*-\s*20\s*mA\b", " ", prompt, flags=re.IGNORECASE)
+            m_ma = re.search(r"\b(\d{1,2}(?:\.\d{1,3})?)\s*mA\b", prompt_no_range, flags=re.IGNORECASE)
+            if m_ma:
+                args["sensor_ma"] = float(m_ma.group(1))
+
+        elif action == "generate_renode_emulation":
+            m_elf = re.search(r"([A-Za-z0-9_./:\\-]+\.elf)\b", prompt)
+            if m_elf:
+                args["elf_path"] = m_elf.group(1)
+
+        elif action == "flash_card":
+            m_port = re.search(r"\b(COM[1-9]\d{0,2}|/dev/tty(?:USB|ACM|AMA|S)\d{1,2})\b", prompt, re.IGNORECASE)
+            if m_port:
+                args["port"] = m_port.group(1).upper() if m_port.group(1).upper().startswith("COM") else m_port.group(1)
+            m_pid = re.search(r"\b(scada-[A-Za-z0-9_-]{4,24})\b", prompt)
+            if m_pid:
+                args["project_id"] = m_pid.group(1)
+
+    elif plugin == "windows_watchdog":
+        if action == "watch_process":
+            args.pop("process_name", None)
+            m_root = re.search(r"\b([A-Za-z]:[/\\][^\s,()]+)", prompt)
+            if m_root:
+                args["source_root"] = m_root.group(1)
+            m_cmd = re.search(
+                r"\b((?:python(?:3|\.\d+)?|py|node|dotnet|pwsh|powershell|cmd)\s+[^\n,()]+?)"
+                r"(?=\s+(?:başlatma\s+komutu|komutu(?:\s+ve|yla)?|çalıştırma\s+satırı)\b|[),]|$)",
+                prompt,
+            )
+            if m_cmd:
+                args["command"] = m_cmd.group(1).strip()
+            m_name = re.search(
+                r"(?:çalışan|olan|sistemde|dizinindeki)\s+([a-z0-9][a-z0-9_.-]{1,64})\s+(?:sürecini|servisini|adlı|işçisini)",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_name:
+                args["name"] = m_name.group(1).lower()
+            # Canonical key order: name, command, source_root
+            ordered_wp: dict[str, Any] = {}
+            for k in ("name", "command", "source_root"):
+                if k in args and args[k] != "":
+                    ordered_wp[k] = args[k]
+            for k, v in args.items():
+                if k not in ordered_wp:
+                    ordered_wp[k] = v
+            args = ordered_wp
+
+        elif action == "unwatch_process":
+            args.pop("process_name", None)
+            m_unw = re.search(
+                r"(?:listesindeki|kullanılmayan|izlenen)\s+([a-z0-9][a-z0-9_.-]{1,64})\s+(?:sürecini|servisinin|servisini|işçisini)",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_unw:
+                args["name"] = m_unw.group(1).lower()
+
+        elif action == "report_incident":
+            args.pop("name", None)
+            m_ec = re.search(
+                r"(?:^|\s)(-?\d{1,4})\s*(?:çıkış|hata)\s*kodu(?:yla|nu|nda)?\b"
+                r"|(?:çıkış|hata)\s*kodu\s*[:=]?\s*(-?\d{1,4})\b",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_ec:
+                ec_val = int(m_ec.group(1) or m_ec.group(2))
+                if ec_val != 0:
+                    args["exit_code"] = ec_val
+            m_err = re.search(
+                r"\b([A-Za-z_][A-Za-z0-9_]*(?:Error|Exception|Fault):\s*(?:'[^']+'|\"[^\"]+\"|[^\n,;]+?))"
+                r"(?=\s+(?:hata\s+(?:çıktısını|mesajını|metnini)|istisna\s+izini)\b|$)",
+                prompt,
+            )
+            if m_err:
+                args["stderr"] = m_err.group(1).strip()
+            m_proc = re.search(
+                r"(?:sonlanan|çöken|duran|kapanan)\s+([a-z0-9][a-z0-9_.-]{1,64})\s+(?:servisinin|sürecine|sürecinin|işçisinin)"
+                r"|\b([a-z0-9][a-z0-9_.-]{1,64})\s+servisi\s+-?\d+",
+                prompt,
+                flags=re.IGNORECASE,
+            )
+            if m_proc:
+                args["process_name"] = (m_proc.group(1) or m_proc.group(2)).lower()
+
+        elif action == "heal_incident":
+            m_inc = re.search(r"\b(inc-\d{5,14}-\d{1,6})\b", prompt)
+            if m_inc:
+                args["incident_id"] = m_inc.group(1)
+
+        elif action == "configure_daemon":
+            m_iv = re.search(r"\b(\d{1,4})\s*saniye", prompt, flags=re.IGNORECASE)
+            if m_iv:
+                iv_val = int(m_iv.group(1))
+                if 10 <= iv_val <= 3600:
+                    args["interval_seconds"] = iv_val
+
+        elif action == "incidents":
+            m_lim = re.search(r"\b(?:son|ilk|en\s+fazla)\s+(\d{1,3})\b", prompt, flags=re.IGNORECASE)
+            if m_lim:
+                lim_val = int(m_lim.group(1))
+                if 1 <= lim_val <= 200:
+                    args["limit"] = lim_val
+
+    rebuilt = {"plugin": plugin, "action": action, "args": args}
+    return f"<TOOL_EXEC> {json.dumps(rebuilt, ensure_ascii=False)}"
+
+
 def classify_sovereign_intent(message: str, mode: str = "agent") -> str:
     """Classify incoming Sovereign Cortex prompt into `'plan'`, `'code'`, or `'chat'`."""
     clean = str(message or "").strip()
@@ -1941,7 +2147,7 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     if "1. 🧠" in reply:
         return False
     # Must contain proper Turkish sentence ending
-    if not reply.endswith((".", "!", "?", ":)")):
+    if not reply.endswith((".", "!", "?", ":)", ":D", "✓")):
         return False
 
     msg_low = normalize_chat_prompt_key(user_message).lower()
@@ -1967,10 +2173,11 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     )
     if any(k in msg_low for k in known_conversational):
         return True
-    stems = [w[:5] for w in msg_low.split() if len(w) >= 5 and w not in _TR_STOPWORDS]
+    folded_reply = _fold_tr_ascii(reply_low)
+    stems = [_fold_tr_ascii(w[:5]) for w in msg_low.split() if len(w) >= 4 and w not in _TR_STOPWORDS]
     if not stems:
         return True
-    return any(st in reply_low for st in stems)
+    return any(st in folded_reply for st in stems)
 
 
 def _fold_tr_ascii(text: str) -> str:

@@ -452,4 +452,88 @@ def test_sovereign_titan_gqa_sandbox_hf_license_and_tool_call(
         assert out_gen.shape[1] >= 5
 
 
+def test_omniscient_dataset_pruner_auditor_and_500m_profile_bounds(tmp_path: Path) -> None:
+    from app.deeppanda_omniscient_dataset import audit_prune_and_enrich_dataset
+    from app.native_brain_core import MODEL_PROFILES, build_multitask_dataset
+
+    assert "sovereign_500m" in MODEL_PROFILES
+    p500 = MODEL_PROFILES["sovereign_500m"]
+    assert p500["n_layers"] == 28
+    assert p500["n_heads"] == 20
+    assert p500["n_kv_heads"] == 4
+    assert p500["d_model"] == 1280
+
+    bdir = tmp_path / "nb_omni"
+    bdir.mkdir(parents=True, exist_ok=True)
+    # Seed intentional duplicates + corrupt AST + overlength bloat to verify pruning
+    (bdir / "live_telemetry.jsonl").write_text(
+        '{"task": "CODE", "prompt": "<TASK=CODE> <INPUT> gorev=dup <OUTPUT>", "completion": "def f() -> int:\\n    return 1\\n"}\n'
+        '{"task": "CODE", "prompt": "<TASK=CODE> <INPUT> gorev=dup <OUTPUT>", "completion": "def f() -> int:\\n    return 1\\n"}\n'
+        '{"task": "CODE", "prompt": "<TASK=CODE> <INPUT> gorev=bad_ast <OUTPUT>", "completion": "def broken(:"}\n',
+        encoding="utf-8",
+    )
+    audit = audit_prune_and_enrich_dataset(base_dir=bdir)
+    assert audit["all_quality_tests_passed"] is True
+    assert audit["plugins_total"] >= 50
+    assert audit["plugins_chat_covered"] == audit["plugins_total"]
+    assert audit["plugins_tool_covered"] == audit["plugins_total"]
+    assert audit["prune_summary"]["live_telemetry"]["pruned"] == 2
+    assert audit["prune_summary"]["live_telemetry"]["after"] == 1
+
+    built = build_multitask_dataset(base_dir=bdir, repeat_factor=4)
+    assert built["omniscient_samples_merged"] >= 1500
+    assert "TOOL_CALL" in built["task_distribution"]
+
+
+def test_indirect_scada_and_watchdog_tool_exec_schema_grounding() -> None:
+    import json
+
+    from app.sovereign_cortex import ground_sovereign_tool_exec, normalize_tool_prompt
+
+    # 1. Preserve decimals, negative numbers, paths, and error names in normalize_tool_prompt
+    norm = normalize_tool_prompt("  2.4 mA  ve -11 çıkış koduyla F:/scada/app.elf KeyError: 'tax_rate'?! ")
+    assert "2.4 mA" in norm
+    assert "-11" in norm
+    assert "F:/scada/app.elf" in norm
+    assert "KeyError: 'tax_rate'" in norm
+
+    # 2. scada_studio.generate_firmware indirect parameter grounding
+    fw_grounded = ground_sovereign_tool_exec(
+        "istek=Endüstriyel fırın senaryosu için Opta mikro-PLC kartına adres 7, 57600 baud hızı, 12 ms tarama periyodu ve 280 ms bekçi zamanlayıcısıyla yazılım üret",
+        '<TOOL_EXEC> {"plugin": "scada_studio", "action": "generate_firmware", "args": {"board_id": "arduino_opta_plc", "preset": "thermal_oven_zone", "slave_id": 1, "baudrate": 9600, "scan_ms": 20, "watchdog_ms": 250}}',
+    )
+    fw_obj = json.loads(fw_grounded.replace("<TOOL_EXEC>", "", 1).strip())
+    assert fw_obj["args"] == {
+        "board_id": "arduino_opta_plc",
+        "preset": "thermal_oven_zone",
+        "slave_id": 7,
+        "baudrate": 57600,
+        "scan_ms": 12,
+        "watchdog_ms": 280,
+    }
+
+    # 3. windows_watchdog `name` (watch_process) vs `process_name` (report_incident) schema distinction
+    wp_grounded = ground_sovereign_tool_exec(
+        "istek=Arka planda çalışan opcua_collector sürecini python -m collector.main başlatma komutu ve F:/scada_services/collector kaynak diziniyle çökme korumasına al",
+        '<TOOL_EXEC> {"plugin": "windows_watchdog", "action": "watch_process", "args": {"name": "demo", "command": "python app.py"}}',
+    )
+    wp_obj = json.loads(wp_grounded.replace("<TOOL_EXEC>", "", 1).strip())
+    assert "process_name" not in wp_obj["args"]
+    assert wp_obj["args"] == {
+        "name": "opcua_collector",
+        "command": "python -m collector.main",
+        "source_root": "F:/scada_services/collector",
+    }
+
+    rep_grounded = ground_sovereign_tool_exec(
+        "istek=Az önce -11 çıkış koduyla beklenmedik şekilde sonlanan fatura_aktarici servisinin KeyError: 'tax_rate' hata çıktısını arıza günlüğüne işle",
+        '<TOOL_EXEC> {"plugin": "windows_watchdog", "action": "report_incident", "args": {"process_name": "old", "exit_code": 1, "stderr": "RuntimeError: x"}}',
+    )
+    rep_obj = json.loads(rep_grounded.replace("<TOOL_EXEC>", "", 1).strip())
+    assert "name" not in rep_obj["args"]
+    assert rep_obj["args"] == {
+        "process_name": "fatura_aktarici",
+        "exit_code": -11,
+        "stderr": "KeyError: 'tax_rate'",
+    }
 
