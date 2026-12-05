@@ -104,7 +104,7 @@ class ModelRoutingPreferences:
         # Pass 2: Fall back to larger CPU-offloaded priority models if no VRAM-fitting model is installed
         if eligible_priorities:
             return eligible_priorities[0]
-        if measured:
+        if measured and any(m in profiles for m in installed):
             raise ModelRoutingUnavailableError(
                 f"No healthy measured installed model is available for {area}. "
                 "Check the model benchmark/status or select an explicit local model."
