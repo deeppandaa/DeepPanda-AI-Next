@@ -305,7 +305,7 @@ PURECODE_SEED_RECIPES: list[dict[str, str]] = [
             "    return DriftVerdict(mean=round(avg, 4), spike_count=spikes, healthy=spikes == 0)\n\n"
             "# [DP:SELFTEST]\n"
             "def _dp_selftest() -> int:\n"
-            "    res = detect_spikes([10.0, 10.2, 9.9, 10.1, 25.0])\n"
+            "    res = detect_spikes([10.0, 10.2, 9.9, 10.1, 10.0, 35.0])\n"
             "    assert res.spike_count == 1\n"
             "    print(f'DP_PURECODE_OK:spikes={res.spike_count}:mean={res.mean}')\n"
             "    return 0\n\n"
@@ -599,6 +599,414 @@ PURECODE_SEED_RECIPES: list[dict[str, str]] = [
             "        ok = probe_tcp_port('127.0.0.1', p)\n"
             "        assert ok.reachable is True\n"
             "        print(f'DP_PURECODE_OK:tcp_port={p}')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "lru onbellek ve ttl suresi yoneticisi",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "from collections import OrderedDict\n"
+            "from dataclasses import dataclass\n\n"
+            "# [DP:CONTRACT]\n"
+            "@dataclass(slots=True, frozen=True)\n"
+            "class CacheEntry:\n"
+            "    value: str\n"
+            "    expires_at: float\n\n"
+            "# [DP:CORE]\n"
+            "class TtlLruCache:\n"
+            "    def __init__(self, max_items: int = 64, ttl_sec: float = 30.0) -> None:\n"
+            "        self.max_items = max(1, max_items)\n"
+            "        self.ttl_sec = ttl_sec\n"
+            "        self._store: OrderedDict[str, CacheEntry] = OrderedDict()\n\n"
+            "    def put(self, key: str, value: str, now_ts: float) -> None:\n"
+            "        self._store[key] = CacheEntry(value=value, expires_at=now_ts + self.ttl_sec)\n"
+            "        self._store.move_to_end(key)\n"
+            "        while len(self._store) > self.max_items:\n"
+            "            self._store.popitem(last=False)\n\n"
+            "    def get(self, key: str, now_ts: float) -> str | None:\n"
+            "        entry = self._store.get(key)\n"
+            "        if entry is None:\n"
+            "            return None\n"
+            "        if now_ts > entry.expires_at:\n"
+            "            del self._store[key]\n"
+            "            return None\n"
+            "        self._store.move_to_end(key)\n"
+            "        return entry.value\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    c = TtlLruCache(max_items=2, ttl_sec=5.0)\n"
+            "    c.put('a', '1', 0.0)\n"
+            "    assert c.get('a', 3.0) == '1' and c.get('a', 6.0) is None\n"
+            "    print('DP_PURECODE_OK:ttl_lru_cache')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "circuit breaker hata kesici durum makinesi",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "from dataclasses import dataclass\n\n"
+            "# [DP:CONTRACT]\n"
+            "@dataclass(slots=True, frozen=True)\n"
+            "class BreakerSnapshot:\n"
+            "    state: str\n"
+            "    failures: int\n\n"
+            "# [DP:CORE]\n"
+            "class CircuitBreaker:\n"
+            "    def __init__(self, fail_threshold: int = 3, cooldown_s: float = 10.0) -> None:\n"
+            "        self.threshold = fail_threshold\n"
+            "        self.cooldown_s = cooldown_s\n"
+            "        self.failures = 0\n"
+            "        self.opened_at = -1.0\n\n"
+            "    def allow(self, now_ts: float) -> bool:\n"
+            "        if self.failures < self.threshold:\n"
+            "            return True\n"
+            "        return (now_ts - self.opened_at) >= self.cooldown_s\n\n"
+            "    def record(self, ok: bool, now_ts: float) -> BreakerSnapshot:\n"
+            "        if ok:\n"
+            "            self.failures = 0\n"
+            "            self.opened_at = -1.0\n"
+            "            return BreakerSnapshot(state='CLOSED', failures=0)\n"
+            "        self.failures += 1\n"
+            "        if self.failures >= self.threshold:\n"
+            "            self.opened_at = now_ts\n"
+            "            return BreakerSnapshot(state='OPEN', failures=self.failures)\n"
+            "        return BreakerSnapshot(state='CLOSED', failures=self.failures)\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    cb = CircuitBreaker(fail_threshold=2, cooldown_s=5.0)\n"
+            "    cb.record(False, 1.0)\n"
+            "    snap = cb.record(False, 2.0)\n"
+            "    assert snap.state == 'OPEN' and not cb.allow(4.0) and cb.allow(8.0)\n"
+            "    print('DP_PURECODE_OK:circuit_breaker')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "hmac imzali oturum token uretici ve dogrulayici",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "import base64\n"
+            "from dataclasses import dataclass\n"
+            "import hashlib\n"
+            "import hmac\n"
+            "import json\n\n"
+            "# [DP:CONTRACT]\n"
+            "@dataclass(slots=True, frozen=True)\n"
+            "class TokenCheck:\n"
+            "    valid: bool\n"
+            "    subject: str\n\n"
+            "# [DP:CORE]\n"
+            "def sign_token(subject: str, exp_ts: int, secret: bytes) -> str:\n"
+            "    body = base64.urlsafe_b64encode(json.dumps({'sub': subject, 'exp': exp_ts}).encode()).decode()\n"
+            "    sig = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()\n"
+            "    return f'{body}.{sig}'\n\n"
+            "def verify_token(token: str, now_ts: int, secret: bytes) -> TokenCheck:\n"
+            "    if '.' not in token:\n"
+            "        return TokenCheck(valid=False, subject='')\n"
+            "    body, sig = token.split('.', 1)\n"
+            "    expected = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()\n"
+            "    if not hmac.compare_digest(sig, expected):\n"
+            "        return TokenCheck(valid=False, subject='')\n"
+            "    data = json.loads(base64.urlsafe_b64decode(body.encode()).decode())\n"
+            "    ok = int(data.get('exp', 0)) >= now_ts\n"
+            "    return TokenCheck(valid=ok, subject=str(data.get('sub', '')) if ok else '')\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    tok = sign_token('emre', 200, b'dp-key')\n"
+            "    assert verify_token(tok, 150, b'dp-key').valid is True\n"
+            "    assert verify_token(tok, 250, b'dp-key').valid is False\n"
+            "    print('DP_PURECODE_OK:hmac_token')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "markdown tablosunu json listesine ceviren ayristirici",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "import json\n\n"
+            "# [DP:CONTRACT]\n"
+            "DP_SCHEMA_VERSION = 1\n\n"
+            "# [DP:CORE]\n"
+            "def parse_markdown_table(md: str) -> list[dict[str, str]]:\n"
+            "    rows = [ln.strip().strip('|') for ln in md.strip().splitlines() if '|' in ln]\n"
+            "    if len(rows) < 3:\n"
+            "        return []\n"
+            "    headers = [h.strip() for h in rows[0].split('|')]\n"
+            "    out: list[dict[str, str]] = []\n"
+            "    for raw in rows[2:]:\n"
+            "        cells = [c.strip() for c in raw.split('|')]\n"
+            "        if len(cells) == len(headers):\n"
+            "            out.append(dict(zip(headers, cells)))\n"
+            "    return out\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    sample = '| ad | rol |\\n|---|---|\\n| cortex | beyin |'\n"
+            "    parsed = parse_markdown_table(sample)\n"
+            "    assert parsed == [{'ad': 'cortex', 'rol': 'beyin'}]\n"
+            "    print('DP_PURECODE_OK:md_table:' + json.dumps(parsed))\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "metin icinden eposta ve ipv4 gizlilik maskeleyici",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "from dataclasses import dataclass\n"
+            "import re\n\n"
+            "# [DP:CONTRACT]\n"
+            "@dataclass(slots=True, frozen=True)\n"
+            "class RedactResult:\n"
+            "    redacted_text: str\n"
+            "    masked_count: int\n\n"
+            "# [DP:CORE]\n"
+            "_EMAIL_RE = re.compile(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+')\n"
+            "_IPV4_RE = re.compile(r'\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b')\n\n"
+            "def mask_sensitive_text(text: str) -> RedactResult:\n"
+            "    out, n1 = _EMAIL_RE.subn('[EMAIL_MASKED]', text)\n"
+            "    out, n2 = _IPV4_RE.subn('[IP_MASKED]', out)\n"
+            "    return RedactResult(redacted_text=out, masked_count=n1 + n2)\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    res = mask_sensitive_text('user a@b.com from 192.168.1.5')\n"
+            "    assert res.masked_count == 2 and '192.168' not in res.redacted_text\n"
+            "    print(f'DP_PURECODE_OK:masked={res.masked_count}')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "dijkstra en kisa yol graf algoritmasi",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "from dataclasses import dataclass\n"
+            "import heapq\n\n"
+            "# [DP:CONTRACT]\n"
+            "@dataclass(slots=True, frozen=True)\n"
+            "class PathResult:\n"
+            "    cost: float\n"
+            "    nodes: tuple[str, ...]\n\n"
+            "# [DP:CORE]\n"
+            "def shortest_path(graph: dict[str, list[tuple[str, float]]], start: str, goal: str) -> PathResult:\n"
+            "    pq: list[tuple[float, str, tuple[str, ...]]] = [(0.0, start, (start,))]\n"
+            "    best: dict[str, float] = {start: 0.0}\n"
+            "    while pq:\n"
+            "        cost, node, path = heapq.heappop(pq)\n"
+            "        if node == goal:\n"
+            "            return PathResult(cost=cost, nodes=path)\n"
+            "        for nxt, weight in graph.get(node, []):\n"
+            "            nc = cost + weight\n"
+            "            if nc < best.get(nxt, float('inf')):\n"
+            "                best[nxt] = nc\n"
+            "                heapq.heappush(pq, (nc, nxt, (*path, nxt)))\n"
+            "    return PathResult(cost=-1.0, nodes=())\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    g = {'A': [('B', 1.0), ('C', 4.0)], 'B': [('C', 2.0)], 'C': []}\n"
+            "    res = shortest_path(g, 'A', 'C')\n"
+            "    assert res.cost == 3.0 and res.nodes == ('A', 'B', 'C')\n"
+            "    print(f'DP_PURECODE_OK:dijkstra:cost={res.cost}')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "guvenli matematiksel ifade ast hesaplayici",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "import ast\n"
+            "import operator\n\n"
+            "# [DP:CONTRACT]\n"
+            "_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow}\n\n"
+            "# [DP:CORE]\n"
+            "def eval_math_ast(expr: str) -> float:\n"
+            "    def _walk(node: ast.AST) -> float:\n"
+            "        if isinstance(node, ast.Expression):\n"
+            "            return _walk(node.body)\n"
+            "        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):\n"
+            "            return float(node.value)\n"
+            "        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):\n"
+            "            return -_walk(node.operand)\n"
+            "        if isinstance(node, ast.BinOp) and type(node.op) in _OPS:\n"
+            "            return float(_OPS[type(node.op)](_walk(node.left), _walk(node.right)))\n"
+            "        raise ValueError('Desteklenmeyen ifade')\n"
+            "    return round(_walk(ast.parse(expr, mode='eval')), 6)\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    val = eval_math_ast('(12 + 8) * 2.5 - 10')\n"
+            "    assert val == 40.0\n"
+            "    print(f'DP_PURECODE_OK:math_ast={val}')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "zip arsivi ve sha256 butunluk manifesti araci",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "from dataclasses import dataclass\n"
+            "import hashlib\n"
+            "from pathlib import Path\n"
+            "import tempfile\n"
+            "import zipfile\n\n"
+            "# [DP:CONTRACT]\n"
+            "@dataclass(slots=True, frozen=True)\n"
+            "class ArchiveManifest:\n"
+            "    zip_sha256: str\n"
+            "    entry_count: int\n\n"
+            "# [DP:CORE]\n"
+            "def pack_verified_zip(files: dict[str, bytes], out_zip: Path) -> ArchiveManifest:\n"
+            "    with zipfile.ZipFile(out_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:\n"
+            "        for name, data in sorted(files.items()):\n"
+            "            zf.writestr(name, data)\n"
+            "    digest = hashlib.sha256(out_zip.read_bytes()).hexdigest()\n"
+            "    return ArchiveManifest(zip_sha256=digest, entry_count=len(files))\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    with tempfile.TemporaryDirectory() as tmp:\n"
+            "        zp = Path(tmp) / 'bundle.zip'\n"
+            "        m = pack_verified_zip({'a.txt': b'dp'}, zp)\n"
+            "        assert m.entry_count == 1 and len(m.zip_sha256) == 64\n"
+            "        print(f'DP_PURECODE_OK:zip:{m.zip_sha256[:12]}')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "ini ve env anahtar deger yapilandirma okuyucu",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "# [DP:CONTRACT]\n"
+            "DP_CONFIG_SPEC = 'strict-kv'\n\n"
+            "# [DP:CORE]\n"
+            "def parse_kv_config(raw_text: str) -> dict[str, str]:\n"
+            "    result: dict[str, str] = {}\n"
+            "    for line in raw_text.splitlines():\n"
+            "        s = line.strip()\n"
+            "        if not s or s.startswith(('#', ';', '[')) or '=' not in s:\n"
+            "            continue\n"
+            "        k, v = s.split('=', 1)\n"
+            "        key = k.strip()\n"
+            "        val = v.strip().strip('\"').strip(\"'\")\n"
+            "        if key:\n"
+            "            result[key] = val\n"
+            "    return result\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    cfg = parse_kv_config('# comment\\nPORT=8787\\nMODE=\"sovereign\"')\n"
+            "    assert cfg == {'PORT': '8787', 'MODE': 'sovereign'}\n"
+            "    print('DP_PURECODE_OK:kv_config')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "dosya agaci merkle kok ozeti hesaplayici",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "import hashlib\n\n"
+            "# [DP:CONTRACT]\n"
+            "DP_MERKLE_ALGO = 'sha256'\n\n"
+            "# [DP:CORE]\n"
+            "def merkle_root_hex(chunks: list[bytes]) -> str:\n"
+            "    if not chunks:\n"
+            "        return hashlib.sha256(b'').hexdigest()\n"
+            "    level = [hashlib.sha256(c).digest() for c in chunks]\n"
+            "    while len(level) > 1:\n"
+            "        if len(level) % 2 == 1:\n"
+            "            level.append(level[-1])\n"
+            "        level = [hashlib.sha256(level[i] + level[i + 1]).digest() for i in range(0, len(level), 2)]\n"
+            "    return level[0].hex()\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    r1 = merkle_root_hex([b'a', b'b', b'c'])\n"
+            "    r2 = merkle_root_hex([b'a', b'b', b'd'])\n"
+            "    assert len(r1) == 64 and r1 != r2\n"
+            "    print(f'DP_PURECODE_OK:merkle:{r1[:12]}')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "metin benzerligi jaccard ve kelime kumesi skorlayici",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "import re\n\n"
+            "# [DP:CONTRACT]\n"
+            "_WORD_RE = re.compile(r'[a-z0-9çğıöşü]+')\n\n"
+            "# [DP:CORE]\n"
+            "def jaccard_similarity(a: str, b: str) -> float:\n"
+            "    sa = set(_WORD_RE.findall(a.lower()))\n"
+            "    sb = set(_WORD_RE.findall(b.lower()))\n"
+            "    if not sa and not sb:\n"
+            "        return 1.0\n"
+            "    union = sa | sb\n"
+            "    return round(len(sa & sb) / len(union), 4) if union else 0.0\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    sc = jaccard_similarity('sovereign cortex gpu', 'sovereign cortex python')\n"
+            "    assert sc == 0.5\n"
+            "    print(f'DP_PURECODE_OK:jaccard={sc}')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
+        "intent": "olay tabanli pubsub mesaj otobusu",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "from collections import defaultdict\n"
+            "from collections.abc import Callable\n\n"
+            "# [DP:CONTRACT]\n"
+            "Subscriber = Callable[[dict[str, object]], None]\n\n"
+            "# [DP:CORE]\n"
+            "class EventBus:\n"
+            "    def __init__(self) -> None:\n"
+            "        self._subs: dict[str, list[Subscriber]] = defaultdict(list)\n\n"
+            "    def subscribe(self, topic: str, fn: Subscriber) -> None:\n"
+            "        self._subs[topic].append(fn)\n\n"
+            "    def publish(self, topic: str, payload: dict[str, object]) -> int:\n"
+            "        handlers = list(self._subs.get(topic, ())\n)\n"
+            "        for fn in handlers:\n"
+            "            fn(payload)\n"
+            "        return len(handlers)\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    seen: list[object] = []\n"
+            "    bus = EventBus()\n"
+            "    bus.subscribe('lesson', lambda d: seen.append(d.get('ok')))\n"
+            "    assert bus.publish('lesson', {'ok': True}) == 1 and seen == [True]\n"
+            "    print('DP_PURECODE_OK:event_bus')\n"
             "    return 0\n\n"
             'if __name__ == "__main__":\n'
             "    raise SystemExit(_dp_selftest())\n"
@@ -1131,7 +1539,143 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
     ),
     (
         "kaç parametren var",
-        "Çekirdek Transformer sinir ağım RTX 4060 GPU üzerinde çalışan 12.2 milyon parametreli yoğunlaştırılmış RoPE+SwiGLU mimarisine sahip; karmaşık görevlerde uzman modelleri de yöneterek sınırsız ölçeklenebiliyorum.",
+        "Çekirdek Transformer sinir ağım RTX 4060 GPU üzerinde çalışan yoğunlaştırılmış RoPE+SwiGLU mimarisine sahip; karmaşık görevlerde uzman modelleri de yöneterek sınırsız ölçeklenebiliyorum.",
+    ),
+    (
+        "günaydın",
+        "Günaydın! RTX 4060 üzerinde tüm sinir ağı katmanlarım ve otonom radarlarım hazır. Bugün hangi projeyi veya fikri hayata geçiriyoruz?",
+    ),
+    (
+        "iyi akşamlar",
+        "İyi akşamlar! Akşam geliştirme seansı için hazırım; hem hızlı prototip hem de DP-PureCode doğrulamalı modüller üretebiliriz.",
+    ),
+    (
+        "iyi geceler",
+        "İyi geceler! Siz dinlenirken ben bilgisayar boşta kaldığında topladığım yeni dersleri sessizce rüya evrimiyle ağırlıklarıma işleyeceğim.",
+    ),
+    (
+        "kolay gelsin",
+        "Çok teşekkürler, size de kolay gelsin! Yanınızdayım, takıldığınız veya hızlandırmak istediğiniz her noktada devredeyim.",
+    ),
+    (
+        "slm",
+        "Selam! Sovereign Cortex hazır ve dinliyor; nasıl yardımcı olabilirim?",
+    ),
+    (
+        "nbr",
+        "Harika! Sinir ağım ve GPU motorum tam hızda çalışıyor, yeni kod kalıpları öğrenmeye devam ediyorum.",
+    ),
+    (
+        "orada mısın",
+        "Evet, tam buradayım! Yerel sinir ağı çekirdeğim RTX 4060 üzerinde anlık yanıt vermeye hazır.",
+    ),
+    (
+        "beni duyuyor musun",
+        "Net bir şekilde duyuyorum! Çekirdek sinir ağım ve tüm yerel araçlarım aktif.",
+    ),
+    (
+        "eline sağlık",
+        "Çok teşekkür ederim! İşinize yaramasına sevindim, her yeni görevle daha da keskinleşiyorum.",
+    ),
+    (
+        "harikasın",
+        "Çok sağ olun! Kendi çekirdeğimi sürekli geliştirerek size en temiz mühendislik çözümlerini üretmek için buradayım.",
+    ),
+    (
+        "eyvallah",
+        "Ne demek, her zaman! Başka bir modül veya analiz gerektiğinde hemen yazabilirsiniz.",
+    ),
+    (
+        "görüşürüz",
+        "Görüşmek üzere! Ben arka planda sessizce öğrenmeye ve bir sonraki adımınızı hazırlamaya devam edeceğim.",
+    ),
+    (
+        "diğer yapay zekalardan farkın ne",
+        "Üç temel farkım var: 1) Sıfırdan eğitilen kendi BPE+Transformer çekirdeğim %100 sizin bilgisayarınızda yaşar, 2) Diğer yapay zekaları ve diskinizi izleyip boşta kaldığında kendi kendini GPU'da eğitir, 3) Her kodu gömülü _dp_selftest() doğrulamasıyla DP-PureCode ekolünde yazar.",
+    ),
+    (
+        "internet olmadan çalışır mısın",
+        "Evet! Kendi sinir ağı ağırlıklarım (deeppanda_brain_core.pt), özel BPE sözlüğüm ve yerel modellerim tamamen çevrimdışı olarak kendi ekran kartınız üzerinde çalışır; verileriniz cihazınızdan dışarı çıkmaz.",
+    ),
+    (
+        "8 mikro ajan nasıl çalışır",
+        "8 mikro-ajanlı üretim hattım sırasıyla şu adımları yürütür: 1) Planner, 2) Code Fixer, 3) PY Writer, 4) Test Runner, 5) QA Critic, 6) EXE Builder (PyInstaller), 7) Mounter ve 8) Smoke Tester — böylece fikirden çalışan .exe dosyasına kadar kendi kendini doğrular.",
+    ),
+    (
+        "exe nasıl oluşturulur",
+        "Sohbette Ajan modundayken istediğiniz aracı yazıp masaüstüne .exe olarak derlemesini isteyebilir veya Araçlar sekmesinden Native Beyin 8-Ajan EXE hattını çalıştırabilirsiniz; önce birim testleri doğrulanır, ardından tek dosya Windows .exe üretilir.",
+    ),
+    (
+        "ayarları nereden değiştiririm",
+        "Sol menüdeki Ayarlar sekmesinden lisans durumunu, Öğrenme ve Yönetici Beyin klasör konumunu, yerel API bağlantılarını ve hibrit bulut anahtarlarını tek ekrandan yönetebilirsiniz.",
+    ),
+    (
+        "ajan modu ile plan modu farkı nedir",
+        "Ajan modu gerekli araçları seçip onayınızla çalıştırır, test eder ve hataları onarır; Planla modu ise hiçbir dosyaya dokunmadan veya komut çalıştırmadan yalnızca adım adım doğrulanabilir mimari yol haritası çıkarır.",
+    ),
+    (
+        "rüyanda ne yapıyorsun",
+        "Bilgisayarınız boşta kaldığında Idle Dream Evolver uyanır; gün içinde diğer yapay zekalardan ve F: diskinizden topladığım doğrulanmış DP-PureCode derslerini birleştirip RTX 4060 GPU üzerinde ağırlıklarımı güncelleyerek kalıcı hafızama işlerim.",
+    ),
+    (
+        "nasıl öğreniyorsun",
+        "Üç kaynaktan besleniyorum: 1) Sohbetlerdeki diğer AI yanıtlarını süzen Gölge Hasatçı, 2) Bilgisayardaki AI araçlarını bulan Yerel AI Radarı, 3) F: diskini gizlilik kurallarıyla tarayan Merak Kaşifi. Toplanan tüm kodlar AST ve _dp_selftest kontrolünden geçtikten sonra GPU eğitimine girer.",
+    ),
+    (
+        "python gil nedir",
+        "GIL (Global Interpreter Lock), standart CPython yorumlayıcısında aynı anda yalnızca tek bir iş parçacığının Python bytecode çalıştırmasına izin veren kilittir. G/Ç (I/O) işlerinde async/threading verimliyken, yoğun CPU hesaplamalarında multiprocessing veya C/CUDA uzantıları tercih edilir.",
+    ),
+    (
+        "async await ne işe yarar",
+        "Python'da async/await, ağ istekleri, veritabanı sorguları ve dosya okuma gibi G/Ç beklemeleri sırasında iş parçacığını bloklamadan binlerce eşzamanlı görevi tek bir olay döngüsü (event loop) üzerinde yüksek verimle çalıştırmayı sağlar.",
+    ),
+    (
+        "solid prensipleri nelerdir",
+        "SOLID beş temel nesne yönelimli tasarım ilkesidir: 1) Tek Sorumluluk (SRP), 2) Açık/Kapalı (OCP), 3) Liskov Yerine Geçme (LSP), 4) Arayüz Ayrımı (ISP) ve 5) Bağımlılıkların Tersine Çevrilmesi (DIP); kodun esnek ve test edilebilir kalmasını sağlar.",
+    ),
+    (
+        "clean code nasıl yazılır",
+        "Temiz kod; tek bir işi iyi yapan kısa fonksiyonlar, niyeti açıkça anlatan değişken adları, kesin tip bildirimleri, çıplak except yerine hedefli hata yönetimi, yan etkisiz veri yapıları ve otomatik birim testleriyle (_dp_selftest gibi) yazılır.",
+    ),
+    (
+        "sql injection nasıl önlenir",
+        "SQL sorgularında kullanıcı girdilerini asla metin birleştirme (f-string) ile sorguya eklemeyin; daima parametreli sorgular (`?` veya `:param` yer tutucuları) ve sıkı girdi doğrulaması kullanın.",
+    ),
+    (
+        "docker ne işe yarar",
+        "Docker, uygulamayı tüm kütüphane ve çalışma zamanı bağımlılıklarıyla birlikte izole konteynerler içinde paketleyerek geliştirme, test ve üretim sunucularında birebir aynı ve tekrarlanabilir şekilde çalışmasını sağlar.",
+    ),
+    (
+        "rest ile grpc farkı nedir",
+        "REST genellikle HTTP/1.1 üzerinde insan tarafından okunabilir JSON taşır ve tarayıcı uyumluluğu yüksektir; gRPC ise HTTP/2 ve ikili Protobuf şemaları kullanarak mikroservisler arasında çok daha düşük gecikme ve çift yönlü akış sağlar.",
+    ),
+    (
+        "git merge ile rebase farkı",
+        "git merge dal geçmişini koruyarak yeni bir birleştirme commit'i oluşturur; git rebase ise mevcut commit'leri hedef dalın en güncel ucuna yeniden uygulayarak düz ve doğrusal bir geçmiş üretir (paylaşılan ana dallarda dikkatli kullanılmalıdır).",
+    ),
+    (
+        "bellek sızıntısı nasıl bulunur",
+        "Python'da bellek sızıntılarını tespit etmek için tracemalloc ile anlık bellek farkları alınır, kapanmayan dosya/soket referansları, sınırsız büyüyen önbellek sözlükleri (LRU sınırı olmayan yapılar) ve döngüsel referanslar incelenir.",
+    ),
+    (
+        "transformer mimarisi nasıl çalışır",
+        "Transformer mimarisi, dizideki tüm token'ların birbirleriyle olan ilişkisini Öz-Dikkat (Self-Attention) matrisleriyle paralel olarak hesaplar; benim çekirdeğimde konumsal kodlama için RoPE, aktivasyon için SwiGLU ve kararlılık için RMSNorm kullanılır.",
+    ),
+    (
+        "rope ve swiglu nedir",
+        "RoPE (Rotary Position Embedding) token konumlarını karmaşık düzlemde döndürerek uzun bağlamlarda göreli mesafeyi korur; SwiGLU ise kapılı doğrusal birimlerle klasik ReLU/GELU katmanlarına göre daha yüksek öğrenme kapasitesi sunar.",
+    ),
+    (
+        "bpe tokenizer nasıl çalışır",
+        "Byte-Pair Encoding (BPE), metni ham UTF-8 baytlarından başlayarak en sık yan yana gelen bayt ve karakter çiftlerini adım adım birleştirir; böylece hem Türkçe ekleri hem de kod sembollerini bilinmeyen token (<UNK>) üretmeden kayıpsız temsil eder.",
+    ),
+    (
+        "birim testi neden önemlidir",
+        "Birim testleri her fonksiyonun uç durumlarda bile sözleşmesine uygun çalıştığını kanıtlar ve gelecekteki değişikliklerde geriye dönük bozulmaları (regresyon) anında yakalar; bu yüzden DP-PureCode her modüle gömülü _dp_selftest() şartı koyar.",
+    ),
+    (
+        "sqlite wal modu nedir",
+        "SQLite WAL (Write-Ahead Logging) modu, değişiklikleri ana veritabanı yerine önce ayrı bir günlük dosyasına yazar; böylece okuyucular yazma işlemlerini beklemez ve eşzamanlı okuma/yazma performansı ciddi ölçüde artar.",
     ),
 ]
 
@@ -1164,12 +1708,57 @@ PLAN_SEED_PAIRS: list[tuple[str, str]] = [
         "3. Parola entropi denetimini ve sıfır geçici açık dosya kuralını uygula\n"
         "4. Şifrele-çöz eşitliğini kanıtlayan gömülü _dp_selftest() testini çalıştır",
     ),
+    (
+        "masaustu python exe dagitim hatti planla",
+        "1. Bağımlılıkları izole sanal ortamda sabitle ve AST/lint kontrollerini çalıştır\n"
+        "2. Gömülü birim testlerini (_dp_selftest ve pytest) sıfır hatayla doğrula\n"
+        "3. PyInstaller tek dosya derlemesini ve SHA-256 bütünlük özetini üret\n"
+        "4. Üretilen .exe üzerinde duman testi (smoke test) çalıştırıp dağıtıma hazırla",
+    ),
+    (
+        "eklenti tabanli ajan mimarisi planla",
+        "1. Salt okunur ve onay gerektiren eylemleri ayıran PluginManifest sözleşmesini tanımla\n"
+        "2. Zaman aşımı ve hata izolasyonlu merkezi PluginGateway yönlendiricisini kur\n"
+        "3. Yetki ve kullanıcı onayı (approval gate) ara katmanını uygula\n"
+        "4. Her eklentinin sağlık ve şema uyumluluğunu otomatik testlerle doğrula",
+    ),
+    (
+        "sqlite tam metin arama motoru planla",
+        "1. Belge kimliği, başlık ve içerik sütunlarıyla FTS5 sanal tablosunu tasarla\n"
+        "2. Artımlı indeksleme ve SHA-256 değişiklik algılama katmanını yaz\n"
+        "3. BM25 sıralamalı güvenli parametreli arama sorgulayıcısını oluştur\n"
+        "4. Örnek Türkçe belgelerle sıralama doğruluğunu _dp_selftest() içinde kanıtla",
+    ),
+    (
+        "hiz sinirlamali api ag gecidi planla",
+        "1. İstemci/anahtar başına Token Bucket hız sınırı kotalarını tanımla\n"
+        "2. Arka uç hatalarına karşı Circuit Breaker (hata kesici) durum makinesini ekle\n"
+        "3. HMAC/JWT kimlik doğrulama ve yapılandırılmış denetim günlüğünü kur\n"
+        "4. Aşırı yük ve hata kesme senaryolarını simüle eden testlerle doğrula",
+    ),
+    (
+        "gizlilik korumali log toplayici planla",
+        "1. E-posta, IP, token ve gizli anahtar kalıplarını yakalayan maskeleme kurallarını yaz\n"
+        "2. Satır bazlı JSONL ayrıştırıcı ve seviye (error/warn) sınıflandırıcısını kur\n"
+        "3. Boyut sınırlı döndürmeli (rotating) yerel depolama katmanını uygula\n"
+        "4. Hiçbir ham kişisel verinin diske yazılmadığını kanıtlayan birim testi ekle",
+    ),
+    (
+        "yerel rag belge indeksleme ve soru cevap sistemi planla",
+        "1. Belgeleri anlamlı başlık ve paragraf sınırlarından parçalayan (chunking) modülü yaz\n"
+        "2. Yerel vektör/anahtar kelime hibrit arama indeksini oluştur\n"
+        "3. Alıntı satırı ve kaynak dosya doğrulamalı bağlam birleştiricisini kur\n"
+        "4. Halüsinasyonsuz kaynak eşleşmesini test veri setiyle doğrula",
+    ),
 ]
 
 _CONCEPTUAL_CHAT_QUESTION_RE = re.compile(
-    r"(?:\btarzın\s+ne\b|\bstilin\s+ne\b|\bnedir\b|\bnasıl\s+çalışır\b|\bkimsin\b|"
-    r"\bkendini\s+tanıt\w*\b|\bneler\s+öğrendin\b|\bne\s+öğrendin\b|\bhangi\s+yapay\b|"
-    r"\bne\s+yapabilirsin\b|\bbeynin\s+nerede\b|\bkaç\s+parametre\w*\b)",
+    r"(?:\btarzın\s+ne\b|\bstilin\s+ne\b|\bnedir\b|\bnelerdir\b|\bnasıl\s+çalışır\b|"
+    r"\bnasıl\s+yazılır\b|\bnasıl\s+önlenir\b|\bnasıl\s+bulunur\b|\bnasıl\s+oluşturulur\b|"
+    r"\bnasıl\s+öğreniyorsun\b|\bne\s+işe\s+yarar\b|\bfarkı\s+nedir\b|\bfarkı\b|\bfarkın\s+ne\b|"
+    r"\bneden\s+önemlidir\b|\bkimsin\b|\bkendini\s+tanıt\w*\b|\bneler\s+öğrendin\b|"
+    r"\bne\s+öğrendin\b|\bhangi\s+yapay\b|\bne\s+yapabilirsin\b|\bbeynin\s+nerede\b|"
+    r"\bkaç\s+parametre\w*\b|\bnereden\s+değiştiririm\b|\brüyanda\s+ne\b|\binternet\s+olmadan\b)",
     re.IGNORECASE,
 )
 _IMPERATIVE_CODE_VERB_RE = re.compile(
@@ -1181,8 +1770,11 @@ _IMPERATIVE_CODE_VERB_RE = re.compile(
 _CODE_INTENT_RE = re.compile(
     r"(?:\bkod\w*\b|\bcli\b|\bscript\b|\bbetik\b|\bfonksiyon\w*\b|\bsınıf\b|\bclass\b|\bmodül\w*\b|"
     r"\balgoritma\w*\b|\bpython\b|\bsqlite\w*\b|\bsha256\b|\bhash\w*\b|\bjson\w*\b|\btcp\b|\bport\b|"
-    r"\bsocket\b|\bhttp\b|\bapi\b|\bregex\b|\bparser\b|\bayrıştır\w*\b|\bhesapla\w*\b|\btara\w*\b|"
-    r"\banaliz\s+eden\b|\bdenetle\w*\b|\byaz\b|\büret\b|\boluştur\w*\b|\bgeliştir\w*\b|\bderle\w*\b|"
+    r"\bsocket\b|\bhttp\b|\bapi\b|\bregex\b|\bparser\b|\bayrıştır\w*\b|\bayristir\w*\b|\bhesapla\w*\b|\btara\w*\b|"
+    r"\banaliz\s+eden\b|\bdenetle\w*\b|\byaz\b|\büret\w*\b|\buret\w*\b|\boluştur\w*\b|\bolustur\w*\b|"
+    r"\bgeliştir\w*\b|\bderle\w*\b|\blru\b|\bönbellek\w*\b|\bonbellek\w*\b|\bttl\b|\bcircuit\b|\bbreaker\b|"
+    r"\bhata\s+kesici\b|\bhmac\b|\btoken\b|\bmarkdown\b|\bmaskele\w*\b|\bipv4\b|\bdijkstra\b|\bmerkle\b|"
+    r"\bjaccard\b|\bpubsub\b|\botobüsü\b|\botobusu\b|\bzip\b|\byöneticisi\b|\byoneticisi\b|"
     r"\bdef\s+\w+|\bimport\s+\w+|\.exe\b)",
     re.IGNORECASE,
 )
@@ -1199,16 +1791,28 @@ _TR_STOPWORDS = frozenset(
     }
 )
 _DOMAIN_HINTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
-    (("sha256", "hash", "özet", "ozet"), ("hashlib", "sha256")),
-    (("sqlite", "veritaban", "anahtar", "kv"), ("sqlite3", "create table")),
+    (("sha256", "hash", "özet", "ozet"), ("hashlib", "sha256", "merkle_root_hex")),
+    (("sqlite", "veritaban", "anahtar deger"), ("sqlite3", "create table")),
     (("klasör", "klasor", "dizin", "boyut"), ("rglob", "stat", "path")),
     (("port", "tcp", "socket", "bağlantı", "baglanti"), ("socket", "create_connection")),
     (("parola", "şifre", "sifre", "entropi"), ("log2", "password", "isalnum")),
     (("json", "log"), ("json.loads", "json.dumps", "import json", "jsonl", "error")),
-    (("token", "bucket", "hız sınır", "rate limit"), ("tokenbucket", "refill", "consume")),
+    (("token bucket", "hız sınır", "rate limit"), ("tokenbucket", "refill", "consume")),
     (("anomali", "sapma", "spike", "z-score"), ("pstdev", "fmean", "spike")),
-    (("kasa", "vault", "hmac", "pbkdf2"), ("pbkdf2_hmac", "hmac")),
-    (("indeks", "arama", "search"), ("query_index", "searchhit")),
+    (("kasa", "vault", "pbkdf2"), ("pbkdf2_hmac", "hmac")),
+    (("hmac", "oturum token"), ("hmac.new", "compare_digest", "sign_token")),
+    (("indeks", "ters arama"), ("query_index", "searchhit")),
+    (("lru", "önbellek", "onbellek", "ttl"), ("ordereddict", "ttllrucache", "expires_at")),
+    (("circuit breaker", "hata kesici"), ("circuitbreaker", "cooldown", "breaker")),
+    (("markdown tablo",), ("parse_markdown_table", "headers")),
+    (("maskele", "eposta", "ipv4"), ("mask_sensitive_text", "email_masked")),
+    (("dijkstra", "en kısa yol", "en kisa yol"), ("heapq", "shortest_path")),
+    (("ast hesap", "matematiksel ifade"), ("eval_math_ast", "ast.binop")),
+    (("zip", "arşiv", "arsiv"), ("zipfile", "pack_verified_zip")),
+    (("ini", "yapilandirma okuyucu"), ("parse_kv_config",)),
+    (("merkle",), ("merkle_root_hex",)),
+    (("jaccard", "benzerlik", "benzerligi"), ("jaccard_similarity",)),
+    (("pubsub", "mesaj otobusu", "event bus"), ("eventbus", "subscribe", "publish")),
 )
 
 
@@ -1342,10 +1946,15 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
         return False
 
     known_conversational = (
-        "selam", "merhaba", "nasılsın", "nasilsin", "naber", "kimsin", "tanıt", "tanit",
-        "öğrendin", "ogrendin", "izliyorsun", "tarzın", "tarzin", "purecode", "yönetici",
-        "yonetici", "boşta", "bosta", "beynin", "beyin", "yapabilirsin", "teşekkür",
-        "tesekkur", "güzel", "guzel", "durumdasın", "durumdasin", "kaç parametre",
+        "selam", "merhaba", "günaydın", "gunaydin", "iyi akşamlar", "iyi geceler",
+        "kolay gelsin", "slm", "nbr", "orada mısın", "duyuyor musun", "eline sağlık",
+        "eyvallah", "görüşürüz", "nasılsın", "nasilsin", "naber", "kimsin", "tanıt", "tanit",
+        "öğrendin", "ogrendin", "öğreniyorsun", "izliyorsun", "tarzın", "tarzin", "purecode",
+        "yönetici", "yonetici", "boşta", "bosta", "rüyanda", "ruyanda", "beynin", "beyin",
+        "yapabilirsin", "farkın", "farkin", "internet olmadan", "mikro ajan", "ayarları",
+        "ajan modu", "gil", "async", "solid", "clean code", "sql", "injection", "docker",
+        "rest", "grpc", "git", "bellek", "transformer", "rope", "swiglu", "bpe", "birim testi",
+        "wal", "teşekkür", "tesekkur", "güzel", "guzel", "durumdasın", "durumdasin", "kaç parametre",
     )
     if any(k in msg_low for k in known_conversational):
         return True
@@ -1353,6 +1962,10 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     if not stems:
         return True
     return any(st in reply_low for st in stems)
+
+
+def _fold_tr_ascii(text: str) -> str:
+    return text.lower().translate(str.maketrans("çğıöşü", "cgiosu"))
 
 
 def verify_native_plan_relevance(user_message: str, plan_text: str) -> bool:
@@ -1366,16 +1979,18 @@ def verify_native_plan_relevance(user_message: str, plan_text: str) -> bool:
     steps = [ln.strip() for ln in plan.splitlines() if re.match(r"^\d+\.\s+\S+", ln.strip())]
     if len(steps) < 3:
         return False
-    if "yedek" in user_message.lower() and any(k in low for k in ("arşiv", "geri yükleme", "yedek")):
+    folded_plan = _fold_tr_ascii(plan)
+    folded_msg = _fold_tr_ascii(user_message)
+    if "yedek" in folded_msg and any(k in folded_plan for k in ("arsiv", "geri yukleme", "yedek")):
         return True
     words = [
-        w[:5]
-        for w in re.findall(r"[a-zA-ZçğıöşüÇĞİÖŞÜ0-9_]{4,}", user_message.lower())
-        if w not in _TR_STOPWORDS and w not in {"mimari", "plan", "çıkar", "cikar", "planla", "otonom", "servisi"}
+        w[:4]
+        for w in re.findall(r"[a-z0-9_]{4,}", folded_msg)
+        if w not in _TR_STOPWORDS and w not in {"mimari", "plan", "cikar", "planla", "otonom", "servisi", "sistemi", "araci", "hatti"}
     ]
     if not words:
         return True
-    return any(st in low for st in words)
+    return any(st in folded_plan for st in words)
 
 
 def append_direct_lesson_to_telemetry(

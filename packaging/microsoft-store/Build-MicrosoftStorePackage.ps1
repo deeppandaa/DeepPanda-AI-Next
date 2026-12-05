@@ -16,10 +16,10 @@ param(
     [string]$Publisher = 'CN=DeepPanda Local Code Signing',
     [string]$DisplayName = 'DeepPanda AI',
     [string]$PublisherDisplayName = 'DeepPanda',
-    [string]$Version = '1.4.4.0',
+    [string]$Version = '1.4.5.0',
     [string]$OutputName = 'DeepPanda-Store.msix',
     [string]$SignThumbprint = '',
-    [string]$ReleaseDownloadUrl = 'https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v1.4.4/DeepPanda-Setup.exe',
+    [string]$ReleaseDownloadUrl = 'https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v1.4.5/DeepPanda-Setup.exe',
     [switch]$SkipSetupRebuild
 )
 

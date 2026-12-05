@@ -510,7 +510,7 @@ class DeepPandaNativeBrainPlugin:
             clean_req.pop("_low_priority", None)
             res = train_from_scratch_inprocess(base_dir=self.base_dir, **clean_req)
         else:
-            res = self._dispatch_gpu_worker_sync("train_scratch", clean_req, timeout_s=600.0)
+            res = self._dispatch_gpu_worker_sync("train_scratch", clean_req, timeout_s=1800.0)
         record_self_reflection(
             action=f"train_scratch:{profile}",
             succeeded=True,
@@ -524,7 +524,8 @@ class DeepPandaNativeBrainPlugin:
         """Experience-Replay GPU Evolution: consolidates harvested AI skills & workflow habits."""
         epochs = max(2, min(int(payload.get("epochs", 8)), 40))
         repeat_factor = max(5, min(int(payload.get("repeat_factor", 20)), 100))
-        profile = str(payload.get("profile", "balanced")).strip().lower()
+        saved_profile = str((get_dataset_stats(self.base_dir).get("trained_model_meta") or {}).get("profile") or "balanced")
+        profile = str(payload.get("profile") or saved_profile).strip().lower()
         before = summarize_self_reflection(self.base_dir)
         trained = self._train_scratch_sync(
             {

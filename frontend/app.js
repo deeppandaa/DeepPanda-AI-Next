@@ -638,10 +638,10 @@ function updateModelDetails() {
 
   const privacySpan = document.querySelector('.composer-footer > span:first-child');
   if (selectedValue === 'deeppanda-sovereign') {
-    modelFamily.textContent = 'Sovereign Cortex (RoPE+SwiGLU)';
-    modelParameters.textContent = '11.28M (Native)';
+    modelFamily.textContent = 'Sovereign Cortex Pro (8L RoPE+SwiGLU)';
+    modelParameters.textContent = '22.7M (Native)';
     modelQuantization.textContent = 'BF16 / FP32';
-    modelSize.textContent = '44.4 MB';
+    modelSize.textContent = '86.7 MB';
     modelStatus.textContent = '⚡ Sıfırdan Kendi Beyni · Yerel GPU (DP-PureCode)';
     if (privacySpan) privacySpan.textContent = 'Sovereign Cortex · %100 Yerel Sinir Ağı';
   } else if (modelName && modelName.startsWith('cloud:')) {

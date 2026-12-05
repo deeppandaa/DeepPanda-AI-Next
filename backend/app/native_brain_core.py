@@ -83,6 +83,7 @@ PIPELINE_SEQUENCE: tuple[str, ...] = (
 MODEL_PROFILES: dict[str, dict[str, int]] = {
     "prototype": {"n_layers": 4, "n_heads": 4, "d_model": 256, "d_ff": 768, "max_seq_len": 512},
     "balanced": {"n_layers": 6, "n_heads": 6, "d_model": 384, "d_ff": 1024, "max_seq_len": 512},
+    "sovereign_pro": {"n_layers": 8, "n_heads": 8, "d_model": 448, "d_ff": 1344, "max_seq_len": 640},
     "deep_coder": {"n_layers": 8, "n_heads": 8, "d_model": 512, "d_ff": 1536, "max_seq_len": 1024},
 }
 
@@ -918,6 +919,7 @@ class InProcessNativeBrain:
             "<PASS>",
             "<FAIL>",
             "<NATIVE_DIRECT>",
+            "<CHAT_DIRECT>",
             "<PIPELINE_8_AGENT>",
             "<DELEGATE_AND_HARVEST>",
             "<PREDICT_NEXT>",
