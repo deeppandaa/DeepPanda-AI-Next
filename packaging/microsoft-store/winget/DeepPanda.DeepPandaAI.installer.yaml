@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: DeepPanda.DeepPandaAI
-PackageVersion: 1.3.2
+PackageVersion: 1.4.4
 InstallerType: exe
 Scope: user
 InstallModes:
@@ -12,7 +12,7 @@ InstallerSwitches:
 UpgradeBehavior: install
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v1.3.2/DeepPanda-Setup.exe
-    InstallerSha256: BA4CF2DCFA23AC13A185630A5EABAD23AE56D02CEACBAED396C35B69A1C649DA
+    InstallerUrl: https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v1.4.4/DeepPanda-Setup.exe
+    InstallerSha256: C061DCF4D7DE40F0D0B7FE905E64966A59BA844F700B804178FAB13F65AC657B
 ManifestType: installer
 ManifestVersion: 1.6.0

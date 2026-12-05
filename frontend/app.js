@@ -209,16 +209,191 @@ let jobsRefreshTimer = null;
 
 const SESSION_STORAGE_KEY = 'deep-panda-ai.session-id';
 
+function appendInlineMarkdown(parent, rawText) {
+  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(rawText)) !== null) {
+    if (match.index > lastIndex) {
+      parent.append(document.createTextNode(rawText.slice(lastIndex, match.index)));
+    }
+    const token = match[0];
+    if (token.startsWith('`') && token.endsWith('`')) {
+      const codeEl = document.createElement('code');
+      codeEl.className = 'md-inline-code';
+      codeEl.textContent = token.slice(1, -1);
+      parent.append(codeEl);
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      const strongEl = document.createElement('strong');
+      strongEl.textContent = token.slice(2, -2);
+      parent.append(strongEl);
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      const emEl = document.createElement('em');
+      emEl.textContent = token.slice(1, -1);
+      parent.append(emEl);
+    }
+    lastIndex = pattern.lastIndex;
+  }
+  if (lastIndex < rawText.length) {
+    parent.append(document.createTextNode(rawText.slice(lastIndex)));
+  }
+}
+
+function renderFormattedMessageBody(container, text) {
+  const root = document.createElement('div');
+  root.className = 'md-body';
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  let inCode = false;
+  let codeLang = '';
+  let codeLines = [];
+  let paraLines = [];
+  let listEl = null;
+  let listType = '';
+
+  const flushPara = () => {
+    if (!paraLines.length) return;
+    const p = document.createElement('p');
+    p.className = 'md-para';
+    paraLines.forEach((ln, idx) => {
+      if (idx > 0) p.append(document.createElement('br'));
+      appendInlineMarkdown(p, ln);
+    });
+    root.append(p);
+    paraLines = [];
+  };
+
+  const flushList = () => {
+    if (!listEl) return;
+    root.append(listEl);
+    listEl = null;
+    listType = '';
+  };
+
+  const emitCodeBlock = (lang, bodyText) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'md-code-wrap';
+    const head = document.createElement('div');
+    head.className = 'md-code-head';
+    const langSpan = document.createElement('span');
+    langSpan.className = 'md-code-lang';
+    langSpan.textContent = (lang || 'KOD').toUpperCase();
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'md-copy-btn';
+    copyBtn.textContent = 'Kopyala';
+    copyBtn.addEventListener('click', () => {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(bodyText).then(() => {
+          copyBtn.textContent = 'Kopyalandı';
+          setTimeout(() => { copyBtn.textContent = 'Kopyala'; }, 1500);
+        }).catch(() => {});
+      }
+    });
+    head.append(langSpan, copyBtn);
+    const pre = document.createElement('pre');
+    pre.className = 'md-pre';
+    const code = document.createElement('code');
+    code.textContent = bodyText;
+    pre.append(code);
+    wrap.append(head, pre);
+    root.append(wrap);
+  };
+
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('```')) {
+      flushPara();
+      flushList();
+      if (!inCode) {
+        inCode = true;
+        codeLang = trimmed.slice(3).trim();
+        codeLines = [];
+      } else {
+        inCode = false;
+        emitCodeBlock(codeLang, codeLines.join('\n'));
+        codeLines = [];
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(raw);
+      continue;
+    }
+    if (!trimmed) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    if (trimmed === '---' || trimmed === '***') {
+      flushPara();
+      flushList();
+      const hr = document.createElement('hr');
+      hr.className = 'md-hr';
+      root.append(hr);
+      continue;
+    }
+    const hMatch = /^(#{1,4})\s+(.*)$/.exec(trimmed);
+    if (hMatch) {
+      flushPara();
+      flushList();
+      const hEl = document.createElement(hMatch[1].length <= 2 ? 'h3' : 'h4');
+      hEl.className = 'md-heading';
+      appendInlineMarkdown(hEl, hMatch[2]);
+      root.append(hEl);
+      continue;
+    }
+    const bulletMatch = /^[-*•]\s+(.*)$/.exec(trimmed);
+    if (bulletMatch) {
+      flushPara();
+      if (listType !== 'ul') {
+        flushList();
+        listEl = document.createElement('ul');
+        listEl.className = 'md-list';
+        listType = 'ul';
+      }
+      const li = document.createElement('li');
+      appendInlineMarkdown(li, bulletMatch[1]);
+      listEl.append(li);
+      continue;
+    }
+    const orderedMatch = /^\d+\.\s+(.*)$/.exec(trimmed);
+    if (orderedMatch) {
+      flushPara();
+      if (listType !== 'ol') {
+        flushList();
+        listEl = document.createElement('ol');
+        listEl.className = 'md-list';
+        listType = 'ol';
+      }
+      const li = document.createElement('li');
+      appendInlineMarkdown(li, orderedMatch[1]);
+      listEl.append(li);
+      continue;
+    }
+    flushList();
+    paraLines.push(raw);
+  }
+  if (inCode && codeLines.length) {
+    emitCodeBlock(codeLang, codeLines.join('\n'));
+  }
+  flushPara();
+  flushList();
+  container.append(root);
+}
+
 function addMessage(text, role, isError = false, { focusStart = false, agent = '' } = {}) {
   const element = document.createElement('div');
   element.className = `message ${role}${isError ? ' error' : ''}`;
   if (agent) {
     const agentLine = document.createElement('strong');
     agentLine.className = 'answer-agent';
-    agentLine.textContent = `Ajan: ${agent}`;
-    element.append(agentLine, document.createTextNode(text));
+    agentLine.textContent = `🐼 Ajan: ${agent}`;
+    element.append(agentLine);
+  }
+  if (role === 'assistant' && !isError) {
+    renderFormattedMessageBody(element, text);
   } else {
-    element.textContent = text;
+    element.append(document.createTextNode(text));
   }
   messages.append(element);
   element.scrollIntoView({ behavior: 'smooth', block: focusStart ? 'start' : 'nearest' });

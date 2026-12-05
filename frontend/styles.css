@@ -366,20 +366,120 @@ h1 em {
 /* ---------- Messages ---------- */
 .messages {
   display: grid;
-  gap: 16px;
+  gap: 18px;
 }
 
 .message {
-  max-width: min(86%, 760px);
-  padding: 14px 18px;
+  max-width: min(92%, 820px);
+  padding: 16px 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: 15px;
+  line-height: 1.72;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.message.assistant {
+  white-space: normal;
+  border-left: 3px solid var(--accent);
+}
+
+.md-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.md-para {
+  margin: 0;
+  line-height: 1.72;
+  color: var(--ink);
+}
+
+.md-heading {
+  margin: 6px 0 2px;
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.md-list {
+  margin: 2px 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 6px;
+}
+
+.md-inline-code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line);
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.md-code-wrap {
+  margin: 4px 0;
+  border: 1px solid #26334d;
+  border-radius: 8px;
+  background: #0b101b;
+  overflow: hidden;
+}
+
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: #131c2e;
+  border-bottom: 1px solid #22304a;
+}
+
+.md-code-lang {
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: #93c5fd;
+  letter-spacing: 0.04em;
+}
+
+.md-copy-btn {
+  padding: 2px 8px;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.md-copy-btn:hover {
+  background: #2563eb;
+  border-color: #3b82f6;
+  color: #ffffff;
+}
+
+.md-pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.58;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+}
+
+.md-hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 6px 0;
 }
 
 .message.user {

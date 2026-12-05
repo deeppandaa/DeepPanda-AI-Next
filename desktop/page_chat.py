@@ -17,6 +17,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QKeySequence,
     QShortcut,
+    QTextBlockFormat,
     QTextCursor,
     QTextDocument,
 )
@@ -102,6 +103,212 @@ def _local_time(value: Any) -> str:
         return datetime.fromisoformat(text).astimezone().strftime("%d.%m.%Y %H:%M")
     except ValueError:
         return text[:16]
+
+
+_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+_LINK_RE = re.compile(r"\[([^\]]+)\]\(((?:https?|file)://[^\s)]+)\)")
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+)\*(?!\*)")
+_HEADING_RE = re.compile(r"^(#{1,4})\s+(.*)$")
+_ORDERED_LI_RE = re.compile(r"^(\d+)\.\s+(.*)$")
+_BULLET_LI_RE = re.compile(r"^[-*•]\s+(.*)$")
+
+
+def _inline_md_to_html(text: str, code_pt: float) -> str:
+    """Convert inline Markdown (`code`, links, bold, italic) safely to Qt rich HTML."""
+    tokens: list[str] = []
+
+    def _stash_code(match: re.Match[str]) -> str:
+        idx = len(tokens)
+        escaped = html.escape(match.group(1))
+        tokens.append(
+            f"<span style=\"background-color:#1e293b; color:#93c5fd; "
+            f"font-family:'Cascadia Mono',Consolas,monospace; font-size:{code_pt:g}pt;\">"
+            f"&nbsp;{escaped}&nbsp;</span>"
+        )
+        return f"\x00CODE{idx}\x00"
+
+    def _stash_link(match: re.Match[str]) -> str:
+        idx = len(tokens)
+        label = html.escape(match.group(1))
+        href = html.escape(match.group(2), quote=True)
+        tokens.append(f'<a href="{href}" style="color:#60a5fa; text-decoration:underline;">{label}</a>')
+        return f"\x00CODE{idx}\x00"
+
+    staged = _INLINE_CODE_RE.sub(_stash_code, text)
+    staged = _LINK_RE.sub(_stash_link, staged)
+    escaped = html.escape(staged)
+    escaped = _BOLD_RE.sub(r'<b style="color:#ffffff;">\1</b>', escaped)
+    escaped = _ITALIC_RE.sub(r'<i style="color:#e2e8f0;">\1</i>', escaped)
+    for idx, html_piece in enumerate(tokens):
+        escaped = escaped.replace(f"\x00CODE{idx}\x00", html_piece)
+    return escaped
+
+
+def _markdown_to_rich_html(md_text: str, body_pt: int = 11, text_color: str = "#f1f5f9") -> str:
+    """Render Markdown into structured, spacious Qt HTML cards & framed code blocks."""
+    code_pt = max(8.5, round(body_pt - 1.0, 1))
+    lines = str(md_text or "").replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    para_buf: list[str] = []
+    list_kind: str | None = None
+    list_items: list[str] = []
+    in_code = False
+    code_lang = ""
+    code_lines: list[str] = []
+
+    def _flush_para() -> None:
+        if not para_buf:
+            return
+        joined = "<br/>".join(_inline_md_to_html(ln, code_pt) for ln in para_buf)
+        out.append(
+            f'<p style="margin-top:3px; margin-bottom:10px; color:{text_color}; font-size:{body_pt}pt;">'
+            f"{joined}</p>"
+        )
+        para_buf.clear()
+
+    def _flush_list() -> None:
+        nonlocal list_kind
+        if not list_items or not list_kind:
+            return
+        tag = list_kind
+        items_html = "".join(
+            f'<li style="margin-top:3px; margin-bottom:6px; color:{text_color}; font-size:{body_pt}pt;">{it}</li>'
+            for it in list_items
+        )
+        out.append(f'<{tag} style="margin-top:4px; margin-bottom:10px; margin-left:18px;">{items_html}</{tag}>')
+        list_items.clear()
+        list_kind = None
+
+    for raw in lines:
+        stripped = raw.strip()
+        if stripped.startswith("```"):
+            _flush_para()
+            _flush_list()
+            if not in_code:
+                in_code = True
+                code_lang = stripped[3:].strip().upper() or "KOD"
+                code_lines = []
+            else:
+                in_code = False
+                escaped_code = html.escape("\n".join(code_lines))
+                lang_label = html.escape(code_lang[:28])
+                out.append(
+                    '<table width="100%" cellspacing="0" cellpadding="0" bgcolor="#090d15" '
+                    'style="border:1px solid #26334d; margin-top:8px; margin-bottom:12px;">'
+                    f'<tr><td bgcolor="#111827" style="padding:5px 12px; color:#93c5fd; '
+                    f"font-family:'Cascadia Mono',Consolas,monospace; font-size:8pt; font-weight:600;\">"
+                    f"{lang_label}</td></tr>"
+                    f'<tr><td style="padding:10px 12px;"><pre style="margin:0; white-space:pre-wrap; '
+                    f"color:#e2e8f0; font-family:'Cascadia Mono',Consolas,monospace; font-size:{code_pt:g}pt;\">"
+                    f"{escaped_code}</pre></td></tr></table>"
+                )
+                code_lines = []
+            continue
+
+        if in_code:
+            code_lines.append(raw)
+            continue
+
+        if not stripped:
+            _flush_para()
+            _flush_list()
+            continue
+
+        if stripped in {"---", "***", "___"}:
+            _flush_para()
+            _flush_list()
+            out.append('<hr style="background-color:#243044; border:none; height:1px; margin:12px 0;"/>')
+            continue
+
+        h_match = _HEADING_RE.match(stripped)
+        if h_match:
+            _flush_para()
+            _flush_list()
+            level = len(h_match.group(1))
+            sizes = {1: body_pt + 4, 2: body_pt + 2.5, 3: body_pt + 1.5, 4: body_pt + 0.5}
+            h_pt = sizes.get(level, body_pt + 1)
+            h_body = _inline_md_to_html(h_match.group(2).strip(), code_pt)
+            out.append(
+                f'<p style="margin-top:12px; margin-bottom:6px; color:#ffffff; '
+                f'font-size:{h_pt:g}pt; font-weight:700;">{h_body}</p>'
+            )
+            continue
+
+        if stripped.startswith(">"):
+            _flush_para()
+            _flush_list()
+            q_body = _inline_md_to_html(stripped.lstrip(">").strip(), code_pt)
+            out.append(
+                '<table width="100%" cellspacing="0" cellpadding="8" bgcolor="#111927" '
+                'style="border-left:3px solid #3b82f6; margin-top:6px; margin-bottom:10px;">'
+                f'<tr><td style="color:#cbd5e1; font-size:{body_pt}pt;">{q_body}</td></tr></table>'
+            )
+            continue
+
+        b_match = _BULLET_LI_RE.match(stripped)
+        if b_match:
+            _flush_para()
+            if list_kind not in (None, "ul"):
+                _flush_list()
+            list_kind = "ul"
+            list_items.append(_inline_md_to_html(b_match.group(1), code_pt))
+            continue
+
+        o_match = _ORDERED_LI_RE.match(stripped)
+        if o_match:
+            _flush_para()
+            if list_kind not in (None, "ol"):
+                _flush_list()
+            list_kind = "ol"
+            list_items.append(_inline_md_to_html(o_match.group(2), code_pt))
+            continue
+
+        _flush_list()
+        para_buf.append(raw)
+
+    if in_code and code_lines:
+        escaped_code = html.escape("\n".join(code_lines))
+        out.append(
+            '<table width="100%" cellspacing="0" cellpadding="10" bgcolor="#090d15" '
+            'style="border:1px solid #26334d; margin-top:8px; margin-bottom:10px;">'
+            f'<tr><td><pre style="margin:0; white-space:pre-wrap; color:#e2e8f0; '
+            f"font-family:'Cascadia Mono',Consolas,monospace; font-size:{code_pt:g}pt;\">"
+            f"{escaped_code}</pre></td></tr></table>"
+        )
+    _flush_para()
+    _flush_list()
+    return "".join(out)
+
+
+def _message_card_html(
+    *,
+    badge: str,
+    badge_color: str,
+    card_bg: str,
+    border_color: str,
+    content_md: str,
+    meta: str = "",
+    body_pt: int = 11,
+    text_color: str = "#f1f5f9",
+) -> str:
+    meta_html = (
+        f'<span style="color:#94a3b8; font-size:{max(8.5, body_pt - 2.0):g}pt; font-weight:400;">'
+        f"&nbsp;&nbsp;·&nbsp;&nbsp;{html.escape(meta)}</span>"
+        if meta
+        else ""
+    )
+    body_html = _markdown_to_rich_html(content_md, body_pt=body_pt, text_color=text_color)
+    return (
+        f'<table width="100%" cellspacing="0" cellpadding="14" bgcolor="{card_bg}" '
+        f'style="border:1px solid {border_color}; margin-top:4px; margin-bottom:12px;">'
+        f"<tr><td>"
+        f'<p style="margin-top:0px; margin-bottom:8px;">'
+        f'<span style="color:{badge_color}; font-size:{max(9.5, body_pt - 0.5):g}pt; font-weight:700;">'
+        f"{badge}</span>{meta_html}</p>"
+        f"{body_html}"
+        f"</td></tr></table>"
+    )
 
 
 class ChatPage(QWidget):
@@ -288,9 +495,23 @@ class ChatPage(QWidget):
         reload_models = QPushButton("↻")
         reload_models.setObjectName("iconGhost")
         reload_models.setToolTip("Model listesini yenile")
-        reload_models.setFixedWidth(30)
+        reload_models.setFixedWidth(28)
         reload_models.clicked.connect(self.refresh_models)
         header_top.addWidget(reload_models)
+
+        self.font_smaller_btn = QPushButton("A-")
+        self.font_smaller_btn.setObjectName("iconGhost")
+        self.font_smaller_btn.setFixedWidth(28)
+        self.font_smaller_btn.setToolTip("Sohbet yazı boyutunu küçült")
+        self.font_smaller_btn.clicked.connect(lambda: self.adjust_chat_font_size(-1))
+        header_top.addWidget(self.font_smaller_btn)
+
+        self.font_larger_btn = QPushButton("A+")
+        self.font_larger_btn.setObjectName("iconGhost")
+        self.font_larger_btn.setFixedWidth(28)
+        self.font_larger_btn.setToolTip("Sohbet yazı boyutunu büyüt")
+        self.font_larger_btn.clicked.connect(lambda: self.adjust_chat_font_size(1))
+        header_top.addWidget(self.font_larger_btn)
 
         tools_button = QPushButton("Araçlar / MCP")
         tools_button.setObjectName("ghost")
@@ -1985,32 +2206,145 @@ class ChatPage(QWidget):
         if busy:
             self.status.set("Yanıt bekleniyor… (Yeni mesaj yazıp 'Sıraya Al' ile kuyruğa ekleyebilirsiniz)", "busy")
 
+    def adjust_chat_font_size(self, delta: int) -> None:
+        current_pt = int(getattr(self.ctx.settings, "chat_font_size", 11) or 11)
+        new_pt = max(9, min(16, current_pt + delta))
+        if new_pt == current_pt:
+            return
+        self.ctx.settings.chat_font_size = new_pt
+        self.ctx.settings.save()
+        self._render(pending=self.busy)
+        self.status.set(f"Sohbet yazı boyutu: {new_pt} pt", "info")
+
+    def _apply_comfortable_line_height(self) -> None:
+        doc = self.transcript.document()
+        cursor = QTextCursor(doc)
+        cursor.beginEditBlock()
+        block = doc.begin()
+        while block.isValid():
+            if not block.charFormat().fontFixedPitch():
+                fmt = block.blockFormat()
+                fmt.setLineHeight(142.0, QTextBlockFormat.LineHeightTypes.ProportionalHeight.value)
+                c = QTextCursor(block)
+                c.setBlockFormat(fmt)
+            block = block.next()
+        cursor.endEditBlock()
+
     def _render(self, pending: bool = False) -> None:
-        parts: list[str] = []
+        body_pt = max(9, min(16, int(getattr(self.ctx.settings, "chat_font_size", 11) or 11)))
+        cards: list[str] = []
         for message in self.messages:
-            if message["role"] == "user":
-                header = "#### SİZ"
-            elif message["role"] == "error":
-                header = "#### HATA"
-            elif message["role"] == "tool":
-                header = "#### ARAÇ SONUCU"
+            role = message.get("role", "assistant")
+            content = str(message.get("content") or "")
+            meta = str(message.get("meta") or "")
+            if role == "user":
+                cards.append(
+                    _message_card_html(
+                        badge="👤 SİZ",
+                        badge_color="#93c5fd",
+                        card_bg="#152238",
+                        border_color="#28436e",
+                        content_md=content,
+                        body_pt=body_pt,
+                        text_color="#f8fafc",
+                    )
+                )
+            elif role == "error":
+                cards.append(
+                    _message_card_html(
+                        badge="⚠ HATA",
+                        badge_color="#f87171",
+                        card_bg="#281419",
+                        border_color="#692632",
+                        content_md=content,
+                        body_pt=body_pt,
+                        text_color="#fecaca",
+                    )
+                )
+            elif role == "tool":
+                cards.append(
+                    _message_card_html(
+                        badge="🔧 ARAÇ SONUCU",
+                        badge_color="#fbbf24",
+                        card_bg="#171f2c",
+                        border_color="#334155",
+                        content_md=content,
+                        meta=meta,
+                        body_pt=body_pt,
+                        text_color="#e2e8f0",
+                    )
+                )
             else:
-                header = "#### 🐼 DeepPanda" + (f"  \n<sub>{html.escape(message['meta'])}</sub>" if message.get("meta") else "")
-            parts.append(f"{header}\n\n{message['content']}")
+                cards.append(
+                    _message_card_html(
+                        badge="🐼 DeepPanda",
+                        badge_color="#34d399",
+                        card_bg="#131b26",
+                        border_color="#223044",
+                        content_md=content,
+                        meta=meta,
+                        body_pt=body_pt,
+                        text_color="#f1f5f9",
+                    )
+                )
         if pending:
-            parts.append(f"#### 🐼 DeepPanda\n\n{self._partial_answer or '_Yanıt hazırlanıyor…_'}")
+            cards.append(
+                _message_card_html(
+                    badge="🐼 DeepPanda",
+                    badge_color="#60a5fa",
+                    card_bg="#131b26",
+                    border_color="#2563eb",
+                    content_md=self._partial_answer or "*Yanıt hazırlanıyor…*",
+                    meta="canlı akış",
+                    body_pt=body_pt,
+                    text_color="#f1f5f9",
+                )
+            )
             for idx, q_msg in enumerate(self._queued_messages, start=1):
-                parts.append(f"#### ⏳ SIRADAKİ MESAJ #{idx} _(mevcut işlem bitince otomatik gönderilecek)_\n\n{q_msg}")
-        if not parts:
-            parts.append("### DeepPanda Studio\n\n"
-                         "Kod geliştirme, otonom yazılım üretimi veya sistem analizi için isteğini aşağıya yaz.\n\n"
-                         "- **Ajan:** Gerekli araçları seçer, test eder ve hataları otonom onarır.\n"
-                         "- **Sor:** Yalnızca eklenen dosyaları ve soruyu yanıtlar.\n"
-                         "- **Planla:** Değişiklik yapmadan adım adım yol haritası çıkarır.\n\n"
-                         "*Kısayollar:* `Ctrl+O` Dosya ekle · `Ctrl+Shift+O` Klasör ekle · `Ctrl+Enter` Gönder · `Esc` Durdur")
-        self.transcript.setMarkdown("\n\n---\n\n".join(parts))
+                cards.append(
+                    _message_card_html(
+                        badge=f"⏳ SIRADAKİ MESAJ #{idx}",
+                        badge_color="#fbbf24",
+                        card_bg="#18202d",
+                        border_color="#3b4963",
+                        content_md=q_msg,
+                        meta="mevcut işlem bitince otomatik gönderilecek",
+                        body_pt=body_pt,
+                        text_color="#e2e8f0",
+                    )
+                )
+        if not cards:
+            welcome_md = (
+                "### DeepPanda Studio\n\n"
+                "Kod geliştirme, otonom yazılım üretimi veya sistem analizi için isteğini aşağıya yaz.\n\n"
+                "- **Ajan:** Gerekli araçları seçer, test eder ve hataları otonom onarır.\n"
+                "- **Sor:** Yalnızca eklenen dosyaları ve soruyu yanıtlar.\n"
+                "- **Planla:** Değişiklik yapmadan adım adım yol haritası çıkarır.\n\n"
+                "*Kısayollar:* `Ctrl+O` Dosya ekle · `Ctrl+Shift+O` Klasör ekle · `Ctrl+Enter` Gönder · `A- / A+` Yazı boyutu"
+            )
+            cards.append(
+                _message_card_html(
+                    badge="🐼 DeepPanda Studio",
+                    badge_color="#34d399",
+                    card_bg="#131b26",
+                    border_color="#223044",
+                    content_md=welcome_md,
+                    body_pt=body_pt,
+                    text_color="#f1f5f9",
+                )
+            )
+
         bar = self.transcript.verticalScrollBar()
-        bar.setValue(bar.maximum() if pending else bar.value())
+        prev_val = bar.value()
+        full_html = (
+            "<html><body style=\"background-color:#0b0f17; color:#f1f5f9; "
+            "font-family:'Segoe UI Variable Text','Segoe UI',sans-serif;\">"
+            + "".join(cards)
+            + "</body></html>"
+        )
+        self.transcript.setHtml(full_html)
+        self._apply_comfortable_line_height()
+        bar.setValue(bar.maximum() if pending else prev_val)
 
     def _scroll_to_latest_answer(self) -> None:
         cursor = QTextCursor(self.transcript.document())

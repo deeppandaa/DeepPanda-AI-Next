@@ -27,6 +27,7 @@ class Settings:
     gemini_cli_model: str = ""
     program_review_model: str = ""
     max_repair_attempts: int = 2
+    chat_font_size: int = 11
 
     @classmethod
     def load(cls) -> Settings:

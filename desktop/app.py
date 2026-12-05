@@ -87,10 +87,10 @@ QComboBox QAbstractItemView {
 }
 
 QTextBrowser#transcript {
-  background: #0f131a; border: 1px solid #1c222e; border-radius: 10px; padding: 14px 18px; font-size: 10.25pt;
+  background: #0b0f17; border: 1px solid #1e2736; border-radius: 10px; padding: 16px 20px; font-size: 11pt; color: #f1f5f9;
 }
 QPlainTextEdit#composerInput {
-  background: transparent; border: none; padding: 4px 2px; font-size: 10.25pt; color: #f1f5f9;
+  background: transparent; border: none; padding: 5px 4px; font-size: 10.75pt; color: #f8fafc;
 }
 
 QListWidget, QTreeWidget, QTableWidget { outline: 0; }

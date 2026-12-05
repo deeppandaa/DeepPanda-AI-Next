@@ -1260,3 +1260,25 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.assertEqual(self.page._queued_messages, [])
         self.assertEqual(self.page.input.toPlainText(), "çalıştır kontrol ediyim")
         self.assertEqual(self.page.send_button.text(), "Gönder")
+
+    def test_rich_transcript_cards_preserve_angle_tags_code_blocks_and_font_zoom(self) -> None:
+        self.page.messages = [
+            {"role": "user", "content": "Bana `<NATIVE_DIRECT>` örneği göster"},
+            {
+                "role": "assistant",
+                "content": "### Çözüm\n\nKarar etiketi: `<NATIVE_DIRECT>`\n\n```python\ndef selam() -> str:\n    return 'merhaba'\n```",
+                "meta": "deeppanda-sovereign · answer",
+            },
+        ]
+        with patch.object(self.ctx.settings, "save"):
+            self.page._render()
+            plain = self.page.transcript.toPlainText()
+            self.assertIn("<NATIVE_DIRECT>", plain)
+            self.assertIn("def selam() -> str:", plain)
+            self.assertIn("deeppanda-sovereign · answer", plain)
+
+            start_pt = self.ctx.settings.chat_font_size
+            self.page.adjust_chat_font_size(2)
+            self.assertEqual(self.ctx.settings.chat_font_size, min(16, start_pt + 2))
+            self.page.adjust_chat_font_size(-1)
+            self.assertEqual(self.ctx.settings.chat_font_size, min(16, start_pt + 2) - 1)
