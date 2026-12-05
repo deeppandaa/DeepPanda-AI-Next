@@ -109,7 +109,7 @@ def _extract_curious_python_units(code_text: str) -> tuple[float, list[dict[str,
             start = getattr(node, "lineno", 0)
             end = getattr(node, "end_lineno", 0)
             span = end - start + 1
-            if not (5 <= span <= 55):
+            if not (3 <= span <= 55):
                 continue
             snippet = "\n".join(lines[start - 1 : end])
             doc = ast.get_docstring(node) or ""
@@ -274,7 +274,7 @@ class DiskCuriosityExplorer:
                     # Heuristic pre-score so most intriguing files are studied first
                     pre_score = 0.30
                     low_path = key.lower()
-                    if suffix == ".py" and 120 <= st.st_size <= 90_000 and "test_" not in fname.lower():
+                    if suffix == ".py" and 50 <= st.st_size <= 90_000 and "test_" not in fname.lower():
                         pre_score = 0.85
                     elif is_modelfile:
                         pre_score = 0.80
