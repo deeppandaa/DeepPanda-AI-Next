@@ -588,10 +588,13 @@ function isEmbeddingModel(model) {
 function renderModelOptions() {
   const selectedValue = modelSelect.value;
   const query = modelSearch.value.trim().toLocaleLowerCase('tr-TR');
-  modelSelect.replaceChildren(new Option(
-    defaultModel ? `Varsayılan · ${defaultModel}` : 'Varsayılan model',
-    '',
-  ));
+  modelSelect.replaceChildren(
+    new Option(
+      defaultModel ? `Varsayılan · ${defaultModel}` : 'Varsayılan model',
+      '',
+    ),
+    new Option('⚡ Sovereign Cortex (Sıfırdan Kendi Beyni · GPU)', 'deeppanda-sovereign'),
+  );
 
   const matches = availableModels.filter((model) =>
     (model.name || model.model || '').toLocaleLowerCase('tr-TR').includes(query),
@@ -634,7 +637,14 @@ function updateModelDetails() {
   modelSize.textContent = selectedModel ? formatBytes(selectedModel.size) : '-';
 
   const privacySpan = document.querySelector('.composer-footer > span:first-child');
-  if (modelName && modelName.startsWith('cloud:')) {
+  if (selectedValue === 'deeppanda-sovereign') {
+    modelFamily.textContent = 'Sovereign Cortex (RoPE+SwiGLU)';
+    modelParameters.textContent = '11.28M (Native)';
+    modelQuantization.textContent = 'BF16 / FP32';
+    modelSize.textContent = '44.4 MB';
+    modelStatus.textContent = '⚡ Sıfırdan Kendi Beyni · Yerel GPU (DP-PureCode)';
+    if (privacySpan) privacySpan.textContent = 'Sovereign Cortex · %100 Yerel Sinir Ağı';
+  } else if (modelName && modelName.startsWith('cloud:')) {
     modelStatus.textContent = 'Bulut API · soru seçili sağlayıcıya gönderilir';
     if (privacySpan) privacySpan.textContent = 'Bulut API · Seçili sağlayıcı üzerinden çalışır';
   } else if (!availableModels.length) {

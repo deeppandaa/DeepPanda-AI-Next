@@ -67,6 +67,7 @@ from desktop.tasks import run_background
 from desktop.widgets import StatusLabel
 
 EMBEDDING_HINTS = ("embed", "bge", "minilm", "nomic")
+SOVEREIGN_BRAIN = "deeppanda-sovereign"
 
 
 @dataclass
@@ -1125,6 +1126,11 @@ class ChatPage(QWidget):
             cold = profile.get("max_observed_load_seconds")
             suffix = f" · Ölçülen en uzun yükleme: {cold:g} sn" if isinstance(cold, (float, int)) else ""
             self.model_details.setText(f"{profile.get('status', 'untested')} · {description}{suffix}")
+        elif name == SOVEREIGN_BRAIN:
+            self.model_details.setText(
+                "⚡ DeepPanda Sovereign Cortex: Sıfırdan eğitilmiş 11.28M BPE+Transformer (RoPE/SwiGLU/SDPA) "
+                "kendi sinir ağı çekirdeği. DP-PureCode kod lehçesiyle yerel RTX GPU üzerinde yanıtlar ve boşta kaldıkça gelişir."
+            )
         elif name == CLINE:
             self.model_details.setText(
                 "Cline hesabı / ACP: model Cline girişinde seçilir. Bulut/kullanım ücreti olabilir; "
@@ -1402,6 +1408,7 @@ class ChatPage(QWidget):
         current = self.model_box.currentData()
         self.model_box.clear()
         self.model_box.addItem("Otomatik (en uygun yerel model)", None)
+        self.model_box.addItem("⚡ Sovereign Cortex (Sıfırdan Kendi Beyni · GPU)", SOVEREIGN_BRAIN)
 
         def load() -> dict[str, Any]:
             out: dict[str, Any] = {"ollama": [], "default": None, "cloud": [], "errors": [], "profiles": {}, "routing": {}}

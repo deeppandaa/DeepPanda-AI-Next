@@ -1542,6 +1542,12 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     @application.post("/api/chat/tool-plan")
     async def chat_tool_plan(request: ToolPlanRequest) -> Any:
         try:
+            if request.model in {"deeppanda-sovereign", "native-brain"}:
+                return {
+                    "tool": None,
+                    "arguments": {},
+                    "reason": "Sovereign Cortex doğrudan kendi çekirdek sinir ağı üzerinden yanıtlar.",
+                }
             if request.model and request.model.casefold().startswith("cloud:") and request.cloud_planning_approved:
                 return await propose_tool(plugin_gateway, request, request.model)
             catalog = None
@@ -1619,13 +1625,21 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 )
                 pred_res = await plugin_gateway.invoke("deeppanda_native_brain", "predict_next", {})
                 raw_out = str(pure_res.get("output") or "").strip()
-                dp_styled = canonicalize_to_dp_purecode(raw_out, task_hint=request.message[:80]) if request.mode != "plan" else None
-                code_body = dp_styled or raw_out or "# Sovereign Cortex henüz bu görev için eğitilmedi; `evolve_now` çalıştırın."
-                exec_content = (
-                    f"**⚡ DeepPanda Sovereign Cortex (`{exec_route.get('output') or '<NATIVE_DIRECT>'}`)**\n\n"
-                    f"```python\n{code_body.strip()}\n```\n\n"
-                    f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
-                )
+                if request.mode == "plan":
+                    plan_body = raw_out or "1. İsteği ayrıştır\n2. DP-PureCode modülünü üret\n3. --selftest ile doğrula"
+                    exec_content = (
+                        f"### ⚡ DeepPanda Sovereign Cortex · Plan (`{exec_route.get('output') or '<NATIVE_DIRECT>'}`)\n\n"
+                        f"{plan_body}\n\n"
+                        f"**Tahmin Edilen Sonraki Adımınız:** `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    )
+                else:
+                    dp_styled = canonicalize_to_dp_purecode(raw_out, task_hint=request.message[:80])
+                    code_body = dp_styled or raw_out or "# Sovereign Cortex bu görev için yeni ders bekliyor; boşta evrim döngüsüyle gelişecek."
+                    exec_content = (
+                        f"### ⚡ DeepPanda Sovereign Cortex (`{exec_route.get('output') or '<NATIVE_DIRECT>'}`)\n\n"
+                        f"```python\n{code_body.strip()}\n```\n\n"
+                        f"**Tahmin Edilen Sonraki Adımınız:** `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    )
                 created_sid = request.session_id or (await plugin_gateway.invoke("sessions", "create", {"title": request.message[:80]}))["session_id"]
                 await plugin_gateway.invoke(
                     "sessions",
@@ -1644,7 +1658,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "message": {"role": "assistant", "content": exec_content},
                     "session_id": created_sid,
                     "intent_route": {"intent": "sovereign_executive", "confidence": 1.0, "routing_status": "native_sovereign"},
-                    "tools_used": ["deeppanda_native_brain.infer", "deeppanda_native_brain.predict_next"],
+                    "tools_used": [
+                        {"name": "deeppanda_native_brain.infer", "status": "completed"},
+                        {"name": "deeppanda_native_brain.predict_next", "status": "completed"},
+                    ],
                     "context_used": context_usage(request),
                     "judge_review": None,
                     "cloud_suggestion": None,
