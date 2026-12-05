@@ -1,31 +1,26 @@
-# DeepPanda Native Brain — Sıfırdan Eğitilmiş Transformer & 8 Mikro Ajan Rehberi (v1.3.3)
+# DeepPanda Sovereign Cortex — Sıfırdan Yönetici Beyin, `DP-PureCode` Ekolü ve Öz-Evrim Rehberi (v1.4.0)
 
-Bu kılavuz; Qwen/Ollama bağımlılığı olmadan sıfırdan eğitilen **ByteLevel BPE Tokenizer + Decoder-Only Transformer (`DeepPandaBrainCore`)** çekirdeğini, **Clean-Room matematiksel karar metriklerini** ve **8 mikro ajanlı kendi kendini onaran `.exe` üretim hattını (`deeppanda_native_brain`)** açıklar.
+Bu kılavuz; DeepPanda'nın dış modellere bağımlı kalmadan yönetime geçen **sıfırdan eğitilmiş Transformer çekirdeğini (`DeepPandaBrainCore`)**, kendine özgü **`DP-PureCode`** kod yazma ekolünü, başka yapay zekaları izleyip öğrenen **Gölge Hasatçısını (`MultiAIShadowHarvester`)** ve kullanıcının çalışma ritmini anlayıp sonraki adımını tahmin eden **Alışkanlık Sensörünü (`WorkflowActivitySensor`)** açıklar.
 
 ---
 
-## 1. Mimari Özet
+## 1. Herkesten Farklı 5 Temel Yetenek
 
-| Katman | Bileşen | Teknik Ayrıntılar |
+| Katman | Kod / Eylem | Nasıl Çalışır? |
 | :--- | :--- | :--- |
-| **İzole GPU Ortamı** | `.\setup-native-brain.ps1` → `.venv-native-brain` | Ana kurulum paketini (`17 MB`) şişirmeden `PyTorch 2.6+cu124` (CUDA), `tokenizers` ve `PyInstaller` kurar. |
-| **Tokenizer** | `data/native_brain/tokenizer.json` | Python girinti ve satır sonlarını kayıpsız koruyan **ByteLevel BPE** (`vocab_size=4096`) + 15 özel görev/karar tokenı. |
-| **Transformer Çekirdeği** | `DeepPandaBrainCore` (`backend/app/native_brain_core.py`) | `RMSNorm` + `SwiGLU` + `RoPE` + PyTorch 2.x `scaled_dot_product_attention` (FlashAttention) + `BF16` karma hassasiyet + `weights_only=True` güvenli ağırlık yükleme. |
-| **Clean-Room Metrikler** | `measure_cleanroom_metrics()` | AGPL üçüncü parti kod kullanmadan saf matematiksel `kl_divergence`, `keyword_rate`, `response_length_ratio` ve `hidden_shift_score` hesaplar. |
-| **8 Mikro Ajan Hattı** | `run_pipeline` (`zero_qwen` & `hybrid_flywheel`) | `01 Planner` → `02 Code Fixer` → `03 Py Writer` → `04 Test Runner` → `05 QA Critic` → `06 EXE Builder` → `07 Mounter` → `08 Smoke Tester`. |
+| **1. Kendine Özgü Kod Yazma Ekolü (`DP-PureCode`)** | `purecode_transform` / `<TASK=PURECODE>` | Üretilen ve dış AI'lardan toplanan tüm Python modüllerini `# [DP:CONTRACT]` (`@dataclass(slots=True, frozen=True)`), `# [DP:CORE]` (`stdlib-first`, sıfır çıplak `except:`) ve `# [DP:SELFTEST]` (`--selftest` ile 50 ms'de kendi kendini doğrulama) mimarisine dönüştürür. |
+| **2. Başka Yapay Zekaları İzleyip Öğrenen Gölge Hasatçı** | `observe_ai` & `/api/chat` arka plan kancası | DeepPanda'da çalışan Ollama, Claude, GPT, Gemini ve Hibrit Konsey yanıtlarını sessizce izler; çalışan kodları `DP-PureCode` ekolüne çevirip şaşkınlık (*surprise*) skoruyla `live_telemetry.jsonl` hafızasına katar. |
+| **3. Çalışma Alışkanlığı İzleyici ve Tahmin Motoru** | `watch_workflow` & `predict_next` (`<TASK=PREDICT>`) | Açtığınız geliştirici araçlarını (`VS Code`, `PowerShell`, `DeepPanda`, `Git` — parola ve özel sekmeler filtrelenerek yalnızca yerel olarak) takip eder; ne yaptığınızı anlayıp bir sonraki adımınızı ve hazırlığı önceden tahmin eder. |
+| **4. Yönetici Beyin Modu (`Executive Command`)** | `model="deeppanda-sovereign"` / `<TASK=EXECUTIVE>` | Sohbet ve `/v1` API katmanında yönetimi devralır: görevi doğrudan kendi çekirdeğiyle çözer, 8 mikro ajana devreder ya da dış modelleri alt-sensör olarak kullanıp öğrendiğini içselleştirir. |
+| **5. Sürekli Öz-İzleme ve GPU Evrimi** | `self_reflection` & `evolve_now` | Kendi başarı oranını ve tahmin yanılma payını izler; biriken yeni deneyimlerle RTX GPU üzerinde *Experience Replay* eğitimi yaparak eski bildiklerini unutmadan güçlenir. |
 
 ---
 
-## 2. Hızlı Kurulum ve RTX GPU Eğitimi
+## 2. Hızlı Kullanım
 
-### Adım 1: İzole GPU Ortamını Hazırlama (Tek Seferlik)
-```powershell
-.\setup-native-brain.ps1
-```
-
-### Adım 2: Qt Kontrol Merkezi veya Web Studio Üzerinden Kullanım
-1. **DeepPanda Kontrol Merkezi (Qt)** → sol menüden **`⊞ Araçlar`** → **`Sıfırdan Native Beyin & 8 Mikro Ajan`** grubunu seçin.
-2. **`Sıfırdan BPE Tokenizer + Transformer eğit (DeepPandaBrainCore)`** formunu açıp `balanced` profiliyle **Onayla ve çalıştır** düğmesine basın *(RTX 4060 GPU üzerinde ~3 dakikada `< 0.0001` kayıp değerine yakınsar ve ağırlıkları canlı yükler)*.
-3. **`8 Mikro Ajan uçtan uca üretim ve EXE paketleme hattını çalıştır`** formundan:
-   - **`zero_qwen`:** Dış/yerel hiçbir LLM kullanmadan %100 kendi eğittiğiniz `DeepPandaBrainCore` ağırlıklarıyla `.py` üretir, test eder, hatalıysa onarır, `PyInstaller` ile tek parça `.exe` derler, `projects/<ad>/mounted/` altına SHA-256 özetiyle monte eder ve `.exe` duman testini (`smoke_test`) çalıştırır.
-   - **`hybrid_flywheel`:** Yeni/görülmemiş açık uçlu görevlerde yerel Ollama öğretmeninden yardım alıp çalışan kodu otomatik olarak `live_telemetry.jsonl` dosyasına yazar; bir sonraki `train_scratch` çalıştırmasında bu yeni yetenek kalıcı olarak `DeepPandaBrainCore` ağırlıklarına öğretilir.
+1. **Qt Kontrol Merkezi (`DeepPanda.exe`) › `⊞ Araçlar` › `Sıfırdan Native Beyin & 8 Mikro Ajan`:**
+   - **Çalışma Alışkanlığı Tahmini:** `predict_next` veya `watch_workflow` (`start` / `snapshot`) formunu çalıştırın.
+   - **Özgün `DP-PureCode` Dönüşümü & Üretimi:** `purecode_transform` ile herhangi bir kodu DeepPanda ekolüne çevirin veya `infer` (`task=PURECODE`) ile doğrudan üretin.
+   - **Biriken Deneyimlerle Evrimleştirme:** Farklı yapay zekalarla çalıştıktan sonra `self_reflection` ile toplanan dersleri görün ve `evolve_now` ile yeni yetenekleri RTX GPU üzerinde kalıcı ağırlıklara işleyin.
+2. **Sohbet / API Üzerinden Yönetici Modu:**
+   - `/api/chat` veya `/v1/chat/completions` çağrılarında `model: "deeppanda-sovereign"` seçerek doğrudan sıfırdan yönetici beyni devreye alabilirsiniz.

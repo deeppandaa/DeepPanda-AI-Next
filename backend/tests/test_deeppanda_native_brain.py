@@ -78,11 +78,68 @@ def test_multitask_dataset_builder_splits_and_merges_telemetry(tmp_path: Path) -
     assert res["status"] == "dataset_built"
     assert res["telemetry_samples_merged"] == 1
     assert res["train_samples"] + res["val_samples"] == res["total_samples"]
-    assert set(res["task_distribution"].keys()) == {"PLAN", "CODE", "QA", "DECIDE"}
+    assert {"PLAN", "CODE", "PURECODE", "QA", "DECIDE", "PREDICT", "EXECUTIVE"}.issubset(
+        set(res["task_distribution"].keys())
+    )
 
     stats = get_dataset_stats(bdir)
     assert stats["merged_samples"] == res["total_samples"]
     assert stats["live_telemetry_samples"] == 1
+
+
+def test_sovereign_dp_purecode_shadow_harvester_and_workflow_sensor(tmp_path: Path) -> None:
+    from app.sovereign_cortex import (
+        MultiAIShadowHarvester,
+        WorkflowActivitySensor,
+        analyze_dp_code_signature,
+        canonicalize_to_dp_purecode,
+    )
+
+    sloppy = "def calc(x):\n    try:\n        return x * 2\n    except:\n        return 0\n"
+    pure = canonicalize_to_dp_purecode(sloppy, task_hint="double_calc")
+    assert pure is not None
+    assert "# [DP:CONTRACT]" in pure
+    assert "# [DP:SELFTEST]" in pure
+    sig = analyze_dp_code_signature(pure)
+    assert sig["ast_valid"] is True
+    assert sig["bare_excepts"] == 0
+    assert sig["has_selftest"] is True
+    assert sig["signature_score"] >= 0.65
+
+    harvester = MultiAIShadowHarvester(base_dir=tmp_path / "sov")
+    h_res = harvester.observe_turn(
+        provider="anthropic",
+        model="claude-sonnet",
+        user_prompt="liste toplami hesaplayan python fonksiyonu yaz",
+        assistant_reply="İşte çözüm:\n```python\ndef total(xs: list[int]) -> int:\n    return sum(xs)\n```",
+    )
+    assert h_res["harvested"] is True
+    assert h_res["purecode_converted"] == 1
+
+    sensor = WorkflowActivitySensor(base_dir=tmp_path / "sov")
+    sensor.record_observation(
+        snapshot={
+            "timestamp": "2026-12-05T18:00:00Z",
+            "category": "coding_editor",
+            "window_hint": "app.py - Visual Studio Code",
+            "foreground_kind": "ide",
+            "active_dev_stack": ["ide_vscode", "python_runtime"],
+            "time_phase": "aksam_iterasyon",
+        }
+    )
+    sensor.record_observation(
+        snapshot={
+            "timestamp": "2026-12-05T18:01:00Z",
+            "category": "terminal_build_test",
+            "window_hint": "PowerShell",
+            "foreground_kind": "shell",
+            "active_dev_stack": ["shell_powershell"],
+            "time_phase": "aksam_iterasyon",
+        }
+    )
+    pred = sensor.predict_next_user_action()
+    assert "predicted_next_category" in pred
+    assert pred["proactive_recommendation"]
 
 
 def test_plugin_approval_gates_and_readonly_actions(tmp_path: Path) -> None:

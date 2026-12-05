@@ -270,6 +270,7 @@ from app.plugins.task_assistant import (
 from app.plugins.tasks import TaskApprovalRequired, TaskNotFoundError, TasksPlugin
 from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
 from app.plugins.updater import UpdaterApprovalRequired, UpdaterPlugin
+from app.sovereign_cortex import canonicalize_to_dp_purecode, get_shadow_harvester
 from app.plugins.venture_factory import (
     VentureApprovalRequired,
     VentureBuildError,
@@ -490,7 +491,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.3.3", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.4.0", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -589,6 +590,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "build_dataset"),
         ("deeppanda_native_brain", "train_scratch"),
         ("deeppanda_native_brain", "run_pipeline"),
+        ("deeppanda_native_brain", "observe_ai"),
+        ("deeppanda_native_brain", "watch_workflow"),
+        ("deeppanda_native_brain", "evolve_now"),
     })
 
     # Starlette's @application.middleware("http") wraps in LIFO order:
@@ -1573,6 +1577,57 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             workflow = await plugin_gateway.invoke(
                 "workflows", "get", {"mode": "plan" if request.mode == "plan" else request.workflow},
             )
+            if request.model in {"deeppanda-sovereign", "native-brain"}:
+                exec_route = await plugin_gateway.invoke(
+                    "deeppanda_native_brain",
+                    "infer",
+                    {
+                        "task": "EXECUTIVE",
+                        "input": f"istek_turu={request.message[:90]} | karmasiklik={'yuksek' if len(request.message) > 220 else 'dusuk'} | native_hazir=evet",
+                        "max_new_tokens": 32,
+                    },
+                )
+                pure_res = await plugin_gateway.invoke(
+                    "deeppanda_native_brain",
+                    "infer",
+                    {
+                        "task": "PURECODE" if request.mode != "plan" else "PLAN",
+                        "input": f"gorev={request.message[:180]}",
+                        "max_new_tokens": 320,
+                    },
+                )
+                pred_res = await plugin_gateway.invoke("deeppanda_native_brain", "predict_next", {})
+                raw_out = str(pure_res.get("output") or "").strip()
+                dp_styled = canonicalize_to_dp_purecode(raw_out, task_hint=request.message[:80]) if request.mode != "plan" else None
+                code_body = dp_styled or raw_out or "# Sovereign Cortex henüz bu görev için eğitilmedi; `evolve_now` çalıştırın."
+                exec_content = (
+                    f"**⚡ DeepPanda Sovereign Cortex (`{exec_route.get('output') or '<NATIVE_DIRECT>'}`)**\n\n"
+                    f"```python\n{code_body.strip()}\n```\n\n"
+                    f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                )
+                created_sid = request.session_id or (await plugin_gateway.invoke("sessions", "create", {"title": request.message[:80]}))["session_id"]
+                await plugin_gateway.invoke(
+                    "sessions",
+                    "append_turn",
+                    {
+                        "session_id": created_sid,
+                        "title": request.message[:80],
+                        "user_message": request.message,
+                        "assistant_message": exec_content,
+                        "assistant_metadata": None,
+                    },
+                )
+                return {
+                    "provider": "deeppanda_native_brain",
+                    "model": request.model,
+                    "message": {"role": "assistant", "content": exec_content},
+                    "session_id": created_sid,
+                    "intent_route": {"intent": "sovereign_executive", "confidence": 1.0, "routing_status": "native_sovereign"},
+                    "tools_used": ["deeppanda_native_brain.infer", "deeppanda_native_brain.predict_next"],
+                    "context_used": context_usage(request),
+                    "judge_review": None,
+                    "cloud_suggestion": None,
+                }
             requested_freellmapi_model = None
             if request.model and request.model.startswith("freellmapi:"):
                 requested_freellmapi_model = request.model.partition(":")[2] or "auto"
@@ -2066,6 +2121,21 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 error_type=type(exc).__name__,
                             ).model_dump()
             await progress("persisting", "Saving the completed answer.")
+            # Passive Sovereign Cortex Multi-AI Shadow Harvester (non-blocking, local-only)
+            try:
+                _prov = str(response.get("provider") or ("cloud" if use_cloud else "ollama"))
+                _mdl = str(response.get("model") or local_requested_model or "auto")
+                asyncio.create_task(
+                    asyncio.to_thread(
+                        get_shadow_harvester().observe_turn,
+                        provider=_prov,
+                        model=_mdl,
+                        user_prompt=request.message,
+                        assistant_reply=assistant_message,
+                    )
+                )
+            except Exception:  # noqa: BLE001
+                pass
             await plugin_gateway.invoke(
                 "sessions",
                 "append_turn",

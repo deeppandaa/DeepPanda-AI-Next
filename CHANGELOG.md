@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.4.0] — 2026-12-05
+
+### Added
+- **DeepPanda Sovereign Cortex — Executive Micro-Brain, `DP-PureCode` Dialect, Multi-AI Shadow Harvester & Workflow Predictor (`backend/app/sovereign_cortex.py`, `backend/app/native_brain_core.py`, `backend/app/plugins/deeppanda_native_brain.py`)**:
+  - **`DP-PureCode` Signature Coding Dialect:** Added AST canonicalizer & signature scorer (`canonicalize_to_dp_purecode`, `analyze_dp_code_signature`) rewriting bare `except:` blocks, enforcing `# [DP:CONTRACT]` / `# [DP:CORE]` / `# [DP:SELFTEST]` three-zone immutable `@dataclass(slots=True, frozen=True)` architecture, and injecting built-in `--selftest` self-verification into generated and harvested modules.
+  - **Multi-AI Shadow Harvester (`MultiAIShadowHarvester`):** Wired passive background distillation into `/api/chat` (`backend/app/main.py`) so verified code and structured plans produced by external/local models (Ollama, Claude, GPT, Gemini) are rewritten into `DP-PureCode`, scored for prediction surprise, and fed into `live_telemetry.jsonl`.
+  - **Privacy-Safe Local Workflow Sensor & Next-Intent Predictor (`WorkflowActivitySensor`, `<TASK=PREDICT>`):** Tracks foreground developer stack transitions (`ide_vscode`, `shell_powershell`, `deeppanda_studio`, etc., strictly redacting private/sensitive titles) to predict the user's next step and prepare proactive assistance.
+  - **Executive Command & Experience-Replay Evolution (`<TASK=EXECUTIVE>`, `deeppanda-sovereign` chat mode, `evolve_now`):** Put `DeepPandaBrainCore` in executive command with 7 native task heads (`PURECODE`, `PREDICT`, `EXECUTIVE`, `PLAN`, `CODE`, `QA`, `DECIDE`), self-reflection ledger, and incremental RTX GPU evolution.
+
+---
+
 ## [1.3.3] — 2026-12-05
 
 ### Added

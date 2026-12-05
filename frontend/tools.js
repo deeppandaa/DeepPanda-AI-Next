@@ -108,7 +108,7 @@
           ]
         },
         {
-          "title": "Native Beyin doğrudan çıkarım (PLAN / CODE / QA / DECIDE)",
+          "title": "Native Beyin doğrudan çıkarım (PURECODE / PLAN / CODE / PREDICT / EXECUTIVE)",
           "plugin": "deeppanda_native_brain",
           "action": "infer",
           "fields": [
@@ -117,28 +117,130 @@
               "label": "Görev etiketi",
               "type": "select",
               "options": [
+                "PURECODE",
                 "CODE",
                 "PLAN",
+                "PREDICT",
+                "EXECUTIVE",
                 "QA",
                 "DECIDE"
               ],
-              "value": "CODE"
+              "value": "PURECODE"
             },
             {
               "name": "input",
-              "label": "Girdi (örn: gorev=sistem saati ve durum raporu json cli | hata=yok)",
+              "label": "Girdi (örn: gorev=atomik json konfigurasyon ve sha256 butunluk kasasi)",
               "type": "textarea",
               "required": true,
               "maxLength": 8000,
-              "value": "gorev=sistem saati ve durum raporu json cli | hata=yok"
+              "value": "gorev=atomik json konfigurasyon ve sha256 butunluk kasasi"
             },
             {
               "name": "max_new_tokens",
               "label": "Maksimum yeni token",
               "type": "number",
-              "value": "240",
+              "value": "280",
               "min": 8,
               "max": 512
+            }
+          ]
+        },
+        {
+          "title": "Çalışma alışkanlığı analizi ve bir sonraki adım tahmini (Sovereign Predictor)",
+          "plugin": "deeppanda_native_brain",
+          "action": "predict_next",
+          "fields": []
+        },
+        {
+          "title": "Kodu DeepPanda özgün DP-PureCode ekolüne dönüştür ve imza puanla",
+          "plugin": "deeppanda_native_brain",
+          "action": "purecode_transform",
+          "fields": [
+            {
+              "name": "task_hint",
+              "label": "Modül görev imzası",
+              "value": "sovereign_module",
+              "maxLength": 80
+            },
+            {
+              "name": "code",
+              "label": "Dönüştürülecek Python kodu",
+              "type": "textarea",
+              "required": true,
+              "maxLength": 30000
+            }
+          ]
+        },
+        {
+          "title": "Öz-izleme defteri, şaşkınlık (surprise) skoru ve başka AI'lardan hasat özeti",
+          "plugin": "deeppanda_native_brain",
+          "action": "self_reflection",
+          "fields": []
+        },
+        {
+          "title": "Yerel çalışma alışkanlığı izleyicisi (Başlat / Durdur / Anlık Gözlem)",
+          "plugin": "deeppanda_native_brain",
+          "action": "watch_workflow",
+          "approval": "Yerel çalışma alışkanlığı sensörü (yalnızca yerel süreç kategorileri, parola/gizli sekme filtreli) çalıştırılsın mı?",
+          "fields": [
+            {
+              "name": "mode",
+              "label": "İzleyici modu",
+              "type": "select",
+              "options": [
+                "snapshot",
+                "start",
+                "stop"
+              ],
+              "value": "snapshot"
+            },
+            {
+              "name": "interval_seconds",
+              "label": "Örnekleme aralığı (saniye, start modu için)",
+              "type": "number",
+              "value": "15",
+              "min": 5,
+              "max": 300
+            },
+            {
+              "name": "custom_action",
+              "label": "Özel eylem etiketi (opsiyonel)",
+              "maxLength": 64
+            }
+          ]
+        },
+        {
+          "title": "Biriken AI hasatları ve alışkanlıklarla beyni evrimleştir (Experience Replay GPU)",
+          "plugin": "deeppanda_native_brain",
+          "action": "evolve_now",
+          "approval": "Başka yapay zekalardan hasat edilen DP-PureCode dersleri ve çalışma alışkanlığı gözlemleriyle yönetici beyin GPU üzerinde evrimleştirilsin mi?",
+          "fields": [
+            {
+              "name": "profile",
+              "label": "Model ölçek profili",
+              "type": "select",
+              "options": [
+                "balanced",
+                "prototype",
+                "deep_coder"
+              ],
+              "value": "balanced"
+            },
+            {
+              "name": "epochs",
+              "label": "Evrim epoch sayısı",
+              "type": "number",
+              "value": "10",
+              "min": 2,
+              "max": 40
+            },
+            {
+              "name": "repeat_factor",
+              "label": "Deneyim tekrar katsayısı",
+              "type": "number",
+              "value": "20",
+              "min": 5,
+              "max": 100
             }
           ]
         },

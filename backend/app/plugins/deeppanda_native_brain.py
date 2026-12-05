@@ -1,12 +1,12 @@
-"""DeepPanda Native Brain Plugin (`deeppanda_native_brain`).
+"""DeepPanda Native Brain & Sovereign Cortex Plugin (`deeppanda_native_brain`).
 
-First-class PluginGateway integration for the from-scratch ByteLevel BPE +
-Decoder-Only Transformer (`DeepPandaBrainCore`) and 8-Micro-Agent pipeline:
-- Read-only actions: `status`, `dataset_stats`, `infer`, `evaluate_step`
-- Approval-gated (`approved=true`) actions: `build_dataset`, `train_scratch`, `run_pipeline`
-- Dual execution: runs directly in-process if `torch` + `tokenizers` are installed, or
-  transparently dispatches GPU-heavy actions to `.venv-native-brain` (`CUDA`) so the core
-  17 MB Windows/MSIX installer stays lightweight.
+Puts the from-scratch ByteLevel BPE + Decoder-Only Transformer (`DeepPandaBrainCore`) in
+executive command with:
+- 7 cognitive task tags: `PLAN`, `CODE`, `PURECODE`, `QA`, `DECIDE`, `PREDICT`, `EXECUTIVE`
+- `DP-PureCode` signature coding dialect (`purecode_transform`)
+- Multi-AI Shadow Harvester (`observe_ai`) watching Ollama, GPT, Claude, Gemini & Council
+- Local privacy-safe Developer Workflow Sensor & Next-Intent Predictor (`watch_workflow`, `predict_next`)
+- Continuous Experience-Replay GPU Self-Evolution (`self_reflection`, `evolve_now`)
 """
 
 from __future__ import annotations
@@ -39,33 +39,53 @@ from app.plugins.integration_errors import (
     IntegrationUnavailableError,
 )
 from app.plugins.worker_lifecycle import run_thread
+from app.sovereign_cortex import (
+    analyze_dp_code_signature,
+    canonicalize_to_dp_purecode,
+    get_shadow_harvester,
+    get_workflow_sensor,
+    record_self_reflection,
+    summarize_self_reflection,
+)
 
 logger = logging.getLogger(__name__)
+
+VALID_INFER_TASKS = frozenset(
+    {"PLAN", "CODE", "PURECODE", "QA", "DECIDE", "PREDICT", "EXECUTIVE"}
+)
 
 
 class DeepPandaNativeBrainPlugin:
     manifest = PluginManifest(
         plugin_id="deeppanda_native_brain",
-        display_name="DeepPanda Native Brain (Sıfırdan Beyin & 8 Mikro Ajan)",
+        display_name="DeepPanda Sovereign Cortex (Sıfırdan Yönetici Beyin)",
         description=(
-            "Qwen/Ollama bağımlılığı olmadan sıfırdan eğitilmiş BPE + Decoder-Only Transformer "
-            "çekirdeği ve isteğe bağlı Hibrit Öğretmen (Flywheel) ile 8 mikro ajanlı planlama, "
-            "kod üretimi/onarımı, QA denetimi ve EXE paketleme."
+            "Sıfırdan eğitilmiş BPE + Transformer yönetici beyni; kendine özgü DP-PureCode kod ekolü, "
+            "başka yapay zekaları izleyip öğrenen gölge hasatçı, çalışma alışkanlığı tahmin sensörü, "
+            "8 mikro ajanlı EXE hattı ve sürekli GPU öz-evrim döngüsü."
         ),
         actions=(
             "status",
             "dataset_stats",
             "infer",
             "evaluate_step",
+            "predict_next",
+            "purecode_transform",
+            "self_reflection",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
+            "observe_ai",
+            "watch_workflow",
+            "evolve_now",
         ),
     )
 
     def __init__(self, base_dir: str | Path | None = None) -> None:
         self.base_dir = Path(base_dir).resolve() if base_dir else native_brain_data_dir()
         self.base_dir.mkdir(parents=True, exist_ok=True)
+        self._harvester = get_shadow_harvester(self.base_dir)
+        self._sensor = get_workflow_sensor(self.base_dir)
 
     def _dispatch_gpu_worker_sync(
         self, action: str, payload: dict[str, Any], timeout_s: float = 300.0
@@ -107,8 +127,19 @@ class DeepPandaNativeBrainPlugin:
                 f"Native Brain GPU işçisinden geçersiz JSON yanıtı alındı: {exc}"
             ) from exc
 
+    def _try_neural_infer_quiet(self, task: str, inp: str, max_tok: int = 120) -> str | None:
+        if not (self.base_dir / "deeppanda_brain_core.pt").is_file():
+            return None
+        try:
+            res = self._infer_sync({"task": task, "input": inp, "max_new_tokens": max_tok})
+            out = res.get("output")
+            return str(out) if out else None
+        except Exception:  # noqa: BLE001
+            return None
+
     def _status_sync(self) -> dict[str, Any]:
         stats = get_dataset_stats(self.base_dir)
+        reflection = summarize_self_reflection(self.base_dir)
         inproc = torch_and_tokenizers_available()
         worker_py = resolve_gpu_worker_python()
         runtime_info: dict[str, Any] = {
@@ -146,26 +177,33 @@ class DeepPandaNativeBrainPlugin:
 
         return {
             "plugin": self.manifest.plugin_id,
-            "version": "2.1.0",
+            "version": "3.0.0",
+            "architecture": "DeepPanda Sovereign Cortex (BPE + RoPE/SwiGLU/SDPA + DP-PureCode)",
             "qwen_dependency": False,
+            "executive_chat_models": ["deeppanda-sovereign", "native-brain"],
+            "supported_tasks": sorted(VALID_INFER_TASKS),
             "supported_engine_modes": ["zero_qwen", "hybrid_flywheel"],
             "supported_profiles": list(MODEL_PROFILES.keys()),
             "pipeline_agents": list(PIPELINE_SEQUENCE),
             "scorer_engine": "deeppanda_cleanroom_math_v1",
+            "workflow_watcher_active": bool(
+                self._sensor._daemon_thread and self._sensor._daemon_thread.is_alive()
+            ),
             **runtime_info,
             "data_dir": str(self.base_dir),
             "checkpoint_exists": stats["checkpoint_exists"],
             "trained_model_meta": stats["trained_model_meta"],
+            "sovereign_telemetry": reflection,
         }
 
     def _infer_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
-        task = str(payload.get("task", "CODE")).strip().upper()
-        if task not in {"PLAN", "CODE", "QA", "DECIDE"}:
-            raise ValueError("task alanı PLAN, CODE, QA veya DECIDE olmalıdır.")
+        task = str(payload.get("task", "PURECODE")).strip().upper()
+        if task not in VALID_INFER_TASKS:
+            raise ValueError(f"task alanı şunlardan biri olmalıdır: {sorted(VALID_INFER_TASKS)}")
         inp = str(payload.get("input", "")).strip()
         if not inp:
             raise ValueError("input alanı boş olamaz.")
-        max_tok = max(8, min(int(payload.get("max_new_tokens", 240)), 512))
+        max_tok = max(8, min(int(payload.get("max_new_tokens", 280)), 512))
         clean_payload = {"task": task, "input": inp, "max_new_tokens": max_tok}
 
         if torch_and_tokenizers_available():
@@ -200,10 +238,12 @@ class DeepPandaNativeBrainPlugin:
                 "decision_output": dec,
                 "model_loaded": loaded,
             }
-        if resolve_gpu_worker_python() is not None and (self.base_dir / "deeppanda_brain_core.pt").is_file():
+        if (
+            resolve_gpu_worker_python() is not None
+            and (self.base_dir / "deeppanda_brain_core.pt").is_file()
+        ):
             return self._dispatch_gpu_worker_sync("evaluate_step", payload, timeout_s=45.0)
 
-        # Deterministic rule fallback before first training run
         fallback_dec = (
             "<REJECT> next=done"
             if exit_code == 99 or metrics["kl_divergence"] > 1.5
@@ -221,10 +261,80 @@ class DeepPandaNativeBrainPlugin:
             "model_loaded": False,
         }
 
+    def _predict_next_sync(self) -> dict[str, Any]:
+        return self._sensor.predict_next_user_action(
+            neural_infer_fn=lambda t, i: self._try_neural_infer_quiet(t, i, max_tok=64)
+        )
+
+    @staticmethod
+    def _purecode_transform_sync(payload: dict[str, Any]) -> dict[str, Any]:
+        raw_code = str(payload.get("code", "")).strip()
+        if not raw_code:
+            raise ValueError("Dönüştürülecek 'code' alanı boş olamaz.")
+        task_hint = str(payload.get("task_hint", "custom_module")).strip()
+        before_sig = analyze_dp_code_signature(raw_code)
+        transformed = canonicalize_to_dp_purecode(raw_code, task_hint=task_hint)
+        if transformed is None:
+            return {
+                "ok": False,
+                "error": before_sig.get("error", "Kod geçerli Python AST yapısına sahip değil."),
+                "before_signature": before_sig,
+                "purecode": None,
+            }
+        after_sig = analyze_dp_code_signature(transformed)
+        return {
+            "ok": True,
+            "before_signature": before_sig,
+            "after_signature": after_sig,
+            "purecode": transformed,
+        }
+
+    def _observe_ai_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        provider = str(payload.get("provider", "external_ai")).strip()[:60]
+        model = str(payload.get("model", "unknown")).strip()[:120]
+        user_prompt = str(payload.get("user_prompt", ""))
+        assistant_reply = str(payload.get("assistant_reply", ""))
+        native_pred = self._try_neural_infer_quiet(
+            "PLAN", f"gorev={user_prompt[:120]}", max_tok=80
+        )
+        res = self._harvester.observe_turn(
+            provider=provider,
+            model=model,
+            user_prompt=user_prompt,
+            assistant_reply=assistant_reply,
+            native_prediction=native_pred,
+        )
+        record_self_reflection(
+            action=f"shadow_harvest:{provider}",
+            succeeded=True,
+            surprise_score=float(res.get("surprise_score", 0.0)),
+            notes=f"harvested={res.get('harvested_count', 0)}",
+            base_dir=self.base_dir,
+        )
+        return res
+
+    def _watch_workflow_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        mode = str(payload.get("mode", "snapshot")).strip().lower()
+        if mode == "start":
+            interval = float(payload.get("interval_seconds", 15.0))
+            st = self._sensor.start_background_watcher(interval_seconds=interval)
+            snap = self._sensor.record_observation()
+            return {**st, "latest_observation": snap}
+        if mode == "stop":
+            return self._sensor.stop_background_watcher()
+        if mode == "snapshot":
+            custom_act = str(payload.get("custom_action", "")).strip()
+            snap = self._sensor.record_observation(custom_action=custom_act)
+            pred = self._predict_next_sync()
+            return {"status": "snapshot_recorded", "observation": snap, "prediction": pred}
+        raise ValueError("mode alanı 'snapshot', 'start' veya 'stop' olmalıdır.")
+
     def _train_scratch_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
         profile = str(payload.get("profile", "balanced")).strip().lower()
         if profile not in MODEL_PROFILES:
-            raise ValueError(f"Geçersiz profil '{profile}'. Seçenekler: {list(MODEL_PROFILES.keys())}")
+            raise ValueError(
+                f"Geçersiz profil '{profile}'. Seçenekler: {list(MODEL_PROFILES.keys())}"
+            )
         epochs = max(1, min(int(payload.get("epochs", 14)), 80))
         batch_size = max(4, min(int(payload.get("batch_size", 32)), 128))
         lr = float(payload.get("lr", 4e-4))
@@ -242,15 +352,46 @@ class DeepPandaNativeBrainPlugin:
             "vocab_size": vocab_size,
         }
         if torch_and_tokenizers_available():
-            return train_from_scratch_inprocess(base_dir=self.base_dir, **clean_req)
-        return self._dispatch_gpu_worker_sync("train_scratch", clean_req, timeout_s=600.0)
+            res = train_from_scratch_inprocess(base_dir=self.base_dir, **clean_req)
+        else:
+            res = self._dispatch_gpu_worker_sync("train_scratch", clean_req, timeout_s=600.0)
+        record_self_reflection(
+            action=f"train_scratch:{profile}",
+            succeeded=True,
+            surprise_score=float(res.get("final_val_loss", 0.0)),
+            notes=f"epochs={epochs} train_loss={res.get('final_train_loss')}",
+            base_dir=self.base_dir,
+        )
+        return res
+
+    def _evolve_now_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Experience-Replay GPU Evolution: consolidates harvested AI skills & workflow habits."""
+        epochs = max(2, min(int(payload.get("epochs", 8)), 40))
+        repeat_factor = max(5, min(int(payload.get("repeat_factor", 20)), 100))
+        profile = str(payload.get("profile", "balanced")).strip().lower()
+        before = summarize_self_reflection(self.base_dir)
+        trained = self._train_scratch_sync(
+            {
+                "profile": profile if profile in MODEL_PROFILES else "balanced",
+                "epochs": epochs,
+                "batch_size": 32,
+                "lr": 0.00035,
+                "repeat_factor": repeat_factor,
+                "vocab_size": 4096,
+            }
+        )
+        return {
+            "status": "sovereign_evolved",
+            "harvested_lessons_absorbed": before["harvested_external_ai_lessons"],
+            "workflow_observations_absorbed": before["workflow_observations_count"],
+            "training_summary": trained,
+        }
 
     def _run_pipeline_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
         if torch_and_tokenizers_available():
             return run_native_pipeline_inprocess(payload, base_dir=self.base_dir)
         if resolve_gpu_worker_python() is not None:
             return self._dispatch_gpu_worker_sync("run_pipeline", payload, timeout_s=420.0)
-        # Even without PyTorch/worker, deterministic fallback can run `.py` stages (`build_exe=False`)
         fallback_payload = {**payload, "build_exe": False}
         return run_native_pipeline_inprocess(fallback_payload, base_dir=self.base_dir)
 
@@ -264,8 +405,21 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._infer_sync, data), logger)
         if action == "evaluate_step":
             return await run_thread(partial(self._evaluate_step_sync, data), logger)
+        if action == "predict_next":
+            return await run_thread(self._predict_next_sync, logger)
+        if action == "purecode_transform":
+            return await run_thread(partial(self._purecode_transform_sync, data), logger)
+        if action == "self_reflection":
+            return await run_thread(partial(summarize_self_reflection, self.base_dir), logger)
 
-        if action in {"build_dataset", "train_scratch", "run_pipeline"}:
+        if action in {
+            "build_dataset",
+            "train_scratch",
+            "run_pipeline",
+            "observe_ai",
+            "watch_workflow",
+            "evolve_now",
+        }:
             if data.get("approved") is not True:
                 raise IntegrationApprovalRequired(
                     f"'{action}' işlemi için açık kullanıcı onayı (approved=true) gereklidir."
@@ -280,5 +434,11 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._train_scratch_sync, data), logger)
         if action == "run_pipeline":
             return await run_thread(partial(self._run_pipeline_sync, data), logger)
+        if action == "observe_ai":
+            return await run_thread(partial(self._observe_ai_sync, data), logger)
+        if action == "watch_workflow":
+            return await run_thread(partial(self._watch_workflow_sync, data), logger)
+        if action == "evolve_now":
+            return await run_thread(partial(self._evolve_now_sync, data), logger)
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")

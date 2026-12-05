@@ -31,6 +31,11 @@ import time
 from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
+from app.sovereign_cortex import (
+    EXECUTIVE_SEED_PAIRS,
+    PURECODE_SEED_RECIPES,
+    record_self_reflection,
+)
 
 SPECIAL_TOKENS: list[str] = [
     "<PAD>",
@@ -40,7 +45,10 @@ SPECIAL_TOKENS: list[str] = [
     "<TASK=DECIDE>",
     "<TASK=PLAN>",
     "<TASK=CODE>",
+    "<TASK=PURECODE>",
     "<TASK=QA>",
+    "<TASK=PREDICT>",
+    "<TASK=EXECUTIVE>",
     "<INPUT>",
     "<OUTPUT>",
     "<APPROVE>",
@@ -48,6 +56,10 @@ SPECIAL_TOKENS: list[str] = [
     "<REJECT>",
     "<PASS>",
     "<FAIL>",
+    "<NATIVE_DIRECT>",
+    "<PIPELINE_8_AGENT>",
+    "<DELEGATE_AND_HARVEST>",
+    "<PREDICT_NEXT>",
 ]
 
 PIPELINE_SEQUENCE: tuple[str, ...] = (
@@ -543,6 +555,49 @@ def build_multitask_dataset(
                 }
             )
 
+        # 6) DP-PureCode Signature Dialect Tasks (`<TASK=PURECODE>`)
+        for pc in PURECODE_SEED_RECIPES:
+            records.append(
+                {
+                    "task": "PURECODE",
+                    "prompt": f"<TASK=PURECODE> <INPUT> gorev={pc['intent']} <OUTPUT>",
+                    "completion": pc["code"].strip(),
+                }
+            )
+
+        # 7) Executive Cortex Routing Decisions (`<TASK=EXECUTIVE>`)
+        for ex_in, ex_out in EXECUTIVE_SEED_PAIRS:
+            records.append(
+                {
+                    "task": "EXECUTIVE",
+                    "prompt": f"<TASK=EXECUTIVE> <INPUT> {ex_in} <OUTPUT>",
+                    "completion": ex_out,
+                }
+            )
+
+        # 8) Developer Workflow Habit & Next-Step Predictions (`<TASK=PREDICT>`)
+        for wf_in, wf_out in (
+            (
+                "gecmis=deeppanda_studio -> coding_editor | aktif_araclar=ide_vscode,python_runtime | zaman=gunduz_gelistirme",
+                "sonraki_adim=terminal_build_test | hazirlik=pytest, ruff ve AST onarim ajanini hazirla",
+            ),
+            (
+                "gecmis=coding_editor -> terminal_build_test | aktif_araclar=shell_powershell,python_runtime | zaman=aksam_iterasyon",
+                "sonraki_adim=release_and_publishing | hazirlik=SHA-256 paket butunlugu ve EXE imzalama kontrolunu hazirla",
+            ),
+            (
+                "gecmis=terminal_build_test -> release_and_publishing | aktif_araclar=deeppanda_studio,vcs_git | zaman=gece_odak",
+                "sonraki_adim=deeppanda_studio | hazirlik=Yonetici Beyin ve canli telemetri evrim ozetini sun",
+            ),
+        ):
+            records.append(
+                {
+                    "task": "PREDICT",
+                    "prompt": f"<TASK=PREDICT> <INPUT> {wf_in} <OUTPUT>",
+                    "completion": wf_out,
+                }
+            )
+
     with seed_path.open("w", encoding="utf-8") as fh:
         for rec in records:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -843,8 +898,19 @@ class InProcessNativeBrain:
         ].tolist()
         gen_only = out_ids[len(enc_ids) + 1 :]
         decoded = self._tokenizer.decode(gen_only, skip_special_tokens=False)
+        keep_tags = {
+            "<APPROVE>",
+            "<REVISE>",
+            "<REJECT>",
+            "<PASS>",
+            "<FAIL>",
+            "<NATIVE_DIRECT>",
+            "<PIPELINE_8_AGENT>",
+            "<DELEGATE_AND_HARVEST>",
+            "<PREDICT_NEXT>",
+        }
         for sp in SPECIAL_TOKENS:
-            if sp not in {"<APPROVE>", "<REVISE>", "<REJECT>", "<PASS>", "<FAIL>"}:
+            if sp not in keep_tags:
                 decoded = decoded.replace(sp, "")
         return decoded.strip() or None
 
@@ -1360,6 +1426,14 @@ def run_native_pipeline_inprocess(
         if decision == "reject":
             break
         step = next_step
+
+    record_self_reflection(
+        action="pipeline:" + proj_name,
+        succeeded=(history[-1]["decision"] == "approve") if history else False,
+        surprise_score=0.0 if attempt == 1 else min(1.0, (attempt - 1) * 0.25),
+        notes=f"mode={engine_mode} steps={len(history)} distilled={teacher_used}",
+        base_dir=bdir,
+    )
 
     return {
         "project": proj_name,
