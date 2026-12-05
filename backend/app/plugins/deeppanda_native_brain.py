@@ -53,6 +53,7 @@ from app.plugins.worker_lifecycle import run_thread
 from app.sovereign_cortex import (
     analyze_dp_code_signature,
     canonicalize_to_dp_purecode,
+    execute_dp_purecode_sandbox,
     get_shadow_harvester,
     get_workflow_sensor,
     record_self_reflection,
@@ -62,7 +63,7 @@ from app.sovereign_cortex import (
 logger = logging.getLogger(__name__)
 
 VALID_INFER_TASKS = frozenset(
-    {"PLAN", "CODE", "PURECODE", "QA", "DECIDE", "PREDICT", "EXECUTIVE", "CHAT"}
+    {"PLAN", "CODE", "PURECODE", "QA", "DECIDE", "PREDICT", "EXECUTIVE", "CHAT", "TOOL_CALL"}
 )
 
 
@@ -93,6 +94,9 @@ class DeepPandaNativeBrainPlugin:
             "disk_curiosity_status",
             "github_dataset_status",
             "harvest_github_datasets",
+            "huggingface_dataset_status",
+            "harvest_huggingface_datasets",
+            "verify_purecode_sandbox",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
@@ -191,6 +195,8 @@ class DeepPandaNativeBrainPlugin:
                 "workflow_events.jsonl",
                 "github_datasets/github_corpus.jsonl",
                 "github_datasets/harvest_manifest.json",
+                "huggingface_datasets/hf_corpus.jsonl",
+                "huggingface_datasets/harvest_manifest.json",
             ):
                 src = old_dir / fname
                 dst = new_dir / fname
@@ -350,6 +356,7 @@ class DeepPandaNativeBrainPlugin:
             "idle_dream_evolver": self._dream.status(),
             "disk_curiosity": self._disk.status(),
             "github_datasets": self._gh.status(),
+            "huggingface_datasets": self._gh.hf_status(),
             "cataloged_binaries_count": len(self._radar._known.get("inspected_binaries", {})),
             **runtime_info,
             "data_dir": str(self.base_dir),
@@ -366,7 +373,7 @@ class DeepPandaNativeBrainPlugin:
         inp = str(payload.get("input", "")).strip()
         if not inp:
             raise ValueError("input alanı boş olamaz.")
-        max_tok = max(8, min(int(payload.get("max_new_tokens", 280)), 700))
+        max_tok = max(8, min(int(payload.get("max_new_tokens", 280)), 1200))
         temp = max(0.0, min(float(payload.get("temperature", 0.0)), 1.5))
         top_k = max(0, min(int(payload.get("top_k", 0)), 100))
         rep_pen = max(1.0, min(float(payload.get("repetition_penalty", 1.0)), 1.5))
@@ -558,8 +565,9 @@ class DeepPandaNativeBrainPlugin:
         profile = str(payload.get("profile") or saved_profile).strip().lower()
         if profile not in MODEL_PROFILES:
             profile = "balanced"
-        saved_vocab = int(saved_meta.get("vocab_size") or (6144 if profile == "sovereign_ultra" else 4096))
-        default_bs = 24 if profile == "sovereign_ultra" else 32
+        default_vocab = 8192 if profile == "sovereign_titan" else (6144 if profile == "sovereign_ultra" else 4096)
+        saved_vocab = int(saved_meta.get("vocab_size") or default_vocab)
+        default_bs = 24 if profile in {"sovereign_ultra", "sovereign_titan"} else 32
         before = summarize_self_reflection(self.base_dir)
         trained = self._train_scratch_sync(
             {
@@ -631,6 +639,12 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._disk.status, logger)
         if action == "github_dataset_status":
             return await run_thread(self._gh.status, logger)
+        if action == "huggingface_dataset_status":
+            return await run_thread(self._gh.hf_status, logger)
+        if action == "verify_purecode_sandbox":
+            raw_code = str(data.get("code") or "").strip()
+            timeout_s = max(0.5, min(float(data.get("timeout_seconds", 2.5)), 8.0))
+            return await run_thread(partial(execute_dp_purecode_sandbox, raw_code, timeout_s), logger)
 
         if (
             action
@@ -638,6 +652,7 @@ class DeepPandaNativeBrainPlugin:
                 "set_brain_location",
                 "reset_brain_location",
                 "harvest_github_datasets",
+                "harvest_huggingface_datasets",
                 "build_dataset",
                 "train_scratch",
                 "run_pipeline",
@@ -670,6 +685,20 @@ class DeepPandaNativeBrainPlugin:
                     sources=src_list,
                     custom_repo=custom_repo,
                     custom_jsonl_path=custom_jsonl,
+                    max_samples_per_source=max_per,
+                ),
+                logger,
+            )
+        if action == "harvest_huggingface_datasets":
+            raw_sources = data.get("sources")
+            src_list = [str(s).strip() for s in raw_sources] if isinstance(raw_sources, list) else None
+            custom_ds = str(data.get("custom_dataset") or "").strip()
+            max_per = max(10, min(int(data.get("max_samples_per_source", 180)), 600))
+            return await run_thread(
+                partial(
+                    self._gh.harvest_huggingface,
+                    sources=src_list,
+                    custom_dataset=custom_ds,
                     max_samples_per_source=max_per,
                 ),
                 logger,

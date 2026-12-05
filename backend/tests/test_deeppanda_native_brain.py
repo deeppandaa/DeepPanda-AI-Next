@@ -377,3 +377,79 @@ def test_github_dataset_harvester_license_gate_and_dataset_merge(
     assert built["github_samples_merged"] == 1
 
 
+def test_sovereign_titan_gqa_sandbox_hf_license_and_tool_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import app.github_dataset_harvester as gh_mod
+    from app.github_dataset_harvester import verify_huggingface_dataset_license
+    from app.native_brain_core import (
+        MODEL_PROFILES,
+        NativeBrainConfig,
+        _build_torch_classes,
+        torch_and_tokenizers_available,
+    )
+    from app.sovereign_cortex import (
+        canonicalize_to_dp_purecode,
+        detect_sovereign_readonly_tool,
+        execute_dp_purecode_sandbox,
+        is_safe_for_isolated_selftest,
+    )
+
+    assert "sovereign_titan" in MODEL_PROFILES
+    assert MODEL_PROFILES["sovereign_titan"]["n_heads"] == 12
+    assert MODEL_PROFILES["sovereign_titan"]["n_kv_heads"] == 4
+    assert MODEL_PROFILES["sovereign_titan"]["max_seq_len"] == 2048
+
+    # HuggingFace license gate: reject CC-BY-NC / GPL, accept MIT / Apache-2.0
+    monkeypatch.setattr(
+        gh_mod,
+        "_http_get_bytes",
+        lambda url, **_kw: json.dumps({"id": "bad/nc-ds", "tags": ["license:cc-by-nc-4.0"]}).encode("utf-8"),
+    )
+    with pytest.raises(ValueError, match="ticari uyumlu"):
+        verify_huggingface_dataset_license("bad/nc-ds")
+
+    monkeypatch.setattr(
+        gh_mod,
+        "_http_get_bytes",
+        lambda url, **_kw: json.dumps({"id": "good/apache-ds", "tags": ["license:apache-2.0"], "downloads": 99}).encode("utf-8"),
+    )
+    hf_ok = verify_huggingface_dataset_license("good/apache-ds")
+    assert hf_ok["license"] == "APACHE-2.0"
+
+    # Isolated self-healing sandbox check
+    safe_ok, _ = is_safe_for_isolated_selftest("def add(a: int, b: int) -> int:\n    return a + b\n")
+    assert safe_ok is True
+    unsafe_ok, reason = is_safe_for_isolated_selftest("import socket\nsocket.socket()\n")
+    assert unsafe_ok is False
+    assert "BlockedImport:socket" in reason
+
+    valid_dp = canonicalize_to_dp_purecode(
+        "def double_val(x: int) -> int:\n    return x * 2\n\ndef _dp_selftest() -> int:\n    assert double_val(21) == 42\n    return 0\n",
+        task_hint="double_val",
+    )
+    assert valid_dp is not None
+    sbx_pass = execute_dp_purecode_sandbox(valid_dp, timeout_s=3.0)
+    assert sbx_pass["executed"] is True
+    assert sbx_pass["passed"] is True
+
+    # Readonly autonomous tool detection
+    ro = detect_sovereign_readonly_tool("sistem donanımına ve ekran kartı vram durumuna bak")
+    assert ro is not None and ro[0] == "system" and ro[1] == "hardware"
+
+    # GQA 3:1 KV-Cache shape & deterministic generation check
+    if torch_and_tokenizers_available():
+        DeepPandaBrainCore, torch = _build_torch_classes()
+        gqa_cfg = NativeBrainConfig(vocab_size=256, max_seq_len=64, n_layers=2, n_heads=6, n_kv_heads=2, d_model=192, d_ff=384)
+        gqa_model = DeepPandaBrainCore(gqa_cfg)
+        x_in = torch.tensor([[1, 5, 9, 12]], dtype=torch.long)
+        logits, _, kvs = gqa_model(x_in, use_cache=True)
+        assert logits.shape == (1, 4, 256)
+        assert kvs[0][0].shape[1] == 2  # 2 KV heads instead of 6 Q heads!
+        out_gen = gqa_model.generate(x_in, max_new_tokens=5, eos_id=2)
+        assert out_gen.shape[1] >= 5
+
+
+

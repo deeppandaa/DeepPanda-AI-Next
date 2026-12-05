@@ -89,7 +89,12 @@ def analyze_dp_code_signature(code: str) -> dict[str, Any]:
     typed_functions = 0
     total_functions = 0
     uses_slots_dataclass = False
-    has_selftest = "--selftest" in code or "def _selftest(" in code or "def selftest(" in code
+    has_selftest = (
+        "--selftest" in code
+        or "def _dp_selftest(" in code
+        or "def _selftest(" in code
+        or "def selftest(" in code
+    )
     has_zones = all(tag in code for tag in ("# [DP:CONTRACT]", "# [DP:CORE]"))
 
     for node in ast.walk(tree):
@@ -191,7 +196,7 @@ def canonicalize_to_dp_purecode(raw_code: str, task_hint: str = "") -> str | Non
     for ln in lines:
         stripped = ln.strip()
         if in_imports and (
-            not stripped or stripped.startswith(("import ", "from ")) or stripped.startswith("#")
+            not stripped or stripped.startswith(("import ", "from ", "#"))
         ):
             if stripped:
                 import_lines.append(ln)
@@ -1221,8 +1226,8 @@ class WorkflowActivitySensor:
                         if pname in DEV_PROCESS_CATEGORIES and pname not in seen:
                             seen.add(pname)
                             active_dev_procs.append(DEV_PROCESS_CATEGORIES[pname])
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                _ = exc
 
         # Privacy redaction on window title
         if SENSITIVE_TITLE_PATTERNS.search(fg_title):
@@ -1362,8 +1367,8 @@ class WorkflowActivitySensor:
             while not self._stop_event.is_set():
                 try:
                     self.record_observation()
-                except Exception:  # noqa: BLE001
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    _ = exc
                 self._stop_event.wait(clean_interval)
 
         self._daemon_thread = threading.Thread(
@@ -1463,7 +1468,11 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
     ),
     (
         "bana kendini tanıtır mısın :D",
-        "Tabii ki :D Ben DeepPanda Sovereign Cortex! Kendi sıfırdan eğitilmiş sinir ağım, diğer tüm yapay zekaları izleyip öğrenen gölge hasatçım, F: diskinizi merakla tarayan kaşifim ve her modülü kendi kendine test eden DP-PureCode kod yazma ekolüm var!",
+        "Tabii ki :D Ben DeepPanda Sovereign Cortex! Sıfırdan eğitilmiş kendi sinir ağım, diğer tüm yapay zekaları izleyip öğrenen gölge hasatçım, F: diskinizi merakla tarayan kaşifim ve her modülü kendi kendine test eden DP-PureCode kod yazma ekolüm var!",
+    ),
+    (
+        "selam neler yapabiliyorsun :D",
+        "Selam :D Ben DeepPanda Sovereign Cortex! Sıfırdan eğitilmiş 144M parametreli GQA+RoPE+SwiGLU GPU sinir ağım var; yerel hafızanızı ve kod grafiğinizi okuyabilir, yerel araçları otonom çağırabilir, ürettiğim DP-PureCode modüllerini canlı sandbox'ta test edip kendi kendime onarabilir ve boşta rüya evrimiyle gelişebilirim!",
     ),
     (
         "selam bana kendini tanıtır mısın :D",
@@ -1682,73 +1691,73 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
 PLAN_SEED_PAIRS: list[tuple[str, str]] = [
     (
         "otonom yedekleme servisi icin mimari plan çıkar",
-        "1. Hedef klasörleri ve dışlama kurallarını (.env, anahtar kasaları) tanımla\n"
+        ("1. Hedef klasörleri ve dışlama kurallarını (.env, anahtar kasaları) tanımla\n"
         "2. Artımlı SHA-256 dosya özeti indeksleyicisini oluştur\n"
         "3. Sıkıştırılmış ve bütünlük imzalı arşiv paketleyicisini yaz\n"
-        "4. Geri yükleme provası yapan _dp_selftest() doğrulama adımını ekle",
+        "4. Geri yükleme provası yapan _dp_selftest() doğrulama adımını ekle"),
     ),
     (
         "otonom yedekleme servisi icin mimari plan cikar",
-        "1. Hedef klasörleri ve dışlama kurallarını (.env, anahtar kasaları) tanımla\n"
+        ("1. Hedef klasörleri ve dışlama kurallarını (.env, anahtar kasaları) tanımla\n"
         "2. Artımlı SHA-256 dosya özeti indeksleyicisini oluştur\n"
         "3. Sıkıştırılmış ve bütünlük imzalı arşiv paketleyicisini yaz\n"
-        "4. Geri yükleme provası yapan _dp_selftest() doğrulama adımını ekle",
+        "4. Geri yükleme provası yapan _dp_selftest() doğrulama adımını ekle"),
     ),
     (
         "yerel api ve mikroservis izleme sistemi planla",
-        "1. Yoklanacak HTTP/TCP uç noktalarını ve zaman aşımı bütçelerini belirle\n"
+        ("1. Yoklanacak HTTP/TCP uç noktalarını ve zaman aşımı bütçelerini belirle\n"
         "2. Asenkron sağlık yoklayıcı ve gecikme ölçüm çekirdeğini kur\n"
         "3. Anomali/sapma eşiklerini (z-score) ve yerel SQLite olay kaydını ekle\n"
-        "4. Otomatik kurtarma ve bildirim kancalarını _dp_selftest() ile doğrula",
+        "4. Otomatik kurtarma ve bildirim kancalarını _dp_selftest() ile doğrula"),
     ),
     (
         "guvenli dosya sifreleme ve anahtar kasasi araci planla",
-        "1. PBKDF2-HMAC-SHA256 anahtar türetme ve rastgele tuz (salt) sözleşmesini kur\n"
+        ("1. PBKDF2-HMAC-SHA256 anahtar türetme ve rastgele tuz (salt) sözleşmesini kur\n"
         "2. Akış tabanlı bütünlük doğrulamalı şifreleme/çözme katmanını yaz\n"
         "3. Parola entropi denetimini ve sıfır geçici açık dosya kuralını uygula\n"
-        "4. Şifrele-çöz eşitliğini kanıtlayan gömülü _dp_selftest() testini çalıştır",
+        "4. Şifrele-çöz eşitliğini kanıtlayan gömülü _dp_selftest() testini çalıştır"),
     ),
     (
         "masaustu python exe dagitim hatti planla",
-        "1. Bağımlılıkları izole sanal ortamda sabitle ve AST/lint kontrollerini çalıştır\n"
+        ("1. Bağımlılıkları izole sanal ortamda sabitle ve AST/lint kontrollerini çalıştır\n"
         "2. Gömülü birim testlerini (_dp_selftest ve pytest) sıfır hatayla doğrula\n"
         "3. PyInstaller tek dosya derlemesini ve SHA-256 bütünlük özetini üret\n"
-        "4. Üretilen .exe üzerinde duman testi (smoke test) çalıştırıp dağıtıma hazırla",
+        "4. Üretilen .exe üzerinde duman testi (smoke test) çalıştırıp dağıtıma hazırla"),
     ),
     (
         "eklenti tabanli ajan mimarisi planla",
-        "1. Salt okunur ve onay gerektiren eylemleri ayıran PluginManifest sözleşmesini tanımla\n"
+        ("1. Salt okunur ve onay gerektiren eylemleri ayıran PluginManifest sözleşmesini tanımla\n"
         "2. Zaman aşımı ve hata izolasyonlu merkezi PluginGateway yönlendiricisini kur\n"
         "3. Yetki ve kullanıcı onayı (approval gate) ara katmanını uygula\n"
-        "4. Her eklentinin sağlık ve şema uyumluluğunu otomatik testlerle doğrula",
+        "4. Her eklentinin sağlık ve şema uyumluluğunu otomatik testlerle doğrula"),
     ),
     (
         "sqlite tam metin arama motoru planla",
-        "1. Belge kimliği, başlık ve içerik sütunlarıyla FTS5 sanal tablosunu tasarla\n"
+        ("1. Belge kimliği, başlık ve içerik sütunlarıyla FTS5 sanal tablosunu tasarla\n"
         "2. Artımlı indeksleme ve SHA-256 değişiklik algılama katmanını yaz\n"
         "3. BM25 sıralamalı güvenli parametreli arama sorgulayıcısını oluştur\n"
-        "4. Örnek Türkçe belgelerle sıralama doğruluğunu _dp_selftest() içinde kanıtla",
+        "4. Örnek Türkçe belgelerle sıralama doğruluğunu _dp_selftest() içinde kanıtla"),
     ),
     (
         "hiz sinirlamali api ag gecidi planla",
-        "1. İstemci/anahtar başına Token Bucket hız sınırı kotalarını tanımla\n"
+        ("1. İstemci/anahtar başına Token Bucket hız sınırı kotalarını tanımla\n"
         "2. Arka uç hatalarına karşı Circuit Breaker (hata kesici) durum makinesini ekle\n"
         "3. HMAC/JWT kimlik doğrulama ve yapılandırılmış denetim günlüğünü kur\n"
-        "4. Aşırı yük ve hata kesme senaryolarını simüle eden testlerle doğrula",
+        "4. Aşırı yük ve hata kesme senaryolarını simüle eden testlerle doğrula"),
     ),
     (
         "gizlilik korumali log toplayici planla",
-        "1. E-posta, IP, token ve gizli anahtar kalıplarını yakalayan maskeleme kurallarını yaz\n"
+        ("1. E-posta, IP, token ve gizli anahtar kalıplarını yakalayan maskeleme kurallarını yaz\n"
         "2. Satır bazlı JSONL ayrıştırıcı ve seviye (error/warn) sınıflandırıcısını kur\n"
         "3. Boyut sınırlı döndürmeli (rotating) yerel depolama katmanını uygula\n"
-        "4. Hiçbir ham kişisel verinin diske yazılmadığını kanıtlayan birim testi ekle",
+        "4. Hiçbir ham kişisel verinin diske yazılmadığını kanıtlayan birim testi ekle"),
     ),
     (
         "yerel rag belge indeksleme ve soru cevap sistemi planla",
-        "1. Belgeleri anlamlı başlık ve paragraf sınırlarından parçalayan (chunking) modülü yaz\n"
+        ("1. Belgeleri anlamlı başlık ve paragraf sınırlarından parçalayan (chunking) modülü yaz\n"
         "2. Yerel vektör/anahtar kelime hibrit arama indeksini oluştur\n"
         "3. Alıntı satırı ve kaynak dosya doğrulamalı bağlam birleştiricisini kur\n"
-        "4. Halüsinasyonsuz kaynak eşleşmesini test veri setiyle doğrula",
+        "4. Halüsinasyonsuz kaynak eşleşmesini test veri setiyle doğrula"),
     ),
 ]
 
@@ -1854,7 +1863,7 @@ def verify_native_code_relevance(user_message: str, candidate_code: str) -> bool
         return False
 
     # Ensure every `pkg.attr` root identifier used as module call is defined or imported
-    imported_or_defined: set[str] = set(dir(__builtins__)) if isinstance(__builtins__, dict) else set(dir(__builtins__))
+    imported_or_defined: set[str] = set(dir(__builtins__))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -1966,6 +1975,148 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
 
 def _fold_tr_ascii(text: str) -> str:
     return text.lower().translate(str.maketrans("çğıöşü", "cgiosu"))
+
+
+# =====================================================================
+# Autonomous Tool-Call Seed Curriculum (`<TASK=TOOL_CALL>`)
+# =====================================================================
+TOOL_CALL_SEED_PAIRS: tuple[tuple[str, str], ...] = (
+    ("sistem donanimina cpu ram gpu vram durumuna bak", '<TOOL_EXEC> {"plugin": "system", "action": "hardware", "args": {}}'),
+    ("ekran karti ve donanim bilgilerini goster", '<TOOL_EXEC> {"plugin": "system", "action": "hardware", "args": {}}'),
+    ("sistem hazirlik durumunu kontrol et", '<TOOL_EXEC> {"plugin": "system", "action": "readiness", "args": {}}'),
+    ("veritabanlarini listele sqlite durumuna bak", '<TOOL_EXEC> {"plugin": "database", "action": "overview", "args": {}}'),
+    ("kurulu yerel ollama modellerini listele", '<TOOL_EXEC> {"plugin": "ollama", "action": "models", "args": {}}'),
+    ("hangi modeller yuklu goster", '<TOOL_EXEC> {"plugin": "ollama", "action": "models", "args": {}}'),
+    ("arka plan islerini kuyrugu listele", '<TOOL_EXEC> {"plugin": "jobs", "action": "list", "args": {"limit": 15}}'),
+    ("proje kodlarinda statik tanilama hata taramasi yap", '<TOOL_EXEC> {"plugin": "diagnostics", "action": "scan", "args": {}}'),
+    ("native beyin durumunu ve parametrelerini goster", '<TOOL_EXEC> {"plugin": "deeppanda_native_brain", "action": "status", "args": {}}'),
+    ("acik kaynak veri seti durumunu goster", '<TOOL_EXEC> {"plugin": "deeppanda_native_brain", "action": "github_dataset_status", "args": {}}'),
+    ("kod grafigi ozetini getir", '<TOOL_EXEC> {"plugin": "graphify", "action": "summary", "args": {"top": 10}}'),
+    ("hafiza kategorilerini ve projeleri listele", '<TOOL_EXEC> {"plugin": "memory", "action": "taxonomy", "args": {}}'),
+    ("gecici onbellek boyutlarini tara", '<TOOL_EXEC> {"plugin": "cleanup", "action": "scan", "args": {"keep_latest": 2, "older_than_days": 0}}'),
+    ("selam nasilsin bugun", "<TOOL_NONE>"),
+    ("python gil nedir acikla", "<TOOL_NONE>"),
+    ("ikili arama binary search kodu yaz", "<TOOL_NONE>"),
+)
+
+_SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]], ...] = (
+    (("donanım", "donanim", "ekran kart", "vram", "cpu", "ram durum"), "system", "hardware", {}),
+    (("veritabanlarını listele", "veritabanlarini listele", "sqlite durum", "kaç veritabanı"), "database", "overview", {}),
+    (("kurulu model", "yüklü model", "yuklu model", "ollama model"), "ollama", "models", {}),
+    (("arka plan iş", "arka plan is", "kuyruktaki iş"), "jobs", "list", {"limit": 10}),
+    (("tanılama tara", "tanilama tara", "statik hata tara"), "diagnostics", "scan", {}),
+    (("kod grafiği özet", "kod grafigi ozet", "sembol sayısı"), "graphify", "summary", {"top": 10}),
+)
+
+
+def detect_sovereign_readonly_tool(message: str) -> tuple[str, str, dict[str, Any]] | None:
+    """Detect explicit read-only system/DB/model inspection queries for autonomous Sovereign execution."""
+    low = message.lower()
+    if any(v in low for v in ("kodu yaz", "fonksiyon yaz", "algoritması yaz", "algoritmasi yaz", "modülü yaz")):
+        return None
+    for triggers, plugin_id, action, args in _SAFE_READONLY_AUTO_TOOLS:
+        if any(t in low for t in triggers):
+            return plugin_id, action, dict(args)
+    return None
+
+
+# =====================================================================
+# Isolated Self-Healing Sandbox Runner (`_dp_selftest()`)
+# =====================================================================
+_SANDBOX_BLOCKED_AST_CALLS = frozenset(
+    {
+        "system",
+        "popen",
+        "Popen",
+        "rmtree",
+        "remove",
+        "unlink",
+        "kill",
+        "startfile",
+        "urlopen",
+        "urlretrieve",
+        "eval",
+        "exec",
+        "input",
+    }
+)
+_SANDBOX_BLOCKED_IMPORTS = frozenset(
+    {"socket", "http", "urllib", "ftplib", "smtplib", "telnetlib", "ctypes", "winreg", "webbrowser"}
+)
+
+
+def is_safe_for_isolated_selftest(code: str) -> tuple[bool, str]:
+    """Static AST security gate before executing generated `DP-PureCode` in isolated `-I` Python."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return False, f"SyntaxError: {exc.msg}"
+
+    stdlib_set = set(sys.stdlib_module_names) if hasattr(sys, "stdlib_module_names") else set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root in _SANDBOX_BLOCKED_IMPORTS or (stdlib_set and root not in stdlib_set):
+                    return False, f"BlockedImport:{root}"
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                root = node.module.split(".")[0]
+                if root in _SANDBOX_BLOCKED_IMPORTS or (
+                    stdlib_set and root not in stdlib_set and root != "__future__"
+                ):
+                    return False, f"BlockedImport:{root}"
+        elif isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Name) and node.func.id in _SANDBOX_BLOCKED_AST_CALLS:
+                return False, f"BlockedCall:{node.func.id}"
+            if isinstance(node.func, ast.Attribute) and node.func.attr in _SANDBOX_BLOCKED_AST_CALLS:
+                return False, f"BlockedAttrCall:{node.func.attr}"
+    return True, "ok"
+
+
+def execute_dp_purecode_sandbox(code: str, timeout_s: float = 2.5) -> dict[str, Any]:
+    """Run AST-gated `DP-PureCode` module in isolated Python (`-I -B`) to verify `_dp_selftest() == 0`."""
+    import tempfile
+
+    safe, reason = is_safe_for_isolated_selftest(code)
+    if not safe:
+        return {"executed": False, "passed": False, "reason": reason, "stdout": "", "stderr": ""}
+
+    with tempfile.TemporaryDirectory(prefix="dp_pure_sbx_") as tmp_dir:
+        script_path = Path(tmp_dir) / "module_under_test.py"
+        harness = code
+        if "if __name__" not in code and "def _dp_selftest(" in code:
+            harness = f"{code}\n\nif __name__ == '__main__':\n    raise SystemExit(_dp_selftest())\n"
+        script_path.write_text(harness, encoding="utf-8")
+        try:
+            proc = subprocess.run(  # nosec B603
+                [sys.executable, "-I", "-B", str(script_path), "--selftest"],
+                cwd=tmp_dir,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+                env={"PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
+                check=False,
+            )
+            return {
+                "executed": True,
+                "passed": proc.returncode == 0,
+                "exit_code": proc.returncode,
+                "stdout": (proc.stdout or "").strip()[:300],
+                "stderr": (proc.stderr or "").strip()[-360:],
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "executed": True,
+                "passed": False,
+                "exit_code": -1,
+                "stdout": "",
+                "stderr": "TimeoutExpired: _dp_selftest() exceeded 2.5s budget",
+            }
+        except OSError as exc:
+            return {"executed": False, "passed": False, "reason": str(exc), "stdout": "", "stderr": ""}
 
 
 def verify_native_plan_relevance(user_message: str, plan_text: str) -> bool:

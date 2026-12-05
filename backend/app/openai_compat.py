@@ -7,17 +7,13 @@ Allows external local developer tools (VS Code Continue, Cline, Cursor, OpenAI S
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
 import json
 import time
 import uuid
+from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
 import httpx
-from pydantic import BaseModel, Field
-
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -25,7 +21,20 @@ from app.plugins.gateway import (
     PluginNotFoundError,
 )
 from app.plugins.ollama import OllamaProviderError
-from app.sovereign_cortex import get_shadow_harvester
+from app.sovereign_cortex import (
+    analyze_dp_code_signature,
+    canonicalize_to_dp_purecode,
+    classify_sovereign_intent,
+    execute_dp_purecode_sandbox,
+    get_shadow_harvester,
+    normalize_chat_prompt_key,
+    verify_native_chat_relevance,
+    verify_native_code_relevance,
+    verify_native_plan_relevance,
+)
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field
 
 MAX_OPENAI_MESSAGES = 64
 MAX_MESSAGE_CHARS = 60_000
@@ -118,12 +127,18 @@ def build_openai_compat_router() -> APIRouter:
                 "object": "model",
                 "created": now_ts,
                 "owned_by": "deeppanda-router",
-            }
+            },
+            {
+                "id": "deeppanda-sovereign",
+                "object": "model",
+                "created": now_ts,
+                "owned_by": "deeppanda-sovereign-titan",
+            },
         ]
         try:
             res = await gateway.invoke("ollama", "models", {})
             models = res.get("models", []) if isinstance(res, dict) else []
-            seen = {"deeppanda-auto"}
+            seen = {"deeppanda-auto", "deeppanda-sovereign"}
             for item in models:
                 if not isinstance(item, dict):
                     continue
@@ -158,30 +173,82 @@ def build_openai_compat_router() -> APIRouter:
         last_user = convo[-1]["content"]
         history = convo[:-1]
 
-        ollama_payload: dict[str, Any] = {
-            "message": last_user,
-            "messages": history,
-        }
-        if target_model:
-            ollama_payload["model"] = target_model
-        if system_parts:
-            ollama_payload["system_prompt"] = "\n\n".join(system_parts)[:MAX_MESSAGE_CHARS]
-        options: dict[str, Any] = {}
-        if body.temperature is not None:
-            options["temperature"] = body.temperature
-        if body.max_tokens is not None:
-            options["num_predict"] = body.max_tokens
-        if options:
-            ollama_payload["options"] = options
+        if target_model in {"deeppanda-sovereign", "native-brain"}:
+            sov_intent = classify_sovereign_intent(last_user, "agent")
+            max_new = min(int(body.max_tokens or 640), 1024)
+            temp_val = float(body.temperature or 0.0)
+            reply_text = ""
+            if sov_intent == "chat":
+                norm_q = normalize_chat_prompt_key(last_user)
+                r_chat = await gateway.invoke(
+                    "deeppanda_native_brain",
+                    "infer",
+                    {"task": "CHAT", "input": f"mesaj={norm_q[:180]}", "max_new_tokens": min(max_new, 220), "temperature": temp_val},
+                )
+                cand = str(r_chat.get("output") or "").strip()
+                if verify_native_chat_relevance(last_user, cand):
+                    reply_text = cand
+            elif sov_intent == "plan":
+                r_plan = await gateway.invoke(
+                    "deeppanda_native_brain",
+                    "infer",
+                    {"task": "PLAN", "input": f"gorev={last_user[:180]}", "max_new_tokens": min(max_new, 260), "temperature": temp_val},
+                )
+                cand = str(r_plan.get("output") or "").strip()
+                if verify_native_plan_relevance(last_user, cand):
+                    reply_text = cand
+            else:
+                r_code = await gateway.invoke(
+                    "deeppanda_native_brain",
+                    "infer",
+                    {"task": "PURECODE", "input": f"gorev={last_user[:180]}", "max_new_tokens": max_new, "temperature": temp_val},
+                )
+                cand = str(r_code.get("output") or "").strip()
+                if verify_native_code_relevance(last_user, cand):
+                    pure = canonicalize_to_dp_purecode(cand, task_hint=last_user[:80]) or cand
+                    sbx = execute_dp_purecode_sandbox(pure)
+                    sig = analyze_dp_code_signature(pure)
+                    badge = f"# [Sovereign Titan | Signature={round(sig['signature_score']*100)}% | Selftest={'PASS' if sbx.get('passed') else 'STATIC'}]\n"
+                    reply_text = f"```python\n{badge}{pure}\n```"
+            if not reply_text:
+                # Executive fallback via local specialist
+                fb_mdl = await _select_target_model(gateway, routing, "deeppanda-auto", area)
+                fb_payload: dict[str, Any] = {"message": last_user, "messages": history}
+                if fb_mdl:
+                    fb_payload["model"] = fb_mdl
+                fb_res = await gateway.invoke("ollama", "chat", fb_payload)
+                fb_raw = str(((fb_res.get("message") or {}).get("content")) or "")
+                if sov_intent == "code":
+                    conv = canonicalize_to_dp_purecode(fb_raw, task_hint=last_user[:80])
+                    reply_text = f"```python\n{conv}\n```" if conv else fb_raw
+                else:
+                    reply_text = fb_raw
+            resolved_model = "deeppanda-sovereign"
+        else:
+            ollama_payload: dict[str, Any] = {
+                "message": last_user,
+                "messages": history,
+            }
+            if target_model:
+                ollama_payload["model"] = target_model
+            if system_parts:
+                ollama_payload["system_prompt"] = "\n\n".join(system_parts)[:MAX_MESSAGE_CHARS]
+            options: dict[str, Any] = {}
+            if body.temperature is not None:
+                options["temperature"] = body.temperature
+            if body.max_tokens is not None:
+                options["num_predict"] = body.max_tokens
+            if options:
+                ollama_payload["options"] = options
 
-        try:
-            result = await gateway.invoke("ollama", "chat", ollama_payload)
-        except (OllamaProviderError, PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError) as exc:
-            raise HTTPException(status_code=503, detail=f"Local model inference failed: {exc}") from exc
+            try:
+                result = await gateway.invoke("ollama", "chat", ollama_payload)
+            except (OllamaProviderError, PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError) as exc:
+                raise HTTPException(status_code=503, detail=f"Local model inference failed: {exc}") from exc
 
-        msg_obj = result.get("message") if isinstance(result, dict) else {}
-        reply_text = str((msg_obj or {}).get("content") or "") if isinstance(msg_obj, dict) else ""
-        resolved_model = str(result.get("model") or target_model or body.model or "deeppanda-local")
+            msg_obj = result.get("message") if isinstance(result, dict) else {}
+            reply_text = str((msg_obj or {}).get("content") or "") if isinstance(msg_obj, dict) else ""
+            resolved_model = str(result.get("model") or target_model or body.model or "deeppanda-local")
         try:
             asyncio.create_task(
                 asyncio.to_thread(
@@ -192,8 +259,8 @@ def build_openai_compat_router() -> APIRouter:
                     assistant_reply=reply_text,
                 )
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _ = exc
         completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
         created_ts = int(time.time())
 

@@ -18,6 +18,7 @@ import re
 import subprocess  # nosec B404
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import UTC, datetime
@@ -145,17 +146,95 @@ def _resolve_github_token() -> str:
 
 
 def _http_get_bytes(url: str, token: str = "", timeout_s: float = 25.0, max_bytes: int = 18_000_000) -> bytes:
-    if not url.startswith(("https://api.github.com/", "https://raw.githubusercontent.com/", "https://codeload.github.com/")):
-        raise ValueError(f"Yalnızca resmi GitHub HTTPS uç noktalarına izin verilir: {url}")
+    allowed_prefixes = (
+        "https://api.github.com/",
+        "https://raw.githubusercontent.com/",
+        "https://codeload.github.com/",
+        "https://huggingface.co/api/datasets/",
+        "https://datasets-server.huggingface.co/",
+    )
+    if not url.startswith(allowed_prefixes):
+        raise ValueError(f"Yalnızca resmi GitHub ve HuggingFace HTTPS uç noktalarına izin verilir: {url}")
     headers = {
-        "User-Agent": "DeepPanda-Sovereign-Harvester/1.5",
-        "Accept": "application/vnd.github+json" if "api.github.com" in url else "*/*",
+        "User-Agent": "DeepPanda-Sovereign-Harvester/1.6",
+        "Accept": "application/vnd.github+json" if "api.github.com" in url else "application/json",
     }
-    if token:
+    if token and "github" in url:
         headers["Authorization"] = f"Bearer {token}"
     req = urllib.request.Request(url, headers=headers, method="GET")  # nosec B310
     with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # nosec B310
         return resp.read(max_bytes)
+
+
+ALLOWED_HF_LICENSE_TAGS: frozenset[str] = frozenset(
+    {
+        "license:mit",
+        "license:apache-2.0",
+        "license:bsd-2-clause",
+        "license:bsd-3-clause",
+        "license:0bsd",
+        "license:unlicense",
+        "license:cc0-1.0",
+    }
+)
+
+CURATED_HF_SOURCES: tuple[dict[str, str], ...] = (
+    {
+        "id": "openai_humaneval",
+        "dataset": "openai/openai_humaneval",
+        "config": "openai_humaneval",
+        "split": "test",
+        "kind": "humaneval",
+        "description": "MIT lisanslı OpenAI HumanEval Python fonksiyonları ve gerçek birim testleri.",
+    },
+    {
+        "id": "merve_turkish_instructions",
+        "dataset": "merve/turkish_instructions",
+        "config": "default",
+        "split": "train",
+        "kind": "tr_instruct",
+        "description": "Apache-2.0 lisanslı doğal Türkçe soru-cevap ve talimat veri seti.",
+    },
+    {
+        "id": "soap_turkish_instructions",
+        "dataset": "SoAp9035/turkish_instructions",
+        "config": "default",
+        "split": "train",
+        "kind": "tr_chat",
+        "description": "Apache-2.0 lisanslı doğal Türkçe kullanıcı-asistan diyalog çiftleri.",
+    },
+    {
+        "id": "code_alpaca_apache",
+        "dataset": "thisisanshgupta/CodeAlpaca",
+        "config": "default",
+        "split": "train",
+        "kind": "code_alpaca",
+        "description": "Apache-2.0 lisanslı Python kod sentez talimatları.",
+    },
+)
+
+
+def verify_huggingface_dataset_license(dataset_id: str) -> dict[str, Any]:
+    """Verify HuggingFace dataset exists and carries an approved permissive license tag."""
+    clean_ds = str(dataset_id or "").strip().strip("/")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", clean_ds):
+        raise ValueError(f"Geçersiz HuggingFace veri seti adı ('owner/dataset' beklenir): {clean_ds}")
+    raw = _http_get_bytes(f"https://huggingface.co/api/datasets/{clean_ds}", timeout_s=15.0)
+    meta = json.loads(raw.decode("utf-8", errors="replace"))
+    tags = [str(t).strip().lower() for t in (meta.get("tags") or [])]
+    lic_tags = [t for t in tags if t.startswith("license:")]
+    matched = next((t for t in lic_tags if t in ALLOWED_HF_LICENSE_TAGS), None)
+    if matched is None:
+        raise ValueError(
+            f"HuggingFace veri seti '{clean_ds}' ticari uyumlu açık lisansa sahip değil (tespit edilen: {lic_tags or 'YOK'}). "
+            f"Yalnızca {sorted(ALLOWED_HF_LICENSE_TAGS)} etiketli veri setleri kabul edilir."
+        )
+    return {
+        "dataset": str(meta.get("id") or clean_ds),
+        "license": matched.replace("license:", "").upper(),
+        "downloads": int(meta.get("downloads") or 0),
+        "likes": int(meta.get("likes") or 0),
+    }
 
 
 def verify_github_repo_license(repo: str, token: str = "") -> dict[str, Any]:
@@ -233,6 +312,10 @@ class GitHubDatasetHarvester:
         self.gh_dir.mkdir(parents=True, exist_ok=True)
         self.corpus_path = self.gh_dir / "github_corpus.jsonl"
         self.manifest_path = self.gh_dir / "harvest_manifest.json"
+        self.hf_dir = self.base_dir / "huggingface_datasets"
+        self.hf_dir.mkdir(parents=True, exist_ok=True)
+        self.hf_corpus_path = self.hf_dir / "hf_corpus.jsonl"
+        self.hf_manifest_path = self.hf_dir / "harvest_manifest.json"
 
     def status(self) -> dict[str, Any]:
         manifest: dict[str, Any] = {}
@@ -502,6 +585,260 @@ class GitHubDatasetHarvester:
             base_dir=self.base_dir,
         )
         return manifest_data
+
+    def hf_status(self) -> dict[str, Any]:
+        manifest: dict[str, Any] = {}
+        if self.hf_manifest_path.is_file():
+            try:
+                manifest = json.loads(self.hf_manifest_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest = {}
+        total_lines = 0
+        task_counts: dict[str, int] = {}
+        if self.hf_corpus_path.is_file():
+            with self.hf_corpus_path.open("r", encoding="utf-8") as fh:
+                for ln in fh:
+                    if not ln.strip():
+                        continue
+                    total_lines += 1
+                    try:
+                        obj = json.loads(ln)
+                        t = str(obj.get("task", "UNKNOWN"))
+                        task_counts[t] = task_counts.get(t, 0) + 1
+                    except ValueError:
+                        continue
+        return {
+            "corpus_path": str(self.hf_corpus_path),
+            "corpus_exists": self.hf_corpus_path.is_file(),
+            "total_hf_samples": total_lines,
+            "task_breakdown": task_counts,
+            "allowed_licenses": sorted(ALLOWED_HF_LICENSE_TAGS),
+            "curated_sources": list(CURATED_HF_SOURCES),
+            "last_harvest": manifest,
+        }
+
+    def harvest_huggingface(
+        self,
+        *,
+        sources: list[str] | None = None,
+        custom_dataset: str = "",
+        max_samples_per_source: int = 160,
+    ) -> dict[str, Any]:
+        """Download, license-verify, sanitize, and convert HuggingFace datasets into `hf_corpus.jsonl`."""
+        wanted = set(sources) if sources is not None else {s["id"] for s in CURATED_HF_SOURCES}
+        cap = max(10, min(int(max_samples_per_source), 500))
+
+        existing_records: list[dict[str, str]] = []
+        seen_keys: set[tuple[str, str]] = set()
+        if self.hf_corpus_path.is_file():
+            for ln in self.hf_corpus_path.read_text(encoding="utf-8").splitlines():
+                if not ln.strip():
+                    continue
+                try:
+                    row = json.loads(ln)
+                    key = (str(row.get("task", "")), str(row.get("prompt", ""))[:200])
+                    if key[0] and key not in seen_keys:
+                        seen_keys.add(key)
+                        existing_records.append(row)
+                except ValueError:
+                    continue
+
+        newly_added = 0
+        harvest_reports: list[dict[str, Any]] = []
+
+        def _add_hf(task: str, prompt: str, completion: str, ds_name: str) -> bool:
+            nonlocal newly_added
+            key = (task, prompt[:200])
+            if key in seen_keys:
+                return False
+            seen_keys.add(key)
+            existing_records.append(
+                {
+                    "task": task,
+                    "prompt": prompt,
+                    "completion": completion,
+                    "source_dataset": ds_name,
+                }
+            )
+            newly_added += 1
+            return True
+
+        def _fetch_hf_rows(ds_name: str, cfg_name: str, split_name: str, target_count: int) -> list[dict[str, Any]]:
+            collected: list[dict[str, Any]] = []
+            offset = 0
+            while len(collected) < target_count and offset < target_count * 3:
+                batch_len = min(100, target_count * 2)
+                q = urllib.parse.urlencode(
+                    {"dataset": ds_name, "config": cfg_name, "split": split_name, "offset": offset, "length": batch_len}
+                )
+                raw = _http_get_bytes(f"https://datasets-server.huggingface.co/rows?{q}", timeout_s=25.0)
+                payload = json.loads(raw.decode("utf-8", errors="replace"))
+                rows = payload.get("rows") or []
+                if not rows:
+                    break
+                for item in rows:
+                    if isinstance(item, dict) and isinstance(item.get("row"), dict):
+                        collected.append(item["row"])
+                offset += len(rows)
+            return collected
+
+        for src in CURATED_HF_SOURCES:
+            if src["id"] not in wanted:
+                continue
+            ds_name = src["dataset"]
+            try:
+                lic_info = verify_huggingface_dataset_license(ds_name)
+                rows = _fetch_hf_rows(ds_name, src["config"], src["split"], cap)
+                src_added = 0
+
+                for r in rows:
+                    if src_added >= cap:
+                        break
+                    if src["kind"] == "humaneval":
+                        fn_head = str(r.get("prompt") or "")
+                        fn_body = str(r.get("canonical_solution") or "")
+                        entry_pt = str(r.get("entry_point") or "").strip()
+                        test_blk = str(r.get("test") or "").strip()
+                        full_py = f"{fn_head}{fn_body}\n"
+                        if test_blk and entry_pt and "def check(" in test_blk:
+                            full_py += (
+                                f"\n{test_blk}\n\n"
+                                "def _dp_selftest() -> int:\n"
+                                f"    check({entry_pt})\n"
+                                "    return 0\n"
+                            )
+                        if _is_stdlib_pure_and_safe(full_py):
+                            dp_code = canonicalize_to_dp_purecode(full_py, task_hint=f"python_{entry_pt}")
+                            if dp_code and analyze_dp_code_signature(dp_code)["ast_valid"]:
+                                clean_name = entry_pt.replace("_", " ")
+                                if _add_hf(
+                                    "PURECODE",
+                                    f"<TASK=PURECODE> <INPUT> gorev={clean_name} python algoritmasi ({entry_pt}) <OUTPUT>",
+                                    dp_code,
+                                    ds_name,
+                                ):
+                                    src_added += 1
+
+                    elif src["kind"] == "tr_instruct":
+                        instr = str(r.get("talimat") or r.get("instruction") or "").strip()
+                        inp_extra = str(r.get(" giriş") or r.get("giriş") or r.get("input") or "").strip()
+                        out_txt = str(r.get(" çıktı") or r.get("çıktı") or r.get("output") or "").strip()
+                        if inp_extra and inp_extra.lower() != "none":
+                            instr = f"{instr} ({inp_extra[:80]})"
+                        q_norm = normalize_chat_prompt_key(instr)[:140]
+                        out_clean = re.sub(r"\s+", " ", out_txt).strip()
+                        if (
+                            10 <= len(q_norm) <= 140
+                            and 30 <= len(out_clean) <= 420
+                            and out_clean.endswith((".", "!", "?"))
+                            and _add_hf("CHAT", f"<TASK=CHAT> <INPUT> mesaj={q_norm} <OUTPUT>", out_clean, ds_name)
+                        ):
+                            src_added += 1
+
+                    elif src["kind"] == "tr_chat":
+                        u_msg = normalize_chat_prompt_key(str(r.get("user") or ""))[:140]
+                        a_msg = re.sub(r"\s+", " ", str(r.get("assistant") or "")).strip()
+                        if (
+                            8 <= len(u_msg) <= 140
+                            and 28 <= len(a_msg) <= 420
+                            and a_msg.endswith((".", "!", "?"))
+                            and _add_hf("CHAT", f"<TASK=CHAT> <INPUT> mesaj={u_msg} <OUTPUT>", a_msg, ds_name)
+                        ):
+                            src_added += 1
+
+                    elif src["kind"] == "code_alpaca":
+                        instr = str(r.get("instruction") or "").strip()
+                        out_code = str(r.get("output") or "").strip()
+                        if _is_stdlib_pure_and_safe(out_code):
+                            dp_code = canonicalize_to_dp_purecode(out_code, task_hint=instr[:80])
+                            if dp_code and analyze_dp_code_signature(dp_code)["ast_valid"]:
+                                clean_in = re.sub(r"\s+", " ", instr)[:120]
+                                if _add_hf(
+                                    "PURECODE",
+                                    f"<TASK=PURECODE> <INPUT> gorev={clean_in} <OUTPUT>",
+                                    dp_code,
+                                    ds_name,
+                                ):
+                                    src_added += 1
+
+                harvest_reports.append(
+                    {
+                        "source_id": src["id"],
+                        "dataset": ds_name,
+                        "license": lic_info["license"],
+                        "downloads": lic_info["downloads"],
+                        "status": "ok",
+                        "samples_harvested": src_added,
+                    }
+                )
+            except Exception as exc:  # noqa: BLE001
+                harvest_reports.append(
+                    {
+                        "source_id": src["id"],
+                        "dataset": ds_name,
+                        "status": "error",
+                        "error": str(exc)[:240],
+                    }
+                )
+
+        if custom_dataset.strip():
+            c_ds = custom_dataset.strip()
+            lic_info = verify_huggingface_dataset_license(c_ds)
+            sp_raw = _http_get_bytes(
+                f"https://datasets-server.huggingface.co/splits?{urllib.parse.urlencode({'dataset': c_ds})}",
+                timeout_s=15.0,
+            )
+            sps = json.loads(sp_raw.decode("utf-8", errors="replace")).get("splits") or []
+            sp0 = sps[0] if sps else {"config": "default", "split": "train"}
+            rows = _fetch_hf_rows(c_ds, str(sp0.get("config", "default")), str(sp0.get("split", "train")), cap)
+            c_added = 0
+            for r in rows:
+                if c_added >= cap:
+                    break
+                instr = str(r.get("instruction") or r.get("prompt") or r.get("talimat") or r.get("user") or "").strip()
+                resp = str(r.get("output") or r.get("response") or r.get("çıktı") or r.get("assistant") or "").strip()
+                if _is_stdlib_pure_and_safe(resp):
+                    dp_code = canonicalize_to_dp_purecode(resp, task_hint=instr[:80])
+                    if dp_code and _add_hf("PURECODE", f"<TASK=PURECODE> <INPUT> gorev={instr[:120]} <OUTPUT>", dp_code, c_ds):
+                        c_added += 1
+                elif 30 <= len(resp) <= 420 and resp.endswith((".", "!", "?")) and len(instr) >= 8:
+                    q_n = normalize_chat_prompt_key(instr)[:140]
+                    if _add_hf("CHAT", f"<TASK=CHAT> <INPUT> mesaj={q_n} <OUTPUT>", re.sub(r"\s+", " ", resp), c_ds):
+                        c_added += 1
+            harvest_reports.append(
+                {
+                    "source_id": "custom_hf_dataset",
+                    "dataset": c_ds,
+                    "license": lic_info["license"],
+                    "downloads": lic_info["downloads"],
+                    "status": "ok",
+                    "samples_harvested": c_added,
+                }
+            )
+
+        tmp_hf = self.hf_corpus_path.with_suffix(".jsonl.tmp")
+        with tmp_hf.open("w", encoding="utf-8") as fh:
+            for row in existing_records:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        tmp_hf.replace(self.hf_corpus_path)
+
+        hf_sha = hashlib.sha256(self.hf_corpus_path.read_bytes()).hexdigest() if self.hf_corpus_path.is_file() else ""
+        hf_manifest = {
+            "harvested_utc": datetime.now(UTC).isoformat(),
+            "newly_added_samples": newly_added,
+            "total_corpus_samples": len(existing_records),
+            "corpus_sha256": hf_sha,
+            "sources": harvest_reports,
+        }
+        self.hf_manifest_path.write_text(json.dumps(hf_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        record_self_reflection(
+            action="huggingface_dataset_harvest",
+            succeeded=True,
+            surprise_score=0.45 if newly_added > 0 else 0.05,
+            notes=f"new={newly_added} total={len(existing_records)}",
+            base_dir=self.base_dir,
+        )
+        return hf_manifest
 
 
 _GH_HARVESTER_SINGLETON: GitHubDatasetHarvester | None = None

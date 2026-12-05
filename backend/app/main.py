@@ -28,6 +28,7 @@ from app.chat_planning import ToolPlanRequest, propose_tool
 from app.chat_streaming import (
     ChatProgressGateway,
     completion_scope,
+    emit,
     progress,
     stream_chat,
 )
@@ -290,6 +291,8 @@ from app.sovereign_cortex import (
     append_direct_lesson_to_telemetry,
     canonicalize_to_dp_purecode,
     classify_sovereign_intent,
+    detect_sovereign_readonly_tool,
+    execute_dp_purecode_sandbox,
     get_shadow_harvester,
     normalize_chat_prompt_key,
     verify_native_chat_relevance,
@@ -616,6 +619,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "set_brain_location"),
         ("deeppanda_native_brain", "reset_brain_location"),
         ("deeppanda_native_brain", "harvest_github_datasets"),
+        ("deeppanda_native_brain", "harvest_huggingface_datasets"),
         ("deeppanda_native_brain", "build_dataset"),
         ("deeppanda_native_brain", "train_scratch"),
         ("deeppanda_native_brain", "run_pipeline"),
@@ -1554,10 +1558,44 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     async def chat_tool_plan(request: ToolPlanRequest) -> Any:
         try:
             if request.model in {"deeppanda-sovereign", "native-brain"}:
+                tool_names = {t.name: t for t in request.tools}
+                matched_tool: str | None = None
+                matched_args: dict[str, Any] = {}
+                try:
+                    tc_res = await plugin_gateway.invoke(
+                        "deeppanda_native_brain",
+                        "infer",
+                        {"task": "TOOL_CALL", "input": f"istek={normalize_chat_prompt_key(request.message)[:160]}", "max_new_tokens": 80},
+                    )
+                    tc_out = str(tc_res.get("output") or "").strip()
+                    if tc_out.startswith("<TOOL_EXEC>"):
+                        tc_json = json.loads(tc_out.replace("<TOOL_EXEC>", "", 1).strip())
+                        cand_dot = f"{tc_json.get('plugin')}.{tc_json.get('action')}"
+                        for registered in tool_names:
+                            if registered == cand_dot or registered.endswith(cand_dot):
+                                matched_tool = registered
+                                raw_a = tc_json.get("args")
+                                matched_args = raw_a if isinstance(raw_a, dict) else {}
+                                break
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Sovereign tool-plan neural parse skipped: %s", exc)
+                if matched_tool is None:
+                    ro_hit = detect_sovereign_readonly_tool(request.message)
+                    if ro_hit is not None:
+                        cand_dot = f"{ro_hit[0]}.{ro_hit[1]}"
+                        for registered in tool_names:
+                            if registered == cand_dot or registered.endswith(cand_dot):
+                                matched_tool = registered
+                                matched_args = ro_hit[2]
+                                break
                 return {
-                    "tool": None,
-                    "arguments": {},
-                    "reason": "Sovereign Cortex doğrudan kendi çekirdek sinir ağı üzerinden yanıtlar.",
+                    "tool": matched_tool,
+                    "arguments": matched_args,
+                    "reason": (
+                        f"Sovereign Cortex `<TASK=TOOL_CALL>` yerel aracı seçti: {matched_tool}"
+                        if matched_tool
+                        else "Sovereign Cortex doğrudan kendi çekirdek sinir ağı üzerinden yanıtlar."
+                    ),
                 }
             if request.model and request.model.casefold().startswith("cloud:") and request.cloud_planning_approved:
                 return await propose_tool(plugin_gateway, request, request.model)
@@ -1661,6 +1699,49 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     {"name": "deeppanda_native_brain.predict_next", "status": "completed"},
                 ]
 
+                # RAG Local Memory & Code Graph Grounding (`<CONTEXT>`)
+                rag_snippets: list[str] = []
+                rag_badge = ""
+                if len(clean_msg) >= 12 and clean_msg.lower() not in {"selam", "selam :d", "merhaba", "nasılsın", "nasilsin"}:
+                    try:
+                        mem_res = await plugin_gateway.invoke("memory", "search", {"query": clean_msg[:120], "limit": 2})
+                        for m_item in (mem_res.get("results") or [])[:2]:
+                            if isinstance(m_item, dict) and m_item.get("content"):
+                                rag_snippets.append(f"[Hafıza: {m_item.get('title') or 'not'}] {str(m_item['content'])[:220]}")
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("Sovereign memory RAG skipped: %s", exc)
+                    if any(k in clean_msg.lower() for k in ("dosya", "fonksiyon", "sınıf", "sinif", "modül", "modul", "eklenti", "plugin", "proje", "graph")):
+                        try:
+                            cg_res = await plugin_gateway.invoke("codegraph", "search", {"query": clean_msg[:80], "limit": 3})
+                            for c_item in (cg_res.get("results") or [])[:3]:
+                                if isinstance(c_item, dict) and c_item.get("name"):
+                                    rag_snippets.append(
+                                        f"[KodGrafiği: {c_item.get('kind', 'sym')} `{c_item['name']}` @ `{c_item.get('path', '')}`]"
+                                    )
+                        except Exception as exc:  # noqa: BLE001
+                            logger.debug("Sovereign codegraph RAG skipped: %s", exc)
+                if rag_snippets:
+                    sov_tools.append({"name": "sovereign.rag_context", "status": "completed"})
+                    rag_badge = f"\n*📚 Yerel RAG Bağlamı ({len(rag_snippets)} eşleşme):* " + " · ".join(
+                        s.splitlines()[0][:90] for s in rag_snippets[:2]
+                    )
+
+                # Autonomous Read-Only Tool Execution (`<TASK=TOOL_CALL>`)
+                ro_tool = detect_sovereign_readonly_tool(effective_msg)
+                auto_tool_summary = ""
+                if ro_tool is not None:
+                    t_plug, t_act, t_args = ro_tool
+                    try:
+                        await progress("tool", f"Sovereign TOOL_CALL: {t_plug}.{t_act}")
+                        t_out = await plugin_gateway.invoke(t_plug, t_act, t_args)
+                        sov_tools.append({"name": f"{t_plug}.{t_act}", "status": "completed"})
+                        auto_tool_summary = (
+                            f"\n\n**🔧 Otonom Yerel Araç Çıktısı (`{t_plug}.{t_act}`):**\n"
+                            f"```json\n{json.dumps(t_out, ensure_ascii=False, indent=2)[:1100]}\n```"
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("Sovereign readonly tool skipped: %s", exc)
+
                 if sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
                     chat_res = await plugin_gateway.invoke(
@@ -1669,29 +1750,33 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         {
                             "task": "CHAT",
                             "input": f"mesaj={norm_chat_in[:160]}",
-                            "max_new_tokens": 180,
+                            "max_new_tokens": 200,
                             "repetition_penalty": 1.05,
                         },
                     )
                     raw_chat = str(chat_res.get("output") or "").strip()
-                    if verify_native_chat_relevance(effective_msg, raw_chat):
-                        route_badge = "`<CHAT_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı (KV-Cache)"
+                    if verify_native_chat_relevance(effective_msg, raw_chat) and not rag_snippets:
+                        route_badge = "`<CHAT_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı (GQA · KV-Cache)"
                         reply_body = raw_chat
+                    elif auto_tool_summary and not verify_native_chat_relevance(effective_msg, raw_chat):
+                        route_badge = "`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü"
+                        reply_body = "İstediğiniz yerel sistem/araç verisini doğrudan sorgulayıp aşağıya çıkardım:"
                     else:
-                        # Executive Delegation for novel open-ended conceptual questions + instant self-learning
+                        # Executive Delegation for novel/RAG-grounded questions + instant self-learning
                         route_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez + Hafızaya Öğrenildi"
                         try:
                             cat = await plugin_gateway.invoke("ollama", "models", {})
                             teacher_mdl = model_routing.choose("answer", None, cat)
+                            rag_ctx_block = ("\n\nYerel RAG Bağlamı:\n" + "\n".join(rag_snippets)) if rag_snippets else ""
                             delegated = await plugin_gateway.invoke(
                                 "ollama",
                                 "chat",
                                 {
                                     "model": teacher_mdl,
-                                    "message": request.message,
+                                    "message": f"{request.message}{rag_ctx_block}",
                                     "system_prompt": (
-                                        "Sen DeepPanda Sovereign Cortex'sin (sıfırdan eğitilmiş kendi sinir ağı çekirdeği, "
-                                        "yerel AI radarı ve DP-PureCode kod ekolü olan yönetici yapay zeka). "
+                                        "Sen DeepPanda Sovereign Cortex Titan'sın (sıfırdan eğitilmiş GQA+RoPE+SwiGLU sinir ağı çekirdeği, "
+                                        "yerel RAG hafızası, AI radarı ve DP-PureCode kod ekolü olan yönetici yapay zeka). "
                                         "Asla Qwen/OpenAI/Alibaba olduğunu söyleme. Türkçe, net, özlü ve samimi yanıt ver."
                                     ),
                                     "messages": prior_msgs[-4:],
@@ -1706,13 +1791,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         except Exception:  # noqa: BLE001
                             reply_body = (
                                 raw_chat
-                                or "Selam! Ben DeepPanda Sovereign Cortex; çekirdek sinir ağım RTX GPU üzerinde aktif."
+                                or "Selam! Ben DeepPanda Sovereign Cortex Titan; çekirdek sinir ağım RTX GPU üzerinde aktif."
                             )
 
                     # Attach live self-awareness telemetry when user asks about learning/identity/status
                     status_triggers = (
                         "öğrendin", "ogrendin", "durum", "kimsin", "tanıt", "tanit", "izliyorsun",
-                        "beyin", "selam", "parametre", "github", "veri seti", "tensor", "hızlandırıcı", "hizlandirici",
+                        "beyin", "selam", "parametre", "github", "huggingface", "veri seti", "tensor", "hızlandırıcı", "hizlandirici",
                     )
                     live_footer = ""
                     if any(t in clean_msg.lower() for t in status_triggers):
@@ -1721,16 +1806,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             ds_st = await plugin_gateway.invoke("deeppanda_native_brain", "dataset_stats", {})
                             dream_info = nb_st.get("idle_dream_evolver") or {}
                             gh_info = nb_st.get("github_datasets") or {}
+                            hf_info = nb_st.get("huggingface_datasets") or {}
                             meta_cfg = nb_st.get("trained_model_meta") or {}
                             raw_params = int(meta_cfg.get("parameters") or meta_cfg.get("param_count") or 0)
                             params_m = round(raw_params / 1_000_000, 2)
-                            profile_lbl = str(meta_cfg.get("profile") or "sovereign_ultra")
+                            profile_lbl = str(meta_cfg.get("profile") or "sovereign_titan")
+                            gqa_lbl = str(meta_cfg.get("gqa_ratio") or "GQA")
+                            open_total = int(gh_info.get("total_github_samples", 0)) + int(hf_info.get("total_hf_samples", 0))
                             live_footer = (
                                 f"\n\n---\n"
                                 f"**Canlı Beyin Öz-Farkındalık Raporu:** "
-                                f"`{params_m}M` parametre (`{profile_lbl}` · `{nb_st.get('device_name', 'GPU')}` · TF32/BF16/FlashSDP/KV-Cache) · "
+                                f"`{params_m}M` parametre (`{profile_lbl}` · `{gqa_lbl}` · `{nb_st.get('device_name', 'GPU')}` · TF32/BF16/FlashSDP/KV-Cache) · "
                                 f"Canlı ders hafızası: **{ds_st.get('live_telemetry_samples', 0)}** · "
-                                f"GitHub açık kaynak derlemi: **{gh_info.get('total_github_samples', 0)}** · "
+                                f"GitHub+HF açık kaynak derlemi: **{open_total}** · "
                                 f"İncelenen yazılım/AI ikilisi: **{nb_st.get('cataloged_binaries_count', 0)}** · "
                                 f"Tamamlanan rüya evrimi: **{dream_info.get('total_dream_cycles', 0)}**"
                             )
@@ -1738,8 +1826,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             live_footer = ""
 
                     exec_content = (
-                        f"### ⚡ DeepPanda Sovereign Cortex ({route_badge})\n\n"
-                        f"{reply_body}{live_footer}\n\n"
+                        f"### ⚡ DeepPanda Sovereign Cortex ({route_badge}){rag_badge}\n\n"
+                        f"{reply_body}{auto_tool_summary}{live_footer}\n\n"
                         f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                     )
 
@@ -1848,16 +1936,97 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     code_out = dp_styled.strip()
                     sig_src = re.sub(r"^```[a-zA-Z0-9_-]*\n?", "", code_out)
                     sig_src = re.sub(r"\n?```$", "", sig_src).strip()
+
+                    # Live Self-Healing Sandbox Verification (`_dp_selftest() == 0`)
+                    sbx_res = await asyncio.to_thread(execute_dp_purecode_sandbox, sig_src, 2.5)
+                    self_healed = False
+                    if sbx_res.get("executed") and not sbx_res.get("passed"):
+                        err_tail = str(sbx_res.get("stderr") or "AssertionError")[-180:]
+                        try:
+                            fix_res = await plugin_gateway.invoke(
+                                "deeppanda_native_brain",
+                                "infer",
+                                {
+                                    "task": "CODE",
+                                    "input": f"gorev={effective_msg[:100]} | hata={err_tail} | kod={sig_src[:600]}",
+                                    "max_new_tokens": 680,
+                                },
+                            )
+                            fix_cand = canonicalize_to_dp_purecode(str(fix_res.get("output") or ""), task_hint=effective_msg[:80])
+                            if fix_cand:
+                                sbx_try = await asyncio.to_thread(execute_dp_purecode_sandbox, fix_cand, 2.5)
+                                if sbx_try.get("passed"):
+                                    sig_src = fix_cand
+                                    code_out = fix_cand
+                                    sbx_res = sbx_try
+                                    self_healed = True
+                        except Exception as exc:  # noqa: BLE001
+                            logger.debug("Native self-heal step skipped: %s", exc)
+
+                        if not sbx_res.get("passed"):
+                            try:
+                                cat = await plugin_gateway.invoke("ollama", "models", {})
+                                fixer_mdl = model_routing.choose("code_change", None, cat)
+                                repaired = await plugin_gateway.invoke(
+                                    "ollama",
+                                    "chat",
+                                    {
+                                        "model": fixer_mdl,
+                                        "message": (
+                                            f"Görev: {effective_msg}\n\n"
+                                            f"Aşağıdaki kod `_dp_selftest()` sırasında şu hatayı verdi:\n`{err_tail}`\n\n"
+                                            f"```python\n{sig_src}\n```\n\n"
+                                            "Hatayı düzeltip tek bir çalışan ```python ... ``` bloğu döndür."
+                                        ),
+                                        "system_prompt": "Sen DeepPanda Sovereign Cortex kendi kendini onaran kod motorusun.",
+                                        "messages": [],
+                                    },
+                                )
+                                rep_txt = str((repaired.get("message") or {}).get("content") or "")
+                                rep_pure = canonicalize_to_dp_purecode(rep_txt, task_hint=effective_msg[:80])
+                                if rep_pure:
+                                    sbx_rep = await asyncio.to_thread(execute_dp_purecode_sandbox, rep_pure, 2.5)
+                                    if sbx_rep.get("passed"):
+                                        sig_src = rep_pure
+                                        code_out = rep_pure
+                                        sbx_res = sbx_rep
+                                        self_healed = True
+                                        append_direct_lesson_to_telemetry(
+                                            task="PURECODE", prompt_body=effective_msg[:150], completion=rep_pure
+                                        )
+                            except Exception as exc:  # noqa: BLE001
+                                logger.debug("Specialist self-heal skipped: %s", exc)
+
+                    if sbx_res.get("executed"):
+                        sov_tools.append(
+                            {
+                                "name": "sovereign.sandbox_selftest",
+                                "status": "completed" if sbx_res.get("passed") else "failed",
+                            }
+                        )
                     sig_info = analyze_dp_code_signature(sig_src)
                     sig_pct = round(float(sig_info.get("signature_score", 0.0)) * 100)
                     ast_lbl = "AST Doğrulandı ✓" if sig_info.get("ast_valid") else "Ham Çıktı"
+                    if sbx_res.get("passed"):
+                        sbx_lbl = (
+                            " · `Otomatik Onarıldı & Çalıştırıldı: _dp_selftest() = 0 ✓`"
+                            if self_healed
+                            else " · `Çalıştırıldı: _dp_selftest() = 0 ✓`"
+                        )
+                    else:
+                        sbx_lbl = ""
                     wrapped_code = code_out if code_out.startswith("```") else f"```python\n{code_out}\n```"
                     exec_content = (
-                        f"### ⚡ DeepPanda Sovereign Cortex ({code_badge})\n"
-                        f"*DP-PureCode İmza Skoru:* **%{sig_pct}** · `{ast_lbl}`\n\n"
-                        f"{wrapped_code}\n\n"
+                        f"### ⚡ DeepPanda Sovereign Cortex ({code_badge}){rag_badge}\n"
+                        f"*DP-PureCode İmza Skoru:* **%{sig_pct}** · `{ast_lbl}`{sbx_lbl}\n\n"
+                        f"{wrapped_code}{auto_tool_summary}\n\n"
                         f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                     )
+
+                # Stream live progressive token chunks over `/api/chat/stream`
+                for chunk_start in range(0, len(exec_content), 96):
+                    await emit({"type": "token", "content": exec_content[chunk_start : chunk_start + 96]})
+                    await asyncio.sleep(0)
 
                 created_sid = request.session_id or (await plugin_gateway.invoke("sessions", "create", {"title": request.message[:80]}))["session_id"]
                 await plugin_gateway.invoke(

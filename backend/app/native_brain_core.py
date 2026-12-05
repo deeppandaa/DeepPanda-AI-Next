@@ -39,6 +39,7 @@ from app.sovereign_cortex import (
     EXECUTIVE_SEED_PAIRS,
     PLAN_SEED_PAIRS,
     PURECODE_SEED_RECIPES,
+    TOOL_CALL_SEED_PAIRS,
     record_self_reflection,
 )
 
@@ -55,6 +56,8 @@ SPECIAL_TOKENS: list[str] = [
     "<TASK=PREDICT>",
     "<TASK=EXECUTIVE>",
     "<TASK=CHAT>",
+    "<TASK=TOOL_CALL>",
+    "<CONTEXT>",
     "<INPUT>",
     "<OUTPUT>",
     "<APPROVE>",
@@ -67,6 +70,8 @@ SPECIAL_TOKENS: list[str] = [
     "<PIPELINE_8_AGENT>",
     "<DELEGATE_AND_HARVEST>",
     "<PREDICT_NEXT>",
+    "<TOOL_EXEC>",
+    "<TOOL_NONE>",
 ]
 
 PIPELINE_SEQUENCE: tuple[str, ...] = (
@@ -81,11 +86,12 @@ PIPELINE_SEQUENCE: tuple[str, ...] = (
 )
 
 MODEL_PROFILES: dict[str, dict[str, int]] = {
-    "prototype": {"n_layers": 4, "n_heads": 4, "d_model": 256, "d_ff": 768, "max_seq_len": 512},
-    "balanced": {"n_layers": 6, "n_heads": 6, "d_model": 384, "d_ff": 1024, "max_seq_len": 512},
-    "sovereign_pro": {"n_layers": 8, "n_heads": 8, "d_model": 448, "d_ff": 1344, "max_seq_len": 640},
-    "deep_coder": {"n_layers": 8, "n_heads": 8, "d_model": 512, "d_ff": 1536, "max_seq_len": 1024},
-    "sovereign_ultra": {"n_layers": 12, "n_heads": 9, "d_model": 576, "d_ff": 1536, "max_seq_len": 768},
+    "prototype": {"n_layers": 4, "n_heads": 4, "n_kv_heads": 4, "d_model": 256, "d_ff": 768, "max_seq_len": 512},
+    "balanced": {"n_layers": 6, "n_heads": 6, "n_kv_heads": 6, "d_model": 384, "d_ff": 1024, "max_seq_len": 512},
+    "sovereign_pro": {"n_layers": 8, "n_heads": 8, "n_kv_heads": 8, "d_model": 448, "d_ff": 1344, "max_seq_len": 640},
+    "deep_coder": {"n_layers": 8, "n_heads": 8, "n_kv_heads": 8, "d_model": 512, "d_ff": 1536, "max_seq_len": 1024},
+    "sovereign_ultra": {"n_layers": 12, "n_heads": 9, "n_kv_heads": 9, "d_model": 576, "d_ff": 1536, "max_seq_len": 768},
+    "sovereign_titan": {"n_layers": 20, "n_heads": 12, "n_kv_heads": 4, "d_model": 768, "d_ff": 2304, "max_seq_len": 2048},
 }
 
 # =====================================================================
@@ -612,6 +618,16 @@ def build_multitask_dataset(
                 }
             )
 
+        # 11) Autonomous Local Tool-Call Seeds (`<TASK=TOOL_CALL>`)
+        for tc_in, tc_out in TOOL_CALL_SEED_PAIRS:
+            records.append(
+                {
+                    "task": "TOOL_CALL",
+                    "prompt": f"<TASK=TOOL_CALL> <INPUT> istek={tc_in} <OUTPUT>",
+                    "completion": tc_out,
+                }
+            )
+
     with seed_path.open("w", encoding="utf-8") as fh:
         for rec in records:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -639,27 +655,30 @@ def build_multitask_dataset(
                     telemetry_added += 1
 
     github_added = 0
-    gh_corpus_path = bdir / "github_datasets" / "github_corpus.jsonl"
-    if gh_corpus_path.is_file():
-        gh_replay = max(1, min(3, repeat // 6))
-        with gh_corpus_path.open("r", encoding="utf-8") as gfh:
-            for raw_line in gfh:
-                line = raw_line.strip()
-                if not line:
-                    continue
-                try:
-                    obj = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
-                    gh_rec = {
-                        "task": str(obj.get("task", "PURECODE")),
-                        "prompt": str(obj["prompt"]),
-                        "completion": str(obj["completion"]),
-                    }
-                    for _ in range(gh_replay):
-                        records.append(dict(gh_rec))
-                    github_added += 1
+    for ext_corpus in (
+        bdir / "github_datasets" / "github_corpus.jsonl",
+        bdir / "huggingface_datasets" / "hf_corpus.jsonl",
+    ):
+        if ext_corpus.is_file():
+            gh_replay = max(1, min(3, repeat // 6))
+            with ext_corpus.open("r", encoding="utf-8") as gfh:
+                for raw_line in gfh:
+                    line = raw_line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                        gh_rec = {
+                            "task": str(obj.get("task", "PURECODE")),
+                            "prompt": str(obj["prompt"]),
+                            "completion": str(obj["completion"]),
+                        }
+                        for _ in range(gh_replay):
+                            records.append(dict(gh_rec))
+                        github_added += 1
 
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
@@ -751,9 +770,14 @@ class NativeBrainConfig:
     max_seq_len: int = 512
     n_layers: int = 6
     n_heads: int = 6
+    n_kv_heads: int = 0
     d_model: int = 384
     d_ff: int = 1024
     dropout: float = 0.06
+
+    def __post_init__(self) -> None:
+        if self.n_kv_heads <= 0 or self.n_heads % self.n_kv_heads != 0:
+            self.n_kv_heads = self.n_heads
 
 
 def configure_gpu_accelerators() -> dict[str, Any]:
@@ -814,7 +838,8 @@ def _build_torch_classes() -> tuple[Any, Any]:
             self.weight = nn.Parameter(torch.ones(dim))
 
         def forward(self, x: torch.Tensor) -> torch.Tensor:
-            return x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps) * self.weight
+            normed = x.float() * torch.rsqrt(x.float().pow(2).mean(-1, keepdim=True) + self.eps)
+            return normed.to(dtype=x.dtype) * self.weight
 
     def build_rope_cache(max_len: int, head_dim: int, device: torch.device) -> tuple[torch.Tensor, torch.Tensor]:
         half = head_dim // 2
@@ -852,8 +877,11 @@ def _build_torch_classes() -> tuple[Any, Any]:
         def __init__(self, cfg: NativeBrainConfig) -> None:
             super().__init__()
             self.n_heads = cfg.n_heads
+            self.n_kv_heads = cfg.n_kv_heads or cfg.n_heads
+            self.n_rep = max(1, self.n_heads // self.n_kv_heads)
             self.head_dim = cfg.d_model // cfg.n_heads
-            self.qkv = nn.Linear(cfg.d_model, 3 * cfg.d_model, bias=False)
+            self.kv_dim = self.n_kv_heads * self.head_dim
+            self.qkv = nn.Linear(cfg.d_model, cfg.d_model + 2 * self.kv_dim, bias=False)
             self.out_proj = nn.Linear(cfg.d_model, cfg.d_model, bias=False)
             self.dropout_p = cfg.dropout
 
@@ -867,19 +895,27 @@ def _build_torch_classes() -> tuple[Any, Any]:
         ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
             bsz, seq_len, d_model = x.shape
             pos_offset = past_kv[0].size(2) if past_kv is not None else 0
-            qkv = self.qkv(x).view(bsz, seq_len, 3, self.n_heads, self.head_dim)
-            q, k, v = (t.transpose(1, 2) for t in qkv.unbind(dim=2))
+            q_raw, k_raw, v_raw = self.qkv(x).split([d_model, self.kv_dim, self.kv_dim], dim=-1)
+            q = q_raw.view(bsz, seq_len, self.n_heads, self.head_dim).transpose(1, 2)
+            k = k_raw.view(bsz, seq_len, self.n_kv_heads, self.head_dim).transpose(1, 2)
+            v = v_raw.view(bsz, seq_len, self.n_kv_heads, self.head_dim).transpose(1, 2)
             q = apply_rope_cached(q, cos_cache, sin_cache, pos_offset=pos_offset)
             k = apply_rope_cached(k, cos_cache, sin_cache, pos_offset=pos_offset)
             if past_kv is not None:
                 k = torch.cat([past_kv[0], k], dim=2)
                 v = torch.cat([past_kv[1], v], dim=2)
             present_kv = (k, v) if use_cache else None
+            if self.n_rep > 1:
+                k_attn = k.repeat_interleave(self.n_rep, dim=1)
+                v_attn = v.repeat_interleave(self.n_rep, dim=1)
+            else:
+                k_attn = k
+                v_attn = v
             is_causal = past_kv is None and seq_len > 1
             out = F.scaled_dot_product_attention(
                 q,
-                k,
-                v,
+                k_attn,
+                v_attn,
                 dropout_p=self.dropout_p if self.training else 0.0,
                 is_causal=is_causal,
             )
@@ -931,18 +967,28 @@ def _build_torch_classes() -> tuple[Any, Any]:
             past_kvs: list[tuple[torch.Tensor, torch.Tensor]] | None = None,
             use_cache: bool = False,
         ) -> Any:
+            from torch.utils.checkpoint import checkpoint as grad_checkpoint
+
             x = self.tok_emb(input_ids)
             next_kvs: list[tuple[torch.Tensor, torch.Tensor]] = []
+            use_grad_ckpt = self.training and not use_cache and self.cfg.n_layers >= 14
             for idx, blk in enumerate(self.blocks):
                 pkv = past_kvs[idx] if past_kvs is not None else None
-                x, nkv = blk(x, self._rope_cos, self._rope_sin, past_kv=pkv, use_cache=use_cache)
-                if use_cache and nkv is not None:
-                    next_kvs.append(nkv)
+                if use_grad_ckpt:
+                    x = grad_checkpoint(
+                        lambda h, _b=blk: _b(h, self._rope_cos, self._rope_sin, past_kv=None, use_cache=False)[0],
+                        x,
+                        use_reentrant=False,
+                    )
+                else:
+                    x, nkv = blk(x, self._rope_cos, self._rope_sin, past_kv=pkv, use_cache=use_cache)
+                    if use_cache and nkv is not None:
+                        next_kvs.append(nkv)
             logits = self.lm_head(self.norm_out(x))
             loss = None
             if targets is not None:
                 loss = F.cross_entropy(
-                    logits.view(-1, logits.size(-1)), targets.view(-1), ignore_index=-100
+                    logits.float().view(-1, logits.size(-1)), targets.view(-1), ignore_index=-100
                 )
             if use_cache:
                 return logits, loss, next_kvs
@@ -1034,8 +1080,17 @@ class InProcessNativeBrain:
         meta = json.loads(self.cfg_path.read_text(encoding="utf-8"))
         cfg = NativeBrainConfig(**meta["model_config"])
         state_dict = torch.load(self.ckpt_path, map_location=device, weights_only=True)
-        model = DeepPandaBrainCore(cfg).to(device)
-        model.load_state_dict(state_dict)
+        target_dtype = (
+            torch.bfloat16
+            if (device.type == "cuda" and torch.cuda.is_bf16_supported() and cfg.n_layers >= 14)
+            else torch.float32
+        )
+        model = DeepPandaBrainCore(cfg).to(device=device, dtype=target_dtype)
+        casted_sd = {
+            k: (v.to(device=device, dtype=target_dtype) if v.is_floating_point() else v.to(device=device))
+            for k, v in state_dict.items()
+        }
+        model.load_state_dict(casted_sd)
         model.eval()
 
         self._model = model
@@ -1087,6 +1142,8 @@ class InProcessNativeBrain:
             "<PIPELINE_8_AGENT>",
             "<DELEGATE_AND_HARVEST>",
             "<PREDICT_NEXT>",
+            "<TOOL_EXEC>",
+            "<TOOL_NONE>",
         }
         for sp in SPECIAL_TOKENS:
             if sp not in keep_tags:
@@ -1170,6 +1227,7 @@ def train_from_scratch_inprocess(
                     int(old_mc.get("n_layers", -1)) == prof["n_layers"]
                     and int(old_mc.get("d_model", -1)) == prof["d_model"]
                     and int(old_mc.get("n_heads", -1)) == prof["n_heads"]
+                    and int(old_mc.get("n_kv_heads", prof["n_heads"])) == prof.get("n_kv_heads", prof["n_heads"])
                     and int(old_mc.get("d_ff", -1)) == prof["d_ff"]
                 ):
                     tok = Tokenizer.from_file(str(tok_path))
@@ -1196,6 +1254,7 @@ def train_from_scratch_inprocess(
             max_seq_len=prof["max_seq_len"],
             n_layers=prof["n_layers"],
             n_heads=prof["n_heads"],
+            n_kv_heads=prof.get("n_kv_heads", prof["n_heads"]),
             d_model=prof["d_model"],
             d_ff=prof["d_ff"],
         )
@@ -1205,10 +1264,11 @@ def train_from_scratch_inprocess(
                 raw_samples: list[tuple[list[int], list[int]]] = []
                 bos = tok.token_to_id("<BOS>")
                 eos = tok.token_to_id("<EOS>")
+                seq_cap = min(cfg.max_seq_len, 896)
                 for row in rows:
                     p_ids = tok.encode(row["prompt"]).ids
                     c_ids = tok.encode(row["completion"]).ids
-                    full = [bos, *p_ids, *c_ids, eos][: cfg.max_seq_len]
+                    full = [bos, *p_ids, *c_ids, eos][:seq_cap]
                     if len(full) < 4:
                         continue
                     p_len = min(len(full), 1 + len(p_ids))
@@ -1251,8 +1311,8 @@ def train_from_scratch_inprocess(
         train_ds = _EncodedDataset(train_records, sort_by_len=False)
         val_ds = _EncodedDataset(val_records, sort_by_len=True)
         clean_bs = max(4, min(int(batch_size), 128))
-        # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 3.5 GB)
-        max_safe_micro = 12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24
+        # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 4.8 GB)
+        max_safe_micro = 6 if cfg.n_layers >= 16 else (12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24)
         micro_bs = min(clean_bs, max_safe_micro) if device.type == "cuda" else clean_bs
         grad_accum = max(1, math.ceil(clean_bs / micro_bs))
 
@@ -1310,15 +1370,22 @@ def train_from_scratch_inprocess(
         use_fused = device.type == "cuda"
         try:
             optimizer = torch.optim.AdamW(
-                model.parameters(), lr=float(lr), weight_decay=0.01, fused=use_fused
+                model.parameters(),
+                lr=float(lr),
+                betas=(0.9, 0.95),
+                eps=1e-8,
+                weight_decay=0.01,
+                fused=use_fused,
             )
         except TypeError:
-            optimizer = torch.optim.AdamW(model.parameters(), lr=float(lr), weight_decay=0.01)
+            optimizer = torch.optim.AdamW(
+                model.parameters(), lr=float(lr), betas=(0.9, 0.95), eps=1e-8, weight_decay=0.01
+            )
             use_fused = False
 
         steps_per_epoch = max(1, math.ceil(len(train_loader) / grad_accum))
         total_steps = max(1, clean_epochs * steps_per_epoch)
-        warmup_steps = max(1, total_steps // 10)
+        warmup_steps = max(1, total_steps // 8)
 
         def _lr_lambda(step_idx: int) -> float:
             if step_idx < warmup_steps:
@@ -1331,6 +1398,10 @@ def train_from_scratch_inprocess(
 
         train_loss = 0.0
         val_loss = 0.0
+        best_val_loss = float("inf")
+        best_train_loss = float("inf")
+        best_sd: dict[str, Any] | None = None
+        save_bf16 = bool(use_bf16 and cfg.n_layers >= 14)
         loss_curve: list[dict[str, float]] = []
 
         for ep in range(1, clean_epochs + 1):
@@ -1348,7 +1419,7 @@ def train_from_scratch_inprocess(
                         scaled_loss = raw_loss / grad_accum
                     scaled_loss.backward()
                     if is_step:
-                        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), 0.8)
                         optimizer.step()
                         optimizer.zero_grad(set_to_none=True)
                         scheduler.step()
@@ -1359,7 +1430,7 @@ def train_from_scratch_inprocess(
                     scaler.scale(scaled_loss).backward()
                     if is_step:
                         scaler.unscale_(optimizer)
-                        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), 0.8)
                         scaler.step(optimizer)
                         scaler.update()
                         optimizer.zero_grad(set_to_none=True)
@@ -1369,7 +1440,7 @@ def train_from_scratch_inprocess(
                     scaled_loss = raw_loss / grad_accum
                     scaled_loss.backward()
                     if is_step:
-                        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                        torch.nn.utils.clip_grad_norm_(model.parameters(), 0.8)
                         optimizer.step()
                         optimizer.zero_grad(set_to_none=True)
                         scheduler.step()
@@ -1389,10 +1460,21 @@ def train_from_scratch_inprocess(
                         _, vloss = model(vx, vy)
                     v_total += float(vloss.item())
             val_loss = round(v_total / max(1, len(val_loader)), 6)
+            if math.isfinite(val_loss) and val_loss < best_val_loss:
+                best_val_loss = val_loss
+                best_train_loss = train_loss
+                best_sd = {
+                    k: (
+                        v.detach().to(device="cpu", dtype=(torch.bfloat16 if save_bf16 else v.dtype))
+                        if v.is_floating_point()
+                        else v.detach().cpu()
+                    )
+                    for k, v in model.state_dict().items()
+                }
             ep_sec = round(time.perf_counter() - ep_t0, 2)
             loss_curve.append({"epoch": ep, "train_loss": train_loss, "val_loss": val_loss, "seconds": ep_sec})
             print(
-                f"[SovereignUltra] Epoch {ep}/{clean_epochs} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f} | {ep_sec}s",
+                f"[{profile}] Epoch {ep}/{clean_epochs} | train_loss={train_loss:.4f} | val_loss={val_loss:.4f} | best={best_val_loss:.4f} | {ep_sec}s",
                 file=sys.stderr,
                 flush=True,
             )
@@ -1401,7 +1483,18 @@ def train_from_scratch_inprocess(
         ckpt_tmp_path = bdir / "deeppanda_brain_core.pt.tmp"
         cfg_path = bdir / "brain_config.json"
         cfg_tmp_path = bdir / "brain_config.json.tmp"
-        torch.save(model.state_dict(), ckpt_tmp_path)
+        if best_sd is not None:
+            raw_sd = best_sd
+            val_loss = round(best_val_loss, 6)
+            train_loss = round(best_train_loss, 6)
+        else:
+            raw_sd = model.state_dict()
+            if save_bf16:
+                raw_sd = {
+                    k: (v.to(dtype=torch.bfloat16) if v.is_floating_point() else v)
+                    for k, v in raw_sd.items()
+                }
+        torch.save(raw_sd, ckpt_tmp_path)
         elapsed_s = round(time.perf_counter() - t0, 2)
 
         meta = {
@@ -1409,6 +1502,9 @@ def train_from_scratch_inprocess(
             "profile": profile if profile in MODEL_PROFILES else "balanced",
             "parameters": param_count,
             "vocab_size": cfg.vocab_size,
+            "checkpoint_dtype": "bfloat16" if save_bf16 else "float32",
+            "gqa_ratio": f"{cfg.n_heads}Q:{cfg.n_kv_heads}KV",
+            "gradient_checkpointing": cfg.n_layers >= 14,
             "device": str(device),
             "device_name": device_name,
             "epochs": clean_epochs,
