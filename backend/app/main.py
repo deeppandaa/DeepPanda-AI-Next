@@ -472,6 +472,22 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             asyncio.create_task(repo_watch_plugin.polling_worker(), name="repo-watch-polling")
             if repo_watch_plugin is not None else None
         )
+        # Auto-start hands-free Local AI Radar & Workflow Sensor on local desktop (disabled in pytest / public web)
+        import sys as _sys
+
+        if (
+            "pytest" not in _sys.modules
+            and not os.getenv("PYTEST_CURRENT_TEST")
+            and os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() not in {"1", "true", "yes", "on"}
+            and os.getenv("DEEPPANDA_DISABLE_AUTO_RADAR", "").strip().lower() not in {"1", "true", "yes", "on"}
+        ):
+            nb_plugin = plugin_gateway._plugins.get("deeppanda_native_brain")
+            start_fn = getattr(nb_plugin, "start_handsfree_daemons_sync", None)
+            if callable(start_fn):
+                try:
+                    start_fn()
+                except Exception:  # noqa: BLE001
+                    pass
         try:
             yield
         finally:
@@ -484,14 +500,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     except asyncio.CancelledError:
                         pass
             finally:
-                for daemon_pid in ("agentic_core", "windows_watchdog"):
+                for daemon_pid in ("agentic_core", "windows_watchdog", "deeppanda_native_brain"):
                     daemon_plugin = plugin_gateway._plugins.get(daemon_pid)
                     stop_fn = getattr(daemon_plugin, "stop_daemon", None)
                     if callable(stop_fn):
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.4.0", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.4.1", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -592,6 +608,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "run_pipeline"),
         ("deeppanda_native_brain", "observe_ai"),
         ("deeppanda_native_brain", "watch_workflow"),
+        ("deeppanda_native_brain", "autonomous_radar_daemon"),
         ("deeppanda_native_brain", "evolve_now"),
     })
 

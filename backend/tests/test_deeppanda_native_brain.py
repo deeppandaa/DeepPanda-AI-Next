@@ -142,6 +142,27 @@ def test_sovereign_dp_purecode_shadow_harvester_and_workflow_sensor(tmp_path: Pa
     assert pred["proactive_recommendation"]
 
 
+def test_local_ai_radar_and_metadata_inspector(tmp_path: Path) -> None:
+    import sys
+    from app.ai_radar_and_curiosity import inspect_pe_binary_static
+
+    info = inspect_pe_binary_static(sys.executable)
+    assert info["ok"] is True
+    assert info["is_pe"] is True
+    assert info["arch"] in {"x64", "ARM64", "x86"}
+    assert info["tech_stack"]
+
+    async def _run() -> None:
+        plugin = DeepPandaNativeBrainPlugin(base_dir=tmp_path / "radar_nb")
+        scan = await plugin.invoke("scan_ai_radar", {"max_curiosity_inspections": 2})
+        assert "running_ai_processes" in scan
+        assert "installed_ai_ecosystem" in scan
+        feed = await plugin.invoke("curiosity_feed", {"limit": 5})
+        assert "discoveries" in feed
+
+    asyncio.run(_run())
+
+
 def test_plugin_approval_gates_and_readonly_actions(tmp_path: Path) -> None:
     async def _run() -> None:
         plugin = DeepPandaNativeBrainPlugin(base_dir=tmp_path / "nb_plugin")

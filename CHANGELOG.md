@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.4.1] — 2026-12-05
+
+### Added
+- **Zero-Touch Autonomous Local AI Radar, Curiosity PE Binary Inspector & Workspace Diff Harvester (`backend/app/ai_radar_and_curiosity.py`, `backend/app/openai_compat.py`)**:
+  - **`LocalAIRadar`:** Automatically discovers running and installed AI runtimes, model servers, and coding agents (`Ollama`, `LM Studio`, `llama.cpp`, `Jan`, `GPT4All`, `Cursor`, `Windsurf`, `VS Code + Continue/Cline`, `Claude`, `Gemini CLI`, `Antigravity`) and queries documented localhost endpoints (`/api/ps`, `/api/tags`, `/v1/models`) to track VRAM-loaded models without manual user input.
+  - **`CuriositySoftwareInspector`:** Pure-Python bounds-checked static PE (`MZ`/`PE\0\0`) analyzer that inspects intriguing non-OS executables on demand or autonomously (`curiosity_score`), detecting compiler/runtime stacks (`CUDA`, `GGML`, `ONNX`, `Go`, `Rust`, `Electron`, `Qt6`, `.NET`, `PyInstaller`) and recording architectural `<TASK=PLAN>` lessons into `live_telemetry.jsonl`.
+  - **Hands-Free Startup Daemon & `/v1` Bridge Hook:** Auto-starts background AI Radar + Workflow Sensor on local desktop startup (`lifespan` in `main.py`) and hooks `/v1/chat/completions` (`openai_compat.py`) + watched workspace `.py` diffs into `DP-PureCode` distillation.
+
+---
+
 ## [1.4.0] — 2026-12-05
 
 ### Added

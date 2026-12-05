@@ -6,6 +6,7 @@ Allows external local developer tools (VS Code Continue, Cline, Cursor, OpenAI S
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 import json
 import time
@@ -24,6 +25,7 @@ from app.plugins.gateway import (
     PluginNotFoundError,
 )
 from app.plugins.ollama import OllamaProviderError
+from app.sovereign_cortex import get_shadow_harvester
 
 MAX_OPENAI_MESSAGES = 64
 MAX_MESSAGE_CHARS = 60_000
@@ -180,6 +182,18 @@ def build_openai_compat_router() -> APIRouter:
         msg_obj = result.get("message") if isinstance(result, dict) else {}
         reply_text = str((msg_obj or {}).get("content") or "") if isinstance(msg_obj, dict) else ""
         resolved_model = str(result.get("model") or target_model or body.model or "deeppanda-local")
+        try:
+            asyncio.create_task(
+                asyncio.to_thread(
+                    get_shadow_harvester().observe_turn,
+                    provider="openai_v1_ide_bridge",
+                    model=resolved_model,
+                    user_prompt=last_user,
+                    assistant_reply=reply_text,
+                )
+            )
+        except Exception:  # noqa: BLE001
+            pass
         completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
         created_ts = int(time.time())
 

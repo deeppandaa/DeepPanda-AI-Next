@@ -22,6 +22,76 @@
         "fields": []
       },
       {
+        "title": "Bilgisayardaki tüm yapay zekaları ve merak edilen yazılımları otonom tara (AI Radar + Curiosity)",
+        "plugin": "deeppanda_native_brain",
+        "action": "scan_ai_radar",
+        "fields": [
+          {
+            "name": "max_curiosity_inspections",
+            "label": "Tek geçişte maksimum yazılım/PE merak incelemesi",
+            "type": "number",
+            "value": "8",
+            "min": 1,
+            "max": 25
+          }
+        ]
+      },
+      {
+        "title": "Merak edilen belirli bir yazılımı veya süreci statik incele (PE / Teknoloji Yığını)",
+        "plugin": "deeppanda_native_brain",
+        "action": "inspect_software",
+        "fields": [
+          {
+            "name": "target",
+            "label": "Süreç adı veya .exe dosya yolu (örn: ollama.exe veya DeepPanda.exe)",
+            "required": true,
+            "value": "ollama.exe",
+            "maxLength": 500
+          }
+        ]
+      },
+      {
+        "title": "Merak motorunun keşfettiği yazılımlar ve teknoloji yığınları günlüğü",
+        "plugin": "deeppanda_native_brain",
+        "action": "curiosity_feed",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Kayıt sayısı",
+            "type": "number",
+            "value": "25",
+            "min": 1,
+            "max": 200
+          }
+        ]
+      },
+      {
+        "title": "Arka plan otonom AI Radarı & yazılım izleme servisi (Başlat / Durdur)",
+        "plugin": "deeppanda_native_brain",
+        "action": "autonomous_radar_daemon",
+        "approval": "Arka plan otonom AI Radarı ve merak odaklı statik yazılım inceleyici servisi değiştirilsin mi?",
+        "fields": [
+          {
+            "name": "mode",
+            "label": "Servis modu",
+            "type": "select",
+            "options": [
+              "start",
+              "stop"
+            ],
+            "value": "start"
+          },
+          {
+            "name": "interval_seconds",
+            "label": "Tarama aralığı (saniye)",
+            "type": "number",
+            "value": "30",
+            "min": 10,
+            "max": 600
+          }
+        ]
+      },
+      {
         "title": "Eğitim veri seti, telemetri ve ağırlık istatistikleri",
         "plugin": "deeppanda_native_brain",
         "action": "dataset_stats",

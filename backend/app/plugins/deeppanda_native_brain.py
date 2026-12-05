@@ -19,6 +19,7 @@ from pathlib import Path
 import subprocess  # nosec B404
 from typing import Any
 
+from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
 from app.native_brain_core import (
     MODEL_PROFILES,
     PIPELINE_SEQUENCE,
@@ -72,11 +73,15 @@ class DeepPandaNativeBrainPlugin:
             "predict_next",
             "purecode_transform",
             "self_reflection",
+            "scan_ai_radar",
+            "curiosity_feed",
+            "inspect_software",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
             "observe_ai",
             "watch_workflow",
+            "autonomous_radar_daemon",
             "evolve_now",
         ),
     )
@@ -86,6 +91,16 @@ class DeepPandaNativeBrainPlugin:
         self.base_dir.mkdir(parents=True, exist_ok=True)
         self._harvester = get_shadow_harvester(self.base_dir)
         self._sensor = get_workflow_sensor(self.base_dir)
+        self._radar = get_radar_and_curiosity_engine(self.base_dir)
+
+    def start_handsfree_daemons_sync(self) -> dict[str, Any]:
+        w_st = self._sensor.start_background_watcher(interval_seconds=30.0)
+        r_st = self._radar.start_autonomous_daemon(interval_seconds=45.0)
+        return {"workflow_watcher": w_st, "ai_radar_daemon": r_st}
+
+    async def stop_daemon(self) -> None:
+        self._sensor.stop_background_watcher()
+        self._radar.stop_autonomous_daemon()
 
     def _dispatch_gpu_worker_sync(
         self, action: str, payload: dict[str, Any], timeout_s: float = 300.0
@@ -189,6 +204,10 @@ class DeepPandaNativeBrainPlugin:
             "workflow_watcher_active": bool(
                 self._sensor._daemon_thread and self._sensor._daemon_thread.is_alive()
             ),
+            "autonomous_radar_active": bool(
+                self._radar._daemon_thread and self._radar._daemon_thread.is_alive()
+            ),
+            "cataloged_binaries_count": len(self._radar._known.get("inspected_binaries", {})),
             **runtime_info,
             "data_dir": str(self.base_dir),
             "checkpoint_exists": stats["checkpoint_exists"],
@@ -411,6 +430,25 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._purecode_transform_sync, data), logger)
         if action == "self_reflection":
             return await run_thread(partial(summarize_self_reflection, self.base_dir), logger)
+        if action == "scan_ai_radar":
+            max_cur = max(1, min(int(data.get("max_curiosity_inspections", 8)), 25))
+            return await run_thread(
+                partial(
+                    self._radar.run_autonomous_scan_and_curiosity_pass,
+                    max_curiosity_inspections=max_cur,
+                ),
+                logger,
+            )
+        if action == "curiosity_feed":
+            limit = max(1, min(int(data.get("limit", 25)), 200))
+            return await run_thread(
+                partial(self._radar.recent_curiosity_discoveries, limit), logger
+            )
+        if action == "inspect_software":
+            target = str(data.get("target", "")).strip()
+            return await run_thread(
+                partial(self._radar.inspect_specific_software, target), logger
+            )
 
         if action in {
             "build_dataset",
@@ -418,12 +456,24 @@ class DeepPandaNativeBrainPlugin:
             "run_pipeline",
             "observe_ai",
             "watch_workflow",
+            "autonomous_radar_daemon",
             "evolve_now",
         }:
             if data.get("approved") is not True:
                 raise IntegrationApprovalRequired(
                     f"'{action}' işlemi için açık kullanıcı onayı (approved=true) gereklidir."
                 )
+
+        if action == "autonomous_radar_daemon":
+            mode = str(data.get("mode", "start")).strip().lower()
+            if mode == "start":
+                interval = float(data.get("interval_seconds", 30.0))
+                return await run_thread(
+                    partial(self._radar.start_autonomous_daemon, interval), logger
+                )
+            if mode == "stop":
+                return await run_thread(self._radar.stop_autonomous_daemon, logger)
+            raise ValueError("mode alanı 'start' veya 'stop' olmalıdır.")
 
         if action == "build_dataset":
             repeat = max(1, min(int(data.get("repeat_factor", 35)), 200))
