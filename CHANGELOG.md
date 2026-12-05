@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.4.2] — 2026-12-05
+
+### Added
+- **Idle-Aware Autonomous Sleep Consolidation (`IdleDreamEvolver`, `backend/app/idle_dream_evolver.py`)**:
+  - Added automatic background Experience-Replay GPU consolidation triggered strictly when unabsorbed `live_telemetry.jsonl` lessons exist (`pending >= min_new_lessons`), keyboard/mouse has been idle (`Win32 GetLastInputInfo >= min_user_idle_seconds`), NVIDIA GPU utilization is low (`<= 25%`, `>= 2 GB` free VRAM), and cooldown has elapsed.
+  - Spawns the `.venv-native-brain` GPU trainer under `BELOW_NORMAL_PRIORITY_CLASS` (`0x00004000`) on Windows so foreground responsiveness is never impacted, logs dream cycles to `dream_consolidation_log.jsonl`, and exposes `idle_evolve_status` & `configure_idle_evolution` across FastAPI, Qt Control Center, and Web Studio.
+
+---
+
 ## [1.4.1] — 2026-12-05
 
 ### Added

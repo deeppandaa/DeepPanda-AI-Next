@@ -26,6 +26,55 @@
           "fields": []
         },
         {
+          "title": "Boşta otomatik öz-evrim (Idle Dream) durumu ve bekleyen ders sayısı",
+          "plugin": "deeppanda_native_brain",
+          "action": "idle_evolve_status",
+          "fields": []
+        },
+        {
+          "title": "Boşta otomatik öz-evrim ayarları (süre, ders eşiği ve anlık birleştirme)",
+          "plugin": "deeppanda_native_brain",
+          "action": "configure_idle_evolution",
+          "approval": "Bilgisayar boşta kaldığında otomatik GPU evrim ayarları güncellensin mi?",
+          "fields": [
+            {
+              "name": "enabled",
+              "label": "Boşta otomatik evrim aktif",
+              "type": "checkbox",
+              "checked": true
+            },
+            {
+              "name": "min_user_idle_seconds",
+              "label": "Minimum klavye/fare boşta kalma süresi (sn)",
+              "type": "number",
+              "value": "120",
+              "min": 10,
+              "max": 3600
+            },
+            {
+              "name": "min_new_lessons",
+              "label": "Minimum biriken yeni ders eşiği",
+              "type": "number",
+              "value": "4",
+              "min": 1,
+              "max": 200
+            },
+            {
+              "name": "epochs_per_dream",
+              "label": "Uyku evrimi başına epoch sayısı",
+              "type": "number",
+              "value": "8",
+              "min": 2,
+              "max": 30
+            },
+            {
+              "name": "consolidate_if_pending_now",
+              "label": "Bekleyen ders varsa beklemeden hemen şimdi GPU'ya işle",
+              "type": "checkbox"
+            }
+          ]
+        },
+        {
           "title": "Bilgisayardaki tüm yapay zekaları ve merak edilen yazılımları otonom tara (AI Radar + Curiosity)",
           "plugin": "deeppanda_native_brain",
           "action": "scan_ai_radar",

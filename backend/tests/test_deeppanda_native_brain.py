@@ -160,6 +160,10 @@ def test_local_ai_radar_and_metadata_inspector(tmp_path: Path) -> None:
         feed = await plugin.invoke("curiosity_feed", {"limit": 5})
         assert "discoveries" in feed
 
+        idle_st = await plugin.invoke("idle_evolve_status", {})
+        assert "pending_unabsorbed_lessons" in idle_st
+        assert "gpu_status" in idle_st
+
     asyncio.run(_run())
 
 

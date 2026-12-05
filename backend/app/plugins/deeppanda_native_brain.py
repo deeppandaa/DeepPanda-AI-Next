@@ -20,6 +20,7 @@ import subprocess  # nosec B404
 from typing import Any
 
 from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
+from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.native_brain_core import (
     MODEL_PROFILES,
     PIPELINE_SEQUENCE,
@@ -76,12 +77,14 @@ class DeepPandaNativeBrainPlugin:
             "scan_ai_radar",
             "curiosity_feed",
             "inspect_software",
+            "idle_evolve_status",
             "build_dataset",
             "train_scratch",
             "run_pipeline",
             "observe_ai",
             "watch_workflow",
             "autonomous_radar_daemon",
+            "configure_idle_evolution",
             "evolve_now",
         ),
     )
@@ -92,15 +95,23 @@ class DeepPandaNativeBrainPlugin:
         self._harvester = get_shadow_harvester(self.base_dir)
         self._sensor = get_workflow_sensor(self.base_dir)
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
+        self._dream = get_idle_dream_evolver(self.base_dir)
+        self._dream.bind_evolve_callback(self._evolve_now_sync)
 
     def start_handsfree_daemons_sync(self) -> dict[str, Any]:
         w_st = self._sensor.start_background_watcher(interval_seconds=30.0)
         r_st = self._radar.start_autonomous_daemon(interval_seconds=45.0)
-        return {"workflow_watcher": w_st, "ai_radar_daemon": r_st}
+        d_st = self._dream.start_daemon(check_interval_seconds=45.0)
+        return {
+            "workflow_watcher": w_st,
+            "ai_radar_daemon": r_st,
+            "idle_dream_evolver": d_st,
+        }
 
     async def stop_daemon(self) -> None:
         self._sensor.stop_background_watcher()
         self._radar.stop_autonomous_daemon()
+        self._dream.stop_daemon()
 
     def _dispatch_gpu_worker_sync(
         self, action: str, payload: dict[str, Any], timeout_s: float = 300.0
@@ -120,6 +131,10 @@ class DeepPandaNativeBrainPlugin:
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         req_body = {**payload, "_base_dir": str(self.base_dir)}
+        low_prio = bool(req_body.pop("_low_priority", False))
+        popen_kwargs: dict[str, Any] = {}
+        if os.name == "nt" and low_prio:
+            popen_kwargs["creationflags"] = BELOW_NORMAL_PRIORITY_CLASS
         proc = subprocess.run(  # nosec B603
             [str(worker_py), "-m", "app.native_brain_core", "--worker-action", action],
             input=json.dumps(req_body, ensure_ascii=False),
@@ -129,6 +144,7 @@ class DeepPandaNativeBrainPlugin:
             timeout=timeout_s,
             env=env,
             check=False,
+            **popen_kwargs,
         )
         if proc.returncode != 0:
             err_tail = (proc.stderr or proc.stdout or "").strip()[-500:]
@@ -207,6 +223,7 @@ class DeepPandaNativeBrainPlugin:
             "autonomous_radar_active": bool(
                 self._radar._daemon_thread and self._radar._daemon_thread.is_alive()
             ),
+            "idle_dream_evolver": self._dream.status(),
             "cataloged_binaries_count": len(self._radar._known.get("inspected_binaries", {})),
             **runtime_info,
             "data_dir": str(self.base_dir),
@@ -370,7 +387,10 @@ class DeepPandaNativeBrainPlugin:
             "repeat_factor": repeat_factor,
             "vocab_size": vocab_size,
         }
+        if payload.get("_low_priority"):
+            clean_req["_low_priority"] = True
         if torch_and_tokenizers_available():
+            clean_req.pop("_low_priority", None)
             res = train_from_scratch_inprocess(base_dir=self.base_dir, **clean_req)
         else:
             res = self._dispatch_gpu_worker_sync("train_scratch", clean_req, timeout_s=600.0)
@@ -397,6 +417,7 @@ class DeepPandaNativeBrainPlugin:
                 "lr": 0.00035,
                 "repeat_factor": repeat_factor,
                 "vocab_size": 4096,
+                "_low_priority": bool(payload.get("_low_priority", False)),
             }
         )
         return {
@@ -449,6 +470,8 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(
                 partial(self._radar.inspect_specific_software, target), logger
             )
+        if action == "idle_evolve_status":
+            return await run_thread(self._dream.status, logger)
 
         if action in {
             "build_dataset",
@@ -457,12 +480,16 @@ class DeepPandaNativeBrainPlugin:
             "observe_ai",
             "watch_workflow",
             "autonomous_radar_daemon",
+            "configure_idle_evolution",
             "evolve_now",
         }:
             if data.get("approved") is not True:
                 raise IntegrationApprovalRequired(
                     f"'{action}' işlemi için açık kullanıcı onayı (approved=true) gereklidir."
                 )
+
+        if action == "configure_idle_evolution":
+            return await run_thread(partial(self._dream.configure, data), logger)
 
         if action == "autonomous_radar_daemon":
             mode = str(data.get("mode", "start")).strip().lower()
