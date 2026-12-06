@@ -548,11 +548,17 @@ def test_anti_downgrade_lock_anti_stutter_and_dream_subcortex_interrogation(
     from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
     from app.sovereign_cortex import (
         build_sovereign_offline_chat_fallback,
+        classify_sovereign_intent,
         has_token_stutter_or_gibberish,
         verify_native_chat_relevance,
     )
 
-    # 1. Exact stutter & mojibake guard ("bö bö bö" must never pass!)
+    # 1. Exact stutter, mojibake, and meta-capability intent classification guard
+    assert classify_sovereign_intent("program üretebilir misin") == "chat"
+    assert classify_sovereign_intent("uygulama geliştirebilir misin") == "chat"
+    assert classify_sovereign_intent("bana exe derleyebilir misin") == "chat"
+    assert classify_sovereign_intent("söylesem script oluşturabilir misin peki") == "chat"
+    assert classify_sovereign_intent("sha256 hesaplayan program üretebilir misin") == "code"
     assert has_token_stutter_or_gibberish("İyi bottomaturerior bö bö bö bö bö.") is True
     assert verify_native_chat_relevance("program yazabilir misin söylesem peki", "İyi bottomaturerior bö bö bö bö bö.") is False
     safe_fb = build_sovereign_offline_chat_fallback("program yazabilir misin söylesem peki")

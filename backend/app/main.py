@@ -297,6 +297,7 @@ from app.sovereign_cortex import (
     execute_dp_purecode_sandbox,
     get_shadow_harvester,
     has_token_stutter_or_gibberish,
+    is_generic_coding_capability_question,
     normalize_chat_prompt_key,
     normalize_tool_prompt,
     verify_native_chat_relevance,
@@ -1779,6 +1780,18 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         },
                     )
                     raw_chat = str(chat_res.get("output") or "").strip()
+                    if not verify_native_chat_relevance(effective_msg, raw_chat) and is_generic_coding_capability_question(effective_msg):
+                        cap_res = await plugin_gateway.invoke(
+                            "deeppanda_native_brain",
+                            "infer",
+                            {
+                                "task": "CHAT",
+                                "input": "mesaj=program yazabilir misin",
+                                "max_new_tokens": 180,
+                                "repetition_penalty": 1.15,
+                            },
+                        )
+                        raw_chat = str(cap_res.get("output") or raw_chat).strip()
                     explicit_rag_query = any(
                         kw in clean_msg.lower() for kw in ("hafıza", "hafiza", "notlar", "kayıtlı", "kayitli", "dosyada")
                     )

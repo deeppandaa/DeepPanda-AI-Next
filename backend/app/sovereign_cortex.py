@@ -1821,10 +1821,36 @@ _CONCEPTUAL_CHAT_QUESTION_RE = re.compile(
     re.IGNORECASE,
 )
 _IMPERATIVE_CODE_VERB_RE = re.compile(
-    r"(?:\byaz\b|\büret\b|\boluştur\w*\b|\bgeliştir\w*\b|\bderle\w*\b|"
+    r"(?:\byaz\b|\büret\b|\boluştur\b|\bolustur\b|\bgeliştir\b|\bgelistir\b|\bderle\b|"
     r"\bhesapla\w*\b|\bdönüştür\w*\b|\bdonustur\w*\b|\banaliz\s+eden\b|\bdenetle\w*\b)",
     re.IGNORECASE,
 )
+_ABILITY_QUESTION_MODAL_RE = re.compile(
+    r"(?:\b\w+(?:abilir|ebilir|abiliyor|ebiliyor)\s+m[ıiuü]s[ıiuü]n\w*\b|"
+    r"\b(?:yazar|üretir|uretir|yapar|oluşturur|olusturur|geliştirir|gelistirir|derler)\s+m[ıiuü]s[ıiuü]n\w*\b)",
+    re.IGNORECASE,
+)
+_GENERIC_CAPABILITY_WORDS = frozenset(
+    {
+        "program", "programı", "programi", "kod", "kodu", "uygulama", "yazılım", "yazilim",
+        "araç", "arac", "proje", "script", "betik", "sistem", "exe", "oyun", "bot", "otomasyon",
+        "masaüstü", "masaustu", "bana", "benim", "için", "icin", "söylesem", "soylesem", "desem",
+        "istesem", "peki", "acaba", "gerçekten", "gercekten", "nasıl", "nasil", "ne", "tür", "tur",
+        "bir", "şey", "sey", "şeyler", "seyler", "mesela", "örneğin", "ornegin", "sen", "kendin",
+        "misin", "mısın", "musun", "müsün", "misiniz", "mısınız", "musunuz", "müsünüz",
+    }
+)
+
+
+def is_generic_coding_capability_question(message: str) -> bool:
+    """Return True for meta-questions like 'program üretebilir misin?' vs concrete 'sha256 üretebilir misin?'."""
+    clean = str(message or "").strip()
+    if not _ABILITY_QUESTION_MODAL_RE.search(clean):
+        return False
+    without_modal = _ABILITY_QUESTION_MODAL_RE.sub(" ", clean)
+    tokens = re.findall(r"[a-zA-ZçğıöşüÇĞİÖŞÜ0-9_]{2,}", without_modal.lower())
+    specific = [t for t in tokens if t not in _GENERIC_CAPABILITY_WORDS]
+    return len(specific) == 0
 
 _CODE_INTENT_RE = re.compile(
     r"(?:\bkod\w*\b|\bcli\b|\bscript\b|\bbetik\b|\bfonksiyon\w*\b|\bsınıf\b|\bclass\b|\bmodül\w*\b|"
@@ -2101,6 +2127,8 @@ def classify_sovereign_intent(message: str, mode: str = "agent") -> str:
     clean = str(message or "").strip()
     if mode == "plan" or _PLAN_INTENT_RE.search(clean):
         return "plan"
+    if is_generic_coding_capability_question(clean):
+        return "chat"
     if _CONCEPTUAL_CHAT_QUESTION_RE.search(clean) and not _IMPERATIVE_CODE_VERB_RE.search(clean):
         return "chat"
     if _CODE_INTENT_RE.search(clean):
@@ -2256,7 +2284,23 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
          marker in reply_low for marker in ("eklenti", "purecode", "exe", "scada", "sovereign")
     ):
         return False
-    if any(k in msg_low for k in ("program yazabilir", "kod yazabilir", "uygulama yapabilir", "yazar mısın", "yazar misin")) and not any(
+    if (
+        is_generic_coding_capability_question(user_message)
+        or any(
+            k in msg_low
+            for k in (
+                "program yazabilir",
+                "program üretebilir",
+                "program uretebilir",
+                "kod yazabilir",
+                "kod üretebilir",
+                "uygulama yapabilir",
+                "uygulama geliştirebilir",
+                "yazar mısın",
+                "yazar misin",
+            )
+        )
+    ) and not any(
         marker in reply_low for marker in ("purecode", "python", "selftest", "exe", "yazarım", "elbette")
     ):
         return False
@@ -2272,6 +2316,7 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
         "rest", "grpc", "git", "bellek", "transformer", "rope", "swiglu", "bpe", "birim testi",
         "wal", "teşekkür", "tesekkur", "güzel", "guzel", "durumdasın", "durumdasin", "kaç parametre",
         "yetenek", "özellik", "ozellik", "yazabilir", "yapabilir", "yapabiliyorsun",
+        "üretebilir", "uretebilir", "geliştirebilir", "gelistirebilir", "oluşturabilir", "olusturabilir", "derleyebilir",
         "yazar mısın", "yazar misin", "biliyor musun", "biliyorsun", "rüya alt", "ruya alt",
         "scada", "plc", "tersine mühendislik", "tersine muhendislik",
     )
