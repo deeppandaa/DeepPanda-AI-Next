@@ -1477,6 +1477,75 @@ class ProgrammingAgentTests(unittest.TestCase):
         self.assertIn("Hedef Konum EXE teslimi", result["message"]["content"])
         self.assertIn(delivered_exe, result["message"]["content"])
 
+    def test_open_ended_sen_yap_inherits_assistant_exe_offer_and_defaults_to_desktop(self) -> None:
+        # User never repeated 'exe' or 'masaüstü' — assistant offered EXE in previous turn, user says 'sen yap'
+        self.api.session_messages.return_value = {
+            "messages": [
+                {"role": "user", "content": "bana kuralları olan bir yılan oyunu hazırla"},
+                {
+                    "role": "assistant",
+                    "content": "Bu kurallara göre yılan oyununu yazabilirim ve sonra EXE dosyasını kaydedebilirim.",
+                },
+            ],
+        }
+        self.api.plan_tool.side_effect = [
+            {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "snake_auto",
+                    "files": [
+                        {"path": "main.py", "content": "import sys\nif '--self-test' in sys.argv:\n    sys.exit(0)\n"},
+                        {"path": "test_snake.py", "content": "import unittest\n"},
+                        {"path": "README.md", "content": "Snake\n"},
+                    ],
+                    "criteria": "- Yilan oyunu",
+                },
+            },
+            {
+                "tool": "windows_host.project_environment",
+                "arguments": {"project": "snake_auto", "packages": []},
+            },
+            {
+                "tool": "windows_host.project_test",
+                "arguments": {"project": "snake_auto"},
+            },
+            {
+                "tool": "windows_host.project_package",
+                "arguments": {"project": "snake_auto", "entrypoint": "main.py", "smoke_arguments": []},
+            },
+        ]
+        with patch.object(
+            self.agent,
+            "_api_action",
+            side_effect=[
+                {"written_files": ["main.py", "test_snake.py", "README.md"]},
+                {"environment_ready": True},
+                {"passed": True, "tests": {"tests": 1}},
+                {
+                    "packaged": True,
+                    "onefile": True,
+                    "executable": r"F:\out\snake_auto.exe",
+                    "desktop_executable": r"C:\Users\demo\Desktop\snake_auto.exe",
+                },
+            ],
+        ) as actions:
+            result = self.agent.run(
+                message="sen yap",
+                model="deeppanda-sovereign",
+                workflow="standard",
+                session_id="sess-sen-yap",
+                paths=[],
+                mode="agent",
+                tool_results=[],
+                context_cloud_approved=False,
+            )
+        self.assertEqual(actions.call_count, 4)
+        pkg_args = actions.call_args_list[3].args[2]
+        self.assertTrue(pkg_args["deliver_to_desktop"])
+        self.assertTrue(pkg_args["onefile"])
+        self.assertEqual(pkg_args["smoke_arguments"], ["--self-test"])
+        self.assertTrue(result["package_verification"]["verified"])
+
 
 if __name__ == "__main__":
     unittest.main()

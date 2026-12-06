@@ -2350,10 +2350,129 @@ TOOL_CALL_SEED_PAIRS: tuple[tuple[str, str], ...] = (
     ("kod grafigi ozetini getir", '<TOOL_EXEC> {"plugin": "graphify", "action": "summary", "args": {"top": 10}}'),
     ("hafiza kategorilerini ve projeleri listele", '<TOOL_EXEC> {"plugin": "memory", "action": "taxonomy", "args": {}}'),
     ("gecici onbellek boyutlarini tara", '<TOOL_EXEC> {"plugin": "cleanup", "action": "scan", "args": {"keep_latest": 2, "older_than_days": 0}}'),
+    ("calisma dizinindeki dosyalari listele", '<TOOL_EXEC> {"plugin": "workspace", "action": "list", "args": {"path": "."}}'),
+    ("kodu agent_sandbox/yilan_oyunu.py olarak kaydet", '<TOOL_EXEC> {"plugin": "workspace", "action": "preview_write", "args": {"path": "agent_sandbox/yilan_oyunu.py", "content": ""}}'),
+    ("sen yap ve dosyayi kaydet", '<TOOL_EXEC> {"plugin": "workspace", "action": "preview_write", "args": {"path": "agent_sandbox/modul.py", "content": ""}}'),
+    ("masaustune exe olarak olustur ve kayit et", '<TOOL_EXEC> {"plugin": "windows_host", "action": "project_create", "args": {"project": "uygulama"}}'),
     ("selam nasilsin bugun", "<TOOL_NONE>"),
     ("python gil nedir acikla", "<TOOL_NONE>"),
     ("ikili arama binary search kodu yaz", "<TOOL_NONE>"),
 )
+
+_OPEN_ENDED_APPROVAL_RE = re.compile(
+    r"(?:^\s*(?:tamam\s+)?sen\s+(?:yap\w*|hallet\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|oluştur\w*|olustur\w*|kur\w*|yaz\w*|belirle\s+ve\s+(?:yap\w*|yaz\w*))\b|"
+    r"\bsen\s+(?:yap\s+ve\s+kaydet\w*|yapıp\s+kaydet\w*|yapip\s+kaydet\w*|hallet\w*)\b|"
+    r"^\s*(?:tamam\s+yap\w*|evet\s+yap\w*|hadi\s+yap\w*|yapalım|yapalim|uygula\w*|devam\s+et\w*|"
+    r"onaylıyorum|onayliyorum|dediğin\s+gibi\s+yap\w*|dedigin\s+gibi\s+yap\w*|kayıt\s+işlemini\s+yap\w*|"
+    r"kaydedebilirsin|oluşturabilirsin|olusturabilirsin)\s*[.!?:dD\)]*\s*$)",
+    re.IGNORECASE,
+)
+
+_MANDATORY_FILE_SAVE_RE = re.compile(
+    r"(?:\bkaydet\w*\b|\bkayıt\s*et\w*\b|\bkayit\s*et\w*\b|\bdosyaya\s+yaz\w*\b|\bdiske\s+yaz\w*\b|"
+    r"\bdosya\s+oluştur\w*\b|\bdosya\s+olustur\w*\b|\bklasör\s+oluştur\w*\b|\bklasor\s+olustur\w*\b|"
+    r"\bworkspace\b|\bagent_sandbox\b|(?<!\w)[\w-]+(?:\.py|\.json|\.md|\.csv|\.exe)\s+olarak\b|"
+    r"(?<!\w)\.?exe(?:'[A-Za-zçğıöşüÇĞİÖŞÜ]+|\b)\s*(?:yap\w*|çevir\w*|cevir\w*|oluştur\w*|olustur\w*|üret\w*|uret\w*|çıkar\w*|cikar\w*|halinde|olarak))",
+    re.IGNORECASE,
+)
+
+SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("system", "hardware"), ("system", "readiness"), ("system", "model_assets"), ("system", "runtime_profiles"),
+        ("database", "overview"), ("database", "list"), ("database", "tables"), ("database", "schema"),
+        ("database", "check"), ("database", "integrity"), ("database", "list_backups"),
+        ("ollama", "models"), ("ollama", "status"),
+        ("jobs", "list"), ("jobs", "queue_status"),
+        ("diagnostics", "scan"),
+        ("codegraph", "summary"), ("codegraph", "search"), ("codegraph", "path"),
+        ("graphify", "status"), ("graphify", "summary"), ("graphify", "query"), ("graphify", "neighbors"),
+        ("memory", "search"), ("memory", "timeline"), ("memory", "taxonomy"), ("memory", "list_decision_cards"),
+        ("documents", "list"), ("documents", "search"),
+        ("workspace", "list"), ("workspace", "read"), ("workspace", "preview_write"),
+        ("cleanup", "scan"),
+        ("scada_studio", "boards"), ("scada_studio", "presets"), ("scada_studio", "generate_firmware"),
+        ("scada_studio", "simulate_modbus_frame"), ("scada_studio", "live_modbus_roundtrip"),
+        ("windows_watchdog", "status"), ("windows_watchdog", "incidents"),
+        ("binary_analysis", "list_yara_rules"),
+        ("repair_capsules", "status"), ("repair_capsules", "list_capsules"),
+        ("redteam_eval", "status"), ("redteam_eval", "list_eval_artifacts"),
+        ("lora_studio", "status"), ("lora_studio", "analyze_dynamicity"), ("lora_studio", "scan_dynamic_ops"),
+        ("arc_lan", "arc_primitives"),
+        ("ktransformers", "status"), ("ktransformers", "hardware_plan"),
+        ("multi_agent", "roles"), ("multi_agent", "rosters"), ("multi_agent", "hybrid_status"),
+        ("venture_factory", "list_ventures"),
+        ("self_evolution", "list_synthesized"),
+        ("cloud_providers", "catalog"), ("ocr", "status"), ("speech", "status"),
+        ("evaluation", "suites"), ("skills", "list"), ("workflows", "catalog"),
+        ("deeppanda_native_brain", "status"), ("deeppanda_native_brain", "dataset_stats"),
+        ("deeppanda_native_brain", "dream_subcortex_status"), ("deeppanda_native_brain", "idle_evolve_status"),
+        ("deeppanda_native_brain", "github_dataset_status"), ("deeppanda_native_brain", "huggingface_dataset_status"),
+        ("deeppanda_native_brain", "disk_curiosity_status"), ("deeppanda_native_brain", "scan_ai_radar"),
+        ("deeppanda_native_brain", "curiosity_feed"), ("deeppanda_native_brain", "self_reflection"),
+        ("deeppanda_native_brain", "predict_next"),
+    }
+)
+
+
+def is_open_ended_action_approval(message: str) -> bool:
+    """Return True when the user gives an open-ended go-ahead like 'sen yap', 'tamam yap', 'uygula'."""
+    return bool(_OPEN_ENDED_APPROVAL_RE.search(str(message or "").strip()))
+
+
+def has_file_save_or_exe_intent(message: str) -> bool:
+    """Return True strictly for file/folder/workspace/EXE creation or saving intents."""
+    clean = str(message or "").strip()
+    if not clean or is_generic_coding_capability_question(clean):
+        return False
+    return bool(_MANDATORY_FILE_SAVE_RE.search(clean))
+
+
+def has_mandatory_save_or_tool_intent(
+    message: str, prior_messages: list[dict[str, str]] | None = None
+) -> bool:
+    """Return True when file saving or tool execution is required so `<CHAT_DIRECT>` MUST NOT short-circuit."""
+    clean = str(message or "").strip()
+    if not clean or is_generic_coding_capability_question(clean):
+        return False
+    if _MANDATORY_FILE_SAVE_RE.search(clean):
+        return True
+    if detect_sovereign_readonly_tool(clean) is not None:
+        return True
+    if is_open_ended_action_approval(clean) and prior_messages:
+        joined_prior = "\n".join(str(m.get("content") or "") for m in prior_messages[-4:]).lower()
+        if any(
+            cue in joined_prior
+            for cue in ("```python", "kaydedebilirim", "kayıt", "kaydet", ".exe", "oyun", "kod", "uygulama", "proje")
+        ):
+            return True
+    return False
+
+
+def derive_default_workspace_py_path(task_text: str) -> str:
+    """Resolve an explicit workspace `.py` path or deterministic `agent_sandbox/<slug>.py` fallback."""
+    clean = str(task_text or "").strip()
+    m_rel = re.search(
+        r"(?<![A-Za-z0-9_:\\/])((?:agent_sandbox|projects)[\\/][A-Za-z0-9_/-]+\.py)\b",
+        clean,
+        re.IGNORECASE,
+    )
+    if m_rel:
+        return m_rel.group(1).replace("\\", "/")
+    m_file = re.search(r"(?<![A-Za-z0-9_:\\/])([A-Za-z][A-Za-z0-9_-]{1,48}\.py)\b", clean)
+    if m_file:
+        return f"agent_sandbox/{m_file.group(1)}"
+    folded = _fold_tr_ascii(clean)
+    words = [
+        w
+        for w in re.findall(r"[a-z0-9]{3,20}", folded)
+        if w not in _TR_STOPWORDS
+        and w not in {"sen", "tamam", "evet", "hadi", "kaydet", "kayit", "dosya", "olarak", "masa", "ustune", "masaustune", "exe", "cevir", "cevirip"}
+    ]
+    slug = "_".join(words[:3]) if words else "sovereign_modul"
+    slug = re.sub(r"[^a-z0-9_]", "_", slug).strip("_")[:42] or "sovereign_modul"
+    if not slug[0].isalpha():
+        slug = f"dp_{slug}"
+    return f"agent_sandbox/{slug}.py"
 
 _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]], ...] = (
     (("donanım", "donanim", "ekran kart", "vram", "cpu", "ram durum"), "system", "hardware", {}),

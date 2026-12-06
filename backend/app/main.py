@@ -288,16 +288,21 @@ from app.plugins.workspace import (
 from app.program_verification import apply_program_verification
 from app.rate_limiter import DistributedRateLimiter
 from app.sovereign_cortex import (
+    SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS,
     analyze_dp_code_signature,
     append_direct_lesson_to_telemetry,
     build_sovereign_offline_chat_fallback,
     canonicalize_to_dp_purecode,
     classify_sovereign_intent,
+    derive_default_workspace_py_path,
     detect_sovereign_readonly_tool,
     execute_dp_purecode_sandbox,
     get_shadow_harvester,
+    has_file_save_or_exe_intent,
+    has_mandatory_save_or_tool_intent,
     has_token_stutter_or_gibberish,
     is_generic_coding_capability_question,
+    is_open_ended_action_approval,
     normalize_chat_prompt_key,
     normalize_tool_prompt,
     verify_native_chat_relevance,
@@ -1610,18 +1615,32 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 if (
                     "api:windows_host" in tool_names
                     and not is_generic_coding_capability_question(request.message)
-                    and re.search(
-                        r"(?:(?<!\w)\.?exe\b|masa\s*üstü|masaustu|desktop|kayıt\s*et|kayit\s*et|kaydet|"
-                        r"klasör|klasor|[A-Za-z]:[\\/]|project_(?:create|update|environment|test|package)|"
-                        r"\[BU TURDA TAMAMLANAN WINDOWS DOSYA|\[OTURUM DEVAMLILIĞI)",
-                        combined_hint,
-                        re.IGNORECASE,
+                    and (
+                        has_file_save_or_exe_intent(request.message)
+                        or re.search(
+                            r"(?:(?<!\w)\.?exe\b|masa\s*üstü|masaustu|desktop|kayıt\s*et|kayit\s*et|kaydet|"
+                            r"klasör|klasor|[A-Za-z]:[\\/]|project_(?:create|update|environment|test|package)|"
+                            r"\[BU TURDA TAMAMLANAN WINDOWS DOSYA|\[OTURUM DEVAMLILIĞI|Varsayılan Hedef Kayıt Dizini:)",
+                            combined_hint,
+                            re.IGNORECASE,
+                        )
                     )
                 ):
                     return {
                         "tool": "api:windows_host",
                         "arguments": {},
                         "reason": "Sovereign Cortex Windows dosya/proje/EXE hedefi için api:windows_host grubunu seçti.",
+                    }
+                if (
+                    "api:workspace" in tool_names
+                    and "api:windows_host" not in tool_names
+                    and not is_generic_coding_capability_question(request.message)
+                    and (has_file_save_or_exe_intent(request.message) or is_open_ended_action_approval(request.message))
+                ):
+                    return {
+                        "tool": "api:workspace",
+                        "arguments": {},
+                        "reason": "Sovereign Cortex çalışma dizini kayıt/dosya işlemi için api:workspace grubunu seçti.",
                     }
                 needs_exec_planner = bool(
                     is_page_selection
@@ -1789,12 +1808,24 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         prior_msgs = []
 
                 clean_msg = re.sub(r"\s+", " ", request.message.strip())
-                followup_cues = ("bunu", "bu kodu", "test ekle", "açıkla", "acikla", "örnek ver", "ornek ver", "geliştir", "gelistir", "düzelt", "duzelt")
+                followup_cues = (
+                    "bunu", "bu kodu", "test ekle", "açıkla", "acikla", "örnek ver", "ornek ver",
+                    "geliştir", "gelistir", "düzelt", "duzelt", "kaydet", "kayıt et", "kayit et",
+                )
+                open_approval = is_open_ended_action_approval(clean_msg)
                 effective_msg = clean_msg
-                if prev_user_topic and any(cue in clean_msg.lower() for cue in followup_cues):
+                if prev_user_topic and (open_approval or any(cue in clean_msg.lower() for cue in followup_cues)):
                     effective_msg = f"{prev_user_topic} — {clean_msg}"
 
+                force_tool_or_save = bool(
+                    request.mode == "agent" and has_mandatory_save_or_tool_intent(clean_msg, prior_msgs)
+                )
                 sov_intent = classify_sovereign_intent(effective_msg, request.mode)
+                if force_tool_or_save and sov_intent == "chat":
+                    prior_joined = "\n".join(m.get("content", "") for m in prior_msgs[-4:])
+                    if "```python" in prior_joined or classify_sovereign_intent(prev_user_topic, request.mode) == "code":
+                        sov_intent = "code"
+
                 exec_kind = (
                     "gunluk_sohbet_veya_kimlik"
                     if sov_intent == "chat"
@@ -1814,6 +1845,76 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     {"name": "deeppanda_native_brain.infer", "status": "completed"},
                     {"name": "deeppanda_native_brain.predict_next", "status": "completed"},
                 ]
+
+                # 0) If Qt ChatAgent ALREADY executed host/MCP/API tools in this turn, NEVER skip or overwrite them!
+                turn_count = int(request.current_turn_tool_results or 0)
+                if turn_count > 0 and request.tool_results:
+                    recent_turn_items = list(request.tool_results[-turn_count:])
+                    bullet_lines: list[str] = []
+                    for raw_item in recent_turn_items:
+                        item = raw_item.model_dump() if hasattr(raw_item, "model_dump") else raw_item
+                        t_name = str(item.get("name") or "tool")
+                        t_stat = str(item.get("status") or "completed")
+                        res_obj = item.get("result")
+                        detail_parts: list[str] = []
+                        if isinstance(res_obj, dict):
+                            for key_hint, label_tr in (
+                                ("path", "Yol"),
+                                ("written_files", "Yazılan dosyalar"),
+                                ("desktop_executable", "Masaüstü EXE"),
+                                ("delivered_executable", "Hedef EXE"),
+                                ("executable", "Derlenen EXE"),
+                                ("delivery_archive", "Teslim Arşivi"),
+                            ):
+                                if res_obj.get(key_hint):
+                                    detail_parts.append(f"{label_tr}: `{res_obj[key_hint]}`")
+                            if "passed" in res_obj:
+                                detail_parts.append(f"Test: `{'GEÇTİ' if res_obj['passed'] else 'BAŞARISIZ'}`")
+                            if "packaged" in res_obj:
+                                detail_parts.append(f"Paketleme: `{'DOĞRULANDI' if res_obj['packaged'] else 'BAŞARISIZ'}`")
+                        suffix = (" — " + " · ".join(detail_parts)) if detail_parts else ""
+                        bullet_lines.append(f"- **`{t_name}`** (`{t_stat}`){suffix}")
+                        sov_tools.append({"name": t_name, "status": t_stat})
+
+                    exec_content = (
+                        "### ⚡ DeepPanda Sovereign Cortex (`<TOOL_EXEC_VERIFIED>` · Gerçek Araç Zinciri Yürütüldü)\n\n"
+                        "İstediğiniz işlem metin cevabında bırakılmadan doğrudan yerel araçlar üzerinden yürütüldü:\n\n"
+                        + "\n".join(bullet_lines)
+                        + f"\n\n*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    )
+                    for chunk_start in range(0, len(exec_content), 96):
+                        await emit({"type": "token", "content": exec_content[chunk_start : chunk_start + 96]})
+                        await asyncio.sleep(0)
+                    created_sid = request.session_id or (
+                        await plugin_gateway.invoke("sessions", "create", {"title": request.message[:80]})
+                    )["session_id"]
+                    await plugin_gateway.invoke(
+                        "sessions",
+                        "append_turn",
+                        {
+                            "session_id": created_sid,
+                            "title": request.message[:80],
+                            "user_message": request.message,
+                            "assistant_message": exec_content,
+                            "assistant_metadata": None,
+                        },
+                    )
+                    return {
+                        "provider": "deeppanda_native_brain",
+                        "model": request.model,
+                        "message": {"role": "assistant", "content": exec_content},
+                        "session_id": created_sid,
+                        "intent_route": {
+                            "intent": "sovereign_tool_verified",
+                            "executive_decision": "<TOOL_EXEC_VERIFIED>",
+                            "confidence": 1.0,
+                            "routing_status": "native_sovereign",
+                        },
+                        "tools_used": sov_tools,
+                        "context_used": context_usage(request),
+                        "judge_review": None,
+                        "cloud_suggestion": None,
+                    }
 
                 # RAG Local Memory & Code Graph Grounding (`<CONTEXT>`)
                 rag_snippets: list[str] = []
@@ -1842,21 +1943,49 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         s.splitlines()[0][:90] for s in rag_snippets[:2]
                     )
 
-                # Autonomous Read-Only Tool Execution (`<TASK=TOOL_CALL>`)
-                ro_tool = detect_sovereign_readonly_tool(effective_msg)
+                # Autonomous 61-Plugin Neural `<TASK=TOOL_CALL>` Execution (Strict Gate before `<CHAT_DIRECT>`)
+                selected_auto_tool: tuple[str, str, dict[str, Any]] | None = None
+                if request.mode == "agent" and not is_generic_coding_capability_question(effective_msg):
+                    try:
+                        tc_live = await plugin_gateway.invoke(
+                            "deeppanda_native_brain",
+                            "infer",
+                            {
+                                "task": "TOOL_CALL",
+                                "input": f"istek={normalize_tool_prompt(effective_msg)[:360]}",
+                                "max_new_tokens": 180,
+                            },
+                        )
+                        tc_live_out = str(tc_live.get("output") or "").strip()
+                        if tc_live_out.startswith("<TOOL_EXEC>"):
+                            tc_obj = json.loads(tc_live_out.replace("<TOOL_EXEC>", "", 1).strip())
+                            cand_p = str(tc_obj.get("plugin") or "").strip()
+                            cand_a = str(tc_obj.get("action") or "").strip()
+                            cand_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
+                            if (cand_p, cand_a) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and (
+                                sov_intent != "code" or cand_p in {"scada_studio", "lora_studio", "ktransformers"}
+                            ):
+                                selected_auto_tool = (cand_p, cand_a, cand_args)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("Sovereign live TOOL_CALL check skipped: %s", exc)
+                if selected_auto_tool is None:
+                    selected_auto_tool = detect_sovereign_readonly_tool(effective_msg)
+
                 auto_tool_summary = ""
-                if ro_tool is not None:
-                    t_plug, t_act, t_args = ro_tool
+                executed_auto_tool_name = ""
+                if selected_auto_tool is not None:
+                    t_plug, t_act, t_args = selected_auto_tool
                     try:
                         await progress("tool", f"Sovereign TOOL_CALL: {t_plug}.{t_act}")
                         t_out = await plugin_gateway.invoke(t_plug, t_act, t_args)
-                        sov_tools.append({"name": f"{t_plug}.{t_act}", "status": "completed"})
+                        executed_auto_tool_name = f"{t_plug}.{t_act}"
+                        sov_tools.append({"name": executed_auto_tool_name, "status": "completed"})
                         auto_tool_summary = (
-                            f"\n\n**🔧 Otonom Yerel Araç Çıktısı (`{t_plug}.{t_act}`):**\n"
-                            f"```json\n{json.dumps(t_out, ensure_ascii=False, indent=2)[:1100]}\n```"
+                            f"\n\n**🔧 Otonom Yerel Araç Çıktısı (`{executed_auto_tool_name}`):**\n"
+                            f"```json\n{json.dumps(t_out, ensure_ascii=False, indent=2)[:1400]}\n```"
                         )
                     except Exception as exc:  # noqa: BLE001
-                        logger.debug("Sovereign readonly tool skipped: %s", exc)
+                        logger.debug("Sovereign autonomous tool skipped: %s", exc)
 
                 if sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
@@ -1888,18 +2017,26 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
                     subcortex_reply = (
                         None
-                        if verify_native_chat_relevance(effective_msg, raw_chat)
+                        if (verify_native_chat_relevance(effective_msg, raw_chat) or auto_tool_summary or force_tool_or_save)
                         else await asyncio.to_thread(DreamSubcortexManager().query_chat_if_trusted, effective_msg)
                     )
-                    if verify_native_chat_relevance(effective_msg, raw_chat) and not (rag_snippets and explicit_rag_query):
+                    if auto_tool_summary:
+                        # Mandatory Tool Mode Precedence: NEVER mask an executed tool under `<CHAT_DIRECT>`!
+                        route_badge = f"`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)"
+                        reply_body = (
+                            f"İstediğiniz işlem `<CHAT_DIRECT>` sohbet hattına bırakılmadan doğrudan "
+                            f"`{executed_auto_tool_name}` aracı çalıştırılarak doğrulandı:"
+                        )
+                    elif (
+                        not force_tool_or_save
+                        and verify_native_chat_relevance(effective_msg, raw_chat)
+                        and not (rag_snippets and explicit_rag_query)
+                    ):
                         route_badge = "`<CHAT_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı (GQA · KV-Cache)"
                         reply_body = raw_chat
                     elif subcortex_reply:
                         route_badge = "`<DREAM_SUBCORTEX_VERIFIED>` · Ana Çekirdek Onaylı Rüya Alt-Beyni"
                         reply_body = subcortex_reply
-                    elif auto_tool_summary and not verify_native_chat_relevance(effective_msg, raw_chat):
-                        route_badge = "`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü"
-                        reply_body = "İstediğiniz yerel sistem/araç verisini doğrudan sorgulayıp aşağıya çıkardım:"
                     else:
                         # Executive Delegation for novel/RAG-grounded questions + instant self-learning
                         route_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez + Hafızaya Öğrenildi"
@@ -2163,11 +2300,29 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         )
                     else:
                         sbx_lbl = ""
+                    ws_preview_note = ""
+                    if force_tool_or_save and request.mode == "agent" and sig_src:
+                        ws_target = derive_default_workspace_py_path(effective_msg)
+                        try:
+                            ws_prev = await plugin_gateway.invoke(
+                                "workspace",
+                                "preview_write",
+                                {"path": ws_target, "content": sig_src + "\n"},
+                            )
+                            sov_tools.append({"name": "workspace.preview_write", "status": "completed"})
+                            exp_sha = str(ws_prev.get("expected_sha256") or "yeni_dosya")[:16]
+                            ws_preview_note = (
+                                f"\n\n**📂 Varsayılan Kayıt Hedefi & Diff Önizlemesi (`workspace.preview_write`):** "
+                                f"`{ws_target}` · `expected_sha256={exp_sha}` *(Onaylı diske yazım için Qt Ajan modu veya `workspace.write` hazır)*"
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            logger.debug("Sovereign workspace preview_write skipped: %s", exc)
+
                     wrapped_code = code_out if code_out.startswith("```") else f"```python\n{code_out}\n```"
                     exec_content = (
                         f"### ⚡ DeepPanda Sovereign Cortex ({code_badge}){rag_badge}\n"
                         f"*DP-PureCode İmza Skoru:* **%{sig_pct}** · `{ast_lbl}`{sbx_lbl}\n\n"
-                        f"{wrapped_code}{auto_tool_summary}\n\n"
+                        f"{wrapped_code}{ws_preview_note}{auto_tool_summary}\n\n"
                         f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                     )
 

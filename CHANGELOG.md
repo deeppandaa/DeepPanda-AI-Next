@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.7.3] — 2026-12-06
+
+### Fixed & Added
+- **Mandatory Tool-Mode Gate (`<TOOL_CALL_DIRECT>` / `<TOOL_EXEC_VERIFIED>`) vs `<CHAT_DIRECT>` (`backend/app/sovereign_cortex.py`, `backend/app/main.py`, `desktop/chat_agent.py`)**:
+  - Added open-ended approval carry-over (`"sen yap"`, `"tamam yap"`, `"sen kaydet"`, `"uygula"`) across both prior user requests and prior assistant offers so open-ended confirmations trigger real file/project/EXE tools instead of text-only chat replies.
+  - Wired 506M `<TASK=TOOL_CALL>` autonomous execution across safe actions of all registered plugins in `/api/chat` (`mode="agent"`), prevented `<CHAT_DIRECT>` from masking tool runs, and added `<TOOL_EXEC_VERIFIED>` receipts whenever `ChatAgent` executes host/MCP/API tools.
+  - Added deterministic default target directory resolution (`Desktop\DeepPanda_Projeler`, default Desktop `.exe` delivery on unspecified path, and `agent_sandbox/<slug>.py` `workspace.preview_write` target resolution) so unspecified save paths never stall tool execution.
+
+---
+
 ## [1.7.2] — 2026-12-06
 
 ### Fixed & Added

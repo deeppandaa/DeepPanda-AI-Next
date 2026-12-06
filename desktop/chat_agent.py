@@ -279,7 +279,22 @@ _HOST_SAVE_VERB_RE = re.compile(
 _FOLLOWUP_EXECUTION_TRIGGER_RE = re.compile(
     r"\b(?:yaz\w*|yap\w*|üret\w*|uret\w*|oluştur\w*|olustur\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|"
     r"çevir\w*|cevir\w*|dönüştür\w*|donustur\w*|paketle\w*|derle\w*|çıkar\w*|cikar\w*|aktar\w*|"
-    r"başla\w*|basla\w*|devam\s+et\w*|uygula\w*|hazırla\w*|hazirla\w*)\b",
+    r"başla\w*|basla\w*|devam\s+et\w*|uygula\w*|hazırla\w*|hazirla\w*|hallet\w*|onay\w*)\b",
+    re.IGNORECASE,
+)
+_OPEN_ENDED_APPROVAL_RE = re.compile(
+    r"(?:^\s*(?:tamam\s+)?sen\s+(?:yap\w*|hallet\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|oluştur\w*|olustur\w*|"
+    r"kur\w*|yaz\w*|belirle\s+ve\s+(?:yap\w*|yaz\w*))\b|"
+    r"\bsen\s+(?:yap\s+ve\s+kaydet\w*|yapıp\s+kaydet\w*|yapip\s+kaydet\w*|hallet\w*)\b|"
+    r"^\s*(?:tamam\s+yap\w*|evet\s+yap\w*|hadi\s+yap\w*|yapalım|yapalim|uygula\w*|devam\s+et\w*|"
+    r"onaylıyorum|onayliyorum|dediğin\s+gibi\s+yap\w*|dedigin\s+gibi\s+yap\w*|kayıt\s+işlemini\s+yap\w*|"
+    r"kaydedebilirsin|oluşturabilirsin|olusturabilirsin)\s*[.!?:dD\)]*\s*$)",
+    re.IGNORECASE,
+)
+_UNSPECIFIED_DIR_FILE_SAVE_RE = re.compile(
+    r"(?:\b(?:dosyaya|diske|dosya\s+olarak|bilgisayara)\s+(?:kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|yaz\w*)\b|"
+    r"\b(?:kodu|oyunu|programı|programi|uygulamayı|uygulamayi|projeyi|betiği|betigi)\s+(?:yazıp\s+|yazip\s+)?(?:kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*)\b|"
+    r"(?<!\w)[A-Za-z0-9_-]+\.(?:py|json|md|csv|txt|html)\s+olarak\s+(?:kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|oluştur\w*|olustur\w*|yaz\w*)\b)",
     re.IGNORECASE,
 )
 _AUTO_PINNED_WHEELS: dict[str, str] = {
@@ -656,17 +671,28 @@ class ChatAgent:
             desktop_dir = Path.home() / "Desktop"
             explicit_path = extract_requested_delivery_path(message, desktop_dir) or session_goal.get("carry_deliver_path")
             wants_desktop = is_desktop_delivery_requested(message) or bool(session_goal.get("carry_desktop"))
-            if isinstance(self.api, DesktopApiClient) and (wants_desktop or explicit_path) and desktop_dir.is_dir():
-                target_note = (
-                    f" Kullanıcının istediği özel hedef klasör/yol: '{explicit_path}'."
-                    if explicit_path
-                    else ""
-                )
+            unspecified_save = bool(
+                _UNSPECIFIED_DIR_FILE_SAVE_RE.search(message) or session_goal.get("carry_host_save")
+            )
+            default_projects_dir = desktop_dir / "DeepPanda_Projeler"
+            if (
+                isinstance(self.api, DesktopApiClient)
+                and (wants_desktop or explicit_path or unspecified_save)
+                and desktop_dir.is_dir()
+            ):
+                if explicit_path:
+                    target_note = f" Kullanıcının istediği özel hedef klasör/yol: '{explicit_path}'."
+                elif wants_desktop:
+                    target_note = f" Hedef konum doğrudan Masaüstü klasörüdür: '{desktop_dir}'."
+                else:
+                    target_note = (
+                        f" Varsayılan Hedef Kayıt Dizini: '{default_projects_dir}' "
+                        "(kullanıcı özel klasör belirtmediği için dosyayı belirsizlik yaşamadan doğrudan bu dizine kaydedin!)."
+                    )
                 host_hint = (
                     f"Windows Host Ortam Notu: Bu bilgisayardaki gerçek Masaüstü (Desktop) tam klasör yolu "
-                    f"'{desktop_dir}' konumudur.{target_note} Masaüstünde veya kullanıcının verdiği yolda klasör ve "
-                    f"dosya oluşturma isteklerinde: "
-                    f"1) Yeni alt klasör henüz yoksa önce 'windows_host.directory_create' ile tam yolu oluşturun, "
+                    f"'{desktop_dir}' konumudur.{target_note} Dosya/klasör kayıt isteklerinde: "
+                    f"1) Hedef alt klasör henüz yoksa önce 'windows_host.directory_create' ile tam yolu oluşturun, "
                     f"2) Ardından istenen her bir dosyayı eksiksiz olarak sırayla 'windows_host.file_write' ile "
                     f"tam yolda oluşturun; tüm dosyalar yazılmadan null döndürmeyin."
                 )
@@ -754,14 +780,18 @@ class ChatAgent:
             return empty
 
         desktop_dir = Path.home() / "Desktop"
-        current_triggers_action = bool(_FOLLOWUP_EXECUTION_TRIGGER_RE.search(current_message))
+        open_approval = bool(_OPEN_ENDED_APPROVAL_RE.search(current_message))
+        current_triggers_action = bool(open_approval or _FOLLOWUP_EXECUTION_TRIGGER_RE.search(current_message))
         current_wants_exe = is_natural_exe_request(current_message)
         current_wants_host_save = bool(
-            (is_desktop_delivery_requested(current_message) or extract_requested_delivery_path(current_message, desktop_dir))
-            and _HOST_SAVE_VERB_RE.search(current_message)
+            _UNSPECIFIED_DIR_FILE_SAVE_RE.search(current_message)
+            or (
+                (is_desktop_delivery_requested(current_message) or extract_requested_delivery_path(current_message, desktop_dir))
+                and _HOST_SAVE_VERB_RE.search(current_message)
+            )
         )
 
-        # Find latest prior user turn that requested EXE or host-folder save and has not been completed yet
+        # Find latest prior user OR assistant turn that established EXE or file-save goal not yet completed
         unfulfilled_exe = False
         unfulfilled_host_save = False
         carried_desktop = False
@@ -769,22 +799,38 @@ class ChatAgent:
 
         for idx in range(len(history) - 1, -1, -1):
             entry = history[idx]
-            if entry["role"] != "user":
-                continue
-            u_text = entry["content"]
-            later_assistant = "\n".join(h["content"] for h in history[idx + 1 :] if h["role"] == "assistant")
-            if is_natural_exe_request(u_text):
-                if "EXE paketleme ve açılış testi GEÇTİ" not in later_assistant:
+            e_text = entry["content"]
+            later_assistant = "\n".join(h["content"] for h in history[idx:] if h["role"] == "assistant")
+            if entry["role"] == "user":
+                if is_natural_exe_request(e_text):
+                    if "EXE paketleme ve açılış testi GEÇTİ" not in later_assistant:
+                        unfulfilled_exe = True
+                        carried_desktop = is_desktop_delivery_requested(e_text)
+                        carried_path = extract_requested_delivery_path(e_text, desktop_dir)
+                    break
+                u_path = extract_requested_delivery_path(e_text, desktop_dir)
+                if (
+                    _UNSPECIFIED_DIR_FILE_SAVE_RE.search(e_text)
+                    or ((is_desktop_delivery_requested(e_text) or u_path) and _HOST_SAVE_VERB_RE.search(e_text))
+                ):
+                    unfulfilled_host_save = True
+                    carried_desktop = is_desktop_delivery_requested(e_text)
+                    carried_path = u_path
+                    break
+            elif open_approval and entry["role"] == "assistant":
+                # Open-ended "sen yap" after assistant offered EXE or wrote code block
+                if re.search(r"(?<!\w)\.?exe\b", e_text, re.IGNORECASE) and (
+                    "EXE paketleme ve açılış testi GEÇTİ" not in later_assistant
+                ):
                     unfulfilled_exe = True
-                    carried_desktop = is_desktop_delivery_requested(u_text)
-                    carried_path = extract_requested_delivery_path(u_text, desktop_dir)
-                break
-            u_path = extract_requested_delivery_path(u_text, desktop_dir)
-            if (is_desktop_delivery_requested(u_text) or u_path) and _HOST_SAVE_VERB_RE.search(u_text):
-                unfulfilled_host_save = True
-                carried_desktop = is_desktop_delivery_requested(u_text)
-                carried_path = u_path
-                break
+                    carried_desktop = is_desktop_delivery_requested(e_text) or True
+                    carried_path = extract_requested_delivery_path(e_text, desktop_dir)
+                    break
+                if "```python" in e_text or re.search(r"\bkaydedebilirim|\bkayıt|\boluşturabilirim", e_text, re.IGNORECASE):
+                    unfulfilled_host_save = True
+                    carried_desktop = is_desktop_delivery_requested(e_text)
+                    carried_path = extract_requested_delivery_path(e_text, desktop_dir)
+                    break
 
         carry_exe = bool(unfulfilled_exe and current_triggers_action and not current_wants_exe)
         carry_host_save = bool(
@@ -1162,6 +1208,7 @@ class ChatAgent:
                 bool(session_goal and session_goal.get("carry_desktop"))
                 and not explicit_turn_path
             )
+            or (natural_exe_build and not custom_delivery_path)
         )
         if explicit_turn_path and not is_desktop_delivery_requested(message):
             desktop_delivery_requested = False
@@ -1172,6 +1219,7 @@ class ChatAgent:
             and "api:windows_host" in targets
             and (
                 carried_host_save
+                or _UNSPECIFIED_DIR_FILE_SAVE_RE.search(message)
                 or (
                     (
                         re.search(

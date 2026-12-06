@@ -657,4 +657,46 @@ def test_sovereign_tool_plan_group_and_executive_schema_bridge() -> None:
         assert hw_resp.status_code == 200
         assert hw_resp.json()["tool"] == "api:system"
 
+        # 3. Open-ended 'sen yap' & mandatory save target resolution + <TOOL_EXEC_VERIFIED> gate
+        from app.sovereign_cortex import (
+            derive_default_workspace_py_path,
+            has_mandatory_save_or_tool_intent,
+            is_open_ended_action_approval,
+        )
+
+        assert is_open_ended_action_approval("sen yap") is True
+        assert is_open_ended_action_approval("tamam sen yap :D") is True
+        assert has_mandatory_save_or_tool_intent(
+            "sen yap",
+            [{"role": "assistant", "content": "Bu kurallara göre oyunu yazıp EXE kaydedebilirim."}],
+        ) is True
+        assert derive_default_workspace_py_path("yılan oyunu kodunu yaz ve kaydet").startswith("agent_sandbox/")
+        assert derive_default_workspace_py_path("yılan oyunu kodunu yaz ve kaydet").endswith(".py")
+
+        verified_resp = client.post(
+            "/api/chat",
+            json={
+                "message": "sen yap",
+                "model": "deeppanda-sovereign",
+                "mode": "agent",
+                "tool_results": [
+                    {
+                        "name": "api:windows_host / windows_host.project_package",
+                        "status": "completed",
+                        "result": {
+                            "packaged": True,
+                            "desktop_executable": r"C:\Users\demo\Desktop\snake_game.exe",
+                        },
+                    }
+                ],
+                "current_turn_tool_results": 1,
+            },
+        )
+        assert verified_resp.status_code == 200
+        v_json = verified_resp.json()
+        assert v_json["intent_route"]["intent"] == "sovereign_tool_verified"
+        assert "<TOOL_EXEC_VERIFIED>" in v_json["message"]["content"]
+        assert "<CHAT_DIRECT>" not in v_json["message"]["content"]
+        assert "snake_game.exe" in v_json["message"]["content"]
+
 
