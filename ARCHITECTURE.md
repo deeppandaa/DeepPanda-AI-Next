@@ -1,50 +1,58 @@
 # DeepPanda AI Next — mimari ve tamamlanma ağacı
 
-Son gözden geçirme: 12 Kasım 2026. Bu belge mevcut kaynak ağacını, doğrulanmış
+Son gözden geçirme: 6 Aralık 2026 (`v1.7.4`). Bu belge mevcut kaynak ağacını, doğrulanmış
 çalıştırma sınırlarını ve tek kuruculu temiz başlangıç hedefini birlikte tanımlar.
 Plan; GitHub'a yayın, commit veya mevcut kullanıcı verilerini temizleme izni vermez.
 
 ## Mevcut mimari ağacı
 
 ```text
-DeepPanda AI Next
-├─ Windows kurulum ve başlatma
-│  ├─ packaging/windows/DeepPanda-Setup.exe üretimi
+DeepPanda AI Next (v1.7.4)
+├─ Windows kurulum, mağaza ve başlatma
+│  ├─ packaging/windows/DeepPanda-Setup.exe üretimi (kullanıcı kapsamlı Win32 kurucu)
+│  ├─ packaging/microsoft-store/Build-MicrosoftStorePackage.ps1 (.msix + WinGet 1.6.0)
 │  ├─ Kullanıcı kapsamlı kurulum: %LOCALAPPDATA%\Programs\DeepPanda
-│  ├─ Sabit SHA-256 ile doğrulanan Python 3.12.10 runtime
-│  ├─ Qt launcher → run-desktop.ps1 → desktop.app
+│  ├─ Sabit SHA-256 ile doğrulanan Python 3.12.10 runtime (.venv + izole GPU .venv-native-brain)
+│  ├─ Qt launcher → run-desktop.ps1 → desktop.app (veya Standalone FastAPI :8787)
 │  ├─ tools/deeppanda_doctor.py  Salt-okunur kurulum/servis denetimi
 │  ├─ switch-compose-profile.ps1  Onaylı, volume-silmeden profil geçişi
 │  ├─ tools/run-isolated-python.ps1  Salt-okunur kaynaklı, ağsız CLI konteyneri
 │  ├─ tools/build_local_graph.py  Kaynak göndermeyen AST grafiği üretimi
 │  └─ Windows kaldırma kaydı ve Başlat menüsü kısayolu
 ├─ İstemciler
-│  ├─ desktop/       PySide6 kontrol merkezi; API ve yerel Windows araçlarına erişir
-│  └─ frontend/      Nginx ile sunulan web istemcisi; yalnızca API'ye bağlanır
-├─ API ve yetenekler
-│  ├─ backend/app/   FastAPI uygulaması
+│  ├─ desktop/       PySide6 kontrol merkezi; API, 256-grup sayfalı ChatAgent ve Windows host araçları
+│  └─ frontend/      Nginx veya Standalone API ile sunulan Web Studio (/ , /pe-lab.html , /portal.html)
+├─ Sıfırdan Sovereign Cortex & Native Beyin Katmanı
+│  ├─ backend/app/native_brain_core.py  506.01M (sovereign_500m) ByteLevel BPE + 28L GQA/RoPE/SwiGLU
+│  ├─ backend/app/dream_subcortex.py    İzole 13.77M Hipokampus Rüya Alt-Beyni + Ana Çekirdek sorgu/eğitim kilidi
+│  ├─ backend/app/sovereign_cortex.py   DP-PureCode v1, _dp_selftest(), <TOOL_CALL_DIRECT> ve Gölge Hasatçı
+│  └─ setup-native-brain.ps1            Ana .venv'i şişirmeden izole CUDA PyTorch (.venv-native-brain) kurulumu
+├─ API ve yetenekler (61 kilitli çekirdek eklenti / 474 eylem)
+│  ├─ backend/app/   FastAPI uygulaması (/api/*, /api/agent/stream SSE, /v1/* OpenAI köprüsü)
 │  └─ backend/app/plugins/
-│     ├─ contracts.py + gateway.py  Sabit eklenti manifesti ve tek dispatch kapısı
-│     ├─ *.py                         Yerel model, veri, iş, analiz ve entegrasyon eklentileri
-│     ├─ workspace.py                 Sınırlı workspace dosya/komut aracı
-│     └─ mcp_bridge.py                Yapılandırılmış harici MCP istemci köprüsü
+│     ├─ contracts.py + gateway.py  Sabit eklenti manifesti, RBAC ve tek dispatch kapısı (61 _protected_ids)
+│     ├─ deeppanda_native_brain.py  Sovereign 506M çıkarım, 8 mikro ajan, rüya evrimi ve DP-PureCode
+│     ├─ scada_studio.py            IEC 61131-3 PLC kodu, Modbus RTU CRC-16 ve 4–20 mA endüstriyel doğrulama
+│     ├─ *.py                       Yerel model, veri, iş, analiz, güvenlik, SaaS, VANA1 lisans ve e-ticaret eklentileri
+│     ├─ workspace.py               Sınırlı workspace dosya/komut aracı
+│     └─ mcp_bridge.py              Yapılandırılmış harici MCP istemci köprüsü
 ├─ Yerel araç yürütme
-│  ├─ Desktop tarafında onaylı Windows host araçları ve MCP oturumları
+│  ├─ Desktop tarafında onaylı Windows host araçları (deliver_path .exe paketleme dahil) ve MCP oturumları
 │  ├─ Python runner: Windows Job Object ile alt süreç ağacı ömrü sınırı
 │  └─ Docker Compose: API, web (isteğe bağlı), Ollama, FreeLLMAPI,
 │                     Redis, Qdrant ve SQLite yöneticisi (isteğe bağlı)
 ├─ Makineye / kullanıcıya ait durum
 │  ├─ .env, .ai-next-cloud.env, .freellmapi.env ve MCP kimlik bilgileri
 │  ├─ desktop/settings.ini ve proje araç ayarları
-│  ├─ data/ içindeki SQLite, görevler, işler ve yedekler
-│  ├─ .tools/ ve .venv/ içindeki indirilen araçlar ve Python paketleri
+│  ├─ data/ içindeki SQLite, görevler, işler, yedekler ve data/native_brain/ ağırlıkları
+│  ├─ .tools/, .venv/ ve .venv-native-brain/ içindeki indirilen araçlar ve Python/CUDA paketleri
 │  ├─ Docker named volume'larındaki veritabanları ve Ollama modelleri
 │  └─ models/, runtimes/ ve kullanıcı projects/ içerikleri
 └─ Test ve doğrulama
    ├─ backend/tests/ + desktop/tests/
    ├─ projects/<örnek>/test_*.py  Her örnek kendi çalışma dizininde çalıştırılır
-   ├─ Docker Compose profil/sağlık kontrolleri
-   └─ packaging/windows/ kurulum, hash ve payload kontrolleri
+   ├─ Docker Compose profil/sağlık kontrolleri (7/7 startup health)
+   └─ packaging/windows/ + packaging/microsoft-store/ kurulum, MSIX, hash ve payload kontrolleri
 ```
 
 ### Şu an kanıtlanmış paket sınırı

@@ -1,6 +1,6 @@
 # DeepPanda AI Next — Proje Denetim Günlüğü (`PROJECT_AUDIT_LOG.md`)
 
-**Son Güncelleme:** 3 Aralık 2026 · **Sürüm:** `v1.2.7` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
+**Son Güncelleme:** 6 Aralık 2026 · **Sürüm:** `v1.7.4` · **Depo:** `https://github.com/deeppandaa/DeepPanda-AI-Next.git` (`main`)
 
 İlgili belgeler: [CHANGELOG.md](CHANGELOG.md) · [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md) · [INSTALL.md](INSTALL.md) · [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) · [README.md](README.md)
 
@@ -75,3 +75,14 @@ Bu denetim günlüğü; önceki otomatik betik olayının (`fix_bandit_issues.py
 ### Gelecek Öneriler
 1. **Bulut HSM / Azure Trusted Signing Entegrasyonu:** GitHub Secrets içine kurumsal PFX (`WINDOWS_SIGN_PFX_BASE64`, `WINDOWS_SIGN_PFX_PASSWORD`) veya Azure Trusted Signing tanımlanarak `release.yml` çıktılarının doğrudan ticari EV sertifikasıyla imzalanması.
 2. **SHA-256 Özetli Kilit Dosyaları (`pip-compile --generate-hashes`):** Üretim Docker derlemelerinde deterministik alt paket özet doğrulaması.
+
+---
+
+## 5. `v1.3.0` – `v1.7.4` Sovereign Cortex, Endüstriyel SCADA, Microsoft Store ve Çok Turlu `.exe` Teslimat Denetimi
+
+| Sürüm / Alan | Doğrulanmış Mühendislik Çıktısı | Kanıt / Durum |
+| :--- | :--- | :--- |
+| **`v1.7.0` — `506.01M` Sovereign 500M Native Beyin** | `DeepPandaBrainCore` (`28L`, `d_model=1280`, `20Q:4KV` GQA, `RoPE`, `SwiGLU`, `KahanBF16AdamW`, `985.2 MB` `BF16`) ve **61 kilitli eklenti (`474` eylem)** için `1.898` örnekli `deeppanda_omniscient_dataset.py` tamamlandı | `8/8` (`%100`) dolaylı `scada_studio` & `windows_watchdog` `<TOOL_EXEC>` doğrulaması |
+| **`v1.7.1` — İzole Rüya Alt-Beyni (`13.77M`) & Kilitler** | Boşta rüya evrimi (`IdleDreamEvolver`) `DreamSubcortexManager` (`13.77M` Hipokampus) karantinasına alındı; `506.01M` Ana Çekirdek 5 görevlik sınav (`>= %80`) ve otomatik öğretmenlik (`mentor_subcortex`) uygular; `save_brain_bundle()` içine **Anti-Downgrade** + **Anti-Regression** kilitleri eklendi | `5/5` (`%100`) alt-beyin sorgu geçeri; `/api/health/startup` `7/7` (`ok`) |
+| **`v1.7.2`–`v1.7.4` — 256-Grup Ajan & İlk Tekte `.exe` Teslimatı** | `ChatAgent` grup sınırı sayfalama ile `64` → `256` gruba çıkarıldı; `"sen yap"` açık onay taşıması, zorunlu `<TOOL_CALL_DIRECT>` / `<TOOL_EXEC_VERIFIED>` kapısı, özel `deliver_path` klasör/dosya `.exe` teslimatı ve `project_create` AST ön-korumaları eklendi | Canlı uçtan uca tek geçişte `project_create` → `project_environment` (`pygame==2.6.1`) → `project_test` → `project_package` (`--self-test` çıkış `0`, SHA-256 doğrulandı) |
+| **Microsoft Store (`.msix`) & WinGet Hattı** | `packaging/microsoft-store/Build-MicrosoftStorePackage.ps1` ile özel anahtar sızıntı denetimli `DeepPanda-Store-PartnerCenter.msix` ve `winget-pkgs` `1.6.0` manifestleri üretildi | Microsoft Partner Center (`Store ID: 9ND83RZ2W84R`) sertifikasyon sürecinde |

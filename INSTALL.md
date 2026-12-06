@@ -1,4 +1,4 @@
-# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.3.2)
+# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.7.4)
 
 Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, şifreli yedeklemeyi, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), sürüm geçmişi için [CHANGELOG.md](CHANGELOG.md), lisans yönetimi ve Microsoft Store (`.msix` / WinGet) yayınlama adımları için [docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md), tüm değişiklik günlüğü için [PROJECT_AUDIT_LOG.md](PROJECT_AUDIT_LOG.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
 
@@ -93,6 +93,17 @@ Docker Desktop kurulu veya açık değilse hem masaüstü hem web başlatıcıla
 .\run-web.ps1       # Tarayıcıda Web Studio
 ```
 
+### 2.4 Sıfırdan Native Beyin (`506.01M` GPU `.venv-native-brain`) Kurulumu
+
+Ana `.venv` ve hafif kurulum paketini şişirmeden `DeepPandaBrainCore` (`sovereign_500m`, `506.01M` parametre, `BF16` ~`985 MB` VRAM) ve izole Rüya Alt-Beyni (`DreamSubcortex`, `13.77M`) için CUDA destekli PyTorch ortamını hazırlamak üzere:
+
+```powershell
+# İzole .venv-native-brain ortamını kurar ve GPU görünürlüğünü doğrular:
+.\setup-native-brain.ps1
+```
+
+Kurulum tamamlandığında Qt **Sohbet** veya Web Studio model seçicisinden `deeppanda-sovereign` seçilerek ya da `/v1/chat/completions` (`model: "deeppanda-sovereign"`) üzerinden doğrudan yerel GPU çıkarımı, `DP-PureCode` üretimi ve 61 eklentili `<TOOL_CALL_DIRECT>` araç yönetimi çalıştırılabilir.
+
 ---
 
 ## 3. Üretim (VPS / Bulut) Dağıtımı
@@ -185,10 +196,24 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 # Ed25519 imzalı update-manifest.json üretme ve doğrulama (Vendor):
 .\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py init-keys
-.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py sign-manifest --version 1.2.6 --download-url https://updates.deeppanda.com.tr/DeepPanda-Setup.exe
+.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py sign-manifest --version 1.7.4 --download-url https://updates.deeppanda.com.tr/DeepPanda-Setup.exe
 
 # Kontrollü lisans cihaz transferi (orijinal bitiş süresini korur, license_transfers.csv denetim izi tutar):
 .\.venv\Scripts\python.exe .\tools\deeppanda_keygen.py transfer --old-key ".\eski_lisans.txt" --new-machine-id "<YENI_64_HEX_KIMLIK>" --reason "Onaylanan cihaz değişikliği"
+```
+
+### 6.1 Microsoft Store (`.msix`) ve WinGet Paketi Üretimi
+
+Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sızıntı denetimli mağaza paketi (`dist\DeepPanda-Store-PartnerCenter.msix`) ile WinGet `1.6.0` manifestlerini üretmek için:
+
+```powershell
+.\packaging\microsoft-store\Build-MicrosoftStorePackage.ps1 `
+  -IdentityName "DeepPanda.DeepPandaAI" `
+  -Publisher "CN=A61A0E3A-3B0F-4875-87D5-B946F640BAAD" `
+  -PublisherDisplayName "DeepPanda" `
+  -DisplayName "DeepPanda AI" `
+  -Version "1.7.4.0" `
+  -OutputName "DeepPanda-Store-PartnerCenter.msix"
 ```
 
 ---

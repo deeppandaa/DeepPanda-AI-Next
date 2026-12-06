@@ -37,6 +37,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.7.1] — 2026-12-06
+
+### Added & Fixed
+- **Isolated Dream Subcortex (`13.77M` Hippocampus) & 506M Master Core Interrogation (`backend/app/dream_subcortex.py`, `backend/app/idle_dream_evolver.py`, `backend/app/native_brain_core.py`)**:
+  - Routed autonomous idle sleep consolidation (`IdleDreamEvolver`) exclusively into a quarantined `13.77M` `DreamSubcortexManager` (`data/native_brain/dream_subcortex/dream_subcortex.pt`) instead of mutating the `506.01M` Master Core directly.
+  - Added 5-probe multi-task interrogation (`CHAT`, `PURECODE`, `TOOL_CALL`, `PLAN`, `EXECUTIVE`) so the `506.01M` Master Core validates Subcortex outputs before consulting it at runtime, automatically generating corrective mentorship datasets (`mentor_subcortex`) whenever Subcortex scores drop below `0.80`.
+  - Added dual `Anti-Downgrade` (parameter count guard) and `Anti-Regression` (probe sanity guard) locks inside `save_brain_bundle()`, zero-stutter output deduplication, `/api/health/startup` `7/7` local GPU Judge fallback readiness, and Turkish capability-question routing (`-abilir/-ebilir misin` → `CHAT_DIRECT`).
+
+---
+
+## [1.7.0] — 2026-12-06
+
+### Added
+- **506.01M `sovereign_500m` GQA+RoPE+SwiGLU Native Brain & 61-Plugin Omniscient Grounding (`backend/app/native_brain_core.py`, `backend/app/deeppanda_omniscient_dataset.py`, `backend/app/plugins/scada_studio.py`)**:
+  - Scaled `DeepPandaBrainCore` (`sovereign_500m`) to **506,010,880 parameters** (`28` layers, `d_model=1280`, `20Q:4KV` 5:1 Grouped-Query Attention, `RoPE`, `SwiGLU`, `KahanBF16AdamW`, `985.2 MB` `BF16` footprint fitting comfortably within 8 GB Laptop VRAM).
+  - Built `deeppanda_omniscient_dataset.py` covering all **61 locked plugins (`474` actions)** across `1,898` omniscient samples (`6,700+` unified training samples), achieving `8/8` (`100%`) indirect `<TOOL_EXEC>` grounding across industrial `scada_studio` (IEC 61131-3 PLC / Modbus RTU CRC-16 / 4–20 mA) and `windows_watchdog` scenarios.
+  - Submitted `DeepPanda-Store-PartnerCenter.msix` to Microsoft Partner Center (`Store ID: 9ND83RZ2W84R`).
+
+---
+
+## [1.6.0] — 2026-12-05
+
+### Added
+- **Sovereign Titan (`144M` GQA, `2048` Context), Self-Healing `_dp_selftest()` Sandbox & Tool-Calling Engine (`backend/app/native_brain_core.py`, `backend/app/sovereign_cortex.py`)**:
+  - Added Grouped-Query Attention (`GQA`), `2048`-token rotary context window, isolated `_dp_selftest()` execution sandbox, RAG semantic memory recall, `<TASK=TOOL_CALL>` head, SSE token streaming, `/v1/chat/completions` OpenAI compatibility, and Hugging Face / MIT dataset harvesters (scaling through `v1.5.0` `51.3M` and `v1.4.5` `22.7M`).
+
+---
+
 ## [1.4.3] — 2026-12-05
 
 ### Added

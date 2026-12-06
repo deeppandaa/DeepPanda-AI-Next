@@ -1,4 +1,4 @@
-# DeepPanda AI Next — VANA1 Lisans Yönetimi ve Microsoft Store Yayınlama Rehberi (v1.3.2)
+# DeepPanda AI Next — VANA1 Lisans Yönetimi ve Microsoft Store Yayınlama Rehberi (v1.7.4)
 
 Bu rehber, **DeepPanda AI Next** için uçtan uca çevrimdışı **VANA1 Ed25519** lisanslama sisteminin yönetimini ve uygulamanın **Microsoft Store (Partner Center — `.msix` veya Win32 `.exe`)** ile **Microsoft WinGet (`winget-pkgs`)** kanallarında yayınlanma adımlarını açıklar.
 
@@ -80,7 +80,7 @@ Microsoft Store masaüstü uygulamaları için **iki resmi dağıtım yolunu** d
 
 ### 2.2 Partner Center Kimliğiyle `.msix` Paketini Üretme
 
-PowerShell'de proje kök dizininde (`F:\DeepPanda Agentic Al`) tek komutla mağaza yüklemesine hazır `.msix` paketini üretin:
+PowerShell'de proje kök dizininde tek komutla mağaza yüklemesine hazır `.msix` paketini üretin:
 
 ```powershell
 .\packaging\microsoft-store\Build-MicrosoftStorePackage.ps1 `
@@ -88,7 +88,7 @@ PowerShell'de proje kök dizininde (`F:\DeepPanda Agentic Al`) tek komutla mağa
   -Publisher "CN=A61A0E3A-3B0F-4875-87D5-B946F640BAAD" `
   -PublisherDisplayName "DeepPanda" `
   -DisplayName "DeepPanda AI" `
-  -Version "1.3.3.0" `
+  -Version "1.7.4.0" `
   -OutputName "DeepPanda-Store-PartnerCenter.msix"
 ```
 
@@ -122,4 +122,4 @@ MSIX paketi masaüstü uygulaması (`Windows.FullTrustApplication` / `rescap:run
 - `DeepPanda.DeepPandaAI.installer.yaml`
 - `DeepPanda.DeepPandaAI.locale.tr-TR.yaml`
 
-GitHub Release (`v1.3.2`) altına `dist\DeepPanda-Setup.exe` dosyasını yükledikten sonra bu 3 YAML dosyasını `microsoft/winget-pkgs` deposuna (`manifests/d/DeepPanda/DeepPandaAI/1.3.2/`) Pull Request olarak göndererek tüm Windows 10/11 kullanıcılarının terminalden `winget install DeepPanda.DeepPandaAI` komutuyla kurulum yapmasını sağlayabilirsiniz.
+GitHub Release (`v1.7.4`) altına `dist\DeepPanda-Setup.exe` dosyasını yükledikten sonra bu 3 YAML dosyasını `microsoft/winget-pkgs` deposuna (`manifests/d/DeepPanda/DeepPandaAI/1.7.4/`) Pull Request olarak göndererek tüm Windows 10/11 kullanıcılarının terminalden `winget install DeepPanda.DeepPandaAI` komutuyla kurulum yapmasını sağlayabilirsiniz.
