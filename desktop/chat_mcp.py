@@ -16,7 +16,7 @@ from desktop.chat_context import ChatCancelled
 from desktop.config import ensure_backend_importable
 
 ensure_backend_importable()
-from app.plugins.integration_errors import IntegrationUnavailableError
+from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
 
 logger = logging.getLogger(__name__)
 IDLE_SECONDS = 600

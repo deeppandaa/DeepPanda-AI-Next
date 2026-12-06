@@ -59,7 +59,7 @@ class WorkspacePlugin:
 
     excluded_directories: ClassVar[frozenset[str]] = frozenset(
         {
-            ".git", ".hg", ".svn", ".venv", ".tools", "venv", "env", "node_modules", "dist", "build", "out",
+            ".git", ".hg", ".svn", ".venv", ".venv-native-brain", ".tools", "venv", "env", "node_modules", "dist", "build", "out",
             ".next", ".cache", "__pycache__", ".pytest_cache", ".ruff_cache", "models", "ai-runtimes",
             "packages", "vendor", "target", "data", "runtimes", "_tmp", "_arsiv",
         }

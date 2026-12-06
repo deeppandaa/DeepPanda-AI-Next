@@ -530,7 +530,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.4.3", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.7.4", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()

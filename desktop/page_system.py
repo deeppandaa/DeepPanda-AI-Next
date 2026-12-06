@@ -29,7 +29,7 @@ from desktop.tasks import run_background
 from desktop.widgets import StatusLabel, mono_font
 
 ensure_backend_importable()
-from app.cleanup_engine import (
+from app.cleanup_engine import (  # noqa: E402
     CLEANUP_CATEGORIES,
     run_selective_cleanup,
     scan_cleanup_categories,

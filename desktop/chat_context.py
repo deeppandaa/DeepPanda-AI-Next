@@ -10,7 +10,7 @@ from threading import Event
 from desktop.config import ensure_backend_importable
 
 ensure_backend_importable()
-from app.plugins.workspace import WorkspacePlugin, _is_private_environment_file
+from app.plugins.workspace import WorkspacePlugin, _is_private_environment_file  # noqa: E402
 
 MAX_FILES = 32
 MAX_ENTRIES = 1000

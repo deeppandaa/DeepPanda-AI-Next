@@ -346,7 +346,20 @@ class DeepPandaDoctor:
                     f"HTTP {web_status} yanıtı." if web_status is not None else "Servise ulaşılamıyor.",
                     optional=True,
                 )
-        self._probe("Ollama", "http://127.0.0.1:11435/api/version")
+        ollama_status, _ = self.http_get("http://127.0.0.1:11435/api/version", 4)
+        if ollama_status is not None and 200 <= ollama_status < 300:
+            self._record("Ollama", True, f"HTTP {ollama_status}.", optional=True)
+        else:
+            local_ollama_status, _ = self.http_get("http://127.0.0.1:11434/api/version", 3)
+            if local_ollama_status is not None and 200 <= local_ollama_status < 300:
+                self._record("Ollama", True, f"HTTP {local_ollama_status} (Standalone yerel GPU servisi).", optional=True)
+            else:
+                self._record(
+                    "Ollama",
+                    False,
+                    f"HTTP {ollama_status} yanıtı." if ollama_status is not None else "Servise ulaşılamıyor.",
+                    optional=True,
+                )
         self._probe("FreeLLMAPI", "http://127.0.0.1:3001/api/ping")
         self._probe("Qdrant", "http://127.0.0.1:6333/readyz")
         self._probe("SQL yöneticisi (isteğe bağlı)", self.db_manager_url + "/")

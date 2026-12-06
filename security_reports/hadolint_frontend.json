@@ -1,1 +1,10 @@
-﻿[{"code":"DL3066","column":1,"file":"-","level":"info","line":21,"message":"Non-numeric user-id may not be resolvable by host system"}]
+[
+  {
+    "code": "DL3066",
+    "column": 1,
+    "file": "-",
+    "level": "info",
+    "line": 21,
+    "message": "Non-numeric user-id may not be resolvable by host system"
+  }
+]

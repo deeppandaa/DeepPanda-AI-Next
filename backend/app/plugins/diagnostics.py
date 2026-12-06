@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import yaml
+from app.data_paths import REPO_ROOT
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -67,6 +68,7 @@ class DiagnosticsPlugin:
         ".hg",
         ".svn",
         ".venv",
+        ".venv-native-brain",
         ".tools",
         "venv",
         "env",
@@ -98,7 +100,8 @@ class DiagnosticsPlugin:
     ruff_batch_size = 100
 
     def __init__(self, root: Path | str | None = None) -> None:
-        configured_root = root or os.getenv("DIAGNOSTICS_ROOT", "/workspace")
+        default_ws = "/workspace" if (os.name != "nt" and Path("/workspace").is_dir()) else str(REPO_ROOT)
+        configured_root = root or os.getenv("DIAGNOSTICS_ROOT") or os.getenv("WORKSPACE_ROOT") or default_ws
         self.root = Path(configured_root).expanduser().resolve()
 
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:

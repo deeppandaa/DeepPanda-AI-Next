@@ -146,18 +146,21 @@ class GraphifyPlugin:
     )
 
     excluded_dirs: ClassVar[frozenset[str]] = frozenset({
-        ".git", ".tools", ".venv", "__pycache__", "_tmp", "build", "data",
+        ".git", ".tools", ".venv", ".venv-native-brain", "__pycache__", "_tmp", "build", "data",
         "dist", "graphify-out", "models", "node_modules", "runtimes", ".pytest_cache", ".ruff_cache",
     })
 
     def __init__(self, graph_path: str | Path | None = None, workspace_root: str | Path | None = None) -> None:
+        repo_fallback = Path(__file__).resolve().parents[3]
+        docker_ws = Path("/workspace")
+        base_ws = docker_ws if (os.name != "nt" and docker_ws.is_dir()) else repo_fallback
         self.graph_path = Path(
-            graph_path or os.getenv("GRAPHIFY_GRAPH", "/workspace/graphify-out/graph.json")
+            graph_path or os.getenv("GRAPHIFY_GRAPH") or (base_ws / "graphify-out" / "graph.json")
         ).expanduser()
         default_ws = (
             self.graph_path.parent.parent
             if self.graph_path.parent.name == "graphify-out"
-            else Path(os.getenv("WORKSPACE_ROOT", "/workspace"))
+            else Path(os.getenv("WORKSPACE_ROOT") or base_ws)
         )
         self.workspace_root = Path(workspace_root or default_ws).expanduser().resolve()
         self._cache: tuple[float, KnowledgeGraph] | None = None
