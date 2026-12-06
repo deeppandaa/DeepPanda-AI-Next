@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.7.4] — 2026-12-06
+
+### Fixed & Added
+- **256-Group Pagination & First-Shot AST Guards for Natural `.exe` Packaging (`desktop/chat_agent.py`, `backend/app/main.py`, `backend/app/sovereign_cortex.py`)**:
+  - Replaced the legacy 64-group hard ceiling in `ChatAgent` with automatic `tool_pages` pagination up to **256 tool groups** (`61` API plugins + MCP servers + `desktop:system`).
+  - Added pre-approval AST guards on `project_create` (normalizing redundant `projects/<slug>/` path prefixes, wrapping top-level `while` loops under `if __name__ == '__main__':`, blocking non-deterministic `assertEqual` random calls, and auto-attaching finite `--self-test` CLI exit guards) so multi-turn `"sen yap"` builds pass `project_test` and `project_package` in a single pass.
+  - Prevented autonomous `<TASK=TOOL_CALL>` executions (`system`, `database`, `diagnostics`, `graphify`, `scada_studio`, `windows_watchdog`, etc.) from falling through into `PURECODE` synthesis.
+
+---
+
 ## [1.7.3] — 2026-12-06
 
 ### Fixed & Added

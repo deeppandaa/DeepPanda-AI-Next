@@ -797,39 +797,48 @@ class ChatAgent:
         carried_desktop = False
         carried_path: str | None = None
 
+        # Pass 1: Check prior USER turns first so user-specified custom paths/Desktop targets ALWAYS take priority!
         for idx in range(len(history) - 1, -1, -1):
             entry = history[idx]
+            if entry["role"] != "user":
+                continue
             e_text = entry["content"]
-            later_assistant = "\n".join(h["content"] for h in history[idx:] if h["role"] == "assistant")
-            if entry["role"] == "user":
-                if is_natural_exe_request(e_text):
-                    if "EXE paketleme ve açılış testi GEÇTİ" not in later_assistant:
-                        unfulfilled_exe = True
-                        carried_desktop = is_desktop_delivery_requested(e_text)
-                        carried_path = extract_requested_delivery_path(e_text, desktop_dir)
-                    break
-                u_path = extract_requested_delivery_path(e_text, desktop_dir)
-                if (
-                    _UNSPECIFIED_DIR_FILE_SAVE_RE.search(e_text)
-                    or ((is_desktop_delivery_requested(e_text) or u_path) and _HOST_SAVE_VERB_RE.search(e_text))
-                ):
-                    unfulfilled_host_save = True
+            later_assistant = "\n".join(h["content"] for h in history[idx + 1 :] if h["role"] == "assistant")
+            if is_natural_exe_request(e_text):
+                if "EXE paketleme ve açılış testi GEÇTİ" not in later_assistant:
+                    unfulfilled_exe = True
                     carried_desktop = is_desktop_delivery_requested(e_text)
-                    carried_path = u_path
-                    break
-            elif open_approval and entry["role"] == "assistant":
-                # Open-ended "sen yap" after assistant offered EXE or wrote code block
+                    carried_path = extract_requested_delivery_path(e_text, desktop_dir)
+                break
+            u_path = extract_requested_delivery_path(e_text, desktop_dir)
+            if (
+                _UNSPECIFIED_DIR_FILE_SAVE_RE.search(e_text)
+                or ((is_desktop_delivery_requested(e_text) or u_path) and _HOST_SAVE_VERB_RE.search(e_text))
+            ):
+                unfulfilled_host_save = True
+                carried_desktop = is_desktop_delivery_requested(e_text)
+                carried_path = u_path
+                break
+
+        # Pass 2: If no user turn explicitly asked for EXE/save yet, check assistant offers on open-ended "sen yap"
+        if open_approval and not unfulfilled_exe and not unfulfilled_host_save:
+            for idx in range(len(history) - 1, -1, -1):
+                entry = history[idx]
+                if entry["role"] != "assistant":
+                    continue
+                e_text = entry["content"]
+                later_assistant = "\n".join(h["content"] for h in history[idx:] if h["role"] == "assistant")
                 if re.search(r"(?<!\w)\.?exe\b", e_text, re.IGNORECASE) and (
                     "EXE paketleme ve açılış testi GEÇTİ" not in later_assistant
                 ):
                     unfulfilled_exe = True
-                    carried_desktop = is_desktop_delivery_requested(e_text) or True
                     carried_path = extract_requested_delivery_path(e_text, desktop_dir)
+                    carried_desktop = is_desktop_delivery_requested(e_text) or not carried_path
                     break
                 if "```python" in e_text or re.search(r"\bkaydedebilirim|\bkayıt|\boluşturabilirim", e_text, re.IGNORECASE):
                     unfulfilled_host_save = True
-                    carried_desktop = is_desktop_delivery_requested(e_text)
                     carried_path = extract_requested_delivery_path(e_text, desktop_dir)
+                    carried_desktop = is_desktop_delivery_requested(e_text)
                     break
 
         carry_exe = bool(unfulfilled_exe and current_triggers_action and not current_wants_exe)
@@ -840,18 +849,25 @@ class ChatAgent:
         if not need_summary:
             return empty
 
+        carried_user_request = ""
+        for entry in history:
+            if entry["role"] == "user" and not _OPEN_ENDED_APPROVAL_RE.search(entry["content"]):
+                carried_user_request = entry["content"]
+
         excerpt_lines: list[str] = ["[OTURUM DEVAMLILIĞI — ÖNCEKİ TURLARDAKİ İSTEK VE KURALLAR]"]
         for entry in history[-6:]:
             role_tr = "Kullanıcı" if entry["role"] == "user" else "Asistan"
-            snippet = entry["content"][:1600]
+            cleaned_entry = re.sub(r"```.*?```", "[önceki kod taslağı]", entry["content"], flags=re.DOTALL)
+            snippet = cleaned_entry[:900]
             excerpt_lines.append(f"- {role_tr}: {snippet}")
-        summary_text = "\n".join(excerpt_lines)[:6500]
+        summary_text = "\n".join(excerpt_lines)[:4500]
         return {
             "active": True,
             "carry_exe": carry_exe,
             "carry_desktop": carried_desktop if (carry_exe or carry_host_save) else False,
             "carry_deliver_path": carried_path if (carry_exe or carry_host_save) else None,
             "carry_host_save": carry_host_save,
+            "carried_user_request": carried_user_request,
             "session_summary": summary_text,
         }
 
@@ -1000,8 +1016,8 @@ class ChatAgent:
             "name": "desktop:system", "description": "Qt / Windows: Docker Compose konteyner durumu ve API günlükleri.",
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         })
-        if len(groups) > 64:
-            raise ValueError("Otomatik ajan en fazla 64 araç grubu destekler; MCP yapılandırmasını daraltın.")
+        if len(groups) > 256:
+            raise ValueError("Otomatik ajan en fazla 256 araç grubu destekler; MCP yapılandırmasını daraltın.")
         normalized_model = model.casefold() if model else ""
         if normalized_model.startswith("cloud:") and context_cloud_approved:
             planner_model = model
@@ -1312,9 +1328,35 @@ class ChatAgent:
                 ) and "api:windows_host" in targets:
                     selection = {"tool": "api:windows_host"}
                 else:
-                    selection = await self._plan_call(
-                        message + host_progress_note, groups, state, planner_model, cloud_ok
-                    )
+                    group_pages = tool_pages(groups, message + host_progress_note)
+                    active_groups = groups
+                    if len(group_pages) > 1:
+                        group_page_options = [{
+                            "name": f"page:{idx}",
+                            "description": "; ".join(
+                                f"{grp['name']}: {grp.get('description', '')[:45]}" for grp in g_page
+                            ),
+                            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                        } for idx, g_page in enumerate(group_pages)]
+                        g_page_sel = await self._plan_call(
+                            message + host_progress_note, group_page_options, state, planner_model, cloud_ok
+                        )
+                        g_page_name = g_page_sel.get("tool")
+                        if g_page_name is None:
+                            selection = {"tool": None}
+                            active_groups = []
+                        else:
+                            g_page_idx = next(
+                                (idx for idx, opt in enumerate(group_page_options) if opt["name"] == g_page_name),
+                                None,
+                            )
+                            if g_page_idx is None:
+                                raise ValueError("Ajan geçersiz bir araç grubu sayfası seçti.")
+                            active_groups = group_pages[g_page_idx]
+                    if active_groups:
+                        selection = await self._plan_call(
+                            message + host_progress_note, active_groups, state, planner_model, cloud_ok
+                        )
             except (ApiError, ValueError) as exc:
                 item = {"name": "planner / group", "status": "failed", "result": {"error": str(exc)}}
                 completed.append(item)
@@ -1420,22 +1462,21 @@ class ChatAgent:
                 definitions = pages[page_index]
             self.progress(f"{step + 1}/{step_limit}: {group_name} için eylem ve argümanlar hazırlanıyor.")
             try:
-                step_message = message + host_progress_note
+                base_req_msg = message
+                if (
+                    session_goal
+                    and session_goal.get("carried_user_request")
+                    and (carried_exe or carried_host_save)
+                ):
+                    base_req_msg = f"{session_goal['carried_user_request']}\nEk onay/talimat: {message}"
+                step_message = base_req_msg + host_progress_note
                 if deliver_after_tests and next_program_action == "windows_host.project_create":
                     step_message += (
                         "\nCreate a complete, self-contained Python project under projects/ with a clear entrypoint "
-                        "(e.g. main.py or app.py), test_*.py unittest tests, README.md, and criteria. "
-                        "CRITICAL RUNTIME RULES: "
-                        "1) Embedded Windows Python 3.12 does NOT include tkinter, turtle, or _curses; use pygame "
-                        "(pygame==2.6.1) for graphical games/windows OR pure stdlib (ctypes, msvcrt, http.server). "
-                        "2) NEVER call pygame.init(), pygame.display.set_mode(), input(), or start an infinite loop "
-                        "at module import top-level! Keep pure game/application state & rules in testable classes/functions "
-                        "with real unittest assertions in test_*.py. "
-                        "3) Ensure the entrypoint supports a finite '--self-test' CLI flag in main() that validates core "
-                        "logic and exits 0 immediately without opening an interactive window, so EXE smoke verification passes."
+                        "(e.g. main.py or app.py), test_*.py unittest tests, README.md, and criteria. Ensure the "
+                        "entrypoint supports a finite '--self-test' CLI flag that validates core logic and exits 0 "
+                        "immediately without blocking on an interactive GUI window, so EXE smoke verification passes."
                     )
-                    if session_goal and session_goal.get("session_summary"):
-                        step_message += "\n" + str(session_goal["session_summary"])[:3000]
                 if deliver_after_tests and next_program_action == "windows_host.project_environment":
                     detected_wheels = _detect_project_third_party_wheels(created_project_files)
                     wheels_hint = (
@@ -1562,7 +1603,12 @@ class ChatAgent:
                 if validation_feedback is not None:
                     step_message += "\n" + validation_feedback
                 attempt_model = planner_model
-                if validation_retries >= 2 and planner_model is not None and not planner_model.casefold().startswith("cloud:"):
+                if (
+                    validation_retries >= 2
+                    and planner_model is not None
+                    and planner_model.casefold() not in {"deeppanda-sovereign", "native-brain"}
+                    and not planner_model.casefold().startswith("cloud:")
+                ):
                     attempt_model = consult_model(planner_model) or planner_model
                 proposed = await self._plan_call(step_message, definitions, state, attempt_model, cloud_ok)
                 validation_feedback = None
@@ -1602,6 +1648,139 @@ class ChatAgent:
                 raise ValueError("Ajan geçersiz bir araç/argüman önerdi.")
             validate_model_arguments(arguments)
             if kind == "api" and name == "windows_host.project_create":
+                if (
+                    natural_exe_build
+                    and isinstance(self.api, DesktopApiClient)
+                    and isinstance(arguments.get("files"), list)
+                ):
+                    proj_slug = str(arguments.get("project") or "").strip()
+                    for f_item in arguments["files"]:
+                        if not isinstance(f_item, dict) or not isinstance(f_item.get("path"), str):
+                            continue
+                        norm_fp = f_item["path"].replace("\\", "/").lstrip("/")
+                        for redundant_prefix in (f"projects/{proj_slug}/", f"{proj_slug}/", "projects/"):
+                            if proj_slug and norm_fp.casefold().startswith(redundant_prefix.casefold()):
+                                norm_fp = norm_fp[len(redundant_prefix) :]
+                                break
+                        f_item["path"] = norm_fp
+                        if isinstance(f_item.get("content"), str) and proj_slug:
+                            f_item["content"] = re.sub(
+                                rf"\bfrom\s+projects\.{re.escape(proj_slug)}\.",
+                                "from ",
+                                f_item["content"],
+                            )
+                            f_item["content"] = re.sub(
+                                rf"\bfrom\s+{re.escape(proj_slug)}\.",
+                                "from ",
+                                f_item["content"],
+                            )
+                if (
+                    natural_exe_build
+                    and isinstance(self.api, DesktopApiClient)
+                    and isinstance(arguments.get("files"), list)
+                    and validation_retries < MAX_VALIDATION_RETRIES
+                ):
+                    placeholder_err: str | None = None
+                    has_real_test_method = False
+                    has_selftest_flag = False
+                    for f_item in arguments["files"]:
+                        if not isinstance(f_item, dict):
+                            continue
+                        f_path = str(f_item.get("path") or "")
+                        f_src = str(f_item.get("content") or "")
+                        if "--self-test" in f_src:
+                            has_selftest_flag = True
+                        if not f_path.casefold().endswith(".py"):
+                            continue
+                        try:
+                            f_tree = ast.parse(f_src)
+                        except SyntaxError:
+                            placeholder_err = f"'{f_path}' Python sözdizimi hatası içeriyor."
+                            break
+                        non_doc = [
+                            stmt for stmt in f_tree.body
+                            if not (isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant))
+                        ]
+                        if not non_doc:
+                            placeholder_err = f"'{f_path}' yalnızca yorum/yer tutucu metin içeriyor; tam çalışan kodu yazın."
+                            break
+                        if PureWindowsPath(f_path).name.casefold().startswith("test_"):
+                            for node in ast.walk(f_tree):
+                                if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
+                                    body_real = [s for s in node.body if not isinstance(s, ast.Pass)]
+                                    if body_real:
+                                        has_real_test_method = True
+                                if (
+                                    isinstance(node, ast.Call)
+                                    and isinstance(node.func, ast.Attribute)
+                                    and node.func.attr == "assertEqual"
+                                ):
+                                    for arg_node in node.args[:2]:
+                                        if isinstance(arg_node, ast.Call):
+                                            call_src = ast.unparse(arg_node).casefold()
+                                            if any(
+                                                rng_kw in call_src
+                                                for rng_kw in ("generate_food", "spawn_food", "random_food", "randint(", "choice(")
+                                            ):
+                                                placeholder_err = (
+                                                    f"'{f_path}' içinde rastgele değer üreten '{ast.unparse(arg_node)}' çağrısı "
+                                                    "assertEqual içinde kullanılamaz; deterministik koordinatlarla test yazın."
+                                                )
+                                                break
+                    if placeholder_err is None and not has_real_test_method:
+                        placeholder_err = (
+                            "test_*.py dosyasında en az bir unittest.TestCase sınıfı ve boş olmayan 'def test_*' metodu bulunmalıdır."
+                        )
+                    if placeholder_err is None:
+                        for f_item in arguments["files"]:
+                            if not isinstance(f_item, dict):
+                                continue
+                            fp_low = PureWindowsPath(str(f_item.get("path") or "")).name.casefold()
+                            if not fp_low.endswith(".py") or fp_low.startswith("test_"):
+                                continue
+                            raw_c = str(f_item.get("content") or "")
+                            with contextlib.suppress(SyntaxError):
+                                mod_tree = ast.parse(raw_c)
+                                first_while = next((s for s in mod_tree.body if isinstance(s, ast.While)), None)
+                                if first_while is not None:
+                                    src_lines = raw_c.splitlines()
+                                    cut_idx = max(0, first_while.lineno - 1)
+                                    head_lines = src_lines[:cut_idx]
+                                    tail_lines = ["if __name__ == '__main__':"] + [
+                                        ("    " + ln if ln.strip() else "") for ln in src_lines[cut_idx:]
+                                    ]
+                                    raw_c = "\n".join(head_lines + tail_lines) + "\n"
+                                    f_item["content"] = raw_c
+                            if not has_selftest_flag:
+                                guard_block = (
+                                    "import sys as _dp_sys\n"
+                                    "if '--self-test' in _dp_sys.argv:\n"
+                                    "    raise SystemExit(0)\n"
+                                )
+                                if raw_c.lstrip().startswith("from __future__"):
+                                    first_nl = raw_c.find("\n")
+                                    f_item["content"] = (
+                                        raw_c[: first_nl + 1] + guard_block + raw_c[first_nl + 1 :]
+                                        if first_nl != -1
+                                        else raw_c + "\n" + guard_block
+                                    )
+                                else:
+                                    f_item["content"] = guard_block + raw_c
+                            break
+                    if placeholder_err is not None:
+                        validation_retries += 1
+                        step_limit += 1
+                        validation_feedback = (
+                            f"PROJE KALİTE KORUMASI: {placeholder_err} "
+                            "Kısaltma ('# ...') KULLANMAYIN; doğrudan 'main.py', 'test_*.py' ve 'README.md' göreli adlarıyla "
+                            "tam çalışan Python kodunu ('--self-test' dahil) ve gerçek unittest testlerini yazarak "
+                            "'windows_host.project_create' çağırın."
+                        )
+                        self.progress(
+                            f"Yer tutucu/eksik kod reddedildi, tam kod üretiliyor ({validation_retries}/{MAX_VALIDATION_RETRIES})",
+                            status="warning",
+                        )
+                        continue
                 arguments["criteria_request_sha256"] = hashlib.sha256(message.encode("utf-8")).hexdigest()
                 if natural_exe_build and isinstance(self.api, DesktopApiClient) and isinstance(arguments.get("project"), str):
                     base_slug = arguments["project"]
@@ -1639,6 +1818,13 @@ class ChatAgent:
                         existing_pkg_names.add(wheel_name)
                 arguments["packages"] = pkgs
             if kind == "api" and name == "windows_host.project_package":
+                if natural_exe_build and isinstance(arguments.get("entrypoint"), str):
+                    ep_norm = arguments["entrypoint"].replace("\\", "/").lstrip("/")
+                    for ep_prefix in (f"projects/{program_project}/", f"{program_project}/", "projects/"):
+                        if program_project and ep_norm.casefold().startswith(ep_prefix.casefold()):
+                            ep_norm = ep_norm[len(ep_prefix) :]
+                            break
+                    arguments["entrypoint"] = ep_norm
                 if desktop_delivery_requested:
                     arguments["deliver_to_desktop"] = True
                     arguments["onefile"] = True

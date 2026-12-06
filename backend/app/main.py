@@ -1874,7 +1874,6 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 detail_parts.append(f"Paketleme: `{'DOĞRULANDI' if res_obj['packaged'] else 'BAŞARISIZ'}`")
                         suffix = (" — " + " · ".join(detail_parts)) if detail_parts else ""
                         bullet_lines.append(f"- **`{t_name}`** (`{t_stat}`){suffix}")
-                        sov_tools.append({"name": t_name, "status": t_stat})
 
                     exec_content = (
                         "### ⚡ DeepPanda Sovereign Cortex (`<TOOL_EXEC_VERIFIED>` · Gerçek Araç Zinciri Yürütüldü)\n\n"
@@ -1943,7 +1942,15 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         s.splitlines()[0][:90] for s in rag_snippets[:2]
                     )
 
-                # Autonomous 61-Plugin Neural `<TASK=TOOL_CALL>` Execution (Strict Gate before `<CHAT_DIRECT>`)
+                # Autonomous 61-Plugin Neural `<TASK=TOOL_CALL>` Execution (Strict Gate before `<CHAT_DIRECT>` or `PURECODE`)
+                explicit_python_code_request = bool(
+                    re.search(
+                        r"(?:\b(?:python|fonksiyon|script|betik|algoritma\w*|modül\w*|modul\w*|sınıf|class)\b.*?"
+                        r"\b(?:yaz\w*|hazırla\w*|hazirla\w*|oluştur\w*|olustur\w*)\b|\bkodu\s+yaz\w*\b|\.py\b)",
+                        effective_msg,
+                        re.IGNORECASE,
+                    )
+                )
                 selected_auto_tool: tuple[str, str, dict[str, Any]] | None = None
                 if request.mode == "agent" and not is_generic_coding_capability_question(effective_msg):
                     try:
@@ -1963,12 +1970,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             cand_a = str(tc_obj.get("action") or "").strip()
                             cand_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
                             if (cand_p, cand_a) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and (
-                                sov_intent != "code" or cand_p in {"scada_studio", "lora_studio", "ktransformers"}
+                                not explicit_python_code_request
+                                or cand_p in {"scada_studio", "lora_studio", "ktransformers"}
                             ):
                                 selected_auto_tool = (cand_p, cand_a, cand_args)
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign live TOOL_CALL check skipped: %s", exc)
-                if selected_auto_tool is None:
+                if selected_auto_tool is None and not explicit_python_code_request:
                     selected_auto_tool = detect_sovereign_readonly_tool(effective_msg)
 
                 auto_tool_summary = ""
@@ -1987,7 +1995,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign autonomous tool skipped: %s", exc)
 
-                if sov_intent == "chat":
+                if auto_tool_summary and not explicit_python_code_request:
+                    sov_intent = "tool_call"
+                    exec_content = (
+                        f"### ⚡ DeepPanda Sovereign Cortex (`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)){rag_badge}\n\n"
+                        f"İstediğiniz işlem `<CHAT_DIRECT>` sohbet hattına bırakılmadan doğrudan "
+                        f"`{executed_auto_tool_name}` aracı çalıştırılarak doğrulandı:"
+                        f"{auto_tool_summary}\n\n"
+                        f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    )
+                elif sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
                     chat_res = await plugin_gateway.invoke(
                         "deeppanda_native_brain",

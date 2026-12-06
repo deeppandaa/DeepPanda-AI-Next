@@ -2479,8 +2479,13 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
     (("veritabanlarını listele", "veritabanlarini listele", "sqlite durum", "kaç veritabanı"), "database", "overview", {}),
     (("kurulu model", "yüklü model", "yuklu model", "ollama model"), "ollama", "models", {}),
     (("arka plan iş", "arka plan is", "kuyruktaki iş"), "jobs", "list", {"limit": 10}),
-    (("tanılama tara", "tanilama tara", "statik hata tara"), "diagnostics", "scan", {}),
+    (("tanılama", "tanilama", "statik hata tara", "hata taraması"), "diagnostics", "scan", {}),
     (("kod grafiği özet", "kod grafigi ozet", "sembol sayısı"), "graphify", "summary", {"top": 10}),
+    (("watchdog", "süreç bekçi", "surec bekci", "bağışıklık bekçi"), "windows_watchdog", "status", {}),
+    (("rüya alt", "ruya alt", "subcortex durum", "alt-beyin durum"), "deeppanda_native_brain", "dream_subcortex_status", {}),
+    (("çalışma dizinindeki dosya", "calisma dizinindeki dosya", "workspace dosya"), "workspace", "list", {"path": "."}),
+    (("hafıza kategori", "hafiza kategori"), "memory", "taxonomy", {}),
+    (("yara kural", "yara listele"), "binary_analysis", "list_yara_rules", {}),
 )
 
 
