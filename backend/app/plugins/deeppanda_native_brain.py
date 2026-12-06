@@ -28,6 +28,7 @@ from app.data_paths import (
 )
 from app.deeppanda_omniscient_dataset import audit_prune_and_enrich_dataset
 from app.disk_curiosity_explorer import get_disk_curiosity_explorer
+from app.dream_subcortex import DreamSubcortexManager
 from app.github_dataset_harvester import get_github_dataset_harvester
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.native_brain_core import (
@@ -108,6 +109,8 @@ class DeepPandaNativeBrainPlugin:
             "configure_idle_evolution",
             "explore_disk_curiosity",
             "evolve_now",
+            "dream_subcortex_status",
+            "interrogate_dream_subcortex",
         ),
     )
 
@@ -120,8 +123,9 @@ class DeepPandaNativeBrainPlugin:
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._gh = get_github_dataset_harvester(self.base_dir)
+        self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
-        self._dream.bind_evolve_callback(self._evolve_now_sync)
+        self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
 
     def _rebind_base_dir(self, new_dir: Path) -> None:
         target = new_dir.resolve()
@@ -144,8 +148,9 @@ class DeepPandaNativeBrainPlugin:
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._gh = get_github_dataset_harvester(self.base_dir)
+        self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
-        self._dream.bind_evolve_callback(self._evolve_now_sync)
+        self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
         if was_sensor:
             self._sensor.start_background_watcher(interval_seconds=30.0)
         if was_radar:
@@ -358,6 +363,7 @@ class DeepPandaNativeBrainPlugin:
                 self._radar._daemon_thread and self._radar._daemon_thread.is_alive()
             ),
             "idle_dream_evolver": self._dream.status(),
+            "dream_subcortex": self._dream_subcortex.status(),
             "disk_curiosity": self._disk.status(),
             "github_datasets": self._gh.status(),
             "huggingface_datasets": self._gh.hf_status(),
@@ -535,6 +541,23 @@ class DeepPandaNativeBrainPlugin:
         repeat_factor = max(1, min(int(payload.get("repeat_factor", 35)), 200))
         vocab_size = max(512, min(int(payload.get("vocab_size", 4096)), 16384))
 
+        allow_downgrade = bool(payload.get("allow_downgrade", False))
+        if not allow_downgrade and (self.base_dir / "deeppanda_brain_core.pt").is_file() and (self.base_dir / "brain_config.json").is_file():
+            try:
+                old_meta = json.loads((self.base_dir / "brain_config.json").read_text(encoding="utf-8"))
+                old_mc = old_meta.get("model_config") if isinstance(old_meta.get("model_config"), dict) else {}
+                prof = MODEL_PROFILES[profile]
+                old_cap = int(old_mc.get("n_layers", 0)) * int(old_mc.get("d_model", 0)) ** 2
+                new_cap = int(prof["n_layers"]) * int(prof["d_model"]) ** 2
+                if old_cap > new_cap:
+                    raise ValueError(
+                        f"Anti-Downgrade Koruması: Mevcut '{old_meta.get('profile')}' ({old_meta.get('parameters')} parametre) "
+                        f"beynin üzerine daha küçük '{profile}' modeli yazılamaz (allow_downgrade=true belirtilmedi)."
+                    )
+            except ValueError as exc:
+                if "Anti-Downgrade" in str(exc):
+                    raise
+
         clean_req = {
             "profile": profile,
             "epochs": epochs,
@@ -543,6 +566,7 @@ class DeepPandaNativeBrainPlugin:
             "repeat_factor": repeat_factor,
             "vocab_size": vocab_size,
             "resume_weights": bool(payload.get("resume_weights", False)),
+            "allow_downgrade": allow_downgrade,
         }
         if payload.get("_low_priority"):
             clean_req["_low_priority"] = True
@@ -596,6 +620,11 @@ class DeepPandaNativeBrainPlugin:
             "training_summary": trained,
         }
 
+    def _dream_subcortex_evolve_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Sleep-consolidation callback: writes EXCLUSIVELY to Dream Subcortex, then Master Core interrogates it."""
+        epochs = max(6, min(int(payload.get("epochs", 8)), 16))
+        return self._dream_subcortex.run_isolated_dream_consolidation(epochs=epochs)
+
     def _run_pipeline_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
         if torch_and_tokenizers_available():
             return run_native_pipeline_inprocess(payload, base_dir=self.base_dir)
@@ -643,6 +672,8 @@ class DeepPandaNativeBrainPlugin:
             )
         if action == "idle_evolve_status":
             return await run_thread(self._dream.status, logger)
+        if action == "dream_subcortex_status":
+            return await run_thread(self._dream_subcortex.status, logger)
         if action == "disk_curiosity_status":
             return await run_thread(self._disk.status, logger)
         if action == "github_dataset_status":
@@ -671,6 +702,7 @@ class DeepPandaNativeBrainPlugin:
                 "configure_idle_evolution",
                 "explore_disk_curiosity",
                 "evolve_now",
+                "interrogate_dream_subcortex",
             }
             and data.get("approved") is not True
         ):
@@ -763,5 +795,11 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._watch_workflow_sync, data), logger)
         if action == "evolve_now":
             return await run_thread(partial(self._evolve_now_sync, data), logger)
+        if action == "interrogate_dream_subcortex":
+            auto_retrain = bool(data.get("auto_retrain_on_fail", True))
+            return await run_thread(
+                partial(self._dream_subcortex.interrogate_and_mentor, auto_retrain_on_fail=auto_retrain),
+                logger,
+            )
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")

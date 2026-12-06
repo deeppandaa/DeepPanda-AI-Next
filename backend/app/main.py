@@ -34,6 +34,7 @@ from app.chat_streaming import (
 )
 from app.chat_tools import complete_with_read_only_tools
 from app.data_paths import resolve_ai_data_dir
+from app.dream_subcortex import DreamSubcortexManager
 from app.legacy_memory_browser import LegacyMemoryNotFound, LegacyMemoryUnavailable
 from app.llm import (
     CloudLLMProvider,
@@ -289,11 +290,13 @@ from app.rate_limiter import DistributedRateLimiter
 from app.sovereign_cortex import (
     analyze_dp_code_signature,
     append_direct_lesson_to_telemetry,
+    build_sovereign_offline_chat_fallback,
     canonicalize_to_dp_purecode,
     classify_sovereign_intent,
     detect_sovereign_readonly_tool,
     execute_dp_purecode_sandbox,
     get_shadow_harvester,
+    has_token_stutter_or_gibberish,
     normalize_chat_prompt_key,
     normalize_tool_prompt,
     verify_native_chat_relevance,
@@ -1753,13 +1756,24 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             "task": "CHAT",
                             "input": f"mesaj={norm_chat_in[:160]}",
                             "max_new_tokens": 200,
-                            "repetition_penalty": 1.05,
+                            "repetition_penalty": 1.15,
                         },
                     )
                     raw_chat = str(chat_res.get("output") or "").strip()
-                    if verify_native_chat_relevance(effective_msg, raw_chat) and not rag_snippets:
+                    explicit_rag_query = any(
+                        kw in clean_msg.lower() for kw in ("hafıza", "hafiza", "notlar", "kayıtlı", "kayitli", "dosyada")
+                    )
+                    subcortex_reply = (
+                        None
+                        if verify_native_chat_relevance(effective_msg, raw_chat)
+                        else await asyncio.to_thread(DreamSubcortexManager().query_chat_if_trusted, effective_msg)
+                    )
+                    if verify_native_chat_relevance(effective_msg, raw_chat) and not (rag_snippets and explicit_rag_query):
                         route_badge = "`<CHAT_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı (GQA · KV-Cache)"
                         reply_body = raw_chat
+                    elif subcortex_reply:
+                        route_badge = "`<DREAM_SUBCORTEX_VERIFIED>` · Ana Çekirdek Onaylı Rüya Alt-Beyni"
+                        reply_body = subcortex_reply
                     elif auto_tool_summary and not verify_native_chat_relevance(effective_msg, raw_chat):
                         route_badge = "`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü"
                         reply_body = "İstediğiniz yerel sistem/araç verisini doğrudan sorgulayıp aşağıya çıkardım:"
@@ -1777,29 +1791,32 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     "model": teacher_mdl,
                                     "message": f"{request.message}{rag_ctx_block}",
                                     "system_prompt": (
-                                        "Sen DeepPanda Sovereign Cortex Titan'sın (sıfırdan eğitilmiş GQA+RoPE+SwiGLU sinir ağı çekirdeği, "
-                                        "yerel RAG hafızası, AI radarı ve DP-PureCode kod ekolü olan yönetici yapay zeka). "
+                                        "Sen DeepPanda Sovereign Cortex Titan'sın (sıfırdan eğitilmiş 506M GQA+RoPE+SwiGLU ana sinir ağı çekirdeği, "
+                                        "ayrı Rüya Alt-Beyni denetçisi, yerel RAG hafızası ve DP-PureCode kod ekolü olan yönetici yapay zeka). "
                                         "Asla Qwen/OpenAI/Alibaba olduğunu söyleme. Türkçe, net, özlü ve samimi yanıt ver."
                                     ),
                                     "messages": prior_msgs[-4:],
                                 },
                             )
-                            reply_body = str((delegated.get("message") or {}).get("content") or raw_chat).strip()
-                            if reply_body:
+                            cand_reply = str((delegated.get("message") or {}).get("content") or "").strip()
+                            if cand_reply and not has_token_stutter_or_gibberish(cand_reply):
+                                reply_body = cand_reply
                                 append_direct_lesson_to_telemetry(
                                     task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
                                 )
                                 sov_tools.append({"name": "sovereign.delegate_and_learn", "status": "completed"})
+                            else:
+                                route_badge = "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
+                                reply_body = build_sovereign_offline_chat_fallback(effective_msg)
                         except Exception:  # noqa: BLE001
-                            reply_body = (
-                                raw_chat
-                                or "Selam! Ben DeepPanda Sovereign Cortex Titan; çekirdek sinir ağım RTX GPU üzerinde aktif."
-                            )
+                            # NEVER leak unverified `raw_chat` when Ollama is offline!
+                            route_badge = "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
+                            reply_body = build_sovereign_offline_chat_fallback(effective_msg)
 
                     # Attach live self-awareness telemetry when user asks about learning/identity/status
                     status_triggers = (
                         "öğrendin", "ogrendin", "durum", "kimsin", "tanıt", "tanit", "izliyorsun",
-                        "beyin", "selam", "parametre", "github", "huggingface", "veri seti", "tensor", "hızlandırıcı", "hizlandirici",
+                        "beyin", "selam", "parametre", "github", "huggingface", "veri seti", "tensor", "hızlandırıcı", "hizlandirici", "rüya", "ruya",
                     )
                     live_footer = ""
                     if any(t in clean_msg.lower() for t in status_triggers):
@@ -1807,22 +1824,28 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             nb_st = await plugin_gateway.invoke("deeppanda_native_brain", "status", {})
                             ds_st = await plugin_gateway.invoke("deeppanda_native_brain", "dataset_stats", {})
                             dream_info = nb_st.get("idle_dream_evolver") or {}
+                            sub_info = nb_st.get("dream_subcortex") or {}
                             gh_info = nb_st.get("github_datasets") or {}
                             hf_info = nb_st.get("huggingface_datasets") or {}
                             meta_cfg = nb_st.get("trained_model_meta") or {}
                             raw_params = int(meta_cfg.get("parameters") or meta_cfg.get("param_count") or 0)
                             params_m = round(raw_params / 1_000_000, 2)
-                            profile_lbl = str(meta_cfg.get("profile") or "sovereign_titan")
+                            profile_lbl = str(meta_cfg.get("profile") or "sovereign_500m")
                             gqa_lbl = str(meta_cfg.get("gqa_ratio") or "GQA")
                             open_total = int(gh_info.get("total_github_samples", 0)) + int(hf_info.get("total_hf_samples", 0))
+                            sub_badge = (
+                                f"Onaylı ({int(float(sub_info.get('last_exam_score') or 0) * 100)}%)"
+                                if sub_info.get("trusted_by_master_core")
+                                else "Eğitiliyor"
+                            )
                             live_footer = (
                                 f"\n\n---\n"
                                 f"**Canlı Beyin Öz-Farkındalık Raporu:** "
-                                f"`{params_m}M` parametre (`{profile_lbl}` · `{gqa_lbl}` · `{nb_st.get('device_name', 'GPU')}` · TF32/BF16/FlashSDP/KV-Cache) · "
+                                f"`{params_m}M` Ana Çekirdek (`{profile_lbl}` · `{gqa_lbl}` · `{nb_st.get('device_name', 'GPU')}` · Kilit Korumalı) · "
+                                f"Rüya Alt-Beyni: **{sub_badge}** (`{dream_info.get('total_dream_cycles', 0)}` evrim) · "
                                 f"Canlı ders hafızası: **{ds_st.get('live_telemetry_samples', 0)}** · "
-                                f"GitHub+HF açık kaynak derlemi: **{open_total}** · "
-                                f"İncelenen yazılım/AI ikilisi: **{nb_st.get('cataloged_binaries_count', 0)}** · "
-                                f"Tamamlanan rüya evrimi: **{dream_info.get('total_dream_cycles', 0)}**"
+                                f"GitHub+HF derlemi: **{open_total}** · "
+                                f"İncelenen AI ikilisi: **{nb_st.get('cataloged_binaries_count', 0)}**"
                             )
                         except Exception:  # noqa: BLE001
                             live_footer = ""

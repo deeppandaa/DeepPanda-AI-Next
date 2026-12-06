@@ -1686,6 +1686,54 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
         "sqlite wal modu nedir",
         "SQLite WAL (Write-Ahead Logging) modu, değişiklikleri ana veritabanı yerine önce ayrı bir günlük dosyasına yazar; böylece okuyucular yazma işlemlerini beklemez ve eşzamanlı okuma/yazma performansı ciddi ölçüde artar.",
     ),
+    (
+        "yeteneklerin neler",
+        "61 yerel eklenti ve 374 eylemi yönetiyorum: DP-PureCode standardında kendi kendini _dp_selftest() ile kanıtlayan Python ve tek dosya Masaüstü .exe üretimi, endüstriyel SCADA/PLC kart yazılımı, Windows süreç bağışıklık bekçisi, tersine mühendislik, yerel RAG hafızası ve RTX GPU üzerinde otonom öz-eğitim yapabilirim.",
+    ),
+    (
+        "özelliklerin neler",
+        "Başlıca özelliklerim: 506M parametreli 5:1 GQA+RoPE+SwiGLU ana sinir ağı çekirdeği, ayrı Rüya Alt-Beyni (Hippocampus) sorgulama ve eğitmen döngüsü, 61 yerel eklenti orkestrasyonu, canlı _dp_selftest() sandbox doğrulaması, SCADA/Modbus stüdyosu, ikili dosya YARA analizi ve çevrimdışı çalışma.",
+    ),
+    (
+        "neler yapabiliyorsun",
+        "Doğal Türkçe sohbet edebilir, istediğiniz aracı DP-PureCode imzamla sıfırdan yazıp _dp_selftest() ile test ettikten sonra tek dosya Windows .exe olarak Masaüstünüze teslim edebilir, veritabanı/SCADA/kod grafiği araçlarını otonom çalıştırabilir ve yeni dersleri rüya alt-beyninde sınayarak öğrenebilirim.",
+    ),
+    (
+        "program yazabilir misin",
+        "Elbette! İstediğiniz programı, masaüstü aracını veya CLI uygulamasını söylemeniz yeterli; DP-PureCode standardında tip güvenli ve gömülü _dp_selftest() doğrulamalı Python kodunu hemen yazar, isterseniz PyInstaller ile tek dosya Windows .exe olarak derlerim.",
+    ),
+    (
+        "program yazabilir misin söylesem peki",
+        "Tabii ki yazarım! Hangi programı veya otomasyon aracını istediğinizi söyleyin; önce sözleşmesini ve çekirdek mantığını DP-PureCode standardında kurar, canlı _dp_selftest() kafesinde çalıştırıp hatasız olduğunu kanıtlayarak size sunarım.",
+    ),
+    (
+        "söylesem program yazar mısın",
+        "Kesinlikle! Ne tür bir program, veri analiz aracı veya masaüstü .exe istediğinizi tarif edin; sıfır dış şişkinlikle doğrudan çalışan ve kendi kendini test eden kodunu üreteyim.",
+    ),
+    (
+        "kod yazabilir misin",
+        "Evet, kod yazmak temel uzmanlığım! DP-PureCode v1 ekolüyle tip güvenli, çıplak except içermeyen ve kendi _dp_selftest() birim testini çalıştıran temiz Python modülleri, API'ler ve endüstriyel IEC 61131-3 ST / C++ yazılımları üretirim.",
+    ),
+    (
+        "bana uygulama yapabilir misin",
+        "Evet! Ajan modunda çok dosyalı Python projesi oluşturup sanal ortam kurabilir, pytest testlerini çalıştırabilir ve tek tıkla çalışan bağımsız Windows .exe paketini doğrudan Masaüstünüze teslim edebilirim.",
+    ),
+    (
+        "hangi programlama dillerini biliyorsun",
+        "Ana uzmanlığım DP-PureCode Python (stdlib, FastAPI, PySide6, SQLite, PyTorch) olmakla birlikte endüstriyel SCADA kartları için C++ ve IEC 61131-3 Structured Text, SQL/DuckDB, PowerShell ve Web arayüzleri (JavaScript/HTML/CSS) üretebiliyorum.",
+    ),
+    (
+        "rüya alt beyni nasıl çalışır",
+        "Bilgisayar boşta kaldığında Rüya Evrimi 506M Ana Çekirdeğe dokunmaz; yeni dersleri yalnızca ayrı ve hızlı Rüya Alt-Beynine (dream_subcortex) yazar. Ardından 506M Ana Çekirdek alt-beyne sınav soruları sorar; yanıtlar mantıklıysa onaylar, değilse doğruları bizzat üreterek alt-beyni eğitir.",
+    ),
+    (
+        "scada ve plc biliyor musun",
+        "Evet! scada_studio eklentimle STM32, ESP32, Arduino Opta ve RP2040 kartları için 4-20mA NAMUR NE43 sensör ölçeklendirme, Modbus RTU CRC-16 çerçeve doğrulama, IEC 61131-3 ST + C++ gömülü yazılım üretimi ve canlı PyModbus / Renode simülasyonu yaparım.",
+    ),
+    (
+        "tersine mühendislik yapabiliyor musun",
+        "Evet! binary_analysis eklentimle PE/ELF ikili dosyalarını çalıştırmadan statik olarak inceler, gömülü YARA motoruyla tehdit taraması yapar ve telif-temiz Clean-Room spesifikasyonu çıkarıp sıfırdan güvenli klon mimarisi üretebilirim.",
+    ),
 ]
 
 PLAN_SEED_PAIRS: list[tuple[str, str]] = [
@@ -1766,7 +1814,9 @@ _CONCEPTUAL_CHAT_QUESTION_RE = re.compile(
     r"\bnasıl\s+yazılır\b|\bnasıl\s+önlenir\b|\bnasıl\s+bulunur\b|\bnasıl\s+oluşturulur\b|"
     r"\bnasıl\s+öğreniyorsun\b|\bne\s+işe\s+yarar\b|\bfarkı\s+nedir\b|\bfarkı\b|\bfarkın\s+ne\b|"
     r"\bneden\s+önemlidir\b|\bkimsin\b|\bkendini\s+tanıt\w*\b|\bneler\s+öğrendin\b|"
-    r"\bne\s+öğrendin\b|\bhangi\s+yapay\b|\bne\s+yapabilirsin\b|\bbeynin\s+nerede\b|"
+    r"\bne\s+öğrendin\b|\bhangi\s+yapay\b|\bne\s+yapabilirsin\b|\bneler\s+yapabil\w*\b|"
+    r"\byetenek\w*\b|\bözellik\w*\b|\byazabilir\s+misin\b|\byapabilir\s+misin\b|"
+    r"\bbiliyor\s+musun\b|\byazar\s+mısın\b|\bbeynin\s+nerede\b|"
     r"\bkaç\s+parametre\w*\b|\bnereden\s+değiştiririm\b|\brüyanda\s+ne\b|\binternet\s+olmadan\b)",
     re.IGNORECASE,
 )
@@ -2133,13 +2183,56 @@ _CORRUPT_FRAGMENT_MARKERS = (
     "\nimport ",
     "# [dp:",
     "kendiworkspace",
+    "bottomaturerior",
+    "ã‡",
+    "ä±",
+    "åÿ",
 )
+
+
+def has_token_stutter_or_gibberish(text: str) -> bool:
+    """Detect syllable/word repetition loops (e.g. 'bö bö bö') or low-diversity babble."""
+    clean = str(text or "").strip()
+    if not clean:
+        return True
+    if any(moj in clean for moj in ("Ã‡", "Ã¶", "Ã¼", "Ä±", "ÄŸ", "ÅŸ")):
+        return True
+    low = clean.lower()
+    # Any token repeated >= 3 times consecutively (e.g. "bö bö bö")
+    if re.search(r"\b(\S{1,15})(?:\s+\1){2,}\b", low):
+        return True
+    words = re.findall(r"[a-zA-ZçğıöşüÇĞİÖŞÜ0-9_]+", low)
+    if len(words) >= 10 and len(set(words[-10:])) <= 3:
+        return True
+    return bool(len(words) >= 16 and (len(set(words)) / len(words)) < 0.35)
+
+
+def build_sovereign_offline_chat_fallback(user_message: str) -> str:
+    """Guaranteed zero-gibberish Turkish response when Ollama is offline and prompt is novel."""
+    low = normalize_chat_prompt_key(user_message).lower()
+    if any(k in low for k in ("program", "kod", "uygulama", "exe", "yazabilir", "yazar")):
+        return (
+            "Elbette yazarım! İstediğiniz programı, algoritmayı veya masaüstü .exe aracını doğrudan tarif edin; "
+            "DP-PureCode v1 standardında tip güvenli ve kendi kendini `_dp_selftest()` ile doğrulayan Python modülünü hemen üreteyim."
+        )
+    if any(k in low for k in ("yetenek", "özellik", "ozellik", "yapabilir", "neler")):
+        return (
+            "506M parametreli Sovereign Cortex ana çekirdeğimle 61 yerel eklenti ve 374 eylemi yönetiyorum: "
+            "DP-PureCode Python ve Masaüstü .exe üretimi, SCADA/Modbus kart yazılımı, Windows süreç bağışıklık bekçisi, "
+            "tersine mühendislik ve ayrı Rüya Alt-Beyni denetimi yapabilirim."
+        )
+    return (
+        "Selam! Ben DeepPanda Sovereign Cortex; 506M parametreli ana sinir ağım ve 61 yerel mühendislik eklentim "
+        "RTX GPU üzerinde aktif. Hangi kodu, analizi veya otomasyon aracını hazırlamamı istersiniz?"
+    )
 
 
 def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     """Verify that a `<TASK=CHAT>` completion is coherent Turkish prose and fits the prompt."""
     reply = str(reply_text or "").strip()
     if len(reply) < 28:
+        return False
+    if has_token_stutter_or_gibberish(reply):
         return False
     reply_low = reply.lower()
     if any(bad in reply_low for bad in _CORRUPT_FRAGMENT_MARKERS):
@@ -2159,6 +2252,14 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
         return False
     if any(k in msg_low for k in ("öğrendin", "ogrendin")) and "öğrendim" not in reply_low and "taradım" not in reply_low:
         return False
+    if any(k in msg_low for k in ("yetenek", "özellik", "ozellik", "neler yapabil")) and not any(
+         marker in reply_low for marker in ("eklenti", "purecode", "exe", "scada", "sovereign")
+    ):
+        return False
+    if any(k in msg_low for k in ("program yazabilir", "kod yazabilir", "uygulama yapabilir", "yazar mısın", "yazar misin")) and not any(
+        marker in reply_low for marker in ("purecode", "python", "selftest", "exe", "yazarım", "elbette")
+    ):
+        return False
 
     known_conversational = (
         "selam", "merhaba", "günaydın", "gunaydin", "iyi akşamlar", "iyi geceler",
@@ -2170,6 +2271,9 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
         "ajan modu", "gil", "async", "solid", "clean code", "sql", "injection", "docker",
         "rest", "grpc", "git", "bellek", "transformer", "rope", "swiglu", "bpe", "birim testi",
         "wal", "teşekkür", "tesekkur", "güzel", "guzel", "durumdasın", "durumdasin", "kaç parametre",
+        "yetenek", "özellik", "ozellik", "yazabilir", "yapabilir", "yapabiliyorsun",
+        "yazar mısın", "yazar misin", "biliyor musun", "biliyorsun", "rüya alt", "ruya alt",
+        "scada", "plc", "tersine mühendislik", "tersine muhendislik",
     )
     if any(k in msg_low for k in known_conversational):
         return True

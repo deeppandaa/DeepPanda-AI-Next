@@ -1218,6 +1218,7 @@ def train_from_scratch_inprocess(
     repeat_factor: int = 35,
     vocab_size: int = 4096,
     resume_weights: bool = False,
+    allow_downgrade: bool = False,
 ) -> dict[str, Any]:
     from tokenizers import Tokenizer
     from tokenizers.decoders import ByteLevel as ByteLevelDecoder
@@ -1263,11 +1264,26 @@ def train_from_scratch_inprocess(
         cfg_existing = bdir / "brain_config.json"
         prof = MODEL_PROFILES.get(profile, MODEL_PROFILES["balanced"])
 
-        can_resume = False
-        if resume_weights and tok_path.is_file() and ckpt_existing.is_file() and cfg_existing.is_file():
+        old_meta: dict[str, Any] = {}
+        old_val_loss = 999.0
+        if ckpt_existing.is_file() and cfg_existing.is_file():
             try:
                 old_meta = json.loads(cfg_existing.read_text(encoding="utf-8"))
-                old_mc = old_meta.get("model_config") or {}
+                old_val_loss = float(old_meta.get("final_val_loss") or 999.0)
+            except (OSError, ValueError, TypeError):
+                old_meta = {}
+        old_mc = old_meta.get("model_config") if isinstance(old_meta.get("model_config"), dict) else {}
+        old_capacity = int(old_mc.get("n_layers", 0)) * int(old_mc.get("d_model", 0)) ** 2
+        new_capacity = int(prof["n_layers"]) * int(prof["d_model"]) ** 2
+        if old_capacity > new_capacity and not allow_downgrade:
+            raise ValueError(
+                f"Anti-Downgrade Koruması: Mevcut '{old_meta.get('profile')}' ({old_meta.get('parameters')} parametre) "
+                f"beynin üzerine daha küçük '{profile}' modeli yazılamaz (küçültmek için allow_downgrade=true belirtin)."
+            )
+
+        can_resume = False
+        if resume_weights and tok_path.is_file() and ckpt_existing.is_file() and old_mc:
+            try:
                 if (
                     int(old_mc.get("n_layers", -1)) == prof["n_layers"]
                     and int(old_mc.get("d_model", -1)) == prof["d_model"]
@@ -1616,6 +1632,19 @@ def train_from_scratch_inprocess(
                     k: (v.to(dtype=torch.bfloat16) if v.is_floating_point() else v)
                     for k, v in raw_sd.items()
                 }
+
+        # Anti-Regression Shield: never overwrite a converged checkpoint (<0.40 val_loss) with a spiked/degraded resume!
+        if resumed_from_checkpoint and old_val_loss < 0.40 and val_loss > max(0.65, old_val_loss * 3.0):
+            tok_tmp_path.unlink(missing_ok=True)
+            return {
+                "status": "checkpoint_preserved_against_regression",
+                "profile": profile,
+                "parameters": param_count,
+                "preserved_val_loss": old_val_loss,
+                "rejected_val_loss": val_loss,
+                "checkpoint_path": str(ckpt_path),
+            }
+
         torch.save(raw_sd, ckpt_tmp_path)
         elapsed_s = round(time.perf_counter() - t0, 2)
 
@@ -2063,6 +2092,7 @@ def _worker_main() -> int:
             repeat_factor=int(payload.get("repeat_factor", 35)),
             vocab_size=int(payload.get("vocab_size", 4096)),
             resume_weights=bool(payload.get("resume_weights", False)),
+            allow_downgrade=bool(payload.get("allow_downgrade", False)),
         )
     elif action == "infer":
         brain = _get_inprocess_brain(bdir)

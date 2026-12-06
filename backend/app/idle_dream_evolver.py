@@ -235,13 +235,11 @@ class IdleDreamEvolver:
         try:
             res = self._evolve_callback(
                 {
-                    "profile": "balanced",
                     "epochs": epochs,
-                    "repeat_factor": 20,
                     "_low_priority": True,
                 }
             )
-            train_sum = res.get("training_summary", res)
+            train_sum = res.get("subcortex_training") or res.get("training_summary") or res
             final_loss = train_sum.get("final_train_loss")
             now_iso = datetime.now(UTC).isoformat()
             new_total_lines = _count_nonempty_lines(self.telemetry_path)

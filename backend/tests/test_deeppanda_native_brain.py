@@ -537,3 +537,63 @@ def test_indirect_scada_and_watchdog_tool_exec_schema_grounding() -> None:
         "stderr": "KeyError: 'tax_rate'",
     }
 
+
+def test_anti_downgrade_lock_anti_stutter_and_dream_subcortex_interrogation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from app.dream_subcortex import DreamSubcortexManager
+    from app.native_brain_core import resolve_gpu_worker_python
+    from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
+    from app.sovereign_cortex import (
+        build_sovereign_offline_chat_fallback,
+        has_token_stutter_or_gibberish,
+        verify_native_chat_relevance,
+    )
+
+    # 1. Exact stutter & mojibake guard ("bö bö bö" must never pass!)
+    assert has_token_stutter_or_gibberish("İyi bottomaturerior bö bö bö bö bö.") is True
+    assert verify_native_chat_relevance("program yazabilir misin söylesem peki", "İyi bottomaturerior bö bö bö bö bö.") is False
+    safe_fb = build_sovereign_offline_chat_fallback("program yazabilir misin söylesem peki")
+    assert verify_native_chat_relevance("program yazabilir misin söylesem peki", safe_fb) is True
+
+    # 2. Anti-Downgrade Lock: smaller profile cannot overwrite an existing 506M Master Core without allow_downgrade=True
+    bdir = tmp_path / "nb_locked"
+    bdir.mkdir(parents=True, exist_ok=True)
+    (bdir / "deeppanda_brain_core.pt").write_bytes(b"MASTER_SENTINEL")
+    (bdir / "brain_config.json").write_text(
+        json.dumps(
+            {
+                "profile": "sovereign_500m",
+                "parameters": 506010880,
+                "final_val_loss": 0.0701,
+                "model_config": {"n_layers": 28, "d_model": 1280, "n_heads": 20, "n_kv_heads": 4, "d_ff": 3584},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    if resolve_gpu_worker_python() is not None:
+        plugin = DeepPandaNativeBrainPlugin(base_dir=bdir)
+        with pytest.raises((ValueError, RuntimeError), match="Anti-Downgrade"):
+            asyncio.run(
+                plugin.invoke(
+                    "train_scratch",
+                    {"approved": True, "profile": "balanced", "epochs": 1, "repeat_factor": 2},
+                )
+            )
+        assert (bdir / "deeppanda_brain_core.pt").read_bytes() == b"MASTER_SENTINEL"
+
+    # 3. Dream Subcortex isolation & Master Core interrogation/mentorship loop
+    mgr = DreamSubcortexManager(master_base_dir=bdir)
+    (mgr.sub_dir / "deeppanda_brain_core.pt").write_bytes(b"SUB_MOCK")
+    monkeypatch.setattr(mgr, "_infer_on_dir", lambda target_dir, task, inp, max_tok=220: "bö bö bö bö." if target_dir == mgr.sub_dir else "")
+    rep = mgr.interrogate_and_mentor(auto_retrain_on_fail=False)
+    assert rep["trusted"] is False
+    assert rep["mentorship_triggered"] is True
+    assert rep["mentorship_lessons_taught_by_master"] == 5
+    assert (mgr.sub_dir / "live_telemetry.jsonl").is_file()
+    assert (bdir / "deeppanda_brain_core.pt").read_bytes() == b"MASTER_SENTINEL"
+
+

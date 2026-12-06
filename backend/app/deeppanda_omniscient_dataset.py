@@ -24,7 +24,11 @@ from pathlib import Path
 from typing import Any
 
 from app.data_paths import resolve_native_brain_dir
-from app.sovereign_cortex import normalize_chat_prompt_key, normalize_tool_prompt
+from app.sovereign_cortex import (
+    has_token_stutter_or_gibberish,
+    normalize_chat_prompt_key,
+    normalize_tool_prompt,
+)
 
 REQUIRED_TASKS: tuple[str, ...] = (
     "CHAT",
@@ -144,6 +148,10 @@ HARDWARE_AND_ARCHITECTURE_LESSONS: tuple[tuple[str, str], ...] = (
     (
         "zamansal hafiza ve rag nasil calisir",
         "memory eklentisi SQLite FTS5 tam metin araması, Qdrant semantik vektörler, Playbook çözüm reçeteleri ve Graphiti tarzı zamansal gerçeklik grafiği (upsert_temporal_fact / query_temporal_facts) kullanır; eski bilgiler silinmek yerine geçerlilik tarihçesiyle arşivlenir ve Sovereign Cortex yanıtlarına <CONTEXT> olarak beslenir.",
+    ),
+    (
+        "ruya alt beyni ve ana cekirdek sorgulama sistemi nasil calisir",
+        "DeepPanda Tamamlayıcı Öğrenme Sistemi (CLS) kullanır: boşta kalan GPU'da çalışan Rüya Evrimi 506M Ana Çekirdeğe asla dokunmaz, yalnızca izole dream_subcortex alt-beynine yazar. Her rüya sonrası 506M Ana Çekirdek alt-beyne çok görevli sınav soruları sorar; yanıtlar mantıklıysa onaylar, hata veya tekrar varsa doğruları bizzat üretip alt-beyni eğitir.",
     ),
 )
 
@@ -1072,6 +1080,8 @@ def _is_valid_record(rec: dict[str, Any], source_label: str = "") -> tuple[bool,
         return False, "malformed_prompt"
     if not comp or len(comp) > MAX_COMPLETION_CHARS:
         return False, "overlength_or_empty"
+    if any(moj in comp or moj in prompt for moj in ("Ã‡", "Ã¶", "Ã¼", "Ä±", "ÄŸ", "ÅŸ", "bottomaturerior")):
+        return False, "mojibake_or_corrupt_encoding"
 
     if task in {"PURECODE", "CODE"}:
         clean_py = re.sub(r"^```[a-zA-Z0-9_-]*\n?", "", comp)
@@ -1084,6 +1094,8 @@ def _is_valid_record(rec: dict[str, Any], source_label: str = "") -> tuple[bool,
             if isinstance(node, ast.ExceptHandler) and node.type is None:
                 return False, "bare_except_violation"
     elif task == "CHAT":
+        if has_token_stutter_or_gibberish(comp):
+            return False, "token_stutter_or_gibberish"
         low = comp.lower()
         if any(bad in low for bad in ("# [dp:purecode", "def _dp_selftest", "raise systemexit", "values (")):
             return False, "code_bleed_in_chat"
