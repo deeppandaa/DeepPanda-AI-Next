@@ -82,8 +82,27 @@ class WorkspacePlugin:
             else:
                 default_backup = (resolve_ai_data_dir() / "workspace-backups").resolve()
                 if default_backup == self.root or self.root in default_backup.parents:
-                    ext_base = Path(os.getenv("LOCALAPPDATA") or tempfile.gettempdir()).expanduser().resolve()
-                    resolved_backup = ext_base / "DeepPanda-Backups" / "workspace-backups"
+                    resolved_backup = default_backup
+                    ext_candidates = (
+                        os.getenv("LOCALAPPDATA", "").strip(),
+                        os.getenv("XDG_DATA_HOME", "").strip(),
+                        str(Path.home() / ".local" / "share"),
+                        tempfile.gettempdir(),
+                        "/var/tmp",
+                        "/tmp",
+                        str(self.root.parent),
+                    )
+                    for raw_ext in ext_candidates:
+                        if not raw_ext:
+                            continue
+                        try:
+                            cand_base = Path(raw_ext).expanduser().resolve()
+                        except OSError:
+                            continue
+                        cand_backup = (cand_base / "DeepPanda-Backups" / "workspace-backups").resolve()
+                        if cand_backup != self.root and self.root not in cand_backup.parents:
+                            resolved_backup = cand_backup
+                            break
                 else:
                     resolved_backup = default_backup
         self.backup_root = resolved_backup

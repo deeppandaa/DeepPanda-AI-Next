@@ -1,0 +1,2 @@
+# Keep generated form manifest LF-normalized across Windows and Linux CI
+desktop/tool_forms.json text eol=lf

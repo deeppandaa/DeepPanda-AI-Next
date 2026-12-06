@@ -233,6 +233,28 @@ class WorkspacePluginTests(unittest.TestCase):
         self.assertTrue(result["passed"])
         self.assertEqual(result["stdout"].split(), ["missing", "True"])
 
+    def test_default_backup_root_escapes_workspace_when_tmpdir_is_inside_workspace(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "workspace"
+            inside_tmp = root / "_tmp" / "temp"
+            inside_data = root / "data"
+            inside_tmp.mkdir(parents=True)
+            inside_data.mkdir(parents=True)
+            env_overrides = {
+                "WORKSPACE_ROOT": str(root),
+                "WORKSPACE_BACKUP_DIR": "",
+                "AI_DATA_DIR": str(inside_data),
+                "LOCALAPPDATA": "",
+                "XDG_DATA_HOME": "",
+                "TMPDIR": str(inside_tmp),
+                "TEMP": str(inside_tmp),
+                "TMP": str(inside_tmp),
+            }
+            with patch.dict(os.environ, env_overrides, clear=False), patch("tempfile.gettempdir", return_value=str(inside_tmp)):
+                plugin = WorkspacePlugin()
+            self.assertNotEqual(plugin.backup_root, plugin.root)
+            self.assertNotIn(plugin.root, plugin.backup_root.parents)
+
 
 if __name__ == "__main__":
     unittest.main()
