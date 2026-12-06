@@ -888,16 +888,35 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         ),
                         None,
                     )
-                    checks["judge"] = {
-                        "status": "ok" if configured and configured.get("configured") else "error",
-                        "detail": (
-                            f"{judge_provider} hakim sağlayıcısı yapılandırıldı."
-                            if configured and configured.get("configured")
-                            else f"{judge_provider} hakim sağlayıcısı için API anahtarı yok."
-                        ),
-                    }
+                    ollama_fallback_ok = checks.get("models", {}).get("status") == "ok"
+                    if configured and configured.get("configured"):
+                        checks["judge"] = {
+                            "status": "ok",
+                            "detail": f"{judge_provider} hakim sağlayıcısı yapılandırıldı.",
+                        }
+                    elif ollama_fallback_ok:
+                        checks["judge"] = {
+                            "status": "ok",
+                            "detail": (
+                                f"Yerel GPU yedek hakimi hazır ({judge_provider} bulut anahtarı yok; "
+                                "otomatik çevrimdışı yerel hakim aktif)."
+                            ),
+                            "fallback_provider": "qwen",
+                        }
+                    else:
+                        checks["judge"] = {
+                            "status": "error",
+                            "detail": f"{judge_provider} hakim sağlayıcısı için API anahtarı yok ve yerel yedek model bulunamadı.",
+                        }
                 except (PluginNotFoundError, PluginActionNotFoundError, TypeError, ValueError) as exc:
-                    checks["judge"] = {"status": "error", "detail": f"Hakim denetimi yapılandırması okunamadı: {exc}"}
+                    if checks.get("models", {}).get("status") == "ok":
+                        checks["judge"] = {
+                            "status": "ok",
+                            "detail": "Yerel GPU yedek hakimi hazır (çevrimdışı yerel hakim aktif).",
+                            "fallback_provider": "qwen",
+                        }
+                    else:
+                        checks["judge"] = {"status": "error", "detail": f"Hakim denetimi yapılandırması okunamadı: {exc}"}
 
         healthy = sum(check.get("status") == "ok" for check in checks.values())
         return {

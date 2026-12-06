@@ -13,6 +13,6 @@ UpgradeBehavior: install
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v1.7.1/DeepPanda-Setup.exe
-    InstallerSha256: D5B05B4C969DEC04C2651412410F65FFB98C9DCD21CD94F9948A28D63F1C948B
+    InstallerSha256: 4CBF3C6A54C8B35F1E983E69CC5365684DF8C3437E607C1CE5B9C8A7673E02A5
 ManifestType: installer
 ManifestVersion: 1.6.0
