@@ -23,6 +23,8 @@ internal static class DeepPandaCliLauncher
         }
 
         string script = Path.Combine(root, @"tools\dp_mcp_cli.py");
+        if (!File.Exists(script))
+            script = Path.Combine(root, @"tools\dp_mcp_cli.pyc");
         var argBuilder = new StringBuilder();
         argBuilder.Append('"').Append(script).Append('"');
         foreach (string a in args)
@@ -89,7 +91,8 @@ internal static class DeepPandaCliLauncher
         var directory = new DirectoryInfo(start);
         while (directory != null)
         {
-            if (File.Exists(Path.Combine(directory.FullName, @"tools\dp_mcp_cli.py"))
+            if ((File.Exists(Path.Combine(directory.FullName, @"tools\dp_mcp_cli.py"))
+                    || File.Exists(Path.Combine(directory.FullName, @"tools\dp_mcp_cli.pyc")))
                 && Directory.Exists(Path.Combine(directory.FullName, "backend")))
                 return directory.FullName;
             directory = directory.Parent;

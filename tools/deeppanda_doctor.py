@@ -145,14 +145,18 @@ class DeepPandaDoctor:
         return list(self.results)
 
     def _check_files(self) -> None:
-        required = (
-            "desktop/app.py",
-            "backend/app/main.py",
-            "docker-compose.yml",
-            "tools/python-runtime.json",
-            "switch-compose-profile.ps1",
+        required_groups = (
+            ("desktop/app.py", "desktop/app.pyc"),
+            ("backend/app/main.py", "backend/app/main.pyc"),
+            ("docker-compose.yml",),
+            ("tools/python-runtime.json",),
+            ("switch-compose-profile.ps1",),
         )
-        missing = [relative for relative in required if not (self.root / relative).is_file()]
+        missing = [
+            group[0]
+            for group in required_groups
+            if not any((self.root / cand).is_file() for cand in group)
+        ]
         self._record(
             "Uygulama dosyaları",
             not missing,

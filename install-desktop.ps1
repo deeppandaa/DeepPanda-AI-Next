@@ -3,17 +3,13 @@ param([switch]$StartServices, [switch]$VerifyOnly)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $requiredPaths = @(
-    'desktop\app.py',
     'desktop\requirements.txt',
     'backend\app',
     'tools\python-runtime.json',
-    'tools\deeppanda_doctor.py',
     'switch-compose-profile.ps1',
     'tools\project-env.ps1',
     'setup-python.ps1',
-    'run-desktop.ps1',
-    'build-desktop-launcher.ps1',
-    'tools\DeepPandaLauncher.cs'
+    'run-desktop.ps1'
 )
 
 foreach ($relativePath in $requiredPaths) {
@@ -21,6 +17,14 @@ foreach ($relativePath in $requiredPaths) {
     if (-not (Test-Path -LiteralPath $path)) {
         throw "Kurulum yapisi eksik: $relativePath bulunamadi. Tum DeepPanda kaynak klasorlerini ayni kok dizinde tutun."
     }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $root 'desktop\app.py')) -and
+    -not (Test-Path -LiteralPath (Join-Path $root 'desktop\app.pyc'))) {
+    throw 'Kurulum yapisi eksik: desktop\app.py(.pyc) bulunamadi.'
+}
+if (-not (Test-Path -LiteralPath (Join-Path $root 'tools\deeppanda_doctor.py')) -and
+    -not (Test-Path -LiteralPath (Join-Path $root 'tools\deeppanda_doctor.pyc'))) {
+    throw 'Kurulum yapisi eksik: tools\deeppanda_doctor.py(.pyc) bulunamadi.'
 }
 
 . (Join-Path $root 'tools\project-env.ps1')

@@ -1,8 +1,10 @@
-param(
+﻿param(
     [string]$OutputName = 'DeepPanda-Setup.exe',
     [string]$OutputDirectory = '',
     [string]$SignThumbprint = '',
-    [switch]$SignWithDevCert
+    [switch]$SignWithDevCert,
+    [switch]$CompileSourceless,
+    [switch]$LockLicenseEnforcement
 )
 
 $ErrorActionPreference = 'Stop'
@@ -139,6 +141,75 @@ try {
     Copy-Item -LiteralPath $webLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPanda-Web.exe')
     Copy-Item -LiteralPath $cliLauncher -Destination (Join-Path $payloadRoot 'DeepPanda-CLI.exe')
     Copy-Item -LiteralPath $cliLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPanda-CLI.exe')
+
+    if ($LockLicenseEnforcement) {
+        $stagedMain = Join-Path $payloadRoot 'backend\app\main.py'
+        if (-not (Test-Path -LiteralPath $stagedMain -PathType Leaf)) {
+            throw "Staged backend/app/main.py not found for license lock."
+        }
+        $mainText = [IO.File]::ReadAllText($stagedMain, [Text.Encoding]::UTF8)
+        if ($mainText -notmatch '_LOCKED_LICENSE_ENFORCEMENT\s*=\s*False') {
+            throw "_LOCKED_LICENSE_ENFORCEMENT sentinel not found in backend/app/main.py."
+        }
+        $lockedText = $mainText -replace '_LOCKED_LICENSE_ENFORCEMENT\s*=\s*False', '_LOCKED_LICENSE_ENFORCEMENT = True'
+        [IO.File]::WriteAllText($stagedMain, $lockedText, (New-Object Text.UTF8Encoding($false)))
+    }
+
+    if ($CompileSourceless) {
+        $bundledPython = Join-Path $root 'runtimes\python-3.12.10\tools\python.exe'
+        $codeDirs = @('backend', 'desktop', 'graphify', 'cli', 'tools')
+        foreach ($dirName in $codeDirs) {
+            $targetCodeDir = Join-Path $payloadRoot $dirName
+            if (Test-Path -LiteralPath $targetCodeDir -PathType Container) {
+                & $bundledPython -I -m compileall -b -f -q $targetCodeDir
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Bytecode compilation failed for $dirName (exit $LASTEXITCODE)."
+                }
+                Get-ChildItem -LiteralPath $targetCodeDir -Recurse -Force -File -Filter '*.py' |
+                    Remove-Item -Force
+                Get-ChildItem -LiteralPath $targetCodeDir -Recurse -Force -Directory |
+                    Where-Object { $_.Name -eq '__pycache__' } |
+                    Remove-Item -Recurse -Force
+            }
+        }
+        # Strip internal vendor docs, C# launcher sources, and build/signing scripts from public trial bundle
+        foreach ($stripDir in @('docs', 'deploy')) {
+            $sd = Join-Path $payloadRoot $stripDir
+            if (Test-Path -LiteralPath $sd) { Remove-Item -LiteralPath $sd -Recurse -Force }
+        }
+        foreach ($stripFile in @(
+            'ARCHITECTURE.md', 'INSTALL.md', 'CHANGELOG.md', 'Sign-Installer.ps1',
+            'build-desktop-launcher.ps1', 'build-web-launcher.ps1', 'build-cli-launcher.ps1'
+        )) {
+            $sf = Join-Path $payloadRoot $stripFile
+            if (Test-Path -LiteralPath $sf) { Remove-Item -LiteralPath $sf -Force }
+        }
+        Get-ChildItem -LiteralPath (Join-Path $payloadRoot 'tools') -Recurse -Force -File -Filter '*.cs' -ErrorAction SilentlyContinue |
+            Remove-Item -Force
+
+        $trialReadme = @"
+# DeepPanda AI Next (v1.7.4) — 30 Günlük Ücretsiz Deneme Sürümü
+
+Kurulum tamamlandığında Başlat Menüsü veya Masaüstündeki **DeepPanda** kısayolundan uygulamayı başlatabilirsiniz.
+
+- **Deneme Süresi:** İlk açılıştan itibaren **30 gün** çevrimdışı ücretsiz deneme otomatik tanımlanır.
+- **Tam Lisans (`VANA1`):** Deneme süresi sonunda kesintisiz kullanım için uygulama içindeki **Lisans Merkezi** ekranından `VANA1` lisans anahtarınızı etkinleştirebilirsiniz.
+- **İletişim & Lisans Talebi:** https://github.com/deeppandaa
+"@
+        [IO.File]::WriteAllText((Join-Path $payloadRoot 'README.md'), $trialReadme, (New-Object Text.UTF8Encoding($false)))
+
+        $remainingPy = @(
+            foreach ($dirName in $codeDirs) {
+                $td = Join-Path $payloadRoot $dirName
+                if (Test-Path -LiteralPath $td) {
+                    Get-ChildItem -LiteralPath $td -Recurse -Force -File -Filter '*.py'
+                }
+            }
+        )
+        if ($remainingPy.Count -gt 0) {
+            throw "Sourceless build check failed — residual .py files remained: $($remainingPy.FullName -join ', ')"
+        }
+    }
 
     $forbidden = [System.Collections.Generic.List[string]]::new()
     foreach ($file in Get-ChildItem -LiteralPath $payloadRoot -File -Recurse -Force) {

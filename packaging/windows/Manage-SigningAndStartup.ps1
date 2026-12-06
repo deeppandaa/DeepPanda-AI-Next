@@ -52,6 +52,15 @@ function Get-TargetBinaries([string]$BaseRoot) {
             $list.Add($full)
         }
     }
+    foreach ($searchDir in @($BaseRoot, (Join-Path $BaseRoot 'dist'))) {
+        if (Test-Path -LiteralPath $searchDir -PathType Container) {
+            foreach ($setupExe in Get-ChildItem -LiteralPath $searchDir -File -Filter 'DeepPanda*Setup*.exe' -ErrorAction SilentlyContinue) {
+                if ($seen.Add($setupExe.FullName)) {
+                    $list.Add($setupExe.FullName)
+                }
+            }
+        }
+    }
     return $list
 }
 

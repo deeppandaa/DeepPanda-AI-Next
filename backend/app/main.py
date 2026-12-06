@@ -316,6 +316,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+_LOCKED_LICENSE_ENFORCEMENT = False
 
 
 class ChatRequest(ChatContextRequest):
@@ -584,8 +585,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
 
     @application.middleware("http")
     async def license_enforcement(request: Request, call_next: Any) -> Response:
+        enforced = _LOCKED_LICENSE_ENFORCEMENT or (
+            os.getenv("LICENSE_ENFORCEMENT", "off").casefold() in {"1", "true", "on", "yes"}
+        )
         if (
-            os.getenv("LICENSE_ENFORCEMENT", "off").casefold() not in {"1", "true", "on", "yes"}
+            not enforced
             or not request.url.path.startswith(("/api/", "/v1/"))
             or request.url.path.startswith(license_exempt_prefixes)
         ):

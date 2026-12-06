@@ -111,12 +111,16 @@ try {
         $zip.Dispose()
     }
     foreach ($requiredPath in @(
-        'desktop\app.py', 'backend\app', 'docker-compose.yml',
+        'backend\app', 'docker-compose.yml',
         'run-desktop.ps1', 'install-desktop.ps1', 'dist\DeepPanda.exe'
     )) {
         if (-not (Test-Path -LiteralPath (Join-Path $installRoot $requiredPath))) {
             throw "Paket dosyasi eksik: $requiredPath"
         }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $installRoot 'desktop\app.py')) -and
+        -not (Test-Path -LiteralPath (Join-Path $installRoot 'desktop\app.pyc'))) {
+        throw 'Paket dosyasi eksik: desktop\app.py(.pyc)'
     }
 
     & (Join-Path $installRoot 'install-desktop.ps1')
