@@ -147,11 +147,27 @@ def test_local_ai_radar_and_metadata_inspector(tmp_path: Path) -> None:
 
     from app.ai_radar_and_curiosity import inspect_pe_binary_static
 
-    info = inspect_pe_binary_static(sys.executable)
+    import struct
+
+    pe_buf = bytearray(0x200)
+    pe_buf[0:2] = b"MZ"
+    struct.pack_into("<I", pe_buf, 0x3C, 0x40)
+    pe_buf[0x40:0x44] = b"PE\x00\x00"
+    struct.pack_into("<HHIIIHH", pe_buf, 0x44, 0x8664, 1, 0, 0, 0, 0xF0, 0x22)
+    struct.pack_into("<H", pe_buf, 0x58, 0x20B)
+    struct.pack_into("<H", pe_buf, 0x58 + 68, 3)
+    pe_buf[0x160:0x188] = b"python312.dll\x00nvcuda.dll\x00"
+    sample_pe = tmp_path / "sample_x64.exe"
+    sample_pe.write_bytes(bytes(pe_buf))
+
+    info = inspect_pe_binary_static(sample_pe)
     assert info["ok"] is True
     assert info["is_pe"] is True
-    assert info["arch"] in {"x64", "ARM64", "x86"}
+    assert info["arch"] == "x64"
     assert info["tech_stack"]
+
+    sys_info = inspect_pe_binary_static(sys.executable)
+    assert sys_info["ok"] is True
 
     async def _run() -> None:
         plugin = DeepPandaNativeBrainPlugin(base_dir=tmp_path / "radar_nb")

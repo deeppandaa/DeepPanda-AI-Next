@@ -66,6 +66,11 @@ _PLACEHOLDER_USERS = frozenset({
 })
 
 
+def _join_desktop_subpath(desktop_dir: Path, raw_rest: str) -> str:
+    parts = [seg for seg in re.split(r"[\\/]+", raw_rest) if seg]
+    return str(desktop_dir.joinpath(*parts)) if parts else str(desktop_dir)
+
+
 def _normalize_user_folder_path(raw_path: str) -> str:
     text = str(raw_path or "").strip()
     if not text or text.startswith("\\\\"):
@@ -78,17 +83,17 @@ def _normalize_user_folder_path(raw_path: str) -> str:
         if norm.casefold() == prefix.casefold():
             return str(desktop_dir)
         if norm.casefold().startswith(prefix.casefold() + "\\"):
-            return str(desktop_dir / norm[len(prefix) + 1 :])
+            return _join_desktop_subpath(desktop_dir, norm[len(prefix) + 1 :])
     for rel_prefix in ("Desktop\\", "Masaüstü\\", "Masaustu\\"):
         if norm.casefold().startswith(rel_prefix.casefold()):
-            return str(desktop_dir / norm[len(rel_prefix) :])
+            return _join_desktop_subpath(desktop_dir, norm[len(rel_prefix) :])
     m = re.match(r"^([A-Za-z]:\\Users\\)([^\\]+)(\\Desktop(?:\\.*)?)$", norm, re.IGNORECASE)
     if m:
         candidate_user = m.group(2).strip("<> ")
         user_dir = Path(m.group(1) + m.group(2))
         if candidate_user.casefold() in _PLACEHOLDER_USERS and not user_dir.exists():
             suffix = m.group(3)[len("\\Desktop") :].lstrip("\\")
-            return str(desktop_dir / suffix) if suffix else str(desktop_dir)
+            return _join_desktop_subpath(desktop_dir, suffix)
     return text
 CRITICAL_CLASSES = {
     "system", "computer", "processor", "firmware", "diskdrive", "scsiadapter", "hdc",

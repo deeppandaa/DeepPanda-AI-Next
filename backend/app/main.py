@@ -1831,20 +1831,29 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     if sov_intent == "chat"
                     else ("mimari_plan" if sov_intent == "plan" else "python_cli_araci")
                 )
-                exec_route = await plugin_gateway.invoke(
-                    "deeppanda_native_brain",
-                    "infer",
-                    {
-                        "task": "EXECUTIVE",
-                        "input": f"istek_turu={exec_kind} | karmasiklik={'yuksek' if len(effective_msg) > 160 else 'dusuk'} | native_hazir=evet",
-                        "max_new_tokens": 32,
-                    },
-                )
-                pred_res = await plugin_gateway.invoke("deeppanda_native_brain", "predict_next", {})
-                sov_tools: list[dict[str, str]] = [
-                    {"name": "deeppanda_native_brain.infer", "status": "completed"},
-                    {"name": "deeppanda_native_brain.predict_next", "status": "completed"},
-                ]
+                sov_tools: list[dict[str, str]] = []
+                try:
+                    exec_route = await plugin_gateway.invoke(
+                        "deeppanda_native_brain",
+                        "infer",
+                        {
+                            "task": "EXECUTIVE",
+                            "input": f"istek_turu={exec_kind} | karmasiklik={'yuksek' if len(effective_msg) > 160 else 'dusuk'} | native_hazir=evet",
+                            "max_new_tokens": 32,
+                        },
+                    )
+                    sov_tools.append({"name": "deeppanda_native_brain.infer", "status": "completed"})
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Sovereign EXECUTIVE neural infer unavailable, using offline gate: %s", exc)
+                    exec_route = {"output": "<CHAT_DIRECT>" if sov_intent == "chat" else "<DELEGATE_AND_HARVEST>"}
+                try:
+                    pred_res = await plugin_gateway.invoke("deeppanda_native_brain", "predict_next", {})
+                    sov_tools.append({"name": "deeppanda_native_brain.predict_next", "status": "completed"})
+                except Exception:  # noqa: BLE001
+                    pred_res = {
+                        "predicted_next_category": "general_workspace",
+                        "proactive_recommendation": "Çalışma dizini değişikliklerini izle ve DP-PureCode önerisi üret",
+                    }
 
                 # 0) If Qt ChatAgent ALREADY executed host/MCP/API tools in this turn, NEVER skip or overwrite them!
                 turn_count = int(request.current_turn_tool_results or 0)
