@@ -67,6 +67,19 @@ class ProgramProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sahiplenilmez"):
             self.host.preview("project_update", {"project": "existing", "files": self.files})
 
+    def test_custom_delivery_target_validates_safe_folder_and_blocks_protected_paths(self) -> None:
+        safe_folder = self.root / "CustomOut"
+        resolved = self.host.projects.custom_delivery_target("snake_game", str(safe_folder))
+        self.assertEqual(resolved, safe_folder.resolve() / "snake_game.exe")
+        explicit_exe = self.host.projects.custom_delivery_target("snake_game", str(safe_folder / "yilan.exe"))
+        self.assertEqual(explicit_exe, safe_folder.resolve() / "yilan.exe")
+        for bad in ("relative\\out", r"\\server\share\out", str(self.root / ".git" / "out")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.host.projects.custom_delivery_target("snake_game", bad)
+        if os.environ.get("SystemRoot"):
+            with self.assertRaises(ValueError):
+                self.host.projects.custom_delivery_target("snake_game", os.environ["SystemRoot"])
+
     def test_tree_change_between_preview_and_approval_is_rejected(self) -> None:
         self.create()
         preview = self.host.preview("project_update", {
@@ -1358,6 +1371,111 @@ class ProgrammingAgentTests(unittest.TestCase):
         self.assertTrue(pkg_args["deliver_to_desktop"])
         self.assertTrue(result["package_verification"]["verified"])
         self.assertIn("Masaüstü EXE teslimi", result["message"]["content"])
+
+    def test_exe_convert_custom_path_and_multiturn_snake_session_continuity(self) -> None:
+        from desktop.chat_agent import (
+            extract_requested_delivery_path,
+            is_desktop_delivery_requested,
+            is_natural_exe_request,
+        )
+
+        # 1. Turkish "exe'ye çevirip masa üstüne kayıt et" & custom path extraction
+        self.assertTrue(is_natural_exe_request("yılan oyununu exe'ye çevirip masa üstüne kayıt et"))
+        self.assertTrue(is_desktop_delivery_requested("yılan oyununu exe'ye çevirip masa üstüne kayıt et"))
+        custom_dir = r"D:\Oyunlar\Yilan"
+        custom_prompt = f"yılan oyununu exe'ye çevirip {custom_dir} klasörüne kayıt et"
+        self.assertTrue(is_natural_exe_request(custom_prompt))
+        self.assertEqual(extract_requested_delivery_path(custom_prompt), custom_dir)
+
+        # 2. Multi-turn Snake session: Turn 1 asked for EXE + custom folder, Turn 2 defined rules,
+        # Turn 3 says "bu kurallara göre oyunu yaz :D" -> inherits EXE + custom_dir + auto-adds pygame==2.6.1!
+        self.api.session_messages.return_value = {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": f"benim için bir yılan oyunu yazar mısın lvl atladıkça zorlaşan exe halinde {custom_dir} klasörüne kayıt et",
+                },
+                {
+                    "role": "assistant",
+                    "content": "Öncelikle oyunun kurallarını belirtir misiniz?",
+                },
+                {"role": "user", "content": "basit kuralları sen belirle"},
+                {
+                    "role": "assistant",
+                    "content": "1. 20x20 grid\n2. WASD yön kontrolü\n3. Her 5 yemekte seviye ve hız artışı.",
+                },
+            ],
+        }
+        self.api.plan_tool.side_effect = [
+            {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "snake_game",
+                    "files": [
+                        {
+                            "path": "main.py",
+                            "content": "import sys\nimport pygame\nif '--self-test' in sys.argv:\n    sys.exit(0)\n",
+                        },
+                        {"path": "test_snake.py", "content": "import unittest\n"},
+                        {"path": "README.md", "content": "Snake Game\n"},
+                    ],
+                    "criteria": "- 20x20 yilan oyunu ve seviye hizlanmasi",
+                },
+            },
+            {
+                "tool": "windows_host.project_environment",
+                "arguments": {"project": "snake_game", "packages": ["pyinstaller==6.16.0"]},
+            },
+            {
+                "tool": "windows_host.project_test",
+                "arguments": {"project": "snake_game"},
+            },
+            {
+                "tool": "windows_host.project_package",
+                "arguments": {
+                    "project": "snake_game",
+                    "entrypoint": "main.py",
+                    "smoke_arguments": [],
+                },
+            },
+        ]
+        delivered_exe = str(Path(custom_dir) / "snake_game.exe")
+        with patch.object(
+            self.agent,
+            "_api_action",
+            side_effect=[
+                {"written_files": ["main.py", "test_snake.py", "README.md"]},
+                {"environment_ready": True},
+                {"passed": True, "tests": {"tests": 2}},
+                {
+                    "packaged": True,
+                    "onefile": True,
+                    "executable": r"F:\out\snake_game.exe",
+                    "delivered_executable": delivered_exe,
+                },
+            ],
+        ) as actions:
+            result = self.agent.run(
+                message="bu kurallara göre oyunu yaz :D",
+                model="deeppanda-sovereign",
+                workflow="standard",
+                session_id="sess-snake-1",
+                paths=[],
+                mode="agent",
+                tool_results=[],
+                context_cloud_approved=False,
+            )
+        self.assertEqual(actions.call_count, 4)
+        env_args = actions.call_args_list[1].args[2]
+        self.assertIn("pyinstaller==6.16.0", env_args["packages"])
+        self.assertIn("pygame==2.6.1", env_args["packages"])
+        pkg_args = actions.call_args_list[3].args[2]
+        self.assertTrue(pkg_args["onefile"])
+        self.assertEqual(pkg_args["deliver_path"], custom_dir)
+        self.assertEqual(pkg_args["smoke_arguments"], ["--self-test"])
+        self.assertTrue(result["package_verification"]["verified"])
+        self.assertIn("Hedef Konum EXE teslimi", result["message"]["content"])
+        self.assertIn(delivered_exe, result["message"]["content"])
 
 
 if __name__ == "__main__":

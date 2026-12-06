@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.7.2] — 2026-12-06
+
+### Fixed & Added
+- **Multi-Turn EXE & Custom Target Path Delivery (`desktop/chat_agent.py`, `desktop/program_projects.py`, `desktop/windows_host.py`, `backend/app/plugins/windows_host.py`, `backend/app/program_verification.py`)**:
+  - Added optional `deliver_path` support to `windows_host.project_package` so smoke-verified `--onefile` Windows `.exe` builds can be delivered directly to any user-specified local folder or `.exe` path (alongside Windows Desktop delivery), with full path validation and SHA-256 copy verification.
+  - Added multi-turn session continuity (`_resolve_session_continuity`) so unfulfilled `.exe`, Desktop, or custom-folder save requests and agreed game/app rules carry across conversational turns (e.g. rule clarification followed by `"bu kurallara göre oyunu yaz"`).
+  - Expanded Turkish natural `.exe` & save verb recognition (`"exe'ye çevirip"`, `"masa üstüne kayıt et"`, `"olarak kaydet"`, explicit drive paths), auto-detected third-party PyPI wheels (`pygame==2.6.1`, etc.) from generated `.py` AST imports for `project_environment`, and added `--self-test` smoke-argument auto-wiring.
+- **Sovereign Cortex Executive Tool-Plan Bridge (`backend/app/main.py`)**:
+  - Fixed `/api/chat/tool-plan` for `deeppanda-sovereign` / `native-brain` to match `api:<plugin>` tool groups and automatically delegate complex multi-file JSON schemas (`project_create`, `file_write`, `project_package`, etc.) to the local structured planner.
+
+---
+
 ## [1.4.3] — 2026-12-05
 
 ### Added

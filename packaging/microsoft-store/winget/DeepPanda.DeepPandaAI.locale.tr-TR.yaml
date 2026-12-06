@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: DeepPanda.DeepPandaAI
-PackageVersion: 1.7.1
+PackageVersion: 1.7.2
 PackageLocale: tr-TR
-Publisher: DeepPanda
+Publisher: emre karatas
 PackageName: DeepPanda AI
 License: Proprietary
 ShortDescription: Yerel GPU hızlandırmalı otonom yazılım mühendisliği, RAG, ikili analiz ve hibrit yapay zeka stüdyosu.

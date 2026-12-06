@@ -1583,42 +1583,133 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     async def chat_tool_plan(request: ToolPlanRequest) -> Any:
         try:
             if request.model in {"deeppanda-sovereign", "native-brain"}:
+                from jsonschema import Draft202012Validator
+
                 tool_names = {t.name: t for t in request.tools}
+                if not tool_names:
+                    return {
+                        "tool": None,
+                        "arguments": {},
+                        "reason": "Sovereign Cortex: çalıştırılabilir araç listesi boş.",
+                    }
+                complex_synthesis_tools = {
+                    "windows_host.project_create",
+                    "windows_host.project_update",
+                    "windows_host.project_environment",
+                    "windows_host.project_test",
+                    "windows_host.project_package",
+                    "windows_host.file_write",
+                    "windows_host.directory_create",
+                    "workspace.write",
+                    "workspace.preview_write",
+                    "review.report",
+                    "acceptance.review",
+                }
+                is_page_selection = all(name.startswith("page:") for name in tool_names)
+                combined_hint = f"{request.message}\n{request.context or ''}"
+                if (
+                    "api:windows_host" in tool_names
+                    and not is_generic_coding_capability_question(request.message)
+                    and re.search(
+                        r"(?:(?<!\w)\.?exe\b|masa\s*üstü|masaustu|desktop|kayıt\s*et|kayit\s*et|kaydet|"
+                        r"klasör|klasor|[A-Za-z]:[\\/]|project_(?:create|update|environment|test|package)|"
+                        r"\[BU TURDA TAMAMLANAN WINDOWS DOSYA|\[OTURUM DEVAMLILIĞI)",
+                        combined_hint,
+                        re.IGNORECASE,
+                    )
+                ):
+                    return {
+                        "tool": "api:windows_host",
+                        "arguments": {},
+                        "reason": "Sovereign Cortex Windows dosya/proje/EXE hedefi için api:windows_host grubunu seçti.",
+                    }
+                needs_exec_planner = bool(
+                    is_page_selection
+                    or (set(tool_names) & complex_synthesis_tools)
+                    or "[BU TURDA TAMAMLANAN WINDOWS DOSYA İŞLEMLERİ]" in combined_hint
+                    or "HENÜZ BİTMEDİ:" in combined_hint
+                    or "Önceki çağrı (" in combined_hint
+                )
                 matched_tool: str | None = None
                 matched_args: dict[str, Any] = {}
-                try:
-                    tc_res = await plugin_gateway.invoke(
-                        "deeppanda_native_brain",
-                        "infer",
-                        {"task": "TOOL_CALL", "input": f"istek={normalize_tool_prompt(request.message)[:360]}", "max_new_tokens": 180},
-                    )
-                    tc_out = str(tc_res.get("output") or "").strip()
-                    if tc_out.startswith("<TOOL_EXEC>"):
-                        tc_json = json.loads(tc_out.replace("<TOOL_EXEC>", "", 1).strip())
-                        cand_dot = f"{tc_json.get('plugin')}.{tc_json.get('action')}"
-                        for registered in tool_names:
-                            if registered == cand_dot or registered.endswith(cand_dot):
-                                matched_tool = registered
-                                raw_a = tc_json.get("args")
-                                matched_args = raw_a if isinstance(raw_a, dict) else {}
-                                break
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("Sovereign tool-plan neural parse skipped: %s", exc)
-                if matched_tool is None:
-                    ro_hit = detect_sovereign_readonly_tool(request.message)
-                    if ro_hit is not None:
-                        cand_dot = f"{ro_hit[0]}.{ro_hit[1]}"
-                        for registered in tool_names:
-                            if registered == cand_dot or registered.endswith(cand_dot):
-                                matched_tool = registered
-                                matched_args = ro_hit[2]
-                                break
+                if not needs_exec_planner:
+                    try:
+                        tc_res = await plugin_gateway.invoke(
+                            "deeppanda_native_brain",
+                            "infer",
+                            {
+                                "task": "TOOL_CALL",
+                                "input": f"istek={normalize_tool_prompt(request.message)[:360]}",
+                                "max_new_tokens": 180,
+                            },
+                        )
+                        tc_out = str(tc_res.get("output") or "").strip()
+                        if tc_out.startswith("<TOOL_EXEC>"):
+                            tc_json = json.loads(tc_out.replace("<TOOL_EXEC>", "", 1).strip())
+                            plugin_id = str(tc_json.get("plugin") or "").strip()
+                            action_id = str(tc_json.get("action") or "").strip()
+                            cand_dot = f"{plugin_id}.{action_id}"
+                            for registered in tool_names:
+                                if registered == cand_dot or registered.endswith(cand_dot):
+                                    matched_tool = registered
+                                    raw_a = tc_json.get("args")
+                                    matched_args = raw_a if isinstance(raw_a, dict) else {}
+                                    break
+                            if matched_tool is None and f"api:{plugin_id}" in tool_names:
+                                matched_tool = f"api:{plugin_id}"
+                                matched_args = {}
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("Sovereign tool-plan neural parse skipped: %s", exc)
+                    if matched_tool is None:
+                        ro_hit = detect_sovereign_readonly_tool(request.message)
+                        if ro_hit is not None:
+                            cand_dot = f"{ro_hit[0]}.{ro_hit[1]}"
+                            for registered in tool_names:
+                                if registered == cand_dot or registered.endswith(cand_dot):
+                                    matched_tool = registered
+                                    matched_args = ro_hit[2]
+                                    break
+                            if matched_tool is None and f"api:{ro_hit[0]}" in tool_names:
+                                matched_tool = f"api:{ro_hit[0]}"
+                                matched_args = {}
+                schema_ok = bool(
+                    matched_tool is not None
+                    and Draft202012Validator(tool_names[matched_tool].parameters).is_valid(matched_args)
+                )
+                if needs_exec_planner or (matched_tool is not None and not schema_ok) or (
+                    len(tool_names) == 1 and matched_tool is None
+                ):
+                    try:
+                        exec_catalog = await plugin_gateway.invoke("ollama", "models", {})
+                        exec_model = model_routing.choose("planning", None, exec_catalog)
+                        delegated_req = ToolPlanRequest(
+                            message=request.message,
+                            tools=request.tools,
+                            context=request.context,
+                            model=None,
+                            cloud_planning_approved=request.cloud_planning_approved,
+                        )
+                        delegated = await propose_tool(plugin_gateway, delegated_req, exec_model)
+                        delegated["reason"] = (
+                            f"Sovereign Cortex `<DELEGATE_EXEC_TOOL_PLAN>` ({exec_model}): "
+                            + str(delegated.get("reason") or "")
+                        )[:500]
+                        return delegated
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("Sovereign executive tool planner fallback: %s", exc)
+                        if is_page_selection:
+                            first_page = next(iter(tool_names))
+                            return {
+                                "tool": first_page,
+                                "arguments": {},
+                                "reason": "Sovereign Cortex sıralı ilk araç sayfasını seçti.",
+                            }
                 return {
-                    "tool": matched_tool,
-                    "arguments": matched_args,
+                    "tool": matched_tool if schema_ok else None,
+                    "arguments": matched_args if schema_ok else {},
                     "reason": (
                         f"Sovereign Cortex `<TASK=TOOL_CALL>` yerel aracı seçti: {matched_tool}"
-                        if matched_tool
+                        if (matched_tool and schema_ok)
                         else "Sovereign Cortex doğrudan kendi çekirdek sinir ağı üzerinden yanıtlar."
                     ),
                 }

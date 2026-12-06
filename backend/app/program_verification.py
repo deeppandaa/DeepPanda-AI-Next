@@ -239,6 +239,9 @@ def apply_program_verification(
         desktop_exe = package["result"].get("desktop_executable") if isinstance(package.get("result"), dict) else None
         if verified and isinstance(desktop_exe, str) and desktop_exe.strip():
             headers.append("Masaüstü EXE teslimi: " + _inline_code(desktop_exe, 260))
+        delivered_exe = package["result"].get("delivered_executable") if isinstance(package.get("result"), dict) else None
+        if verified and isinstance(delivered_exe, str) and delivered_exe.strip() and delivered_exe != desktop_exe:
+            headers.append("Hedef Konum EXE teslimi: " + _inline_code(delivered_exe, 260))
         if not operations:
             criteria, criteria_truncated, criteria_request_hash = approved_criteria(results)
             headers.append("Gereksinimler: HENÜZ DOĞRULANMADI. Paketleme tüm kabul maddelerinin kanıtı değildir.")

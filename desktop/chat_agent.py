@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import asyncio
 import base64
 import binascii
@@ -155,7 +156,8 @@ def compact_result(result: Any, limit: int = 5000) -> Any:
             "isolation_mode", "sandboxed",
             "executable", "executable_sha256", "output_path", "dependency_report",
             "delivery_archive", "delivery_sha256", "delivery_manifest", "delivery_error",
-            "desktop_executable", "desktop_sha256", "onefile", "windowed",
+            "desktop_executable", "desktop_sha256", "delivered_executable", "delivered_sha256",
+            "onefile", "windowed",
             "source_integrity", "integrity_error",
         ) if key in result}
         remaining = limit - len(json.dumps(evidence, ensure_ascii=False)) - 30
@@ -255,17 +257,41 @@ _EXE_INSPECTION_ONLY = re.compile(
 )
 _EXE_BUILD_VERBS = (
     r"(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|hazırla\w*|hazirla\w*|"
-    r"çıkar\w*|cikar\w*|kaydet\w*|build\w*|create\w*|generat\w*|packag\w*|compil\w*|export\w*|"
+    r"çıkar\w*|cikar\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|çevir\w*|cevir\w*|"
+    r"dönüştür\w*|donustur\w*|aktar\w*|halinde|olarak|yaz\w*|"
+    r"build\w*|create\w*|generat\w*|packag\w*|compil\w*|export\w*|convert\w*|"
     r"yap(?:ar\s+m[ıiuü]s[ıiuü]n\w*|alım|alim|sana|abilir\s+misin\w*|\b))"
 )
 _NATURAL_EXE_BUILD = re.compile(
-    rf"(?:(?<!\w)\.?exe\b.*?\b{_EXE_BUILD_VERBS}\b)|(?:\b{_EXE_BUILD_VERBS}\b.*?(?<!\w)\.?exe\b)",
+    rf"(?:(?<!\w)\.?exe(?:'[A-Za-zçğıöşüÇĞİÖŞÜ]+|\b).*?\b{_EXE_BUILD_VERBS}\b)"
+    rf"|(?:\b{_EXE_BUILD_VERBS}\b.*?(?<!\w)\.?exe(?:'[A-Za-zçğıöşüÇĞİÖŞÜ]+|\b))",
     re.IGNORECASE | re.DOTALL,
 )
 _DESKTOP_DELIVERY = re.compile(
     r"\b(?:masa\s*üstü\w*|masaustu\w*|desktop(?:'a|'e|\b))\b",
     re.IGNORECASE,
 )
+_HOST_SAVE_VERB_RE = re.compile(
+    r"\b(?:oluştur\w*|olustur\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|yaz\b|yazar\s+m[ıiuü]s[ıiuü]n\w*|"
+    r"çıkar\w*|cikar\w*|aktar\w*|çevir\w*|cevir\w*|dönüştür\w*|donustur\w*|create|write|save|export)\b",
+    re.IGNORECASE,
+)
+_FOLLOWUP_EXECUTION_TRIGGER_RE = re.compile(
+    r"\b(?:yaz\w*|yap\w*|üret\w*|uret\w*|oluştur\w*|olustur\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|"
+    r"çevir\w*|cevir\w*|dönüştür\w*|donustur\w*|paketle\w*|derle\w*|çıkar\w*|cikar\w*|aktar\w*|"
+    r"başla\w*|basla\w*|devam\s+et\w*|uygula\w*|hazırla\w*|hazirla\w*)\b",
+    re.IGNORECASE,
+)
+_AUTO_PINNED_WHEELS: dict[str, str] = {
+    "pygame": "pygame==2.6.1",
+    "PIL": "pillow==11.0.0",
+    "requests": "requests==2.32.3",
+    "httpx": "httpx==0.28.1",
+    "rich": "rich==13.9.4",
+    "numpy": "numpy==2.1.3",
+    "PySide6": "PySide6==6.8.1",
+    "curses": "windows-curses==2.4.1",
+}
 _EXPLICIT_PATH_OR_FILE_RE = re.compile(
     r"(?:[A-Za-z]:[\\/]|\b[\w.-]+\.(?:py|exe|ps1|bat|cmd|json|md|txt|csv|db|sql|yaml|yml|toml|ini|log|zip|pdf|docx|xlsx)\b|"
     r"\bprojects[\\/][a-z0-9_-]+|\bagent_sandbox[\\/])",
@@ -302,7 +328,9 @@ def is_natural_exe_request(message: str) -> bool:
         return False
     has_explicit_build = bool(
         re.search(
-            r"\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|build|create|package)\b",
+            r"\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|hazırla\w*|hazirla\w*|"
+            r"çıkar\w*|cikar\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|çevir\w*|cevir\w*|"
+            r"dönüştür\w*|donustur\w*|build|create|package|convert|export)\b",
             message,
             re.IGNORECASE,
         )
@@ -313,6 +341,92 @@ def is_natural_exe_request(message: str) -> bool:
 def is_desktop_delivery_requested(message: str) -> bool:
     """Return True when the user asks to place/save the built output onto the Windows Desktop."""
     return bool(_DESKTOP_DELIVERY.search(message))
+
+
+def extract_requested_delivery_path(message: str, desktop_dir: Path | None = None) -> str | None:
+    """Extract an explicit custom Windows folder or .exe target path requested by the user."""
+    text = str(message or "").strip()
+    if not text or _EXE_NEGATION.search(text):
+        return None
+    if _EXE_INSPECTION_ONLY.search(text) and not _HOST_SAVE_VERB_RE.search(text):
+        return None
+    resolved_desktop = desktop_dir if desktop_dir is not None else (Path.home() / "Desktop")
+    # 1) Quoted explicit drive path: "D:\Oyunlar\Yilan" or 'F:\Test\yilan.exe'
+    quoted = re.search(r"[\"'`]([A-Za-z]:[\\/][^\"'`<>|?*\r\n]{1,400})[\"'`]", text)
+    raw_drive: str | None = quoted.group(1).strip() if quoted else None
+    if raw_drive is None:
+        # 2) Unquoted Windows drive path: D:\Oyunlar or C:\Users\...\Desktop\YilanOyunu
+        m_drive = re.search(
+            r"(?<![A-Za-z0-9_\\])([A-Za-z]:[\\/][^\r\n\"'`<>|?*]{1,300})",
+            text,
+        )
+        if m_drive:
+            candidate = m_drive.group(1).strip()
+            # Stop before trailing Turkish prose words following the path
+            candidate = re.split(
+                r"\s+(?:klasör\w*|klasor\w*|dizin\w*|konum\w*|yolun\w*|yer\w*|içine|icine|"
+                r"altına|altina|olarak|halinde|üzerine|uzerine|kayıt|kayit|kaydet\w*|çıkar\w*|cikar\w*|"
+                r"aktar\w*|oluştur\w*|olustur\w*|yaz\w*|exe\b|ve\b|ile\b)",
+                candidate,
+                maxsplit=1,
+                flags=re.IGNORECASE,
+            )[0]
+            candidate = re.sub(r"(?:'[A-Za-zçğıöşüÇĞİÖŞÜ]{1,6}|[,.;:!?)+\]]+)$", "", candidate).strip()
+            raw_drive = candidate
+    if raw_drive:
+        norm = raw_drive.replace("/", "\\").rstrip("\\ ")
+        if len(norm) == 2 and norm[1] == ":":
+            norm += "\\"
+        if resolved_desktop and norm.casefold() == str(resolved_desktop).rstrip("\\").casefold():
+            return None
+        return norm
+    # 3) Relative Desktop subfolder: "masaüstünde YilanOyunu klasörüne" / "Desktop\YilanOyunu"
+    m_rel = re.search(r"\b(?:Desktop|Masaüstü|Masaustu)[\\/]([A-Za-z0-9_\u00C0-\u024F -]{1,80})", text, re.IGNORECASE)
+    if m_rel:
+        sub = re.split(
+            r"\s+(?:klasör\w*|klasor\w*|içine|icine|olarak|kayıt|kayit|kaydet\w*)",
+            m_rel.group(1).strip(),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0].strip(" '\\\".,;:")
+        if sub:
+            return str(resolved_desktop / sub)
+    m_sub = re.search(
+        r"(?:masa\s*üstü(?:nde|ne|ndeki)?|masaustu(?:nde|ne|ndeki)?|desktop(?:'ta|'te|'a|'e)?)\s+"
+        r"[\"'`]?([A-Za-z0-9_\u00C0-\u024F-]{2,60})[\"'`]?\s+(?:adlı\s+|adinda\s+|isimli\s+)?(?:klasör\w*|klasor\w*)",
+        text,
+        re.IGNORECASE,
+    )
+    if m_sub:
+        folder_word = m_sub.group(1).strip()
+        if folder_word.casefold() not in {"bir", "yeni", "ayrı", "ayri", "özel", "ozel", "bu", "şu", "su"}:
+            return str(resolved_desktop / folder_word)
+    return None
+
+
+def _detect_project_third_party_wheels(project_files: list[dict[str, Any]]) -> list[str]:
+    """AST-scan generated Python project files for known third-party modules needing PyPI wheels."""
+    required: set[str] = set()
+    for item in project_files:
+        path_str = str(item.get("path") or "")
+        content = str(item.get("content") or "")
+        if not path_str.casefold().endswith(".py") or not content.strip():
+            continue
+        try:
+            tree = ast.parse(content)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    if top in _AUTO_PINNED_WHEELS:
+                        required.add(_AUTO_PINNED_WHEELS[top])
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                top = node.module.split(".", 1)[0]
+                if top in _AUTO_PINNED_WHEELS:
+                    required.add(_AUTO_PINNED_WHEELS[top])
+    return sorted(required)
 
 
 def file_write_target(name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
@@ -537,22 +651,36 @@ class ChatAgent:
                     )
         context = bounded_context(context_parts)
         if mode == "agent":
-            planner_context = context
-            if isinstance(self.api, DesktopApiClient) and re.search(
-                r"(?:masa\s*üstü|masaustu|desktop)", message, re.IGNORECASE
-            ):
-                desktop_dir = Path.home() / "Desktop"
-                if desktop_dir.is_dir():
-                    host_hint = (
-                        f"Windows Host Ortam Notu: Bu bilgisayardaki gerçek Masaüstü (Desktop) tam klasör yolu "
-                        f"'{desktop_dir}' konumudur. Masaüstünde klasör ve birden fazla dosya oluşturma isteklerinde: "
-                        f"1) Yeni alt klasör henüz yoksa önce 'windows_host.directory_create' ile tam yolu oluşturun, "
-                        f"2) Ardından istenen her bir dosyayı eksiksiz olarak sırayla 'windows_host.file_write' ile "
-                        f"tam yolda oluşturun; tüm dosyalar yazılmadan null döndürmeyin."
-                    )
-                    planner_context = bounded_context([host_hint, context]) if context else host_hint
+            session_goal = self._resolve_session_continuity(session_id, message)
+            planner_parts: list[str] = []
+            desktop_dir = Path.home() / "Desktop"
+            explicit_path = extract_requested_delivery_path(message, desktop_dir) or session_goal.get("carry_deliver_path")
+            wants_desktop = is_desktop_delivery_requested(message) or bool(session_goal.get("carry_desktop"))
+            if isinstance(self.api, DesktopApiClient) and (wants_desktop or explicit_path) and desktop_dir.is_dir():
+                target_note = (
+                    f" Kullanıcının istediği özel hedef klasör/yol: '{explicit_path}'."
+                    if explicit_path
+                    else ""
+                )
+                host_hint = (
+                    f"Windows Host Ortam Notu: Bu bilgisayardaki gerçek Masaüstü (Desktop) tam klasör yolu "
+                    f"'{desktop_dir}' konumudur.{target_note} Masaüstünde veya kullanıcının verdiği yolda klasör ve "
+                    f"dosya oluşturma isteklerinde: "
+                    f"1) Yeni alt klasör henüz yoksa önce 'windows_host.directory_create' ile tam yolu oluşturun, "
+                    f"2) Ardından istenen her bir dosyayı eksiksiz olarak sırayla 'windows_host.file_write' ile "
+                    f"tam yolda oluşturun; tüm dosyalar yazılmadan null döndürmeyin."
+                )
+                planner_parts.append(host_hint)
+            if session_goal.get("session_summary"):
+                planner_parts.append(str(session_goal["session_summary"]))
+            if context:
+                planner_parts.append(context)
+            planner_context = bounded_context(planner_parts) if planner_parts else ""
+            tool_kwargs: dict[str, Any] = {"context_cloud_approved": context_cloud_approved}
+            if session_goal.get("active"):
+                tool_kwargs["session_goal"] = session_goal
             current_results = self._tools(
-                message, model, planner_context, files, results, context_cloud_approved=context_cloud_approved
+                message, model, planner_context, files, results, **tool_kwargs
             )
             results.extend(current_results)
         check_cancelled(self.cancelled)
@@ -598,22 +726,107 @@ class ChatAgent:
                 self.progress(f"MCP yapılandırması kullanılamıyor: {exc}", status="warning")
         return servers
 
+    def _resolve_session_continuity(self, session_id: str | None, current_message: str) -> dict[str, Any]:
+        """Carry forward unfulfilled EXE / Desktop / custom-folder save goals across multi-turn chat."""
+        empty: dict[str, Any] = {
+            "active": False,
+            "carry_exe": False,
+            "carry_desktop": False,
+            "carry_deliver_path": None,
+            "carry_host_save": False,
+            "session_summary": "",
+        }
+        if not session_id or _EXE_NEGATION.search(current_message):
+            return empty
+        try:
+            resp = self.api.session_messages(session_id, limit=14)
+        except Exception:  # noqa: BLE001
+            return empty
+        if not isinstance(resp, dict) or not isinstance(resp.get("messages"), list):
+            return empty
+        history: list[dict[str, str]] = []
+        for item in resp["messages"]:
+            if isinstance(item, dict) and item.get("role") in {"user", "assistant"} and isinstance(item.get("content"), str):
+                history.append({"role": item["role"], "content": item["content"].strip()})
+        if history and history[-1]["role"] == "user" and history[-1]["content"] == current_message.strip():
+            history = history[:-1]
+        if not history:
+            return empty
+
+        desktop_dir = Path.home() / "Desktop"
+        current_triggers_action = bool(_FOLLOWUP_EXECUTION_TRIGGER_RE.search(current_message))
+        current_wants_exe = is_natural_exe_request(current_message)
+        current_wants_host_save = bool(
+            (is_desktop_delivery_requested(current_message) or extract_requested_delivery_path(current_message, desktop_dir))
+            and _HOST_SAVE_VERB_RE.search(current_message)
+        )
+
+        # Find latest prior user turn that requested EXE or host-folder save and has not been completed yet
+        unfulfilled_exe = False
+        unfulfilled_host_save = False
+        carried_desktop = False
+        carried_path: str | None = None
+
+        for idx in range(len(history) - 1, -1, -1):
+            entry = history[idx]
+            if entry["role"] != "user":
+                continue
+            u_text = entry["content"]
+            later_assistant = "\n".join(h["content"] for h in history[idx + 1 :] if h["role"] == "assistant")
+            if is_natural_exe_request(u_text):
+                if "EXE paketleme ve açılış testi GEÇTİ" not in later_assistant:
+                    unfulfilled_exe = True
+                    carried_desktop = is_desktop_delivery_requested(u_text)
+                    carried_path = extract_requested_delivery_path(u_text, desktop_dir)
+                break
+            u_path = extract_requested_delivery_path(u_text, desktop_dir)
+            if (is_desktop_delivery_requested(u_text) or u_path) and _HOST_SAVE_VERB_RE.search(u_text):
+                unfulfilled_host_save = True
+                carried_desktop = is_desktop_delivery_requested(u_text)
+                carried_path = u_path
+                break
+
+        carry_exe = bool(unfulfilled_exe and current_triggers_action and not current_wants_exe)
+        carry_host_save = bool(
+            unfulfilled_host_save and current_triggers_action and not current_wants_exe and not current_wants_host_save
+        )
+        need_summary = bool(carry_exe or carry_host_save or current_wants_exe or current_wants_host_save)
+        if not need_summary:
+            return empty
+
+        excerpt_lines: list[str] = ["[OTURUM DEVAMLILIĞI — ÖNCEKİ TURLARDAKİ İSTEK VE KURALLAR]"]
+        for entry in history[-6:]:
+            role_tr = "Kullanıcı" if entry["role"] == "user" else "Asistan"
+            snippet = entry["content"][:1600]
+            excerpt_lines.append(f"- {role_tr}: {snippet}")
+        summary_text = "\n".join(excerpt_lines)[:6500]
+        return {
+            "active": True,
+            "carry_exe": carry_exe,
+            "carry_desktop": carried_desktop if (carry_exe or carry_host_save) else False,
+            "carry_deliver_path": carried_path if (carry_exe or carry_host_save) else None,
+            "carry_host_save": carry_host_save,
+            "session_summary": summary_text,
+        }
+
     def _tools(
         self, message: str, model: str | None, context: str,
         files: list[dict[str, str]], previous_results: list[dict[str, Any]],
-        *, context_cloud_approved: bool = False,
+        *, context_cloud_approved: bool = False, session_goal: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         if self.mcp_runtime is not None:
             return self.mcp_runtime.run(
                 lambda state: self._tools_async(
                     message, model, context, files, previous_results,
                     state=state, context_cloud_approved=context_cloud_approved,
+                    session_goal=session_goal,
                 ),
             )
         return asyncio.run(
             self._tools_async(
                 message, model, context, files, previous_results,
                 context_cloud_approved=context_cloud_approved,
+                session_goal=session_goal,
             )
         )
 
@@ -656,6 +869,7 @@ class ChatAgent:
         self, message: str, model: str | None, context: str,
         files: list[dict[str, str]], previous_results: list[dict[str, Any]],
         *, state: McpState | None = None, context_cloud_approved: bool = False,
+        session_goal: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         normalized = message.casefold()
         desktop_checks: list[str] = []
@@ -756,6 +970,7 @@ class ChatAgent:
             completed = await self._tool_steps(
                 message, planner_model, context, files, previous_results, plugins, servers, groups, targets,
                 state.stack, mcp_sessions=state.sessions, cloud_ok=context_cloud_approved,
+                session_goal=session_goal,
             )
             if any(item["name"].startswith("mcp:") and item["status"] == "failed" for item in completed):
                 await state.reset()
@@ -765,7 +980,7 @@ class ChatAgent:
             try:
                 completed = await self._tool_steps(
                     message, planner_model, context, files, previous_results, plugins, servers, groups, targets, stack,
-                    cloud_ok=context_cloud_approved,
+                    cloud_ok=context_cloud_approved, session_goal=session_goal,
                 )
             except (ChatCancelled, ApiError, IntegrationUnavailableError, ValueError, OSError) as exc:
                 deferred_error = exc
@@ -884,7 +1099,7 @@ class ChatAgent:
         plugins: dict[str, dict[str, Any]], servers: dict[str, dict[str, Any]],
         groups: list[dict[str, Any]], targets: dict[str, tuple[str, str]], stack: AsyncExitStack,
         *, mcp_sessions: dict[str, tuple[Any, list[dict[str, Any]], dict[str, str]]] | None = None,
-        cloud_ok: bool = False,
+        cloud_ok: bool = False, session_goal: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         completed: list[dict[str, Any]] = []
         calls: set[str] = set()
@@ -922,31 +1137,52 @@ class ChatAgent:
             review_ready = True
 
         repair_history: list[dict[str, Any]] = []
+        created_project_files: list[dict[str, Any]] = []
         requested_program_tool = re.search(
             r"\bproject_(?:create|update|environment|test|package)\b", message, re.IGNORECASE,
         )
         next_program_action = f"windows_host.{requested_program_tool[0].lower()}" if requested_program_tool else None
         explicit_project_tools = requested_program_tool is not None
+        carried_exe = bool(session_goal and session_goal.get("carry_exe"))
+        carried_host_save = bool(session_goal and session_goal.get("carry_host_save"))
         natural_exe_build = (
             not explicit_project_tools
             and "api:windows_host" in targets
-            and is_natural_exe_request(message)
+            and (is_natural_exe_request(message) or carried_exe)
         )
-        desktop_delivery_requested = is_desktop_delivery_requested(message)
+        explicit_turn_path = extract_requested_delivery_path(message)
+        custom_delivery_path = explicit_turn_path or (
+            str(session_goal["carry_deliver_path"])
+            if session_goal and session_goal.get("carry_deliver_path")
+            else None
+        )
+        desktop_delivery_requested = (
+            is_desktop_delivery_requested(message)
+            or (
+                bool(session_goal and session_goal.get("carry_desktop"))
+                and not explicit_turn_path
+            )
+        )
+        if explicit_turn_path and not is_desktop_delivery_requested(message):
+            desktop_delivery_requested = False
         multi_step_host_files = bool(
             not explicit_project_tools
             and not natural_exe_build
             and isinstance(self.api, DesktopApiClient)
             and "api:windows_host" in targets
-            and re.search(
-                r"(?:masa\s*üstü|masaustu|desktop|klasör|klasor|folder|\b\d+\s+(?:spesifik\s+)?dosya)",
-                message,
-                re.IGNORECASE,
-            )
-            and re.search(
-                r"(?:oluştur|olustur|kaydet|yaz\b|create|write|save)",
-                message,
-                re.IGNORECASE,
+            and (
+                carried_host_save
+                or (
+                    (
+                        re.search(
+                            r"(?:masa\s*üstü|masaustu|desktop|klasör|klasor|folder|[A-Za-z]:[\\/]|"
+                            r"\b\d+\s+(?:spesifik\s+)?dosya)",
+                            message,
+                            re.IGNORECASE,
+                        )
+                    )
+                    and _HOST_SAVE_VERB_RE.search(message)
+                )
             )
         )
         created_host_dirs: list[str] = []
@@ -1022,7 +1258,10 @@ class ChatAgent:
                 json.dumps(previous_results + completed, ensure_ascii=False), context, validation_feedback or "",
             ])
             try:
-                if explicit_project_tools and "api:windows_host" in targets:
+                if (
+                    explicit_project_tools
+                    or (multi_step_host_files and not created_host_dirs and not written_host_files)
+                ) and "api:windows_host" in targets:
                     selection = {"tool": "api:windows_host"}
                 else:
                     selection = await self._plan_call(
@@ -1137,15 +1376,29 @@ class ChatAgent:
                 if deliver_after_tests and next_program_action == "windows_host.project_create":
                     step_message += (
                         "\nCreate a complete, self-contained Python project under projects/ with a clear entrypoint "
-                        "(e.g. main.py or app.py), test_*.py unittest tests, README.md, and criteria. Ensure the "
-                        "entrypoint supports a finite '--self-test' CLI flag that validates core logic and exits 0 "
-                        "immediately without blocking on an interactive GUI window, so EXE smoke verification passes."
+                        "(e.g. main.py or app.py), test_*.py unittest tests, README.md, and criteria. "
+                        "CRITICAL RUNTIME RULES: "
+                        "1) Embedded Windows Python 3.12 does NOT include tkinter, turtle, or _curses; use pygame "
+                        "(pygame==2.6.1) for graphical games/windows OR pure stdlib (ctypes, msvcrt, http.server). "
+                        "2) NEVER call pygame.init(), pygame.display.set_mode(), input(), or start an infinite loop "
+                        "at module import top-level! Keep pure game/application state & rules in testable classes/functions "
+                        "with real unittest assertions in test_*.py. "
+                        "3) Ensure the entrypoint supports a finite '--self-test' CLI flag in main() that validates core "
+                        "logic and exits 0 immediately without opening an interactive window, so EXE smoke verification passes."
                     )
+                    if session_goal and session_goal.get("session_summary"):
+                        step_message += "\n" + str(session_goal["session_summary"])[:3000]
                 if deliver_after_tests and next_program_action == "windows_host.project_environment":
+                    detected_wheels = _detect_project_third_party_wheels(created_project_files)
+                    wheels_hint = (
+                        f" Also include detected project dependencies: {', '.join(detected_wheels)}."
+                        if detected_wheels
+                        else ""
+                    )
                     step_message += (
                         f"\nPrepare the same project's environment before tests and the explicitly requested "
                         f"delivery. Include pyinstaller=={PACKAGER} in packages with any required pinned "
-                        "application dependencies. Installation requires separate user approval."
+                        f"application dependencies.{wheels_hint} Installation requires separate user approval."
                     )
                 if deliver_after_tests and next_program_action == "windows_host.project_package":
                     step_message += (
@@ -1155,6 +1408,11 @@ class ChatAgent:
                         + (
                             " Include onefile=true and deliver_to_desktop=true because Desktop delivery was requested."
                             if desktop_delivery_requested else ""
+                        )
+                        + (
+                            f" Include onefile=true and deliver_path='{custom_delivery_path}' because delivery to "
+                            f"that custom target path was requested."
+                            if custom_delivery_path else ""
                         )
                     )
                 if failed_project is not None and next_program_action == "windows_host.project_update":
@@ -1276,15 +1534,75 @@ class ChatAgent:
                         f"Sıradaki eksik dosya olan '{missing_host_files[0]}' için 'windows_host.file_write' çağırın."
                     )
                     continue
+                if (
+                    multi_step_host_files
+                    and not written_host_files
+                    and not created_host_dirs
+                    and validation_retries < 2
+                ):
+                    target_loc = custom_delivery_path or str(Path.home() / "Desktop")
+                    validation_retries += 1
+                    step_limit += 1
+                    validation_feedback = (
+                        f"HENÜZ BİTMEDİ: Kullanıcı dosyanın/kodun '{target_loc}' konumuna kaydedilmesini istedi fakat "
+                        "henüz hiçbir klasör veya dosya yazılmadı. Tam Windows yolu ve tam dosya içeriği ile "
+                        "'windows_host.file_write' (gerekirse önce 'windows_host.directory_create') çağırın."
+                    )
+                    continue
                 break
             if name not in {definition["name"] for definition in definitions} or not isinstance(arguments, dict):
                 raise ValueError("Ajan geçersiz bir araç/argüman önerdi.")
             validate_model_arguments(arguments)
             if kind == "api" and name == "windows_host.project_create":
                 arguments["criteria_request_sha256"] = hashlib.sha256(message.encode("utf-8")).hexdigest()
-            if kind == "api" and name == "windows_host.project_package" and desktop_delivery_requested:
-                arguments["deliver_to_desktop"] = True
-                arguments["onefile"] = True
+                if natural_exe_build and isinstance(self.api, DesktopApiClient) and isinstance(arguments.get("project"), str):
+                    base_slug = arguments["project"]
+                    projects_root = Path(self.settings.project_dir) / "projects"
+                    if (projects_root / base_slug).exists():
+                        for suffix_idx in range(2, 50):
+                            cand_slug = f"{base_slug[:54]}_{suffix_idx}"
+                            if not (projects_root / cand_slug).exists():
+                                arguments["project"] = cand_slug
+                                break
+                if isinstance(arguments.get("files"), list):
+                    created_project_files = [item for item in arguments["files"] if isinstance(item, dict)]
+            if kind == "api" and name == "windows_host.project_update" and isinstance(arguments.get("files"), list):
+                updated_map = {
+                    str(item.get("path") or ""): item
+                    for item in arguments["files"]
+                    if isinstance(item, dict) and item.get("path")
+                }
+                merged_files = [
+                    updated_map.pop(str(existing.get("path") or ""), existing)
+                    for existing in created_project_files
+                ]
+                merged_files.extend(updated_map.values())
+                created_project_files = merged_files
+            if kind == "api" and name == "windows_host.project_environment" and natural_exe_build:
+                pkgs = list(arguments.get("packages") or [])
+                existing_pkg_names = {str(p).split("==", 1)[0].casefold() for p in pkgs}
+                if "pyinstaller" not in existing_pkg_names:
+                    pkgs.append(f"pyinstaller=={PACKAGER}")
+                    existing_pkg_names.add("pyinstaller")
+                for wheel in _detect_project_third_party_wheels(created_project_files):
+                    wheel_name = wheel.split("==", 1)[0].casefold()
+                    if wheel_name not in existing_pkg_names:
+                        pkgs.append(wheel)
+                        existing_pkg_names.add(wheel_name)
+                arguments["packages"] = pkgs
+            if kind == "api" and name == "windows_host.project_package":
+                if desktop_delivery_requested:
+                    arguments["deliver_to_desktop"] = True
+                    arguments["onefile"] = True
+                if custom_delivery_path:
+                    arguments["deliver_path"] = custom_delivery_path
+                    arguments["onefile"] = True
+                if (
+                    natural_exe_build
+                    and not arguments.get("smoke_arguments")
+                    and any("--self-test" in str(f.get("content") or "") for f in created_project_files)
+                ):
+                    arguments["smoke_arguments"] = ["--self-test"]
             if deliver_after_tests and name == "windows_host.project_environment" and (
                 f"pyinstaller=={PACKAGER}" not in arguments.get("packages", [])
             ):

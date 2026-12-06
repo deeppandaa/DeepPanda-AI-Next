@@ -168,6 +168,12 @@ class WindowsHost:
                 data[field["name"]] = int(field["value"]) if field.get("type") == "number" else field["value"]
         if action in {"directory_create", "directory_list", "file_read", "file_write", "file_delete", "python_run"} and isinstance(data.get("path"), str):
             data["path"] = _normalize_user_folder_path(data["path"])
+        if action == "project_package" and isinstance(data.get("deliver_path"), str):
+            cleaned_dp = data["deliver_path"].strip()
+            if cleaned_dp:
+                data["deliver_path"] = _normalize_user_folder_path(cleaned_dp)
+            else:
+                data.pop("deliver_path", None)
         try:
             Draft202012Validator(form_schema(spec)).validate(data)
         except ValidationError as exc:

@@ -198,12 +198,69 @@ def resolve_desktop_directory() -> Path:
     return candidate
 
 
+_BLOCKED_DELIVERY_PARTS = frozenset({
+    ".ssh", ".aws", ".azure", ".gnupg", ".kube", "system volume information",
+    ".git", ".hg", ".svn", ".vscode", ".idea", ".cursor", ".claude",
+})
+_PROTECTED_DELIVERY_ENV_ROOTS = (
+    "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "APPDATA", "LOCALAPPDATA", "PUBLIC",
+)
+
+
 class ProgramProjects:
     def __init__(self, root: Path, atomic: Any) -> None:
         self.root, self.atomic = root, atomic
 
     def desktop_directory(self) -> Path:
         return resolve_desktop_directory()
+
+    def custom_delivery_target(self, name: str, raw_deliver_path: str) -> Path:
+        cleaned = str(raw_deliver_path or "").strip()
+        if not cleaned:
+            raise ValueError("Özel teslim yolu boş olamaz.")
+        target = Path(cleaned)
+        if (
+            not target.is_absolute()
+            or ".." in target.parts
+            or str(target).startswith("\\\\")
+            or any(":" in part for part in target.parts[1:])
+        ):
+            raise ValueError("Özel EXE teslim yolu yerel diskte mutlak yol olmalıdır; UNC ve üst dizin kabul edilmez.")
+        if any(part != part.rstrip(" .") for part in target.parts[1:]):
+            raise ValueError("Nokta veya boşlukla biten Windows yol takma adları kabul edilmez.")
+        if any(part.casefold() in _BLOCKED_DELIVERY_PARTS for part in target.parts):
+            raise ValueError("Gizli veya sistem dizinlerine EXE teslimi yapılamaz.")
+        for key in _PROTECTED_DELIVERY_ENV_ROOTS:
+            env_val = os.environ.get(key)
+            if env_val and target.is_relative_to(Path(env_val)):
+                raise ValueError("Windows, Program Files veya AppData dizinlerine genel EXE teslimi verilmez.")
+        if target.suffix.casefold() == ".exe":
+            exe_target = target
+            dest_dir = target.parent
+            if PureWindowsPath(exe_target.stem).is_reserved() or not exe_target.stem:
+                raise ValueError("Özel EXE dosya adı geçersiz.")
+        elif target.suffix:
+            raise ValueError("Özel teslim yolu bir klasör veya .exe dosya yolu olmalıdır.")
+        else:
+            dest_dir = target
+            exe_target = dest_dir / f"{name}.exe"
+        existing_base = dest_dir if dest_dir.exists() else dest_dir.parent
+        if not existing_base.exists() or not existing_base.is_dir():
+            raise ValueError(f"Özel teslim hedefinin üst klasörü mevcut olmalıdır: {existing_base}")
+        canonical_base = validate_attachment_path(existing_base)
+        if any(part.casefold() in _BLOCKED_DELIVERY_PARTS for part in canonical_base.parts):
+            raise ValueError("Gizli veya sistem dizinlerine EXE teslimi yapılamaz.")
+        for key in _PROTECTED_DELIVERY_ENV_ROOTS:
+            env_val = os.environ.get(key)
+            if env_val and canonical_base.is_relative_to(Path(env_val).resolve()):
+                raise ValueError("Windows, Program Files veya AppData dizinlerine genel EXE teslimi verilmez.")
+        canonical_dir = canonical_base if dest_dir.exists() else (canonical_base / dest_dir.name)
+        if canonical_dir.exists() and not canonical_dir.is_dir():
+            raise ValueError("Özel teslim klasör yolu bir dosyayla çakışıyor.")
+        canonical_exe = canonical_dir / exe_target.name
+        if canonical_exe.is_symlink() or canonical_exe.is_junction() or canonical_exe.is_dir():
+            raise ValueError("Özel EXE hedef yolu klasör veya bağlantı/junction olamaz.")
+        return canonical_exe
 
     def target(self, name: str) -> Path:
         if not re.fullmatch(r"[a-z][a-z0-9_-]{0,59}", name):
@@ -391,6 +448,8 @@ class ProgramProjects:
                 desktop_target = desktop_dir / (name + ".exe")
                 if desktop_target.is_symlink() or desktop_target.is_junction() or desktop_target.is_dir():
                     raise ValueError("Masaüstü hedef yolu klasör veya bağlantı/junction olamaz.")
+            if str(data.get("deliver_path") or "").strip():
+                self.custom_delivery_target(name, str(data["deliver_path"]))
         state = {"tree": self.tree(target), "interpreter": self.interpreter(),
                  "environment": self.environment_state(name),
                  "marker": hashlib.sha256(self.marker(name).read_bytes()).hexdigest()}
@@ -434,10 +493,15 @@ class ProgramProjects:
                 "işlem içinde değiştirilip geri alınan kaynakları veya Python dışı dosyaları kapsamaz."
             )
         if action == "project_package":
-            onefile = bool(data.get("onefile") or data.get("deliver_to_desktop"))
+            raw_deliver_path = str(data.get("deliver_path") or "").strip()
+            onefile = bool(data.get("onefile") or data.get("deliver_to_desktop") or raw_deliver_path)
             desktop_target = (
                 str(self.desktop_directory() / (data["project"] + ".exe"))
                 if data.get("deliver_to_desktop") else None
+            )
+            custom_target = (
+                str(self.custom_delivery_target(data["project"], raw_deliver_path))
+                if raw_deliver_path else None
             )
             extra.update(
                 required_package=f"pyinstaller=={PACKAGER}",
@@ -448,6 +512,8 @@ class ProgramProjects:
                 windowed=bool(data.get("windowed")),
                 deliver_to_desktop=bool(data.get("deliver_to_desktop")),
                 desktop_target=desktop_target,
+                deliver_path=raw_deliver_path or None,
+                custom_delivery_target=custom_target,
                 package_warning=(
                     "Önce project_environment ile belirtilen PyInstaller sürümünü ayrıca onaylayıp kurun. "
                     "Paketleme indirme/kurulum yapmaz; unittest tekrar çalışır, sonra EXE "
@@ -582,7 +648,8 @@ class ProgramProjects:
         target = self.managed(name)
         before_tree = self.tree(target)
         output = self.root / "data" / "program-builds" / name / uuid.uuid4().hex
-        onefile = bool(data.get("onefile") or data.get("deliver_to_desktop"))
+        raw_deliver_path = str(data.get("deliver_path") or "").strip()
+        onefile = bool(data.get("onefile") or data.get("deliver_to_desktop") or raw_deliver_path)
         windowed = bool(data.get("windowed"))
         config = {
             "output": str(output), "name": name, "packager_version": PACKAGER,
@@ -670,6 +737,32 @@ class ProgramProjects:
                         result.update(
                             packaged=False,
                             delivery_error=f"Masaüstüne EXE yazılamadı ({exc}).",
+                        )
+                if raw_deliver_path and result.get("packaged"):
+                    delivery_check()
+                    custom_target = self.custom_delivery_target(name, raw_deliver_path)
+                    try:
+                        custom_target.parent.mkdir(parents=True, exist_ok=True)
+                        if custom_target.exists():
+                            bak = custom_target.with_name(f"{custom_target.stem}.prev.exe.bak")
+                            if not bak.exists():
+                                shutil.copy2(custom_target, bak)
+                        self.atomic(custom_target, exe.read_bytes())
+                        copied_sha = hashlib.sha256(custom_target.read_bytes()).hexdigest()
+                        if copied_sha != result["executable_sha256"]:
+                            result.update(
+                                packaged=False,
+                                delivery_error="Hedef konuma kopyalanan EXE hash doğrulamasını geçemedi.",
+                            )
+                        else:
+                            result.update(
+                                delivered_executable=str(custom_target),
+                                delivered_sha256=copied_sha,
+                            )
+                    except OSError as exc:
+                        result.update(
+                            packaged=False,
+                            delivery_error=f"Hedef konuma EXE yazılamadı ({exc}).",
                         )
         output.parent.mkdir(parents=True, exist_ok=True)
         self.atomic(output.with_suffix(".json"), json.dumps(result, ensure_ascii=False).encode("utf-8"))

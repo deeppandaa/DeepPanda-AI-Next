@@ -603,3 +603,58 @@ def test_anti_downgrade_lock_anti_stutter_and_dream_subcortex_interrogation(
     assert (bdir / "deeppanda_brain_core.pt").read_bytes() == b"MASTER_SENTINEL"
 
 
+def test_sovereign_tool_plan_group_and_executive_schema_bridge() -> None:
+    from app.main import create_app
+    from fastapi.testclient import TestClient
+
+    app = create_app()
+    with TestClient(app) as client:
+        # 1. Group selection must pick api:windows_host for EXE / Desktop / custom folder save requests
+        group_resp = client.post(
+            "/api/chat/tool-plan",
+            json={
+                "message": "benim için bir yılan oyunu yazar mısın exe'ye çevirip masa üstüne kayıt et",
+                "model": "deeppanda-sovereign",
+                "context": "",
+                "tools": [
+                    {
+                        "name": "api:windows_host",
+                        "description": "Windows dosya ve EXE paketleme",
+                        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                    },
+                    {
+                        "name": "api:system",
+                        "description": "Sistem donanımı",
+                        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                    },
+                ],
+            },
+        )
+        assert group_resp.status_code == 200
+        assert group_resp.json()["tool"] == "api:windows_host"
+
+        # 2. Read-only hardware group selection via api:system prefix match
+        hw_resp = client.post(
+            "/api/chat/tool-plan",
+            json={
+                "message": "ekran kartı ve vram donanım durumunu göster",
+                "model": "deeppanda-sovereign",
+                "context": "",
+                "tools": [
+                    {
+                        "name": "api:windows_host",
+                        "description": "Windows dosya",
+                        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                    },
+                    {
+                        "name": "api:system",
+                        "description": "Sistem donanımı",
+                        "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+                    },
+                ],
+            },
+        )
+        assert hw_resp.status_code == 200
+        assert hw_resp.json()["tool"] == "api:system"
+
+
