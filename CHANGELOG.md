@@ -5,6 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.8.0] — 2026-12-07
+
+### Added
+- **Sovereign Cortex v1.8 Self-Healing Autonomous Software Engineer (`backend/app/autonomous_engineer.py`, `deeppanda_native_brain.{engineer_status,engineer_project,self_heal_project}`)**:
+  - Added multi-step software engineering state machine (`architect` → `ast_guard` → `unittest_run` → `self_heal_round_*` → `seal_receipt`) that builds multi-file `DP-PureCode` projects, runs isolated `unittest` discovery, diagnoses Python tracebacks (`SyntaxError`, `ZeroDivisionError`, `NameError`, `ModuleNotFoundError`), applies deterministic AST/source repairs, and records successful self-healing lessons into `live_telemetry.jsonl`.
+- **Multimodal Vision-to-UI Studio & Local Voice Command Bridge (`backend/app/vision_ui_studio.py`, `media.vision_to_ui`, `speech.{synthesize_system_tts,voice_command_preview}`)**:
+  - Added offline Pillow spatial/palette layout extraction generating syntax-verified runnable UI applications across `pyside6_qt` (`--self-test`), `responsive_html`, and `tkinter_gui`, plus offline Windows SAPI / PCM `.wav` TTS synthesis and human-reviewed Turkish voice command routing.
+- **Live SCADA NAMUR NE43 Telemetry Simulator & Commissioning Report (`scada_studio.{simulate_live_telemetry,generate_engineering_report}`)**:
+  - Added multi-tick 4–20 mA industrial telemetry simulation (`normal_pid`, `wire_break_fault`, `overrange_spike`, `hihi_thermal_trip`, `e_stop_emergency`) with live gauges, signed Modbus RTU CRC-16 frames, inline dark-theme SVG trend chart, and SHA-256 sealed commissioning engineering reports.
+- **Ed25519 Signed Auto-Updater Staging & Qt Onboarding Wizard (`updater.{onboarding_status,download_and_stage_update}`, `desktop/wizard_onboarding.py`)**:
+  - Added SSRF-checked HTTPS update downloader verifying Ed25519 manifest signatures, exact SHA-256 digests, and byte lengths before atomic staging, plus the interactive Qt First-Run Onboarding & Update Wizard (`Sistem → İlk kurulum sihirbazı`) and Command Center v1.8 quick actions.
+
+---
+
 ## [1.7.4] — 2026-12-06
 
 ### Fixed & Added

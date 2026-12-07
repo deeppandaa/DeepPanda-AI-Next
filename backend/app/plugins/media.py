@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 
 from app.data_paths import resolve_ai_data_dir
 from app.dynamic_shapes import snap_image_resolution_bucket
+from app.vision_ui_studio import run_vision_to_ui_pipeline
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.local_models import (
@@ -60,6 +61,7 @@ class MediaPlugin:
             "edit_video",
             "analyze",
             "resume_job",
+            "vision_to_ui",
         ),
     )
 
@@ -100,6 +102,7 @@ class MediaPlugin:
             "start_product_batch": self._start_product_batch,
             "edit_video": self._edit_video,
             "analyze": self._analyze,
+            "vision_to_ui": self._vision_to_ui,
         }
         handler = handlers.get(action)
         if handler is None:
@@ -617,6 +620,11 @@ class MediaPlugin:
                 await self.gateway.invoke("jobs", "fail", {**worker, "error": str(exc)[:1_000]})
             except Exception:
                 logger.exception("Could not persist product batch failure for %s.", job_id)
+
+    async def _vision_to_ui(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("save_project") is True:
+            self._require_approval(payload, "vision_to_ui")
+        return await run_thread(partial(run_vision_to_ui_pipeline, payload), logger)
 
     @staticmethod
     def _require_approval(payload: dict[str, Any], action: str) -> None:

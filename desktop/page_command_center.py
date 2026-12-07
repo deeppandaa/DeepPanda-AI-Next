@@ -158,6 +158,8 @@ class CommandCenterPage(QWidget):
             ("A2A Agent Card & Araç Şeması", self.show_a2a_and_tools),
             ("PoC Durumu & Öğrenme Kararı", self.show_poc_lab_overview),
             ("Örnek A/B PoC Deneyi Çalıştır", self.run_sample_ab_poc),
+            ("Otonom Mühendis v1.8 Durumu", self.show_autonomous_engineer_v18),
+            ("Canlı SCADA NAMUR NE43 Testi", self.run_live_scada_telemetry),
         )):
             btn = QPushButton(b_label)
             btn.setStyleSheet("min-width: 0px; padding: 5px 8px;")
@@ -607,5 +609,28 @@ class CommandCenterPage(QWidget):
         run_background(
             work,
             lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def show_autonomous_engineer_v18(self) -> None:
+        run_background(
+            lambda: {
+                "autonomous_engineer": self.ctx.api.action("deeppanda_native_brain", "engineer_status", {}),
+                "onboarding": self.ctx.api.action("updater", "onboarding_status", {}),
+            },
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def run_live_scada_telemetry(self) -> None:
+        run_background(
+            lambda: self.ctx.api.action(
+                "scada_studio",
+                "simulate_live_telemetry",
+                {"board_id": "stm32_rs485_rtu", "preset": "pump_pressure_station", "ticks": 18, "fault_mode": "normal_pid"},
+            ),
+            lambda out: self.harness_box.setPlainText(
+                json.dumps({k: v for k, v in out.items() if k != "svg_chart"}, ensure_ascii=False, indent=2)
+            ),
             lambda err: self.status.set(error_text(err), "error"),
         )

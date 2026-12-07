@@ -20,6 +20,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -306,6 +307,8 @@ class ScadaStudioPlugin:
             "live_modbus_roundtrip",
             "poll_modbus_tcp",
             "generate_renode_emulation",
+            "simulate_live_telemetry",
+            "generate_engineering_report",
         ),
     )
 
@@ -331,6 +334,8 @@ class ScadaStudioPlugin:
             "list_projects": self._list_projects,
             "flash_card": self._flash_card,
             "generate_renode_emulation": self._generate_renode_emulation,
+            "simulate_live_telemetry": self._simulate_live_telemetry,
+            "generate_engineering_report": self._generate_engineering_report,
         }
         handler = handlers.get(action)
         if handler is None:
@@ -1448,4 +1453,214 @@ class ScadaStudioPlugin:
             "rs485_socket_port": 3456,
             "renode_cli_command": "renode --disable-xwt --console scada_emulation.resc",
             "resc_script": resc,
+        }
+
+    def _simulate_live_telemetry(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Run a multi-tick NAMUR NE43 4-20mA plant telemetry simulation with gauges, alarms, and inline SVG trend."""
+        validation = self._validate_io_map(payload)
+        if not validation["valid"]:
+            raise ScadaSafetyViolationError(
+                "Canlı telemetri öncesi G/Ç doğrulaması başarısız: " + "; ".join(validation["errors"])
+            )
+        spec = validation["spec"]
+        ticks = max(6, min(120, int(payload.get("ticks", 24))))
+        fault_mode = str(payload.get("fault_mode") or "normal_pid").strip().lower()
+        valid_faults = {"normal_pid", "wire_break_fault", "overrange_spike", "hihi_thermal_trip", "e_stop_emergency"}
+        if fault_mode not in valid_faults:
+            raise ValueError(f"fault_mode {sorted(valid_faults)} değerlerinden biri olmalıdır.")
+
+        ai_channels = [c for c in spec["channels"] if c["kind"] == "AI"]
+        do_channels = [c for c in spec["channels"] if c["kind"] == "DO"]
+        ai_main = ai_channels[0] if ai_channels else {
+            "tag": "PROCESS_AI_1", "eng_min": 0.0, "eng_max": 100.0, "unit": "bar",
+            "low_sp": 30.0, "high_sp": 70.0, "hihi_alarm": 88.0, "modbus_addr": 30001,
+        }
+        emin = float(ai_main.get("eng_min", 0.0))
+        emax = float(ai_main.get("eng_max", 100.0))
+        low_sp = float(ai_main.get("low_sp", emin + 0.25 * (emax - emin)))
+        high_sp = float(ai_main.get("high_sp", emin + 0.65 * (emax - emin)))
+        hihi = float(ai_main.get("hihi_alarm", emin + 0.88 * (emax - emin)))
+        unit = str(ai_main.get("unit") or "")
+
+        act_tag = next((c["tag"] for c in do_channels if c.get("role") == "actuator"), "MAIN_ACTUATOR_DO")
+        rel_tag = next((c["tag"] for c in do_channels if c.get("role") == "relief_actuator"), "RELIEF_DO")
+        alm_tag = next((c["tag"] for c in do_channels if c.get("role") == "alarm_indicator"), "ALARM_DO")
+
+        series: list[dict[str, Any]] = []
+        alarms: list[dict[str, Any]] = []
+        actuator_on = True
+        fault_latched = False
+        ma_cur = 6.2
+
+        fault_tick = max(3, (ticks * 2) // 3)
+        for t_idx in range(ticks):
+            e_stop_nc = 1
+            if fault_mode == "wire_break_fault" and t_idx >= fault_tick:
+                ma_cur = 1.85
+            elif fault_mode == "overrange_spike" and t_idx >= fault_tick:
+                ma_cur = 21.4
+            elif fault_mode == "hihi_thermal_trip" and t_idx >= fault_tick:
+                ma_cur = 19.35
+            elif fault_mode == "e_stop_emergency" and t_idx >= fault_tick:
+                e_stop_nc = 0
+                ma_cur = max(4.2, ma_cur - 0.35)
+            else:
+                ripple = 0.18 * math.sin(t_idx * 0.65)
+                ma_cur = min(19.6, max(4.2, ma_cur + (0.62 if actuator_on else -0.44) + ripple))
+
+            eng_val, namur_state = scale_4_20ma(round(ma_cur, 3), emin, emax)
+            relief_on = False
+            alarm_on = False
+
+            if e_stop_nc == 0:
+                actuator_on = False
+                relief_on = False
+                alarm_on = True
+                fault_latched = True
+                alarms.append({"tick": t_idx, "severity": "CRITICAL", "code": "E_STOP_TRIP", "detail": "Acil durdurma (NC=0) tetiklendi; tüm çıkışlar 1 taramada enerjisiz."})
+            elif namur_state != "OK":
+                actuator_on = False
+                alarm_on = True
+                fault_latched = True
+                alarms.append({"tick": t_idx, "severity": "CRITICAL", "code": namur_state, "detail": f"NAMUR NE43 sensör hatası ({ma_cur:.2f} mA)."})
+            elif eng_val >= hihi:
+                actuator_on = False
+                relief_on = True
+                alarm_on = True
+                fault_latched = True
+                alarms.append({"tick": t_idx, "severity": "HIGH", "code": "HIHI_PROCESS_ALARM", "detail": f"{ai_main['tag']}={eng_val} {unit} >= HiHi ({hihi} {unit})."})
+            elif not fault_latched:
+                if eng_val <= low_sp:
+                    actuator_on = True
+                elif eng_val >= high_sp:
+                    actuator_on = False
+
+            pct_span = round(max(0.0, min(100.0, ((eng_val - emin) / max(emax - emin, 1e-6)) * 100.0)), 1)
+            series.append(
+                {
+                    "tick": t_idx,
+                    "elapsed_ms": t_idx * int(spec["scan_ms"]),
+                    "current_ma": round(ma_cur, 3),
+                    "engineering_value": round(eng_val, 3),
+                    "percent_of_span": pct_span,
+                    "namur_ne43": namur_state,
+                    "e_stop_nc": e_stop_nc,
+                    "outputs": {act_tag: int(actuator_on), rel_tag: int(relief_on), alm_tag: int(alarm_on)},
+                }
+            )
+
+        last = series[-1]
+        # Build Modbus RTU FC=04 (Read Input Registers) signed response frame for latest AI value (scaled x10 UINT16)
+        reg_u16 = max(0, min(65535, int(round(last["engineering_value"] * 10))))
+        rtu_resp = append_modbus_crc16(bytes([int(spec["slave_id"]), 0x04, 0x02, (reg_u16 >> 8) & 0xFF, reg_u16 & 0xFF]))
+
+        # Build compact inline SVG telemetry trend chart (600x160)
+        w, h = 600, 160
+        pts: list[str] = []
+        for idx, pt in enumerate(series):
+            px = round(30 + (idx / max(len(series) - 1, 1)) * (w - 50), 1)
+            py = round((h - 24) - (pt["percent_of_span"] / 100.0) * (h - 48), 1)
+            pts.append(f"{px},{py}")
+        stroke_color = "#ef4444" if alarms else "#34d399"
+        svg_chart = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">'
+            f'<rect width="{w}" height="{h}" rx="10" fill="#0f172a"/>'
+            f'<text x="16" y="20" fill="#e2e8f0" font-family="Segoe UI, sans-serif" font-size="12" font-weight="600">'
+            f'{ai_main["tag"]} ({emin}..{emax} {unit}) · Son: {last["engineering_value"]} {unit} ({last["current_ma"]} mA)</text>'
+            f'<polyline fill="none" stroke="{stroke_color}" stroke-width="2.5" points="{" ".join(pts)}"/>'
+            "</svg>"
+        )
+
+        # ASCII sparkline for CLI / Qt monospace summaries
+        bars = " ▂▃▄▅▆▇█"
+        sparkline = "".join(bars[min(7, int((pt["percent_of_span"] / 100.0) * 7.99))] for pt in series)
+
+        gauges = [
+            {
+                "tag": ai_main["tag"],
+                "label": f"{ai_main['tag']} ({unit})",
+                "current_ma": last["current_ma"],
+                "engineering_value": last["engineering_value"],
+                "unit": unit,
+                "percent_of_span": last["percent_of_span"],
+                "namur_ne43_state": last["namur_ne43"],
+                "hihi_threshold": hihi,
+            }
+        ]
+        return {
+            "board_id": spec["board_id"],
+            "board_name": spec["board"]["name"],
+            "preset": spec["preset"],
+            "fault_mode": fault_mode,
+            "ticks": ticks,
+            "healthy": len(alarms) == 0,
+            "alarm_count": len(alarms),
+            "alarms": alarms[:20],
+            "gauges": gauges,
+            "sparkline": sparkline,
+            "modbus_rtu_response_hex": rtu_resp.hex().upper(),
+            "svg_chart": svg_chart,
+            "series": series,
+        }
+
+    def _generate_engineering_report(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Generate a one-click Commissioning, NAMUR NE43 & Safety Interlock Engineering Report (Markdown + SHA-256)."""
+        save_report = payload.get("save_report") is True
+        if save_report and payload.get("approved") is not True:
+            raise ScadaApprovalRequired("Saha mühendislik raporunu diske kaydetmek için approved=true gereklidir.")
+
+        fw = self._generate_firmware(payload)
+        sim_normal = self._simulate_live_telemetry({**payload, "fault_mode": "normal_pid", "ticks": 18})
+        sim_wire = self._simulate_live_telemetry({**payload, "fault_mode": "wire_break_fault", "ticks": 12})
+        sim_estop = self._simulate_live_telemetry({**payload, "fault_mode": "e_stop_emergency", "ticks": 12})
+
+        reg_map = fw["scada_register_map"]
+        now_iso = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+        tag_rows = [
+            f"| `{t['tag']}` | `{t['kind']}` | `{t['pin']}` | `{t['modbus_address']}` | `FC{t['read_function_code']:02d}` | `{t['unit']}` |"
+            for t in reg_map["tags"]
+        ]
+        md_lines = [
+            f"# Endüstriyel SCADA Saha Devreye Alma & Emniyet Raporu — {fw['title']}",
+            "",
+            f"- **Tarih:** `{now_iso}`",
+            f"- **Donanım Kartı:** `{fw['board_name']}` (`{fw['board_id']}`)",
+            f"- **Modbus Slave / Hız / Tarama:** `ID={reg_map['slave_id']}` · `{reg_map['baudrate']} 8N1` · `Scan={reg_map['scan_ms']} ms` · `Watchdog={reg_map['watchdog_ms']} ms`",
+            f"- **Firmware Bütünlük Özeti (SHA-256):** `{fw['firmware_sha256']}`",
+            "",
+            "## 1. G/Ç Pin ve Modbus Register Haritası",
+            "",
+            "| Etiket (Tag) | Tür | MCU Pini | Modbus Adresi | Fonksiyon | Birim |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+            *tag_rows,
+            "",
+            "## 2. NAMUR NE43 & Emniyet Kilidi Kabul Testleri",
+            "",
+            f"1. **Normal Süreç Döngüsü (`normal_pid`):** `{'GEÇTİ ✓' if sim_normal['healthy'] else 'UYARI'}` · Trend: `{sim_normal['sparkline']}` · Örnek Modbus RTU Çerçevesi: `{sim_normal['modbus_rtu_response_hex']}`",
+            f"2. **4-20 mA Kablo Kopması (`wire_break_fault < 3.6 mA`):** `{'YAKALANDI & GÜVENLİ KESİLDİ ✓' if sim_wire['alarm_count'] > 0 else 'BAŞARISIZ'}` (`{sim_wire['alarms'][0]['code'] if sim_wire['alarms'] else 'N/A'}`)",
+            f"3. **Acil Durdurma (`e_stop_emergency NC=0`):** `{'1 TARAMADA ENERJİSİZ ✓' if sim_estop['alarm_count'] > 0 else 'BAŞARISIZ'}`",
+            "",
+        ]
+        report_md = "\n".join(md_lines)
+        report_sha = hashlib.sha256(report_md.encode("utf-8")).hexdigest()
+
+        saved_path: str | None = None
+        if save_report:
+            reports_dir = (self.data_dir / "scada-reports").resolve()
+            reports_dir.mkdir(parents=True, exist_ok=True)
+            fname = f"scada_report_{fw['board_id']}_{report_sha[:10]}.md"
+            out_file = reports_dir / fname
+            out_file.write_text(report_md, encoding="utf-8")
+            saved_path = str(out_file)
+
+        return {
+            "title": fw["title"],
+            "board_id": fw["board_id"],
+            "board_name": fw["board_name"],
+            "firmware_sha256": fw["firmware_sha256"],
+            "report_sha256": report_sha,
+            "checks_passed": bool(sim_normal["healthy"] and sim_wire["alarm_count"] > 0 and sim_estop["alarm_count"] > 0),
+            "report_markdown": report_md,
+            "saved_path": saved_path,
         }

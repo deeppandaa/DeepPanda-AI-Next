@@ -531,7 +531,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.7.4", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.8.0", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -642,6 +642,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "watch_workflow"),
         ("deeppanda_native_brain", "autonomous_radar_daemon"),
         ("deeppanda_native_brain", "configure_idle_evolution"),
+        ("deeppanda_native_brain", "engineer_project"),
+        ("deeppanda_native_brain", "self_heal_project"),
+        ("updater", "download_and_stage_update"),
         ("deeppanda_native_brain", "explore_disk_curiosity"),
         ("deeppanda_native_brain", "evolve_now"),
     })

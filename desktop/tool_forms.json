@@ -22,6 +22,74 @@
         "fields": []
       },
       {
+        "title": "Otonom Mühendis v1.8 çalışma geçmişi ve öz-iyileştirme özeti",
+        "plugin": "deeppanda_native_brain",
+        "action": "engineer_status",
+        "fields": []
+      },
+      {
+        "title": "Otonom Mühendis v1.8: Çok dosyalı öz-iyileşen proje üret ve test et",
+        "plugin": "deeppanda_native_brain",
+        "action": "engineer_project",
+        "approval": "Sovereign Otonom Mühendis v1.8 izole proje klasörü oluşturup unittest ve otomatik hata onarımı çalıştırsın mı?",
+        "fields": [
+          {
+            "name": "project_name",
+            "label": "Proje adı (slug)",
+            "value": "sovereign_telemetri_servisi",
+            "maxLength": 48
+          },
+          {
+            "name": "goal",
+            "label": "Mühendislik hedefi ve gereksinimler",
+            "type": "textarea",
+            "value": "Sensör serilerinde istatistiksel anomali bulan ve JSON rapor üreten modüler araç",
+            "maxLength": 400
+          },
+          {
+            "name": "template",
+            "label": "Mimari şablon",
+            "type": "select",
+            "options": [
+              "auto",
+              "telemetry_analyzer",
+              "ledger_service",
+              "purecode_pipeline"
+            ]
+          },
+          {
+            "name": "max_heal_rounds",
+            "label": "Maksimum otonom öz-onarım turu",
+            "type": "number",
+            "value": "3",
+            "min": 0,
+            "max": 5
+          }
+        ]
+      },
+      {
+        "title": "Otonom Mühendis v1.8: Mevcut projeyi yeniden test et ve hataları onar",
+        "plugin": "deeppanda_native_brain",
+        "action": "self_heal_project",
+        "approval": "Seçilen proje üzerinde unittest çalıştırılıp hata bulunursa otomatik onarılsın mı?",
+        "fields": [
+          {
+            "name": "project_name",
+            "label": "Proje adı (slug)",
+            "required": true,
+            "maxLength": 48
+          },
+          {
+            "name": "max_heal_rounds",
+            "label": "Maksimum öz-onarım turu",
+            "type": "number",
+            "value": "3",
+            "min": 1,
+            "max": 5
+          }
+        ]
+      },
+      {
         "title": "Disk merak kaşifi durumu ve öğrenilen dosya istatistikleri (F:\\)",
         "plugin": "deeppanda_native_brain",
         "action": "disk_curiosity_status",
@@ -3274,6 +3342,84 @@
         "fields": []
       },
       {
+        "title": "Canlı SCADA NAMUR NE43 telemetri, kadran ve SVG trend simülasyonu",
+        "plugin": "scada_studio",
+        "action": "simulate_live_telemetry",
+        "fields": [
+          {
+            "name": "board_id",
+            "label": "Hedef SCADA kartı",
+            "type": "select",
+            "options": [
+              "stm32_rs485_rtu",
+              "esp32_eth_modbus_rtu",
+              "arduino_opta_plc",
+              "rp2040_can_rs485_io",
+              "openplc_iec61131_softplc"
+            ]
+          },
+          {
+            "name": "preset",
+            "label": "Endüstriyel şablon",
+            "type": "select",
+            "options": [
+              "pump_pressure_station",
+              "thermal_oven_zone",
+              "conveyor_reversing_drive"
+            ]
+          },
+          {
+            "name": "fault_mode",
+            "label": "Senaryo / hata enjeksiyonu",
+            "type": "select",
+            "options": [
+              "normal_pid",
+              "wire_break_fault",
+              "overrange_spike",
+              "hihi_thermal_trip",
+              "e_stop_emergency"
+            ]
+          },
+          {
+            "name": "ticks",
+            "label": "Tarama çevrimi sayısı",
+            "type": "number",
+            "value": "24",
+            "min": 6,
+            "max": 120
+          }
+        ]
+      },
+      {
+        "title": "Tek tık SCADA saha devreye alma ve NAMUR NE43 emniyet raporu üret",
+        "plugin": "scada_studio",
+        "action": "generate_engineering_report",
+        "fields": [
+          {
+            "name": "board_id",
+            "label": "Hedef SCADA kartı",
+            "type": "select",
+            "options": [
+              "stm32_rs485_rtu",
+              "esp32_eth_modbus_rtu",
+              "arduino_opta_plc",
+              "rp2040_can_rs485_io",
+              "openplc_iec61131_softplc"
+            ]
+          },
+          {
+            "name": "preset",
+            "label": "Endüstriyel şablon",
+            "type": "select",
+            "options": [
+              "pump_pressure_station",
+              "thermal_oven_zone",
+              "conveyor_reversing_drive"
+            ]
+          }
+        ]
+      },
+      {
         "title": "Pin ataması, 4-20mA ölçeklendirme ve Modbus register doğrulama",
         "plugin": "scada_studio",
         "action": "validate_io_map",
@@ -4222,6 +4368,26 @@
         "fields": []
       },
       {
+        "title": "İlk kurulum hazırlık sihirbazı ve önerilen çalışma profili",
+        "plugin": "updater",
+        "action": "onboarding_status",
+        "fields": []
+      },
+      {
+        "title": "Ed25519 imzalı güncellemeyi indir, SHA-256 doğrula ve hazırla",
+        "plugin": "updater",
+        "action": "download_and_stage_update",
+        "approval": "Ed25519 imzası ve SHA-256 bütünlüğü doğrulanarak yeni kurulum paketi indirilsin mi?",
+        "fields": [
+          {
+            "name": "manifest_url",
+            "label": "Manifest URL (boşsa kayıtlı adres kullanılır)",
+            "placeholder": "https://updates.deeppanda.com.tr/update-manifest.json",
+            "maxLength": 500
+          }
+        ]
+      },
+      {
         "title": "HTTPS imzalı update-manifest.json sürüm kontrolü",
         "plugin": "updater",
         "action": "check_remote",
@@ -4403,6 +4569,42 @@
         "fields": []
       },
       {
+        "title": "Çevrimdışı sistem TTS (Windows SAPI / Piper) ile ses üret",
+        "plugin": "speech",
+        "action": "synthesize_system_tts",
+        "approval": "Çevrimdışı sistem konuşma motoruyla WAV ses dosyası üretilip kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "text",
+            "label": "Seslendirilecek metin",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 5000
+          },
+          {
+            "name": "rate",
+            "label": "Konuşma hızı (-5 .. +5)",
+            "type": "number",
+            "value": "0",
+            "min": -5,
+            "max": 5
+          }
+        ]
+      },
+      {
+        "title": "Sesli komutu güvenli DeepPanda eylem planına çevir (önizleme)",
+        "plugin": "speech",
+        "action": "voice_command_preview",
+        "fields": [
+          {
+            "name": "command_text",
+            "label": "Sözlü komut metni",
+            "value": "canlı scada telemetri simülasyonunu çalıştır",
+            "maxLength": 500
+          }
+        ]
+      },
+      {
         "title": "Metni seslendir",
         "plugin": "speech",
         "action": "synthesize",
@@ -4484,6 +4686,43 @@
         "plugin": "media",
         "action": "status",
         "fields": []
+      },
+      {
+        "title": "Görselden çalışan arayüz kodu üret (Vision-to-UI: PySide6 / HTML5 / Tkinter)",
+        "plugin": "media",
+        "action": "vision_to_ui",
+        "fields": [
+          {
+            "name": "file",
+            "label": "Ekran görüntüsü veya çizim (PNG/JPG/WebP)",
+            "type": "file",
+            "accept": "image/*",
+            "required": true,
+            "maxBytes": 15000000
+          },
+          {
+            "name": "target_framework",
+            "label": "Hedef arayüz çatısı",
+            "type": "select",
+            "options": [
+              "pyside6_qt",
+              "responsive_html",
+              "tkinter_gui"
+            ]
+          },
+          {
+            "name": "app_title",
+            "label": "Uygulama başlığı",
+            "value": "DeepPanda Görsel Stüdyo",
+            "maxLength": 80
+          },
+          {
+            "name": "prompt_hint",
+            "label": "Ek bileşen / alan ipucu",
+            "value": "SCADA sensör izleme ve canlı kontrol paneli",
+            "maxLength": 200
+          }
+        ]
       },
       {
         "title": "Görsel üret",

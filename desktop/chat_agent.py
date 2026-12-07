@@ -109,6 +109,10 @@ READ_ONLY_ACTIONS = {
     ("jobs", "queue_status"),
     ("documents", "rich_preview"),
     ("assets", "rich_preview"),
+    ("deeppanda_native_brain", "engineer_status"),
+    ("speech", "voice_command_preview"),
+    ("scada_studio", "simulate_live_telemetry"),
+    ("updater", "onboarding_status"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8

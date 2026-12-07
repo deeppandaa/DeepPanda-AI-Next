@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
+from app.autonomous_engineer import AutonomousSoftwareEngineer
 from app.data_paths import (
     describe_native_brain_location,
     reset_native_brain_location_settings,
@@ -111,6 +112,9 @@ class DeepPandaNativeBrainPlugin:
             "evolve_now",
             "dream_subcortex_status",
             "interrogate_dream_subcortex",
+            "engineer_status",
+            "engineer_project",
+            "self_heal_project",
         ),
     )
 
@@ -126,6 +130,7 @@ class DeepPandaNativeBrainPlugin:
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
+        self._engineer = AutonomousSoftwareEngineer(base_dir=self.base_dir)
 
     def _rebind_base_dir(self, new_dir: Path) -> None:
         target = new_dir.resolve()
@@ -674,6 +679,8 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._dream.status, logger)
         if action == "dream_subcortex_status":
             return await run_thread(self._dream_subcortex.status, logger)
+        if action == "engineer_status":
+            return await run_thread(self._engineer.status, logger)
         if action == "disk_curiosity_status":
             return await run_thread(self._disk.status, logger)
         if action == "github_dataset_status":
@@ -703,6 +710,8 @@ class DeepPandaNativeBrainPlugin:
                 "explore_disk_curiosity",
                 "evolve_now",
                 "interrogate_dream_subcortex",
+                "engineer_project",
+                "self_heal_project",
             }
             and data.get("approved") is not True
         ):
@@ -801,5 +810,9 @@ class DeepPandaNativeBrainPlugin:
                 partial(self._dream_subcortex.interrogate_and_mentor, auto_retrain_on_fail=auto_retrain),
                 logger,
             )
+        if action == "engineer_project":
+            return await run_thread(partial(self._engineer.engineer_project, data), logger)
+        if action == "self_heal_project":
+            return await run_thread(partial(self._engineer.self_heal_existing_project, data), logger)
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")

@@ -126,6 +126,7 @@ class SystemPage(QWidget):
                 ("Kurulum izleyici (Discover)", self.install_tracer),
                 ("Tanılama taraması", self.diagnostics),
                 ("Hata koçu", self.error_bot),
+                ("İlk kurulum sihirbazı", self.open_onboarding_wizard),
             ]),
         ]
         actions_card = QFrame()
@@ -540,3 +541,9 @@ class SystemPage(QWidget):
             self.scan_cleanup()
 
         run_background(work, done, lambda error: self.status.set(error_text(error), "error"))
+
+    def open_onboarding_wizard(self) -> None:
+        from desktop.wizard_onboarding import OnboardingAndUpdateDialog
+
+        dlg = OnboardingAndUpdateDialog(self.ctx, self)
+        dlg.exec()

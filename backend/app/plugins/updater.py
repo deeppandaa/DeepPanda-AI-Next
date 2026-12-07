@@ -17,7 +17,10 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import socket
+import sys
+import tempfile
 import urllib.parse
 from typing import Any, ClassVar
 
@@ -26,12 +29,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import httpx
 
 from app.data_paths import resolve_ai_data_dir
+from app.native_brain_core import native_brain_data_dir, resolve_gpu_worker_python
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "1.7.4"
+APP_VERSION = "1.8.0"
 UPDATE_MANIFEST_FORMAT = 1
 
 
@@ -79,13 +83,22 @@ def _validate_https_public_url(url: str) -> str:
 class UpdaterPlugin:
     manifest = PluginManifest(
         plugin_id="updater",
-        display_name="Signed Release Updater",
-        description="Ed25519 imzalı update-manifest.json doğrulaması, HTTPS güncelleme kontrolü ve kurulum SHA-256 bütünlük denetimi.",
-        actions=("status", "verify_manifest", "check_remote", "verify_installer_file", "configure"),
+        display_name="Signed Release Updater & Onboarding",
+        description="Ed25519 imzalı update-manifest.json doğrulaması, SSRF korumalı SHA-256 güncelleme indirme/hazırlama ve ilk kurulum sihirbazı durumu.",
+        actions=(
+            "status",
+            "verify_manifest",
+            "check_remote",
+            "verify_installer_file",
+            "configure",
+            "onboarding_status",
+            "download_and_stage_update",
+        ),
     )
 
     DEFAULT_PUBLIC_KEY_B64: ClassVar[str] = "lPCAhbjRtXc3Iw9wfWLmPw9zDq5bCE3Dni0Z4YVC/k8="
     MAX_MANIFEST_BYTES: ClassVar[int] = 1024 * 1024
+    MAX_INSTALLER_BYTES: ClassVar[int] = 180 * 1024 * 1024
 
     def __init__(
         self,
@@ -292,4 +305,162 @@ class UpdaterPlugin:
             pub_override = payload.get("public_key_b64") if isinstance(payload.get("public_key_b64"), str) else None
             return self.verify_manifest_document(doc, pub_override)
 
+        if action == "onboarding_status":
+            return await run_thread(self._onboarding_status_sync, logger)
+
+        if action == "download_and_stage_update":
+            if payload.get("approved") is not True:
+                raise UpdaterApprovalRequired("İmzalı güncelleme paketini indirip hazırlamak için approved=true gereklidir.")
+            return await self._download_and_stage_update(payload)
+
         raise ValueError(f"Unsupported updater action: {action}")
+
+    def _onboarding_status_sync(self) -> dict[str, Any]:
+        data_root = self.config_path.parent
+        nb_dir = native_brain_data_dir()
+        gpu_worker = resolve_gpu_worker_python()
+        master_pt = nb_dir / "deeppanda_brain_core.pt"
+        sub_pt = nb_dir / "dream_subcortex" / "dream_subcortex.pt"
+        staged_dir = data_root / "staged-updates"
+        staged_exes = sorted(p.name for p in staged_dir.glob("*.exe")) if staged_dir.is_dir() else []
+
+        ollama_reachable = False
+        ollama_endpoint = ""
+        for cand_url in ("http://127.0.0.1:11434/api/version", "http://127.0.0.1:11435/api/version"):
+            try:
+                resp = httpx.get(cand_url, timeout=1.2)
+                if resp.status_code == 200:
+                    ollama_reachable = True
+                    ollama_endpoint = cand_url.rsplit("/api/", 1)[0]
+                    break
+            except httpx.HTTPError:
+                continue
+
+        steps = [
+            {
+                "id": "python_runtime",
+                "title": "Sabitlenmiş Python 3.12 Çalışma Zamanı",
+                "ready": True,
+                "detail": f"Python {sys.version.split()[0]} aktif.",
+            },
+            {
+                "id": "native_brain_gpu",
+                "title": "Sovereign 506M Yerel GPU Beyni (.venv-native-brain)",
+                "ready": bool(gpu_worker and master_pt.is_file()),
+                "detail": (
+                    f"GPU çalışanı ve çekirdek ağırlıklar hazır (Rüya Alt-Beyni: {'hazır' if sub_pt.is_file() else 'ilk uykuda oluşacak'})."
+                    if (gpu_worker and master_pt.is_file())
+                    else "İsteğe bağlı GPU hızlandırması için proje kökünde .\\setup-native-brain.ps1 çalıştırabilirsiniz."
+                ),
+            },
+            {
+                "id": "local_ollama",
+                "title": "Yerel Ollama Model Sunucusu",
+                "ready": ollama_reachable,
+                "detail": f"Bağlı ({ollama_endpoint})" if ollama_reachable else "Çevrimdışı (Sovereign Cortex veya Bulut modlarıyla çalışmaya devam eder).",
+            },
+        ]
+        recommended_profile = (
+            "sovereign_gpu_hybrid" if (gpu_worker and ollama_reachable)
+            else "sovereign_native_only" if gpu_worker
+            else "balanced_ollama" if ollama_reachable
+            else "lightweight_standalone"
+        )
+        return {
+            "current_version": self.current_version,
+            "recommended_profile": recommended_profile,
+            "ready_count": sum(1 for s in steps if s["ready"]),
+            "total_steps": len(steps),
+            "steps": steps,
+            "staged_updates": staged_exes,
+        }
+
+    async def _download_and_stage_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        pub_override = payload.get("public_key_b64") if isinstance(payload.get("public_key_b64"), str) else None
+        doc = payload.get("manifest_document")
+        if isinstance(doc, dict):
+            verified = self.verify_manifest_document(doc, pub_override)
+        else:
+            verified = await self.invoke("check_remote", payload)
+
+        if not verified.get("valid") or not verified.get("signature_valid"):
+            raise UpdaterValidationError(
+                f"İmzalı güncelleme manifesti doğrulanamadı: {verified.get('message', 'geçersiz imza')}"
+            )
+
+        manifest_body = verified["manifest"]
+        desktop = manifest_body["desktop"]
+        expected_sha = str(desktop["sha256"]).strip().lower()
+        expected_size = int(desktop["size"])
+        target_ver = str(desktop["version"]).strip()
+        if expected_size <= 0 or expected_size > self.MAX_INSTALLER_BYTES:
+            raise UpdaterValidationError(f"Geçersiz kurucu boyutu: {expected_size} bayt.")
+        safe_ver = re.sub(r"[^0-9A-Za-z._-]+", "_", target_ver)[:32]
+
+        current_url = str(desktop["url"]).strip()
+        staged_dir = (self.config_path.parent / "staged-updates").resolve()
+        staged_dir.mkdir(parents=True, exist_ok=True)
+        final_exe = staged_dir / f"DeepPanda-Setup-v{safe_ver}.exe"
+
+        fd, tmp_raw = tempfile.mkstemp(dir=str(staged_dir), prefix=".dp-upd-", suffix=".part")
+        os.close(fd)
+        tmp_path = Path(tmp_raw)
+
+        try:
+            async with httpx.AsyncClient(
+                transport=self.transport,
+                timeout=60.0,
+                follow_redirects=False,
+            ) as client:
+                # Follow up to 3 HTTPS redirect hops (e.g. GitHub Releases -> objects.githubusercontent.com) with SSRF check on each hop
+                for _hop in range(4):
+                    if self.transport is None:
+                        checked_url = await run_thread(partial(_validate_https_public_url, current_url), logger)
+                    else:
+                        if not current_url.lower().startswith("https://"):
+                            raise UpdaterValidationError("İndirme adresi https:// kullanmalıdır.")
+                        checked_url = current_url
+
+                    async with client.stream("GET", checked_url) as resp:
+                        if resp.status_code in {301, 302, 303, 307, 308}:
+                            nxt = resp.headers.get("location", "").strip()
+                            if not nxt:
+                                raise UpdaterValidationError("Yönlendirme yanıtında Location başlığı eksik.")
+                            current_url = urllib.parse.urljoin(checked_url, nxt)
+                            continue
+                        resp.raise_for_status()
+                        digest = hashlib.sha256()
+                        total = 0
+                        with tmp_path.open("wb") as out_fh:
+                            async for chunk in resp.aiter_bytes(chunk_size=262_144):
+                                total += len(chunk)
+                                if total > self.MAX_INSTALLER_BYTES or total > expected_size:
+                                    raise UpdaterValidationError("İndirilen kurucu boyutu imzalı manifest sınırını aştı.")
+                                digest.update(chunk)
+                                out_fh.write(chunk)
+                        break
+                else:
+                    raise UpdaterValidationError("İndirme yönlendirme sınırı (3) aşıldı.")
+
+            actual_sha = digest.hexdigest().lower()
+            if total != expected_size or actual_sha != expected_sha:
+                raise UpdaterValidationError(
+                    f"Kurucu bütünlük doğrulaması başarısız (beklenen sha256={expected_sha[:12]}../{expected_size}B, "
+                    f"gelen={actual_sha[:12]}../{total}B)."
+                )
+            os.replace(str(tmp_path), str(final_exe))
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise
+
+        return {
+            "staged": True,
+            "version": target_ver,
+            "current_version": self.current_version,
+            "staged_installer_path": str(final_exe),
+            "sha256": actual_sha,
+            "size_bytes": total,
+            "signature_verified": True,
+            "silent_upgrade_command": f'"{final_exe}" /quiet',
+        }
