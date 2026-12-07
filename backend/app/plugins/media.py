@@ -19,6 +19,7 @@ from typing import Any, ClassVar
 
 from app.data_paths import resolve_ai_data_dir
 from app.dynamic_shapes import snap_image_resolution_bucket
+from app.intel_igpu_coprocessor import probe_quicksync_encoders
 from app.vision_ui_studio import run_vision_to_ui_pipeline
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
@@ -124,12 +125,14 @@ class MediaPlugin:
             except (ImportError, OSError, RuntimeError) as exc:
                 logger.exception("Could not query media CUDA availability.")
                 gpu_error = f"{type(exc).__name__}: {exc}"[:500]
+        qsv = await run_thread(probe_quicksync_encoders, logger)
         return {
             "ffmpeg": ffmpeg,
             "pillow": importlib.util.find_spec("PIL") is not None,
             "diffusers_installed": diffusers_installed,
             "gpu": gpu,
             "gpu_error": gpu_error,
+            "intel_quicksync": qsv,
             "image_model": {"path": str(image_model), "present": image_model.is_dir()},
             "video_model": {"path": str(video_model), "present": video_model.is_dir()},
             "image_generation": diffusers_installed and image_model.is_dir(),
@@ -377,10 +380,23 @@ class MediaPlugin:
             self._remove_staged_output(staged)
 
     def _trim_video(self, raw: bytes, suffix: str, start: float, duration: float, output_format: str, staging: Path) -> Path:
-        codec = ["-c:v", "libvpx-vp9", "-c:a", "libopus"] if output_format == "webm" else ["-c:v", "libx264", "-c:a", "aac"]
+        qsv = probe_quicksync_encoders()
+        use_qsv = output_format == "mp4" and qsv.get("available") and os.getenv("DP_MEDIA_DISABLE_QSV") != "1"
         with self._staged_output(staging, output_format) as output, tempfile.TemporaryDirectory(prefix="deeppanda-trim-") as directory:
             source = Path(directory) / f"input{suffix}"
             source.write_bytes(raw)
+            if use_qsv:
+                try:
+                    self._ffmpeg(
+                        [
+                            "-ss", str(start), "-i", str(source), "-t", str(duration),
+                            "-c:v", "h264_qsv", "-global_quality", "22", "-c:a", "aac", str(output),
+                        ]
+                    )
+                    return output
+                except ValueError:
+                    logger.info("Intel QuickSync h264_qsv fallback to libx264 for video trim.")
+            codec = ["-c:v", "libvpx-vp9", "-c:a", "libopus"] if output_format == "webm" else ["-c:v", "libx264", "-c:a", "aac"]
             self._ffmpeg(["-ss", str(start), "-i", str(source), "-t", str(duration), *codec, str(output)])
         return output
 

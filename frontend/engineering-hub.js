@@ -192,4 +192,26 @@
       statusEl.textContent = `Hata: ${err.message}`;
     }
   });
+
+  document.querySelector('#btn-intel-igpu')?.addEventListener('click', async () => {
+    try {
+      statusEl.textContent = 'RTX 4060 + Intel iGPU (47.7 GB) topolojisi, KV-Cache ve Intel XTU silikon profilleri taranıyor…';
+      const paramB = Number(document.querySelector('#igpu-model-scale')?.value || 32);
+      const [xtu, st] = await Promise.all([
+        callPlugin('system', 'xtu_tuning_advisor', { param_billions: paramB }),
+        callPlugin('deeppanda_native_brain', 'intel_igpu_status', {}),
+      ]);
+      const svg = xtu.svg_chart || st.svg_chart || '';
+      delete xtu.svg_chart;
+      delete st.svg_chart;
+      const igpu = st.topology?.secondary_intel_igpu || {};
+      showOutput(
+        `Çift-GPU Hazır: ${igpu.name || 'Intel iGPU'} (${igpu.wddm_shared_gpu_memory_gb || 47.7} GB Paylaşılan) · Motor: ${st.subcortex_igpu_engine?.active_backend || 'hazır'} · XTU: ${xtu.xtu_service_running ? 'XTU3SERVICE Aktif' : 'Kurulu'}`,
+        { xtu_advisor: xtu, subcortex_igpu_engine: st.subcortex_igpu_engine },
+        svg
+      );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
 })();

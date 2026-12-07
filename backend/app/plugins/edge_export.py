@@ -38,6 +38,11 @@ _QUANT_BITS: dict[str, float] = {
 
 _HARDWARE_TARGETS: dict[str, dict[str, Any]] = {
     "rtx_4060_8gb": {"title": "NVIDIA RTX 4060 Laptop/Desktop (8 GB VRAM)", "vram_gb": 8.0, "bw_gb_s": 272.0},
+    "rtx4060_plus_intel_igpu_47gb": {
+        "title": "NVIDIA RTX 4060 (8 GB) + Intel iGPU Paylaşılan Havuz (47.7 GB Hibrit)",
+        "vram_gb": 51.7,
+        "bw_gb_s": 108.0,
+    },
     "rtx_4090_24gb": {"title": "NVIDIA RTX 4090 (24 GB VRAM)", "vram_gb": 24.0, "bw_gb_s": 1008.0},
     "jetson_orin_nano_8gb": {"title": "NVIDIA Jetson Orin Nano Edge (8 GB Paylaşımlı)", "vram_gb": 6.4, "bw_gb_s": 68.0},
     "apple_m3_16gb": {"title": "Apple Silicon M3 Unified (16 GB Birleşik Bellek)", "vram_gb": 12.5, "bw_gb_s": 100.0},

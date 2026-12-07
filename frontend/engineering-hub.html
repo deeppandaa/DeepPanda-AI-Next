@@ -199,10 +199,21 @@
           </select>
           <button id="btn-edge-iac" type="button">Edge VRAM &amp; CIS IaC Üret</button>
         </section>
+
+        <section class="card">
+          <h3>🧠 Çift-GPU, 47.7 GB &amp; Intel XTU</h3>
+          <p>RTX 4060 + Intel iGPU (47.7 GB) KV-Cache, 768-D vektör arama ve Intel XTU -HX silikon danışmanı.</p>
+          <select id="igpu-model-scale">
+            <option value="32">32B Q4_K_M Hibrit Bölme (16K)</option>
+            <option value="46">46B GLM-Air MoE Bölme (32K)</option>
+            <option value="70">70B Llama-3.3 Bölme (8K)</option>
+          </select>
+          <button id="btn-intel-igpu" type="button">Çift-GPU &amp; XTU Analiz Et</button>
+        </section>
       </div>
 
       <section class="card">
-        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki 8 mühendislik stüdyosundan birini çalıştırın.</div>
+        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki 9 mühendislik stüdyosundan birini çalıştırın.</div>
         <div id="chart-stage"></div>
         <pre id="hub-output">{}</pre>
       </section>

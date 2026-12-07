@@ -19,12 +19,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 from typing import Any
 
 from app.data_paths import resolve_native_brain_dir
+from app.intel_igpu_coprocessor import get_intel_igpu_dream_engine
 from app.sovereign_cortex import (
     PURECODE_SEED_RECIPES,
     execute_dp_purecode_sandbox,
@@ -208,6 +210,7 @@ class DreamSubcortexManager:
             "trusted_by_master_core": bool(rep.get("trusted", False)),
             "last_exam_score": rep.get("pass_rate"),
             "discovered_gaps_logged": gap_count,
+            "intel_igpu_offload": get_intel_igpu_dream_engine(self.sub_dir).status(),
             "last_interrogation": rep,
         }
 
@@ -224,6 +227,25 @@ class DreamSubcortexManager:
                 str(self._infer_on_dir(target_dir, str(it["task"]), str(it["input"]), int(it.get("max_tok", 220))) or "").strip()
                 for it in items
             ]
+
+        # Zero-dGPU-VRAM Offload: if running DreamSubcortex and Intel iGPU ONNX engine is up-to-date,
+        # execute directly in-process on Intel iGPU (`openvino:GPU.0` FP16) with 0 MB RTX 4060 VRAM!
+        if target_dir.resolve() == self.sub_dir.resolve() and os.getenv("DP_DISABLE_INTEL_IGPU_OFFLOAD") != "1":
+            igpu_eng = get_intel_igpu_dream_engine(self.sub_dir)
+            if igpu_eng.is_onnx_up_to_date() and igpu_eng.ensure_loaded(auto_export=False):
+                return [
+                    str(
+                        igpu_eng.generate_text(
+                            str(it["task"]),
+                            str(it["input"]),
+                            max_new_tokens=int(it.get("max_tok", 220)),
+                            temperature=float(it.get("temperature", 0.0)),
+                            repetition_penalty=float(it.get("repetition_penalty", 1.15)),
+                        )
+                        or ""
+                    ).strip()
+                    for it in items
+                ]
 
         from app.native_brain_core import (
             InProcessNativeBrain,
@@ -358,26 +380,35 @@ class DreamSubcortexManager:
             "allow_downgrade": True,
         }
         if torch_and_tokenizers_available():
-            return train_from_scratch_inprocess(base_dir=self.sub_dir, **req)
+            trained_out = train_from_scratch_inprocess(base_dir=self.sub_dir, **req)
+        else:
+            worker_py = resolve_gpu_worker_python()
+            if worker_py is None:
+                return {"status": "gpu_worker_unavailable"}
+            repo_backend = Path(__file__).resolve().parents[1]
+            proc = subprocess.run(
+                [str(worker_py), "-m", "app.native_brain_core", "--worker-action", "train_scratch"],
+                input=json.dumps({"_base_dir": str(self.sub_dir), **req}, ensure_ascii=False),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=str(repo_backend),
+                timeout=900.0,
+                check=False,
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"Dream subcortex worker failed: {proc.stderr[-400:]}")
+            trained_out = json.loads(proc.stdout)
 
-        worker_py = resolve_gpu_worker_python()
-        if worker_py is None:
-            return {"status": "gpu_worker_unavailable"}
-        repo_backend = Path(__file__).resolve().parents[1]
-        proc = subprocess.run(
-            [str(worker_py), "-m", "app.native_brain_core", "--worker-action", "train_scratch"],
-            input=json.dumps({"_base_dir": str(self.sub_dir), **req}, ensure_ascii=False),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            cwd=str(repo_backend),
-            timeout=900.0,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"Dream subcortex worker failed: {proc.stderr[-400:]}")
-        return json.loads(proc.stdout)
+        # Keep Intel iGPU FP16 IR + KV-Cache artifacts synchronized if offload was previously enabled
+        igpu_eng = get_intel_igpu_dream_engine(self.sub_dir)
+        if igpu_eng.meta_path.is_file():
+            try:
+                igpu_eng.export_to_onnx(force=True)
+            except Exception:  # noqa: BLE001
+                pass
+        return trained_out
 
     @staticmethod
     def _grade_probe(probe: dict[str, str], answer: str) -> tuple[bool, str]:

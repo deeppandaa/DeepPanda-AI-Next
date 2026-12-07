@@ -70,6 +70,18 @@ class OllamaPlugin:
                     or any(not isinstance(text, str) or not text.strip() or len(text) > 2_000 for text in inputs)
                 ):
                     raise ValueError("input must contain 1 to 64 non-empty strings up to 2000 characters each.")
+                if model.strip().lower() in {"intel-igpu-embed:768", "intel-igpu-embed"} or os.getenv("DP_EMBED_ON_INTEL_IGPU") == "1":
+                    from app.intel_igpu_coprocessor import get_intel_igpu_dream_engine
+
+                    igpu_eng = get_intel_igpu_dream_engine()
+                    if igpu_eng.is_onnx_up_to_date():
+                        res_igpu = igpu_eng.embed_texts(inputs, auto_export=False)
+                        return {
+                            "model": model,
+                            "backend": res_igpu["backend"],
+                            "embeddings": res_igpu["embeddings"],
+                            "dimensions": res_igpu["dimensions"],
+                        }
                 response = await client.post("/api/embed", json={"model": model, "input": inputs})
                 response.raise_for_status()
                 result = self._decode(response)

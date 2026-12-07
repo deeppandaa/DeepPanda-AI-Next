@@ -18,6 +18,11 @@ from typing import Any, ClassVar
 
 import httpx
 from app.data_paths import resolve_ai_data_dir
+from app.intel_igpu_coprocessor import (
+    plan_heterogeneous_workload,
+    probe_heterogeneous_gpus,
+    probe_intel_xtu_and_silicon,
+)
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -98,6 +103,29 @@ RUNTIME_PROFILE_CATALOG: dict[str, dict[str, Any]] = {
         },
         "summary": "30B MoE uzmanlarını sistem RAM/CPU üzerinde, Attention/KV önbelleğini GPU VRAM üzerinde çalıştırır.",
     },
+    "intel_igpu_coprocessor": {
+        "id": "intel_igpu_coprocessor",
+        "title": "Heterojen Çift-GPU (RTX 4060 Ana Beyin + Intel iGPU 47.7 GB Yardımcı İşlemci)",
+        "min_ram_gb": 32,
+        "min_vram_gb": 6,
+        "context_window": 32_768,
+        "privacy_strict": True,
+        "cloud_escalation": False,
+        "ktransformers_offload": False,
+        "intel_igpu_offload": True,
+        "role_models": {
+            "intent": "intel_igpu_openvino:dream_subcortex_22m",
+            "answer": "qwen2.5-coder:7b",
+            "code_change": "qwen3.6:latest",
+            "vision": "qwen2.5vl:3b",
+            "judge": "qwen3.8:latest",
+            "embedding": "intel-igpu-embed:768",
+        },
+        "summary": (
+            "DreamSubcortex (22.72M FP16 IR + Statik KV-Cache), 768-D vektör arama ve QuickSync medya işlerini "
+            "Intel dahili GPU + 47.7 GB paylaşılan havuza yıkar; RTX 4060 8 GB VRAM ana kodlama modeline kalır."
+        ),
+    },
     "cloud_burst": {
         "id": "cloud_burst",
         "title": "Ortak Hibrit Konsey (Yerel Bağlam Korumalı + Bulut Sıçrama)",
@@ -125,7 +153,15 @@ class SystemPlugin:
         plugin_id="system",
         display_name="System Readiness",
         description="Donanım, yerel model kataloğu, çalışma zamanı profilleri ve kurulum hazırlığını yönetir.",
-        actions=("hardware", "model_assets", "readiness", "runtime_profiles", "select_runtime_profile"),
+        actions=(
+            "hardware",
+            "heterogeneous_gpu_plan",
+            "xtu_tuning_advisor",
+            "model_assets",
+            "readiness",
+            "runtime_profiles",
+            "select_runtime_profile",
+        ),
     )
 
     optional_modules: ClassVar[dict[str, str]] = {
@@ -150,6 +186,10 @@ class SystemPlugin:
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "hardware":
             return await run_thread(partial(self.hardware), logger)
+        if action == "heterogeneous_gpu_plan":
+            return await run_thread(partial(plan_heterogeneous_workload, payload), logger)
+        if action == "xtu_tuning_advisor":
+            return await run_thread(partial(probe_intel_xtu_and_silicon, payload), logger)
         if action == "model_assets":
             return await run_thread(partial(self.model_assets), logger)
         if action == "readiness":
@@ -162,12 +202,14 @@ class SystemPlugin:
 
     def hardware(self) -> dict[str, Any]:
         total, available = self._memory()
+        hetero = probe_heterogeneous_gpus()
         return {
             "platform": sys.platform,
             "cpu_count": os.cpu_count() or 0,
             "ram_total_mb": total // (1024 * 1024),
             "ram_available_mb": available // (1024 * 1024),
             "gpu": self._gpu(),
+            "heterogeneous_gpus": hetero,
             "recommended_context": 16_384 if available >= 32 * 1024**3 else 8_192 if available >= 8 * 1024**3 else 4_096,
         }
 
@@ -439,6 +481,16 @@ class SystemPlugin:
                 else:
                     score -= 15
                     reasons.append("KTransformers sunucusu şu an çevrimdışı (başlatıldığında tam kapasite çalışır).")
+            elif pid == "intel_igpu_coprocessor":
+                igpu_info = ((hw.get("heterogeneous_gpus") or {}).get("secondary_intel_igpu") or {})
+                if igpu_info.get("available"):
+                    score += 18
+                    reasons.append(
+                        f"Intel iGPU ({igpu_info.get('name')}) + {igpu_info.get('wddm_shared_gpu_memory_gb')} GB "
+                        "paylaşılan bellek havuzu yardımcı işlemci olarak hazır."
+                    )
+                if payload.get("prefer_igpu_offload") is True and igpu_info.get("available"):
+                    score += 20
             elif pid == "cloud_burst":
                 if cloud_configured:
                     score += min(35, 15 + len(cloud_configured) * 8)
@@ -455,7 +507,7 @@ class SystemPlugin:
                 else (next(iter(sorted(installed_models)), "qwen2.5-coder:7b"))
             )
             for role, target_model in spec["role_models"].items():
-                if target_model.startswith(("ktransformers:", "cloud:", "multi_agent:")) or target_model in installed_models:
+                if target_model.startswith(("ktransformers:", "cloud:", "multi_agent:", "intel_igpu_openvino:", "intel-igpu-embed:")) or target_model in installed_models:
                     resolved_roles[role] = target_model
                 else:
                     resolved_roles[role] = fallback_local

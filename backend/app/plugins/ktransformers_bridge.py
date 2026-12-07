@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 
 import httpx
 from app.data_paths import resolve_ai_data_dir
+from app.intel_igpu_coprocessor import probe_heterogeneous_gpus
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
 
@@ -153,12 +154,20 @@ def detect_host_hardware() -> dict[str, Any]:
         except ValueError:
             pass
 
+    hetero = probe_heterogeneous_gpus()
+    igpu = hetero.get("secondary_intel_igpu", {})
     return {
         "gpu_name": gpu_name,
         "vram_gb": vram_gb,
         "ram_gb": ram_gb,
         "cpu_threads": cpu_threads,
         "platform": platform.system(),
+        "intel_igpu": {
+            "available": bool(igpu.get("available")),
+            "name": igpu.get("name", ""),
+            "wddm_shared_gpu_memory_gb": igpu.get("wddm_shared_gpu_memory_gb", 0.0),
+            "openvino_device_id": igpu.get("openvino_device_id"),
+        },
     }
 
 

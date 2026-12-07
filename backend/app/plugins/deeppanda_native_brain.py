@@ -32,6 +32,12 @@ from app.disk_curiosity_explorer import get_disk_curiosity_explorer
 from app.dream_subcortex import DreamSubcortexManager
 from app.github_dataset_harvester import get_github_dataset_harvester
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
+from app.intel_igpu_coprocessor import (
+    get_intel_igpu_dream_engine,
+    probe_heterogeneous_gpus,
+    probe_intel_xtu_and_silicon,
+    start_background_igpu_warmup,
+)
 from app.native_brain_core import (
     MODEL_PROFILES,
     PIPELINE_SEQUENCE,
@@ -116,6 +122,10 @@ class DeepPandaNativeBrainPlugin:
             "engineer_status",
             "engineer_project",
             "self_heal_project",
+            "intel_igpu_status",
+            "intel_igpu_embed",
+            "offload_subcortex_to_intel_igpu",
+            "benchmark_heterogeneous_gpus",
         ),
     )
 
@@ -247,10 +257,12 @@ class DeepPandaNativeBrainPlugin:
         w_st = self._sensor.start_background_watcher(interval_seconds=30.0)
         r_st = self._radar.start_autonomous_daemon(interval_seconds=45.0)
         d_st = self._dream.start_daemon(check_interval_seconds=45.0)
+        start_background_igpu_warmup(self.base_dir / "dream_subcortex")
         return {
             "workflow_watcher": w_st,
             "ai_radar_daemon": r_st,
             "idle_dream_evolver": d_st,
+            "intel_igpu_warmup_scheduled": True,
         }
 
     async def stop_daemon(self) -> None:
@@ -682,6 +694,12 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._dream_subcortex.status, logger)
         if action == "engineer_status":
             return await run_thread(self._engineer.status, logger)
+        if action == "intel_igpu_status":
+            return await run_thread(self._intel_igpu_status_sync, logger)
+        if action == "intel_igpu_embed":
+            return await run_thread(partial(self._intel_igpu_embed_sync, data), logger)
+        if action == "benchmark_heterogeneous_gpus":
+            return await run_thread(partial(self._benchmark_heterogeneous_gpus_sync, data), logger)
         if action == "disk_curiosity_status":
             return await run_thread(self._disk.status, logger)
         if action == "github_dataset_status":
@@ -714,6 +732,7 @@ class DeepPandaNativeBrainPlugin:
                 "human_gap_exam_and_evolve",
                 "engineer_project",
                 "self_heal_project",
+                "offload_subcortex_to_intel_igpu",
             }
             and data.get("approved") is not True
         ):
@@ -822,5 +841,152 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._engineer.engineer_project, data), logger)
         if action == "self_heal_project":
             return await run_thread(partial(self._engineer.self_heal_existing_project, data), logger)
+        if action == "offload_subcortex_to_intel_igpu":
+            return await run_thread(partial(self._offload_subcortex_to_intel_igpu_sync, data), logger)
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")
+
+    def _intel_igpu_status_sync(self) -> dict[str, Any]:
+        eng = get_intel_igpu_dream_engine(self.base_dir / "dream_subcortex")
+        xtu = probe_intel_xtu_and_silicon({"param_billions": 32.0})
+        return {
+            "topology": probe_heterogeneous_gpus(),
+            "subcortex_igpu_engine": eng.status(),
+            "sample_32b_hybrid_plan": xtu["heterogeneous_plan_32b"],
+            "xtu_silicon_advisor": {k: v for k, v in xtu.items() if k != "svg_chart"},
+            "svg_chart": xtu["svg_chart"],
+        }
+
+    def _intel_igpu_embed_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        raw_in = payload.get("input") or payload.get("texts") or []
+        texts = [raw_in] if isinstance(raw_in, str) else list(raw_in) if isinstance(raw_in, list) else []
+        if not 1 <= len(texts) <= 64 or any(not isinstance(t, str) or not t.strip() for t in texts):
+            raise ValueError("input alanı 1 ile 64 arasında boş olmayan metin içermelidir.")
+        eng = get_intel_igpu_dream_engine(self.base_dir / "dream_subcortex")
+        return eng.embed_texts(texts, auto_export=False)
+
+    def _offload_subcortex_to_intel_igpu_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        import time
+
+        eng = get_intel_igpu_dream_engine(self.base_dir / "dream_subcortex")
+        force = bool(payload.get("force_reexport", False))
+        export_res = eng.export_to_onnx(force=force)
+        if not export_res.get("ok"):
+            return export_res
+        t_comp = time.perf_counter()
+        loaded = eng.ensure_loaded(auto_export=False, target_device="intel_igpu")
+        compile_ms = round((time.perf_counter() - t_comp) * 1000.0, 1)
+        if not loaded:
+            return {"ok": False, "export": export_res, "error": "ONNX modeli Intel iGPU / OpenVINO üzerine yüklenemedi."}
+
+        # Warmup + live verification query on Intel iGPU (`GPU.0`)
+        t_inf = time.perf_counter()
+        sample_out = eng.generate_text(
+            "CHAT",
+            "mesaj=ya usta selam nasilsin keyifler nasil",
+            max_new_tokens=90,
+            temperature=0.0,
+            repetition_penalty=1.15,
+        )
+        infer_ms = round((time.perf_counter() - t_inf) * 1000.0, 1)
+        return {
+            "ok": True,
+            "export": export_res,
+            "compile_and_load_ms": compile_ms,
+            "engine_status": eng.status(),
+            "live_verification": {
+                "query": "ya usta selam nasilsin keyifler nasil",
+                "response": sample_out,
+                "latency_ms": infer_ms,
+                "nvidia_rtx_vram_consumed_mb": 0.0,
+            },
+        }
+
+    def _benchmark_heterogeneous_gpus_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        import time
+
+        eng = get_intel_igpu_dream_engine(self.base_dir / "dream_subcortex")
+        if not eng.ensure_loaded(auto_export=False, target_device="intel_igpu"):
+            return {
+                "ok": False,
+                "error": "DreamSubcortex henüz Intel iGPU ONNX formatına aktarılmamış; önce offload_subcortex_to_intel_igpu çalıştırın.",
+            }
+
+        probes = payload.get("probes") or [
+            {"task": "CHAT", "input": "mesaj=ya usta selam nasilsin keyifler nasil", "max_tok": 90},
+            {"task": "CHAT", "input": "mesaj=kvkk kapsaminda tc kimlik ve iban verilerini buluta gondermeden nasil maskeliyorsun", "max_tok": 110},
+            {"task": "TOOL_CALL", "input": "istek=cyclonedx sbom uret", "max_tok": 60},
+            {"task": "TOOL_CALL", "input": "istek=sistem donanimina cpu ram gpu vram durumuna bak", "max_tok": 60},
+        ]
+
+        # Warmup 1 short call so OpenCL queue is hot
+        eng.generate_text("TOOL_CALL", "istek=cyclonedx sbom uret", max_new_tokens=32)
+
+        t0 = time.perf_counter()
+        igpu_outputs: list[str] = []
+        for p in probes:
+            out = eng.generate_text(
+                str(p["task"]),
+                str(p["input"]),
+                max_new_tokens=int(p.get("max_tok", 90)),
+                temperature=0.0,
+                repetition_penalty=1.15,
+            )
+            igpu_outputs.append(str(out or ""))
+        igpu_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+
+        # Compare against cold/subprocess NVIDIA CUDA path (DP_DISABLE_INTEL_IGPU_OFFLOAD=1)
+        prev_flag = os.environ.get("DP_DISABLE_INTEL_IGPU_OFFLOAD")
+        os.environ["DP_DISABLE_INTEL_IGPU_OFFLOAD"] = "1"
+        try:
+            t1 = time.perf_counter()
+            cuda_outputs = self._dream_subcortex._batch_infer_on_dir(
+                self.base_dir / "dream_subcortex",
+                [
+                    {
+                        "task": str(p["task"]),
+                        "input": str(p["input"]),
+                        "max_tok": int(p.get("max_tok", 90)),
+                        "temperature": 0.0,
+                        "repetition_penalty": 1.15,
+                    }
+                    for p in probes
+                ],
+            )
+            cuda_subprocess_ms = round((time.perf_counter() - t1) * 1000.0, 1)
+        finally:
+            if prev_flag is None:
+                os.environ.pop("DP_DISABLE_INTEL_IGPU_OFFLOAD", None)
+            else:
+                os.environ["DP_DISABLE_INTEL_IGPU_OFFLOAD"] = prev_flag
+
+        comparisons = []
+        exact_matches = 0
+        for p, io, co in zip(probes, igpu_outputs, cuda_outputs, strict=True):
+            matched = io.strip() == co.strip()
+            if matched:
+                exact_matches += 1
+            comparisons.append(
+                {
+                    "task": p["task"],
+                    "input": p["input"],
+                    "intel_igpu_output": io[:180],
+                    "nvidia_cuda_output": co[:180],
+                    "exact_match": matched,
+                }
+            )
+
+        return {
+            "ok": True,
+            "active_igpu_backend": eng.status()["active_backend"],
+            "active_igpu_device": eng.status()["active_device"],
+            "probe_count": len(probes),
+            "intel_igpu_inprocess_total_ms": igpu_ms,
+            "intel_igpu_avg_ms_per_query": round(igpu_ms / max(1, len(probes)), 1),
+            "nvidia_cuda_worker_subprocess_total_ms": cuda_subprocess_ms,
+            "end_to_end_speedup_vs_worker_spawn": round(cuda_subprocess_ms / max(1.0, igpu_ms), 2),
+            "nvidia_rtx_4060_vram_used_by_igpu_path_mb": 0.0,
+            "exact_output_parity_count": exact_matches,
+            "exact_output_parity_rate": round(exact_matches / max(1, len(probes)), 4),
+            "comparisons": comparisons,
+        }

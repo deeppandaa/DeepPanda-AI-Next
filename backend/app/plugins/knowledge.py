@@ -82,10 +82,15 @@ class KnowledgePlugin:
         source_url = source_match.group(1) if source_match else f"/api/plugins/documents/assets/{document_id}"
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         chunks = self._chunks(content)
+        chosen_emb_model = (
+            "intel-igpu-embed:768"
+            if payload.get("use_intel_igpu") is True or payload.get("embedding_backend") == "intel_igpu"
+            else self.embedding_model
+        )
         embedding_result = await self.gateway.invoke(
             "ollama",
             "embed",
-            {"model": self.embedding_model, "input": [chunk[2] for chunk in chunks]},
+            {"model": chosen_emb_model, "input": [chunk[2] for chunk in chunks]},
         )
         vectors = embedding_result.get("embeddings") if isinstance(embedding_result, dict) else None
         dimensions = embedding_result.get("dimensions") if isinstance(embedding_result, dict) else None
@@ -144,8 +149,13 @@ class KnowledgePlugin:
         if isinstance(limit, bool) or not isinstance(limit, int):
             raise TypeError("limit must be an integer.")
         limit = max(1, min(limit, 10))
+        chosen_emb_model = (
+            "intel-igpu-embed:768"
+            if payload.get("use_intel_igpu") is True or payload.get("embedding_backend") == "intel_igpu"
+            else self.embedding_model
+        )
         embedding_result = await self.gateway.invoke(
-            "ollama", "embed", {"model": self.embedding_model, "input": [query.strip()]}
+            "ollama", "embed", {"model": chosen_emb_model, "input": [query.strip()]}
         )
         vectors = embedding_result.get("embeddings") if isinstance(embedding_result, dict) else None
         if (
