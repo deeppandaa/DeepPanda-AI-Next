@@ -1129,7 +1129,7 @@ class ChatPage(QWidget):
         elif name == SOVEREIGN_BRAIN:
             self.model_details.setText(
                 "⚡ DeepPanda Sovereign Cortex 500M (506.0M · 28 Katman 5:1 GQA 20Q/4KV · 2048 Bağlam · Kahan-BF16): "
-                "61 eklenti + 373 eylem öz-farkındalığı, donanım/8GB VRAM yönetimi, canlı _dp_selftest() sandbox, RAG ve OpenAI /v1 IDE köprüsü."
+                "70 eklenti + 533 eylem öz-farkındalığı, donanım/8GB VRAM yönetimi, canlı _dp_selftest() sandbox, RAG ve OpenAI /v1 IDE köprüsü."
             )
         elif name == CLINE:
             self.model_details.setText(

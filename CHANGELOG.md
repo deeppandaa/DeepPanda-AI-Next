@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.0.0] — 2026-12-07
+
+### Added
+- **70 Locked Core Plugins Milestone & Sovereign Cortex v2.0 Natural-Language Routing (`backend/app/sovereign_cortex.py`, `backend/app/dream_subcortex.py`)**:
+  - Expanded locked core ecosystem to **70 plugins (`533` actions)**, `54` tool groups (`403` Qt forms), `28` Qt Catalog entries, and updated Sovereign Cortex 506M + DreamSubcortex self-awareness and Turkish natural-language auto-tool routing (`detect_sovereign_readonly_tool`).
+- **SRE Chaos Engineering, 3-State Circuit-Breaker & Google SRE Multi-Window SLO Lab (`backend/app/plugins/chaos_resilience.py`)**:
+  - Added locked core plugin #66 (`status`, `simulate_circuit_breaker`, `benchmark_retry_strategies`, `calculate_slo_burn_rate`, `export_resilience_report`) with inline SVG circuit-breaker state timelines, Full-Jitter retry storm reduction benchmarks, and 1h/6h/72h SLO burn-rate alerting.
+- **Symbolic Finite-State-Machine Model Checker & Python Contract Prover (`backend/app/plugins/formal_verifier.py`)**:
+  - Added locked core plugin #67 (`status`, `verify_state_machine`, `detect_deadlocks_and_livelocks`, `audit_python_contracts`, `export_proof_certificate`) implementing Kripke BFS safety reachability + minimal counterexample traces, Tarjan SCC deadlock/livelock cycle detection, and Python Design-by-Contract AST auditing.
+- **Offline Infrastructure-as-Code CIS / SLSA Security Shield (`backend/app/plugins/iac_shield.py`)**:
+  - Added locked core plugin #68 (`status`, `audit_dockerfile`, `audit_compose_or_k8s`, `audit_github_workflow`, `generate_hardened_iac`) auditing Dockerfiles, Compose, Kubernetes Pod Security (`Restricted`), and GitHub Actions SLSA script injection, and synthesizing 100/100 CIS-hardened manifests.
+- **Edge AI & GGUF Quantization VRAM + KV-Cache Planner (`backend/app/plugins/edge_export.py`)**:
+  - Added locked core plugin #69 (`status`, `plan_quantization_vram`, `hardware_fit_matrix`, `generate_ollama_modelfile`, `save_deployment_recipe`) calculating GQA KV-Cache + GGUF (`Q4_K_M`..`BF16`) VRAM fit and memory-bandwidth tok/s across RTX 8GB, RTX 4090, Jetson Orin Nano, Apple Silicon, and CPU AVX2.
+- **Checksum-Verified KVKK / GDPR Data-Loss-Prevention (DLP) & k-Anonymity Studio (`backend/app/plugins/privacy_dlp.py`)**:
+  - Added locked core plugin #70 (`status`, `scan_pii_and_secrets`, `redact_for_cloud_prompt`, `evaluate_k_anonymity`, `export_dlp_audit_log`) with mathematical checksum verification for Turkish Republic ID (`TCKN` Mod-10), Turkish IBAN (`ISO-7064` Mod-97), and Credit Cards (`Luhn`), plus HMAC pseudonymization and tabular $k$-anonymity / $l$-diversity scoring.
+
+---
+
 ## [1.9.0] — 2026-12-07
 
 ### Added

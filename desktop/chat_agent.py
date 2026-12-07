@@ -123,6 +123,18 @@ READ_ONLY_ACTIONS = {
     ("finops_observatory", "status"),
     ("finops_observatory", "estimate_roi_and_energy"),
     ("finops_observatory", "cost_breakdown_report"),
+    ("chaos_resilience", "status"),
+    ("chaos_resilience", "simulate_circuit_breaker"),
+    ("chaos_resilience", "benchmark_retry_strategies"),
+    ("chaos_resilience", "calculate_slo_burn_rate"),
+    ("formal_verifier", "status"),
+    ("formal_verifier", "verify_state_machine"),
+    ("formal_verifier", "detect_deadlocks_and_livelocks"),
+    ("iac_shield", "status"),
+    ("edge_export", "status"),
+    ("edge_export", "plan_quantization_vram"),
+    ("edge_export", "hardware_fit_matrix"),
+    ("privacy_dlp", "status"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8

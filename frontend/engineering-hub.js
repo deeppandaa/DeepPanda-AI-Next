@@ -83,7 +83,7 @@
       statusEl.textContent = 'CycloneDX 1.5 SBOM ve AB CRA / KVKK uyumluluğu taranıyor…';
       const appName = document.querySelector('#sbom-app').value || 'DeepPanda-AI-Next';
       const [sbom, cra] = await Promise.all([
-        callPlugin('sbom_compliance', 'generate_sbom', { application_name: appName, application_version: '1.9.0' }),
+        callPlugin('sbom_compliance', 'generate_sbom', { application_name: appName, application_version: '2.0.0' }),
         callPlugin('sbom_compliance', 'cra_kvkk_assessment', {}),
       ]);
       showOutput(
@@ -132,6 +132,61 @@
         `Yıllık Net Tasarruf: $${roi.annual_net_savings_usd} · Yerel Elektrik: $${roi.local_deeppanda_electricity_usd}/ay (${roi.local_energy_kwh} kWh)`,
         roi,
         roi.svg_chart
+      );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
+
+  document.querySelector('#btn-chaos')?.addEventListener('click', async () => {
+    try {
+      statusEl.textContent = 'SRE Devre Kesici ve Google SRE SLO yanma hızı simüle ediliyor…';
+      const fault = document.querySelector('#chaos-fault').value;
+      const [cb, retry, slo] = await Promise.all([
+        callPlugin('chaos_resilience', 'simulate_circuit_breaker', { fault_profile: fault, total_requests: 64 }),
+        callPlugin('chaos_resilience', 'benchmark_retry_strategies', { concurrent_clients: 80 }),
+        callPlugin('chaos_resilience', 'calculate_slo_burn_rate', { slo_target_percent: 99.9 }),
+      ]);
+      const svg = cb.svg_chart;
+      delete cb.svg_chart;
+      showOutput(
+        `Devre Kesici Hızlı-Ret Koruması: ${cb.fast_fail_protected_requests} çağrı · Full-Jitter Fırtına Azaltımı: %${retry.peak_spike_reduction_percent}`,
+        { circuit_breaker: cb, retry_benchmark: retry, slo_budget: slo },
+        svg
+      );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
+
+  document.querySelector('#btn-formal')?.addEventListener('click', async () => {
+    try {
+      statusEl.textContent = 'Kripke BFS güvenlik ispatı ve Tarjan SCC deadlock analizi çalışıyor…';
+      const preset = document.querySelector('#formal-preset').value;
+      const [fsm, dl] = await Promise.all([
+        callPlugin('formal_verifier', 'verify_state_machine', { preset, inject_safety_bug: false }),
+        callPlugin('formal_verifier', 'detect_deadlocks_and_livelocks', { preset }),
+      ]);
+      showOutput(
+        `Biçimsel Doğrulama: ${fsm.verdict} (${fsm.reachable_state_count} durum) · Deadlock/Livelock Özgür: ${dl.deadlock_and_livelock_free}`,
+        { safety_proof: fsm, deadlock_livelock_analysis: dl }
+      );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
+
+  document.querySelector('#btn-edge-iac')?.addEventListener('click', async () => {
+    try {
+      statusEl.textContent = '5 donanımlı GGUF VRAM matrisi ve CIS sıkılaştırılmış IaC üretiliyor…';
+      const quant = document.querySelector('#edge-quant').value;
+      const [fit, iac] = await Promise.all([
+        callPlugin('edge_export', 'hardware_fit_matrix', { param_billions: 7, quantization: quant }),
+        callPlugin('iac_shield', 'generate_hardened_iac', { stack: 'python_fastapi', service_port: 8787 }),
+      ]);
+      showOutput(
+        `Edge GGUF (${quant}) 5 Donanım Matrisi & CIS Sıkılaştırılmış Dockerfile/Compose Hazır`,
+        { edge_hardware_matrix: fit, hardened_iac: iac }
       );
     } catch (err) {
       statusEl.textContent = `Hata: ${err.message}`;

@@ -251,6 +251,31 @@ from app.plugins.finops_observatory import (
     FinOpsObservatoryPlugin,
     FinOpsValidationError,
 )
+from app.plugins.chaos_resilience import (
+    ChaosResilienceApprovalRequired,
+    ChaosResiliencePlugin,
+    ChaosResilienceValidationError,
+)
+from app.plugins.formal_verifier import (
+    FormalVerifierApprovalRequired,
+    FormalVerifierPlugin,
+    FormalVerifierValidationError,
+)
+from app.plugins.iac_shield import (
+    IacShieldApprovalRequired,
+    IacShieldPlugin,
+    IacShieldValidationError,
+)
+from app.plugins.edge_export import (
+    EdgeExportApprovalRequired,
+    EdgeExportPlugin,
+    EdgeExportValidationError,
+)
+from app.plugins.privacy_dlp import (
+    PrivacyDlpApprovalRequired,
+    PrivacyDlpPlugin,
+    PrivacyDlpValidationError,
+)
 from app.plugins.self_evolution import (
     SelfEvolutionApprovalRequired,
     SelfEvolutionPlugin,
@@ -499,6 +524,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(ApiForgePlugin())
         plugin_gateway.register(DigitalTwinSimPlugin())
         plugin_gateway.register(FinOpsObservatoryPlugin())
+        plugin_gateway.register(ChaosResiliencePlugin())
+        plugin_gateway.register(FormalVerifierPlugin())
+        plugin_gateway.register(IacShieldPlugin())
+        plugin_gateway.register(EdgeExportPlugin())
+        plugin_gateway.register(PrivacyDlpPlugin())
         # Register SelfEvolutionPlugin last so all core built-in plugin IDs (including
         # saas_platform, agent_harness, agentic_core, repair_capsules) are protected.
         plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
@@ -555,7 +585,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.9.0", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="2.0.0", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -673,6 +703,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("api_forge", "save_api_bundle"),
         ("digital_twin_sim", "export_twin_report"),
         ("finops_observatory", "record_usage_event"),
+        ("chaos_resilience", "export_resilience_report"),
+        ("formal_verifier", "export_proof_certificate"),
+        ("edge_export", "save_deployment_recipe"),
+        ("privacy_dlp", "export_dlp_audit_log"),
         ("deeppanda_native_brain", "explore_disk_curiosity"),
         ("deeppanda_native_brain", "evolve_now"),
     })
@@ -1373,6 +1407,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             ApiForgeApprovalRequired,
             DigitalTwinApprovalRequired,
             FinOpsApprovalRequired,
+            ChaosResilienceApprovalRequired,
+            FormalVerifierApprovalRequired,
+            IacShieldApprovalRequired,
+            EdgeExportApprovalRequired,
+            PrivacyDlpApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:
@@ -1396,6 +1435,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             ApiForgeValidationError,
             DigitalTwinValidationError,
             FinOpsValidationError,
+            ChaosResilienceValidationError,
+            FormalVerifierValidationError,
+            IacShieldValidationError,
+            EdgeExportValidationError,
+            PrivacyDlpValidationError,
         ) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except (

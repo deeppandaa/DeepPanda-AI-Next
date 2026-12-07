@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>DeepPanda Mühendislik Hub v1.9</title>
+    <title>DeepPanda Mühendislik Hub v2.0</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       :root {
@@ -13,7 +13,6 @@
         --text: #e2e8f0;
         --muted: #94a3b8;
         --accent: #38bdf8;
-        --ok: #10b981;
       }
       * { box-sizing: border-box; }
       body {
@@ -36,31 +35,31 @@
         font-weight: 600;
       }
       .container {
-        max-width: 1180px;
+        max-width: 1240px;
         margin: 22px auto;
         padding: 0 18px;
       }
       .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-        gap: 14px;
+        grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+        gap: 12px;
         margin-bottom: 18px;
       }
       .card {
         background: var(--panel);
         border: 1px solid var(--border);
         border-radius: 12px;
-        padding: 16px;
+        padding: 14px;
       }
       .card h3 {
-        margin: 0 0 8px;
-        font-size: 1rem;
+        margin: 0 0 6px;
+        font-size: 0.96rem;
       }
       .card p {
-        margin: 0 0 12px;
+        margin: 0 0 10px;
         color: var(--muted);
-        font-size: 0.88rem;
-        line-height: 1.45;
+        font-size: 0.84rem;
+        line-height: 1.42;
       }
       select, input, button {
         font: inherit;
@@ -68,7 +67,7 @@
       }
       select, input {
         width: 100%;
-        padding: 7px 10px;
+        padding: 6px 9px;
         margin-bottom: 8px;
         background: #0b1324;
         color: var(--text);
@@ -76,7 +75,7 @@
       }
       button {
         cursor: pointer;
-        padding: 8px 14px;
+        padding: 8px 12px;
         border: none;
         background: #0284c7;
         color: #fff;
@@ -84,9 +83,7 @@
         width: 100%;
       }
       button:hover { background: #0369a1; }
-      #chart-stage {
-        margin-bottom: 14px;
-      }
+      #chart-stage { margin-bottom: 14px; }
       #chart-stage img {
         max-width: 100%;
         border-radius: 10px;
@@ -106,7 +103,7 @@
   </head>
   <body>
     <header>
-      <div><strong>🐼 DeepPanda Mühendislik Hub</strong> <span style="color:#94a3b8">· v1.9.0 (SCADA · PID Dijital İkiz · CycloneDX SBOM · OpenAPI 3.1 · FinOps)</span></div>
+      <div><strong>🐼 DeepPanda Mühendislik Hub</strong> <span style="color:#94a3b8">· v2.0.0 (70 Kilitli Eklenti · 533 Eylem · Endüstriyel, DevSecOps &amp; Biçimsel Doğrulama)</span></div>
       <div style="display:flex;gap:14px;">
         <a href="/">← Ana Stüdyo</a>
         <a href="/pe-lab.html">PE Lab</a>
@@ -130,18 +127,18 @@
         </section>
 
         <section class="card">
-          <h3>🎛️ PID Dijital İkiz &amp; ISO 10816</h3>
-          <p>FOPDT prosesi için otomatik PID (SIMC / Ziegler-Nichols) adım yanıtı ve RUL ömrü hesaplar.</p>
+          <h3>🎛️ PID Dijital İkiz &amp; RUL</h3>
+          <p>FOPDT prosesi için otomatik PID (SIMC) adım yanıtı, ISO 10816-3 ve RUL ömrü hesaplar.</p>
           <select id="twin-preset">
             <option value="thermal_furnace">Endüstriyel Termal Fırın (°C)</option>
             <option value="centrifugal_pump_pressure">Santrifüj Pompa Basınç (bar)</option>
             <option value="hydraulic_servo_press">Hidrolik Servo Pres (kN)</option>
           </select>
-          <button id="btn-twin" type="button">PID &amp; Kestirimci Bakım Simüle Et</button>
+          <button id="btn-twin" type="button">PID &amp; Kestirimci Bakım</button>
         </section>
 
         <section class="card">
-          <h3>🛡️ CycloneDX 1.5 SBOM &amp; CRA</h3>
+          <h3>🛡️ CycloneDX SBOM &amp; CRA</h3>
           <p>Bağımlılıklardan CycloneDX 1.5 SBOM üretir, AB CRA ve KVKK uyumluluk puanını ölçer.</p>
           <input id="sbom-app" value="DeepPanda-AI-Next" aria-label="Uygulama adı" />
           <button id="btn-sbom" type="button">SBOM &amp; CRA/KVKK Denetle</button>
@@ -160,19 +157,52 @@
 
         <section class="card">
           <h3>📊 AI FinOps &amp; Enerji ROI</h3>
-          <p>Yerel GPU elektriği (kWh) ile Bulut API (Claude / GPT / Gemini) aylık USD tasarrufunu kıyaslar.</p>
+          <p>Yerel GPU elektriği (kWh) ile Bulut API aylık USD tasarrufunu SVG grafikle kıyaslar.</p>
           <select id="finops-model">
             <option value="claude_sonnet_4_6">Anthropic Claude Sonnet 4.6</option>
             <option value="gpt_4_1">OpenAI GPT-4.1</option>
             <option value="gemini_2_5_flash">Google Gemini 2.5 Flash</option>
             <option value="deepseek_v3">DeepSeek-V3</option>
           </select>
-          <button id="btn-finops" type="button">FinOps ROI &amp; Enerji Hesapla</button>
+          <button id="btn-finops" type="button">FinOps ROI Hesapla</button>
+        </section>
+
+        <section class="card">
+          <h3>🌩️ SRE Kaos &amp; Devre Kesici</h3>
+          <p>3 durumlu Devre Kesici (CLOSED/OPEN/HALF_OPEN) SVG çizelgesi ve SLO bütçesini simüle eder.</p>
+          <select id="chaos-fault">
+            <option value="downstream_503_outage">503 Servis Çökmesi</option>
+            <option value="latency_brownout">Yüksek Gecikme (Brownout)</option>
+            <option value="rate_limit_429_storm">429 Hız Sınırı Fırtınası</option>
+          </select>
+          <button id="btn-chaos" type="button">Kaos &amp; SLO Simüle Et</button>
+        </section>
+
+        <section class="card">
+          <h3>📐 Biçimsel Model Denetçisi</h3>
+          <p>PLC ve ödeme durum makinelerinde Kripke BFS güvenlik ve Tarjan SCC deadlock ispatı yapar.</p>
+          <select id="formal-preset">
+            <option value="plc_safety_interlock">PLC Valf &amp; E-Stop Kilidi</option>
+            <option value="escrow_payment_settlement">Emanet Ödeme Mutabakatı</option>
+            <option value="zero_trust_auth_session">Zero-Trust MFA Oturumu</option>
+          </select>
+          <button id="btn-formal" type="button">Biçimsel İspat Çalıştır</button>
+        </section>
+
+        <section class="card">
+          <h3>🧱 IaC Kalkanı &amp; Edge GGUF</h3>
+          <p>CIS sıkılaştırılmış Dockerfile/Compose ile 5 donanımlı GGUF VRAM matrisini birlikte üretir.</p>
+          <select id="edge-quant">
+            <option value="Q4_K_M">GGUF Q4_K_M (7B Model)</option>
+            <option value="Q8_0">GGUF Q8_0 (7B Model)</option>
+            <option value="BF16">BF16 Tam Hassasiyet</option>
+          </select>
+          <button id="btn-edge-iac" type="button">Edge VRAM &amp; CIS IaC Üret</button>
         </section>
       </div>
 
       <section class="card">
-        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki mühendislik modüllerinden birini çalıştırın.</div>
+        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki 8 mühendislik stüdyosundan birini çalıştırın.</div>
         <div id="chart-stage"></div>
         <pre id="hub-output">{}</pre>
       </section>

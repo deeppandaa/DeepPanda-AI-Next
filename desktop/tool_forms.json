@@ -7221,5 +7221,510 @@
         "fields": []
       }
     ]
+  },
+  {
+    "id": "chaos_resilience",
+    "label": "SRE Kaos, Devre Kesici & SLO",
+    "forms": [
+      {
+        "title": "SRE kaos dayanıklılık ve SLO yanma eşikleri durumu",
+        "plugin": "chaos_resilience",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "3 durumlu Devre Kesici (CLOSED/OPEN/HALF_OPEN) ve SVG zaman çizelgesi simülatörü",
+        "plugin": "chaos_resilience",
+        "action": "simulate_circuit_breaker",
+        "fields": [
+          {
+            "name": "fault_profile",
+            "label": "Kaos arıza senaryosu",
+            "type": "select",
+            "options": [
+              "downstream_503_outage",
+              "latency_brownout",
+              "rate_limit_429_storm",
+              "intermittent_flaky"
+            ]
+          },
+          {
+            "name": "total_requests",
+            "label": "Simülasyon istek sayısı",
+            "type": "number",
+            "value": "60",
+            "min": 12,
+            "max": 400,
+            "step": 10
+          },
+          {
+            "name": "failure_threshold",
+            "label": "Devre açma hata eşiği",
+            "type": "number",
+            "value": "4",
+            "min": 1,
+            "max": 25,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "Yeniden deneme fırtınası (Thundering Herd vs Full-Jitter) kıyaslaması",
+        "plugin": "chaos_resilience",
+        "action": "benchmark_retry_strategies",
+        "fields": [
+          {
+            "name": "concurrent_clients",
+            "label": "Eşzamanlı istemci sayısı",
+            "type": "number",
+            "value": "80",
+            "min": 5,
+            "max": 2000,
+            "step": 10
+          },
+          {
+            "name": "max_retries",
+            "label": "Maksimum yeniden deneme",
+            "type": "number",
+            "value": "4",
+            "min": 1,
+            "max": 8,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "Google SRE çok pencereli (1s/6s/72s) SLO hata bütçesi yanma hızı analizi",
+        "plugin": "chaos_resilience",
+        "action": "calculate_slo_burn_rate",
+        "fields": [
+          {
+            "name": "slo_target_percent",
+            "label": "SLO hedef yüzdesi (ör. 99.9 veya 99.95)",
+            "type": "number",
+            "value": "99.9",
+            "min": 90,
+            "max": 99.999,
+            "step": 0.05
+          },
+          {
+            "name": "error_rate_1h",
+            "label": "Son 1 saat hata oranı (0.0 - 1.0)",
+            "type": "number",
+            "value": "0.0004",
+            "min": 0,
+            "max": 1,
+            "step": 0.0001
+          }
+        ]
+      },
+      {
+        "title": "SHA-256 mühürlü SRE Kaos & SLO dayanıklılık raporu kaydet",
+        "plugin": "chaos_resilience",
+        "action": "export_resilience_report",
+        "approval": "SRE Devre Kesici SVG çizelgesi ve SLO hata bütçesi raporu kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "fault_profile",
+            "label": "Arıza senaryosu",
+            "type": "select",
+            "options": [
+              "downstream_503_outage",
+              "latency_brownout",
+              "rate_limit_429_storm"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "formal_verifier",
+    "label": "Biçimsel Doğrulama & Sözleşme İspatı",
+    "forms": [
+      {
+        "title": "Biçimsel model denetçisi (Kripke BFS & Tarjan SCC) durumu",
+        "plugin": "formal_verifier",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Durum makinesi güvenlik değişmezi ispatı ve karşı-örnek (counterexample) arama",
+        "plugin": "formal_verifier",
+        "action": "verify_state_machine",
+        "fields": [
+          {
+            "name": "preset",
+            "label": "Yerleşik kritik durum makinesi",
+            "type": "select",
+            "options": [
+              "plc_safety_interlock",
+              "escrow_payment_settlement",
+              "zero_trust_auth_session"
+            ]
+          },
+          {
+            "name": "inject_safety_bug",
+            "label": "Karşı-örnek izini test etmek için kasıtlı güvenlik açığı enjekte et",
+            "type": "checkbox",
+            "value": false
+          }
+        ]
+      },
+      {
+        "title": "Tarjan SCC algoritmasıyla Deadlock ve Livelock döngüsü tespiti",
+        "plugin": "formal_verifier",
+        "action": "detect_deadlocks_and_livelocks",
+        "fields": [
+          {
+            "name": "preset",
+            "label": "Durum makinesi",
+            "type": "select",
+            "options": [
+              "plc_safety_interlock",
+              "escrow_payment_settlement",
+              "zero_trust_auth_session"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Python Design-by-Contract (ön-koşul, ölü kod ve değişken varsayılan) AST denetimi",
+        "plugin": "formal_verifier",
+        "action": "audit_python_contracts",
+        "fields": [
+          {
+            "name": "python_code",
+            "label": "Denetlenecek Python kaynak kodu",
+            "type": "textarea",
+            "required": true,
+            "value": "def transfer(amount: float) -> float:\n    if amount <= 0:\n        raise ValueError('amount > 0')\n    return round(amount, 2)\n",
+            "maxLength": 40000
+          }
+        ]
+      },
+      {
+        "title": "SHA-256 mühürlü biçimsel doğrulama ispat sertifikası kaydet",
+        "plugin": "formal_verifier",
+        "action": "export_proof_certificate",
+        "approval": "Durum makinesi güvenlik ve deadlock-özgürlüğü ispat sertifikası kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "preset",
+            "label": "Durum makinesi",
+            "type": "select",
+            "options": [
+              "plc_safety_interlock",
+              "escrow_payment_settlement",
+              "zero_trust_auth_session"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "iac_shield",
+    "label": "IaC Kalkanı (Docker, K8s & CI)",
+    "forms": [
+      {
+        "title": "CIS Docker, Kubernetes Restricted ve GitHub Actions SLSA durumu",
+        "plugin": "iac_shield",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Dockerfile CIS güvenlik ve sır sızıntısı denetimi",
+        "plugin": "iac_shield",
+        "action": "audit_dockerfile",
+        "fields": [
+          {
+            "name": "dockerfile_content",
+            "label": "Dockerfile içeriği",
+            "type": "textarea",
+            "required": true,
+            "value": "FROM python:3.12.10-slim\nUSER 10001:10001\nHEALTHCHECK CMD python -c 'print(1)'\n",
+            "maxLength": 40000
+          }
+        ]
+      },
+      {
+        "title": "Docker Compose / Kubernetes YAML yetki ve ağ izolasyonu denetimi",
+        "plugin": "iac_shield",
+        "action": "audit_compose_or_k8s",
+        "fields": [
+          {
+            "name": "manifest_yaml",
+            "label": "docker-compose.yml veya Kubernetes Pod/Deployment YAML",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 50000
+          }
+        ]
+      },
+      {
+        "title": "GitHub Actions iş akışı SLSA komut enjeksiyonu denetimi",
+        "plugin": "iac_shield",
+        "action": "audit_github_workflow",
+        "fields": [
+          {
+            "name": "workflow_yaml",
+            "label": ".github/workflows/*.yml içeriği",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 50000
+          }
+        ]
+      },
+      {
+        "title": "CIS-sıkılaştırılmış (non-root, read_only, cap_drop) Dockerfile & Compose üret",
+        "plugin": "iac_shield",
+        "action": "generate_hardened_iac",
+        "fields": [
+          {
+            "name": "stack",
+            "label": "Uygulama yığını",
+            "type": "select",
+            "options": [
+              "python_fastapi",
+              "nodejs_service"
+            ]
+          },
+          {
+            "name": "service_name",
+            "label": "Servis adı",
+            "value": "sovereign-api",
+            "maxLength": 60
+          },
+          {
+            "name": "service_port",
+            "label": "Servis portu (127.0.0.1 loopback)",
+            "type": "number",
+            "value": "8080",
+            "min": 1024,
+            "max": 65535,
+            "step": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "edge_export",
+    "label": "Edge AI, GGUF VRAM & Modelfile",
+    "forms": [
+      {
+        "title": "GGUF kuantizasyon formatları ve hedef Edge/GPU donanım profilleri",
+        "plugin": "edge_export",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Model boyutu ve bağlama göre GQA KV-Cache + GGUF VRAM sığma planlayıcısı",
+        "plugin": "edge_export",
+        "action": "plan_quantization_vram",
+        "fields": [
+          {
+            "name": "param_billions",
+            "label": "Model büyüklüğü (Milyar parametre, ör. 0.5, 7, 14, 32)",
+            "type": "number",
+            "value": "7",
+            "min": 0.1,
+            "max": 405,
+            "step": 0.5
+          },
+          {
+            "name": "context_length",
+            "label": "Bağlam penceresi (token)",
+            "type": "number",
+            "value": "8192",
+            "min": 512,
+            "max": 131072,
+            "step": 512
+          },
+          {
+            "name": "hardware_target",
+            "label": "Hedef donanım",
+            "type": "select",
+            "options": [
+              "rtx_4060_8gb",
+              "rtx_4090_24gb",
+              "jetson_orin_nano_8gb",
+              "apple_m3_16gb",
+              "cpu_avx2_ddr5_32gb"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "5 farklı Edge/GPU/CPU donanımı için tek bakışta sığma ve hız (tok/sn) matrisi",
+        "plugin": "edge_export",
+        "action": "hardware_fit_matrix",
+        "fields": [
+          {
+            "name": "param_billions",
+            "label": "Model büyüklüğü (Milyar parametre)",
+            "type": "number",
+            "value": "7",
+            "min": 0.1,
+            "max": 405,
+            "step": 0.5
+          },
+          {
+            "name": "quantization",
+            "label": "Kuantizasyon formatı",
+            "type": "select",
+            "options": [
+              "Q4_K_M",
+              "Q5_K_M",
+              "Q6_K",
+              "Q8_0",
+              "BF16",
+              "IQ3_XS"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Ollama Modelfile ve llama-quantize GGUF dönüşüm reçetesi üret",
+        "plugin": "edge_export",
+        "action": "generate_ollama_modelfile",
+        "fields": [
+          {
+            "name": "model_name",
+            "label": "Model adı",
+            "value": "deeppanda-edge-coder",
+            "maxLength": 60
+          },
+          {
+            "name": "quantization",
+            "label": "GGUF kuantizasyonu",
+            "type": "select",
+            "options": [
+              "Q4_K_M",
+              "Q5_K_M",
+              "Q8_0",
+              "BF16"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "Modelfile + Edge AI dağıtım reçetesini diske kaydet",
+        "plugin": "edge_export",
+        "action": "save_deployment_recipe",
+        "approval": "Ollama Modelfile ve Edge AI dağıtım planı veri dizinine kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "model_name",
+            "label": "Model adı",
+            "value": "deeppanda-edge-coder",
+            "maxLength": 60
+          },
+          {
+            "name": "param_billions",
+            "label": "Milyar parametre",
+            "type": "number",
+            "value": "7",
+            "min": 0.1,
+            "step": 0.5
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "privacy_dlp",
+    "label": "KVKK / GDPR DLP & k-Anonimlik",
+    "forms": [
+      {
+        "title": "KVKK / GDPR sağlama toplamlı kişisel veri dedektörleri durumu",
+        "plugin": "privacy_dlp",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "TCKN (Mod-10), TR IBAN (Mod-97), Kredi Kartı (Luhn), E-posta ve Telefon tara",
+        "plugin": "privacy_dlp",
+        "action": "scan_pii_and_secrets",
+        "fields": [
+          {
+            "name": "text",
+            "label": "Taranacak metin veya günlük kaydı",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 60000
+          }
+        ]
+      },
+      {
+        "title": "Bulut LLM gönderimi öncesi KVKK / GDPR kişisel verileri maskele",
+        "plugin": "privacy_dlp",
+        "action": "redact_for_cloud_prompt",
+        "fields": [
+          {
+            "name": "mode",
+            "label": "Maskeleme modu",
+            "type": "select",
+            "options": [
+              "placeholder_tags",
+              "hmac_pseudonym",
+              "mask_stars"
+            ]
+          },
+          {
+            "name": "text",
+            "label": "Maskelenecek metin",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 60000
+          }
+        ]
+      },
+      {
+        "title": "Tablosal veri kümesi k-Anonimlik ve l-Çeşitlilik yeniden kimliklendirme analizi",
+        "plugin": "privacy_dlp",
+        "action": "evaluate_k_anonymity",
+        "fields": [
+          {
+            "name": "records",
+            "label": "Kayıt dizisi (JSON Array)",
+            "type": "json",
+            "required": true,
+            "value": "[{\"yas\":\"30-39\",\"sehir\":\"Ankara\",\"tani\":\"A\"},{\"yas\":\"30-39\",\"sehir\":\"Ankara\",\"tani\":\"B\"},{\"yas\":\"30-39\",\"sehir\":\"Ankara\",\"tani\":\"C\"}]",
+            "maxLength": 60000
+          },
+          {
+            "name": "quasi_identifiers",
+            "label": "Yarı-tanımlayıcı sütunlar (JSON Array)",
+            "type": "json",
+            "required": true,
+            "value": "[\"yas\",\"sehir\"]",
+            "maxLength": 1000
+          },
+          {
+            "name": "sensitive_attribute",
+            "label": "Hassas nitelik sütunu (l-Çeşitlilik için opsiyonel)",
+            "value": "tani",
+            "maxLength": 80
+          }
+        ]
+      },
+      {
+        "title": "Ham veri saklamayan SHA-256 mühürlü KVKK DLP denetim kaydı dışa aktar",
+        "plugin": "privacy_dlp",
+        "action": "export_dlp_audit_log",
+        "approval": "Yalnızca maskelenmiş çıktıyı içeren KVKK DLP denetim sertifikası kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "text",
+            "label": "Maskelenecek metin",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 60000
+          }
+        ]
+      }
+    ]
   }
 ]

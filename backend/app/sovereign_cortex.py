@@ -1688,11 +1688,11 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
     ),
     (
         "yeteneklerin neler",
-        "61 yerel eklenti ve 374 eylemi yönetiyorum: DP-PureCode standardında kendi kendini _dp_selftest() ile kanıtlayan Python ve tek dosya Masaüstü .exe üretimi, endüstriyel SCADA/PLC kart yazılımı, Windows süreç bağışıklık bekçisi, tersine mühendislik, yerel RAG hafızası ve RTX GPU üzerinde otonom öz-eğitim yapabilirim.",
+        "70 yerel eklenti ve 533 eylemi yönetiyorum: DP-PureCode standardında kendi kendini _dp_selftest() ile kanıtlayan Python ve tek dosya Masaüstü .exe üretimi, endüstriyel SCADA/PLC + PID Dijital İkiz, CycloneDX SBOM & AB CRA/KVKK DLP, OpenAPI 3.1 SDK Forge, SRE Kaos/SLO ve Biçimsel Doğrulama yapabilirim.",
     ),
     (
         "özelliklerin neler",
-        "Başlıca özelliklerim: 506M parametreli 5:1 GQA+RoPE+SwiGLU ana sinir ağı çekirdeği, ayrı Rüya Alt-Beyni (Hippocampus) sorgulama ve eğitmen döngüsü, 61 yerel eklenti orkestrasyonu, canlı _dp_selftest() sandbox doğrulaması, SCADA/Modbus stüdyosu, ikili dosya YARA analizi ve çevrimdışı çalışma.",
+        "Başlıca özelliklerim: 506M parametreli 5:1 GQA+RoPE+SwiGLU ana sinir ağı çekirdeği, ayrı Rüya Alt-Beyni (Hippocampus) sorgulama ve eğitmen döngüsü, 70 yerel eklenti orkestrasyonu, canlı _dp_selftest() sandbox doğrulaması, SCADA/PID Dijital İkiz, SBOM/CRA/DLP ve çevrimdışı çalışma.",
     ),
     (
         "neler yapabiliyorsun",
@@ -2245,12 +2245,12 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
         )
     if any(k in low for k in ("yetenek", "özellik", "ozellik", "yapabilir", "neler")):
         return (
-            "506M parametreli Sovereign Cortex ana çekirdeğimle 61 yerel eklenti ve 374 eylemi yönetiyorum: "
-            "DP-PureCode Python ve Masaüstü .exe üretimi, SCADA/Modbus kart yazılımı, Windows süreç bağışıklık bekçisi, "
-            "tersine mühendislik ve ayrı Rüya Alt-Beyni denetimi yapabilirim."
+            "506M parametreli Sovereign Cortex ana çekirdeğimle 70 yerel eklenti ve 533 eylemi yönetiyorum: "
+            "DP-PureCode Python ve Masaüstü .exe üretimi, SCADA/PID Dijital İkiz, CycloneDX SBOM & KVKK DLP, "
+            "OpenAPI 3.1 SDK Forge, SRE Kaos/SLO, Biçimsel Doğrulama ve ayrı Rüya Alt-Beyni denetimi yapabilirim."
         )
     return (
-        "Selam! Ben DeepPanda Sovereign Cortex; 506M parametreli ana sinir ağım ve 61 yerel mühendislik eklentim "
+        "Selam! Ben DeepPanda Sovereign Cortex; 506M parametreli ana sinir ağım ve 70 yerel mühendislik eklentim "
         "RTX GPU üzerinde aktif. Hangi kodu, analizi veya otomasyon aracını hazırlamamı istersiniz?"
     )
 
@@ -2409,7 +2409,18 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("deeppanda_native_brain", "github_dataset_status"), ("deeppanda_native_brain", "huggingface_dataset_status"),
         ("deeppanda_native_brain", "disk_curiosity_status"), ("deeppanda_native_brain", "scan_ai_radar"),
         ("deeppanda_native_brain", "curiosity_feed"), ("deeppanda_native_brain", "self_reflection"),
-        ("deeppanda_native_brain", "predict_next"),
+        ("deeppanda_native_brain", "predict_next"), ("deeppanda_native_brain", "engineer_status"),
+        ("scada_studio", "simulate_live_telemetry"),
+        ("updater", "onboarding_status"),
+        ("sbom_compliance", "status"), ("sbom_compliance", "generate_sbom"), ("sbom_compliance", "cra_kvkk_assessment"),
+        ("api_forge", "status"),
+        ("digital_twin_sim", "status"), ("digital_twin_sim", "tune_pid_controller"), ("digital_twin_sim", "estimate_rul"),
+        ("finops_observatory", "status"), ("finops_observatory", "estimate_roi_and_energy"), ("finops_observatory", "cost_breakdown_report"),
+        ("chaos_resilience", "status"), ("chaos_resilience", "simulate_circuit_breaker"), ("chaos_resilience", "calculate_slo_burn_rate"),
+        ("formal_verifier", "status"), ("formal_verifier", "verify_state_machine"), ("formal_verifier", "detect_deadlocks_and_livelocks"),
+        ("iac_shield", "status"),
+        ("edge_export", "status"), ("edge_export", "plan_quantization_vram"), ("edge_export", "hardware_fit_matrix"),
+        ("privacy_dlp", "status"),
     }
 )
 
@@ -2486,6 +2497,15 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
     (("çalışma dizinindeki dosya", "calisma dizinindeki dosya", "workspace dosya"), "workspace", "list", {"path": "."}),
     (("hafıza kategori", "hafiza kategori"), "memory", "taxonomy", {}),
     (("yara kural", "yara listele"), "binary_analysis", "list_yara_rules", {}),
+    (("cyclonedx sbom", "sbom üret", "sbom uret"), "sbom_compliance", "generate_sbom", {}),
+    (("cra uyumluluk", "kvkk uyumluluk puan", "cra kvkk"), "sbom_compliance", "cra_kvkk_assessment", {}),
+    (("pid dijital ikiz", "pid kazanç", "pid ayarla"), "digital_twin_sim", "tune_pid_controller", {}),
+    (("kalan faydalı ömür", "rul tahmin", "kestirimci bakım ömür"), "digital_twin_sim", "estimate_rul", {}),
+    (("finops maliyet", "bulut roi hesapla", "elektrik roi"), "finops_observatory", "estimate_roi_and_energy", {}),
+    (("devre kesici simüle", "circuit breaker test", "kaos devre kesici"), "chaos_resilience", "simulate_circuit_breaker", {}),
+    (("slo hata bütçesi", "slo burn rate"), "chaos_resilience", "calculate_slo_burn_rate", {}),
+    (("durum makinesi doğrula", "biçimsel doğrula", "formal verify"), "formal_verifier", "verify_state_machine", {}),
+    (("gguf vram planla", "kuantizasyon vram", "edge vram"), "edge_export", "plan_quantization_vram", {}),
 )
 
 

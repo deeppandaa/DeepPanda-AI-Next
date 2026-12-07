@@ -93,6 +93,10 @@ ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
     ("api_forge", "save_api_bundle"),
     ("digital_twin_sim", "export_twin_report"),
     ("finops_observatory", "record_usage_event"),
+    ("chaos_resilience", "export_resilience_report"),
+    ("formal_verifier", "export_proof_certificate"),
+    ("edge_export", "save_deployment_recipe"),
+    ("privacy_dlp", "export_dlp_audit_log"),
 })
 
 _active_trace_id: contextvars.ContextVar[str] = contextvars.ContextVar("dp_active_trace_id", default="")

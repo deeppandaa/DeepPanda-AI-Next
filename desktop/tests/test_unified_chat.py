@@ -1023,7 +1023,7 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.addCleanup(self.page.deleteLater)
 
     def test_unified_tools_panel_keeps_every_existing_form(self) -> None:
-        self.assertEqual(len(self.page.tools_page.form_specs()), 345 + len(HOST_FORMS))
+        self.assertEqual(len(self.page.tools_page.form_specs()), 370 + len(HOST_FORMS))
         self.assertEqual(self.page.tool_panel.count(), 2)
         self.assertEqual(self.page.agent_mode.currentData(), "agent")
 
