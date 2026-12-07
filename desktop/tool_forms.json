@@ -90,6 +90,23 @@
         ]
       },
       {
+        "title": "12 soruluk 2-deneme insan sınavı & Rüya Modeli (sovereign_pro 22.7M) eksik eğitimi",
+        "plugin": "deeppanda_native_brain",
+        "action": "human_gap_exam_and_evolve",
+        "approval": "Ana Çekirdek 12 insan senaryosuyla 2'şer kez sınansın ve başarısız kalınan konularda Rüya Modeli GPU üzerinde eğitilsin mi?",
+        "fields": [
+          {
+            "name": "epochs",
+            "label": "Rüya Modeli GPU eğitim turu (epoch)",
+            "type": "number",
+            "value": "12",
+            "min": 6,
+            "max": 20,
+            "step": 1
+          }
+        ]
+      },
+      {
         "title": "Disk merak kaşifi durumu ve öğrenilen dosya istatistikleri (F:\\)",
         "plugin": "deeppanda_native_brain",
         "action": "disk_curiosity_status",

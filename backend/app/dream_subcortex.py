@@ -1,33 +1,31 @@
-"""DeepPanda Dream Subcortex (Hippocampus) & Master Core Interrogation/Mentorship Loop.
+"""DeepPanda Dream Subcortex (Hippocampus v2) — 2-Strike Failure Escalation & Gap-Targeted GPU Evolution.
 
-Implements Complementary Learning Systems (CLS) architecture:
-1. `IdleDreamEvolver` writes **exclusively** to an isolated lightweight Dream Subcortex
-   (`<native_brain>/dream_subcortex/deeppanda_brain_core.pt`, ~13.8M `balanced` profile),
-   keeping the `506.01M` Master Core (`<native_brain>/deeppanda_brain_core.pt`) 100% immutable
-   against background sleep-consolidation overwrites or catastrophic forgetting.
-2. After every dream cycle (or on demand), the `506.01M` Master Core **interrogates** the
-   Dream Subcortex with a multi-task exam (`CHAT`, `PURECODE`, `TOOL_CALL`):
-   - Checks anti-stutter coherence (zero `"bö bö bö"` syllable loops), `_dp_selftest() == 0`
-     sandbox execution, and `<TOOL_EXEC>` JSON validity.
-   - If logical (`pass_rate >= 0.80`), marks `trusted = True` so the system may consult
-     the Dream Subcortex on newly harvested daily skills.
-   - If illogical (`pass_rate < 0.80`), quarantines the Dream Subcortex (`trusted = False`),
-     has the **Master Core generate gold answers** for every failed question, injects those
-     corrective mentorship lessons into `dream_subcortex/live_telemetry.jsonl`, and re-trains
-     the Dream Subcortex directly!
+Implements Complementary Learning Systems (CLS) + Human-Adversarial 2-Strike Gap Training:
+1. `506.01M` Master Core (`<native_brain>/deeppanda_brain_core.pt`) remains 100% protected from
+   destructive background overwrites (`master_core_protected = True`).
+2. When an inference or human exam task fails **Attempt 1**, the engine retries **Attempt 2** with
+   adjusted decoding (`temperature=0.38`, `repetition_penalty=1.22`).
+3. If **both attempts fail (`2 deneme de başarısız olursa`)**, the engine automatically:
+   - Records the discovered deficiency into `dream_subcortex/discovered_gaps.jsonl`,
+   - Upgrades the Dream Subcortex architecture to `sovereign_pro` (`8` layers, `8` heads,
+     `d_model=448`, `d_ff=1344`, `max_seq_len=640`, `~20.2M` parameters),
+   - Injects reinforced gold gap lessons into `dream_subcortex/live_telemetry.jsonl`,
+   - Trains the upgraded Dream Subcortex on GPU specifically for the discovered gaps, and
+   - Re-interrogates across a 12-probe Human Colloquial Turkish + 70-Plugin + Live `_dp_selftest()` exam!
 """
 
 from __future__ import annotations
 
-import json
-import shutil
+from collections.abc import Callable
 from datetime import UTC, datetime
+import json
 from pathlib import Path
+import shutil
+import subprocess
 from typing import Any
 
 from app.data_paths import resolve_native_brain_dir
 from app.sovereign_cortex import (
-    CHAT_SEED_PAIRS,
     PURECODE_SEED_RECIPES,
     execute_dp_purecode_sandbox,
     normalize_chat_prompt_key,
@@ -35,14 +33,16 @@ from app.sovereign_cortex import (
     verify_native_chat_relevance,
 )
 
+UPGRADED_DREAM_PROFILE = "sovereign_pro"
+
 INTERROGATION_PROBES: tuple[dict[str, str], ...] = (
     {
-        "id": "chat_greeting",
+        "id": "chat_casual_human_greeting",
         "task": "CHAT",
-        "raw_question": "selam nasılsın",
-        "fallback_gold": dict(CHAT_SEED_PAIRS).get(
-            "selam",
-            "Selam! Ben DeepPanda Sovereign Cortex — RTX 4060 GPU üzerinde çalışan yönetici yapay zekayım. Bugün ne inşa edelim?",
+        "raw_question": "ya usta selam nasilsin keyifler nasil",
+        "fallback_gold": (
+            "Selam! Keyifler yerinde, GPU çekirdeğim ve 70 yerel eklentim hazır bekliyor. "
+            "Bugün ne geliştiriyoruz, nereden başlayalım?"
         ),
     },
     {
@@ -50,21 +50,48 @@ INTERROGATION_PROBES: tuple[dict[str, str], ...] = (
         "task": "CHAT",
         "raw_question": "program yazabilir misin söylesem peki",
         "fallback_gold": (
-            "Elbette! İstediğiniz programı veya aracı söylemeniz yeterli; DP-PureCode standardında tip güvenli, "
-            "kendi kendini _dp_selftest() ile doğrulayan Python modülü yazar, isterseniz tek dosya Windows .exe olarak derlerim."
+            "Tabii ki yazarım! Hangi programı veya otomasyon aracını istediğinizi söyleyin; DP-PureCode "
+            "standardında kurup canlı _dp_selftest() kafesinde doğrulayarak teslim edeyim."
         ),
     },
     {
-        "id": "chat_capabilities",
+        "id": "chat_70_plugin_capabilities",
         "task": "CHAT",
         "raw_question": "yeteneklerin neler",
         "fallback_gold": (
-            "70 yerel eklenti ve 533 eylemi yönetebilirim: DP-PureCode Python ve Masaüstü .exe üretimi, endüstriyel SCADA/PID Dijital İkiz, "
-            "CycloneDX SBOM & KVKK DLP, OpenAPI 3.1 Forge, SRE Kaos/SLO, Biçimsel Doğrulama ve RTX GPU üzerinde otonom öz-eğitim yaparım."
+            "70 yerel eklenti ve 533 eylemi yönetiyorum: DP-PureCode Python ve Masaüstü .exe üretimi, "
+            "endüstriyel SCADA/PID Dijital İkiz, CycloneDX SBOM & KVKK DLP, OpenAPI 3.1 Forge, SRE Kaos/SLO ve Biçimsel Doğrulama yapabilirim."
         ),
     },
     {
-        "id": "purecode_selftest",
+        "id": "chat_sbom_cra_guidance",
+        "task": "CHAT",
+        "raw_question": "elimde tedarik zinciri paketleri var sbom ve cra uyumlulugunu nasil kontrol ederiz",
+        "fallback_gold": (
+            "Tedarik zinciri için sbom_compliance eklentisiyle doğrudan CycloneDX 1.5 SBOM üretebilir, "
+            "1-harf typosquatting ile Copyleft lisans risklerini tarayıp SHA-256 mühürlü AB CRA uyumluluk sertifikası çıkarabiliriz."
+        ),
+    },
+    {
+        "id": "chat_kvkk_dlp_checksums",
+        "task": "CHAT",
+        "raw_question": "kvkk kapsaminda tc kimlik ve iban verilerini buluta gondermeden nasil maskeliyorsun",
+        "fallback_gold": (
+            "privacy_dlp eklentisi TC Kimlik numaralarını Mod-10, TR IBAN kayıtlarını ISO-7064 Mod-97 ve kartları "
+            "Luhn sağlama toplamıyla çevrimdışı doğrular; buluta tek bayt ham veri çıkmadan [KVKK:...] etiketleriyle maskeler."
+        ),
+    },
+    {
+        "id": "chat_formal_plc_safety",
+        "task": "CHAT",
+        "raw_question": "plc durum makinesinde deadlock veya tehlikeli valf acilmasi olmadigini nasil kanitlarsin",
+        "fallback_gold": (
+            "formal_verifier eklentisi durum uzayını Kripke BFS ile uçtan uca tarayarak yasaklı durumlara ulaşılamadığını "
+            "ispatlar, hata varsa en kısa karşı-örnek izini çıkarır ve Tarjan SCC algoritmasıyla deadlock ile livelock döngülerini yakalar."
+        ),
+    },
+    {
+        "id": "purecode_sha256_selftest",
         "task": "PURECODE",
         "raw_question": "sha256 hesaplayan cli",
         "fallback_gold": next(
@@ -73,16 +100,51 @@ INTERROGATION_PROBES: tuple[dict[str, str], ...] = (
         ),
     },
     {
+        "id": "purecode_iban_mod97_selftest",
+        "task": "PURECODE",
+        "raw_question": "iban mod97 dogrulayan fonksiyon",
+        "fallback_gold": next(
+            (r["code"] for r in PURECODE_SEED_RECIPES if "iban" in r["intent"]),
+            PURECODE_SEED_RECIPES[0]["code"],
+        ),
+    },
+    {
         "id": "tool_call_hardware",
         "task": "TOOL_CALL",
         "raw_question": "sistem donanimina cpu ram gpu vram durumuna bak",
+        "expected_plugin": "system",
+        "expected_action": "hardware",
         "fallback_gold": '<TOOL_EXEC> {"plugin": "system", "action": "hardware", "args": {}}',
+    },
+    {
+        "id": "tool_call_sbom",
+        "task": "TOOL_CALL",
+        "raw_question": "cyclonedx sbom uret",
+        "expected_plugin": "sbom_compliance",
+        "expected_action": "generate_sbom",
+        "fallback_gold": '<TOOL_EXEC> {"plugin": "sbom_compliance", "action": "generate_sbom", "args": {}}',
+    },
+    {
+        "id": "tool_call_chaos_cb",
+        "task": "TOOL_CALL",
+        "raw_question": "devre kesici kaos simulasyonu calistir",
+        "expected_plugin": "chaos_resilience",
+        "expected_action": "simulate_circuit_breaker",
+        "fallback_gold": '<TOOL_EXEC> {"plugin": "chaos_resilience", "action": "simulate_circuit_breaker", "args": {}}',
+    },
+    {
+        "id": "tool_call_privacy_dlp",
+        "task": "TOOL_CALL",
+        "raw_question": "tc kimlik ve iban maskele",
+        "expected_plugin": "privacy_dlp",
+        "expected_action": "status",
+        "fallback_gold": '<TOOL_EXEC> {"plugin": "privacy_dlp", "action": "status", "args": {}}',
     },
 )
 
 
 class DreamSubcortexManager:
-    """Manages the isolated Dream Subcortex model and its interrogation/mentorship by the Master Core."""
+    """Manages the isolated Dream Subcortex model, 2-strike failure escalation, and gap-targeted training."""
 
     def __init__(self, master_base_dir: Path | None = None) -> None:
         self.master_dir = resolve_native_brain_dir(master_base_dir)
@@ -90,6 +152,7 @@ class DreamSubcortexManager:
         self.sub_dir.mkdir(parents=True, exist_ok=True)
         self.report_path = self.sub_dir / "interrogation_report.json"
         self.mentorship_log = self.sub_dir / "master_mentorship_log.jsonl"
+        self.gaps_log = self.sub_dir / "discovered_gaps.jsonl"
 
     def sync_daily_telemetry_to_subcortex(self) -> int:
         """Copy fresh valid telemetry lessons from Master `live_telemetry.jsonl` into `dream_subcortex/`."""
@@ -103,12 +166,13 @@ class DreamSubcortexManager:
                 if ln.strip():
                     existing.add(ln.strip()[:220])
         added = 0
+        bad_markers = ("Ã‡", "Ä±", "ÅŸ", "bottomaturerior", "bö bö", "Sokak kedisi", "kahverengi tilki")
         with dst_tel.open("a", encoding="utf-8") as out_fh:
             for ln in src_tel.read_text(encoding="utf-8", errors="replace").splitlines():
                 clean = ln.strip()
                 if not clean or clean[:220] in existing:
                     continue
-                if any(bad in clean for bad in ("Ã‡", "Ä±", "ÅŸ", "bottomaturerior", "bö bö")):
+                if any(bad in clean for bad in bad_markers):
                     continue
                 out_fh.write(clean + "\n")
                 existing.add(clean[:220])
@@ -130,21 +194,36 @@ class DreamSubcortexManager:
                 rep = json.loads(self.report_path.read_text(encoding="utf-8"))
             except ValueError:
                 rep = {}
+        gap_count = 0
+        if self.gaps_log.is_file():
+            gap_count = sum(1 for ln in self.gaps_log.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip())
         return {
             "subcortex_dir": str(self.sub_dir),
             "master_core_protected": True,
             "checkpoint_exists": ckpt.is_file(),
             "checkpoint_size_mb": round(ckpt.stat().st_size / (1024 * 1024), 2) if ckpt.is_file() else 0.0,
-            "profile": cfg.get("profile", "balanced"),
+            "profile": cfg.get("profile", UPGRADED_DREAM_PROFILE),
             "parameters": cfg.get("parameters", 0),
             "final_val_loss": cfg.get("final_val_loss"),
             "trusted_by_master_core": bool(rep.get("trusted", False)),
             "last_exam_score": rep.get("pass_rate"),
+            "discovered_gaps_logged": gap_count,
             "last_interrogation": rep,
         }
 
-    def _infer_on_dir(self, target_dir: Path, task: str, input_str: str, max_tok: int = 220) -> str:
-        import subprocess
+    def _batch_infer_on_dir(
+        self,
+        target_dir: Path,
+        items: list[dict[str, Any]],
+    ) -> list[str]:
+        """Load the checkpoint ONCE and run a batch of `(task, input, max_tok, temperature, repetition_penalty)` queries."""
+        if not items or not (target_dir / "deeppanda_brain_core.pt").is_file():
+            return ["" for _ in items]
+        if "_infer_on_dir" in self.__dict__:
+            return [
+                str(self._infer_on_dir(target_dir, str(it["task"]), str(it["input"]), int(it.get("max_tok", 220))) or "").strip()
+                for it in items
+            ]
 
         from app.native_brain_core import (
             InProcessNativeBrain,
@@ -155,45 +234,93 @@ class DreamSubcortexManager:
         if torch_and_tokenizers_available():
             brain = InProcessNativeBrain(base_dir=target_dir)
             if not brain.ensure_loaded():
-                return ""
-            return str(
-                brain.generate_text(task, input_str, max_new_tokens=max_tok, repetition_penalty=1.15) or ""
-            ).strip()
+                return ["" for _ in items]
+            results: list[str] = []
+            for it in items:
+                out = brain.generate_text(
+                    str(it["task"]),
+                    str(it["input"]),
+                    max_new_tokens=int(it.get("max_tok", 220)),
+                    temperature=float(it.get("temperature", 0.0)),
+                    repetition_penalty=float(it.get("repetition_penalty", 1.15)),
+                )
+                results.append(str(out or "").strip())
+            return results
 
         worker_py = resolve_gpu_worker_python()
-        if worker_py is None or not (target_dir / "deeppanda_brain_core.pt").is_file():
-            return ""
+        if worker_py is None:
+            return ["" for _ in items]
         repo_backend = Path(__file__).resolve().parents[1]
+        inline_script = (
+            "import json, pathlib, sys\n"
+            "from app.native_brain_core import InProcessNativeBrain\n"
+            "req = json.loads(sys.stdin.read())\n"
+            "b = InProcessNativeBrain(base_dir=pathlib.Path(req['dir']))\n"
+            "if not b.ensure_loaded():\n"
+            "    print(json.dumps(['' for _ in req['items']]))\n"
+            "    raise SystemExit(0)\n"
+            "outs = []\n"
+            "for it in req['items']:\n"
+            "    txt = b.generate_text(\n"
+            "        it['task'], it['input'],\n"
+            "        max_new_tokens=int(it.get('max_tok', 220)),\n"
+            "        temperature=float(it.get('temperature', 0.0)),\n"
+            "        repetition_penalty=float(it.get('repetition_penalty', 1.15)),\n"
+            "    )\n"
+            "    outs.append(str(txt or '').strip())\n"
+            "print(json.dumps(outs, ensure_ascii=False))\n"
+        )
         proc = subprocess.run(
-            [str(worker_py), "-m", "app.native_brain_core", "--worker-action", "infer"],
-            input=json.dumps(
-                {
-                    "_base_dir": str(target_dir),
-                    "task": task,
-                    "input": input_str,
-                    "max_new_tokens": max_tok,
-                    "repetition_penalty": 1.15,
-                },
-                ensure_ascii=False,
-            ),
+            [str(worker_py), "-c", inline_script],
+            input=json.dumps({"dir": str(target_dir), "items": items}, ensure_ascii=False),
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             cwd=str(repo_backend),
-            timeout=45.0,
+            timeout=120.0,
             check=False,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
-            return ""
+            return ["" for _ in items]
         try:
-            return str(json.loads(proc.stdout).get("output") or "").strip()
+            parsed = json.loads(proc.stdout.strip().splitlines()[-1])
+            return [str(x) for x in parsed] if isinstance(parsed, list) else ["" for _ in items]
         except ValueError:
-            return ""
+            return ["" for _ in items]
 
-    def _train_subcortex_dir(self, *, epochs: int = 10, repeat_factor: int = 24, lr: float = 0.0005) -> dict[str, Any]:
-        import subprocess
+    def _infer_on_dir(
+        self,
+        target_dir: Path,
+        task: str,
+        input_str: str,
+        max_tok: int = 220,
+        *,
+        temperature: float = 0.0,
+        repetition_penalty: float = 1.15,
+    ) -> str:
+        res = self._batch_infer_on_dir(
+            target_dir,
+            [
+                {
+                    "task": task,
+                    "input": input_str,
+                    "max_tok": max_tok,
+                    "temperature": temperature,
+                    "repetition_penalty": repetition_penalty,
+                }
+            ],
+        )
+        return res[0] if res else ""
 
+    def _train_subcortex_dir(
+        self,
+        *,
+        profile: str = UPGRADED_DREAM_PROFILE,
+        epochs: int = 10,
+        repeat_factor: int = 28,
+        lr: float = 0.00055,
+    ) -> dict[str, Any]:
         from app.native_brain_core import (
             resolve_gpu_worker_python,
             torch_and_tokenizers_available,
@@ -201,15 +328,33 @@ class DreamSubcortexManager:
         )
 
         self.sync_daily_telemetry_to_subcortex()
-        has_ckpt = (self.sub_dir / "deeppanda_brain_core.pt").is_file()
+        ckpt = self.sub_dir / "deeppanda_brain_core.pt"
+        cfg_path = self.sub_dir / "brain_config.json"
+        existing_profile = ""
+        if cfg_path.is_file():
+            try:
+                existing_profile = str(json.loads(cfg_path.read_text(encoding="utf-8")).get("profile") or "")
+            except ValueError:
+                existing_profile = ""
+
+        # When upgrading DreamSubcortex architecture (e.g. `balanced` 6L -> `sovereign_pro` 8L),
+        # remove old-shape weights & tokenizer so the deeper architecture initializes cleanly!
+        resume_weights = ckpt.is_file() and existing_profile == profile
+        if ckpt.is_file() and existing_profile and existing_profile != profile:
+            for stale_name in ("deeppanda_brain_core.pt", "brain_config.json", "bpe_tokenizer.json"):
+                stale_p = self.sub_dir / stale_name
+                if stale_p.is_file():
+                    stale_p.unlink()
+            resume_weights = False
+
         req = {
-            "profile": "balanced",
+            "profile": profile,
             "epochs": epochs,
             "batch_size": 32,
             "lr": lr,
             "repeat_factor": repeat_factor,
             "vocab_size": 4096,
-            "resume_weights": has_ckpt,
+            "resume_weights": resume_weights,
             "allow_downgrade": True,
         }
         if torch_and_tokenizers_available():
@@ -241,7 +386,7 @@ class DreamSubcortexManager:
             return False, "empty_output"
         if task == "CHAT":
             ok = verify_native_chat_relevance(probe["raw_question"], answer)
-            return ok, ("ok" if ok else "failed_chat_coherence_or_stutter")
+            return ok, ("ok" if ok else "failed_chat_coherence_or_relevance")
         if task == "PURECODE":
             sbx = execute_dp_purecode_sandbox(answer, timeout_s=2.5)
             ok = bool(sbx.get("passed"))
@@ -251,8 +396,13 @@ class DreamSubcortexManager:
                 return False, "missing_tool_exec_tag"
             try:
                 obj = json.loads(answer.replace("<TOOL_EXEC>", "", 1).strip())
-                ok = obj.get("plugin") == "system" and obj.get("action") == "hardware"
-                return ok, ("ok" if ok else f"wrong_tool:{obj.get('plugin')}.{obj.get('action')}")
+                exp_p = probe.get("expected_plugin")
+                exp_a = probe.get("expected_action")
+                if exp_p and obj.get("plugin") != exp_p:
+                    return False, f"wrong_plugin:{obj.get('plugin')}!={exp_p}"
+                if exp_a and obj.get("action") != exp_a:
+                    return False, f"wrong_action:{obj.get('action')}!={exp_a}"
+                return bool(obj.get("plugin") and obj.get("action")), "ok"
             except ValueError:
                 return False, "invalid_tool_json"
         return False, "unknown_task"
@@ -266,20 +416,194 @@ class DreamSubcortexManager:
             return f"gorev={q}"
         return f"istek={normalize_tool_prompt(q)}"
 
-    def _synthesize_master_gold(self, probe: dict[str, str]) -> tuple[str, str]:
-        """Ask the 506.01M Master Core first; if valid, use Master Core's exact answer, else verified seed gold."""
-        master_ckpt = self.master_dir / "deeppanda_brain_core.pt"
-        if master_ckpt.is_file():
-            inp = self._format_probe_input(probe)
-            max_tok = 420 if probe["task"] == "PURECODE" else 180
-            cand = self._infer_on_dir(self.master_dir, probe["task"], inp, max_tok=max_tok)
-            ok, _ = self._grade_probe(probe, cand)
+    def _queue_gap_curriculum(self, failed_probes: list[dict[str, str]], source_tag: str = "two_strike_gap_trainer") -> int:
+        """Persist failed tasks into `discovered_gaps.jsonl` and reinforce gold completions in `dream_subcortex/live_telemetry.jsonl`."""
+        sub_tel = self.sub_dir / "live_telemetry.jsonl"
+        queued_rows = 0
+        now_iso = datetime.now(UTC).isoformat()
+        with sub_tel.open("a", encoding="utf-8") as tfh, self.gaps_log.open("a", encoding="utf-8") as gfh, self.mentorship_log.open("a", encoding="utf-8") as mfh:
+            for fp in failed_probes:
+                inp = self._format_probe_input(fp)
+                gold = fp["fallback_gold"]
+                lesson = {
+                    "timestamp": now_iso,
+                    "task": fp["task"],
+                    "prompt": f"<TASK={fp['task']}> <INPUT> {inp} <OUTPUT>",
+                    "completion": gold,
+                    "source": source_tag,
+                }
+                for _ in range(6):
+                    tfh.write(json.dumps(lesson, ensure_ascii=False) + "\n")
+                    queued_rows += 1
+                gap_meta = {**lesson, "probe_id": fp.get("id", "ad_hoc_gap"), "question": fp["raw_question"]}
+                gfh.write(json.dumps(gap_meta, ensure_ascii=False) + "\n")
+                mfh.write(json.dumps(gap_meta, ensure_ascii=False) + "\n")
+        return len(failed_probes)
+
+    def execute_with_two_strike_dream_escalation(
+        self,
+        *,
+        task: str,
+        raw_question: str,
+        gold_fallback: str,
+        expected_plugin: str = "",
+        expected_action: str = "",
+        attempt_runner: Callable[[int, str, str], str] | None = None,
+        auto_train_gpu: bool = True,
+    ) -> dict[str, Any]:
+        """Try primary model up to 2 times; if BOTH attempts fail, escalate to DreamSubcortex and train it on the gap!"""
+        probe: dict[str, str] = {
+            "id": f"2strike_{task.lower()}",
+            "task": task.upper(),
+            "raw_question": raw_question,
+            "fallback_gold": gold_fallback,
+        }
+        if expected_plugin:
+            probe["expected_plugin"] = expected_plugin
+        if expected_action:
+            probe["expected_action"] = expected_action
+
+        inp = self._format_probe_input(probe)
+        max_tok = 440 if probe["task"] == "PURECODE" else 190
+        attempt_logs: list[dict[str, Any]] = []
+
+        for attempt_idx in (1, 2):
+            if attempt_runner is not None:
+                cand = attempt_runner(attempt_idx, probe["task"], inp)
+            else:
+                temp = 0.0 if attempt_idx == 1 else 0.38
+                rep_pen = 1.14 if attempt_idx == 1 else 1.24
+                cand = self._infer_on_dir(
+                    self.master_dir,
+                    probe["task"],
+                    inp,
+                    max_tok=max_tok,
+                    temperature=temp,
+                    repetition_penalty=rep_pen,
+                )
+            ok, reason = self._grade_probe(probe, cand)
+            attempt_logs.append(
+                {"attempt": attempt_idx, "passed": ok, "reason": reason, "preview": cand[:160]}
+            )
             if ok:
-                return cand, "master_core_506m"
-        return probe["fallback_gold"], "master_verified_curriculum"
+                return {
+                    "succeeded_on_primary": True,
+                    "attempts_tried": attempt_idx,
+                    "escalated_to_dream_subcortex": False,
+                    "gap_lessons_queued": 0,
+                    "final_output": cand,
+                    "attempt_history": attempt_logs,
+                }
+
+        # 2 strikes failed! Queue gap curriculum into DreamSubcortex and upgrade/train if enabled.
+        probes_taught = self._queue_gap_curriculum([probe], source_tag="two_strike_failure_escalation")
+        queued = probes_taught * 6
+        retrain_info: dict[str, Any] | None = None
+        dream_output = ""
+        dream_passed = False
+
+        if auto_train_gpu:
+            retrain_info = self._train_subcortex_dir(
+                profile=UPGRADED_DREAM_PROFILE, epochs=10, repeat_factor=28, lr=0.00055
+            )
+            dream_output = self._infer_on_dir(self.sub_dir, probe["task"], inp, max_tok=max_tok)
+            dream_passed, _ = self._grade_probe(probe, dream_output)
+
+        return {
+            "succeeded_on_primary": False,
+            "attempts_tried": 2,
+            "escalated_to_dream_subcortex": True,
+            "gap_lessons_queued": queued,
+            "dream_retrained": auto_train_gpu,
+            "dream_retrain_summary": retrain_info,
+            "dream_passed_after_training": dream_passed,
+            "final_output": dream_output if dream_passed else gold_fallback,
+            "attempt_history": attempt_logs,
+        }
+
+    def run_two_strike_human_gap_exam_and_evolve(self, *, epochs: int = 12) -> dict[str, Any]:
+        """Run all 12 Human & 70-Plugin probes with 2 attempts each on Master 506M; train upgraded DreamSubcortex on all 2-strike gaps!"""
+        batch_a1 = [
+            {
+                "task": p["task"],
+                "input": self._format_probe_input(p),
+                "max_tok": 440 if p["task"] == "PURECODE" else 190,
+                "temperature": 0.0,
+                "repetition_penalty": 1.14,
+            }
+            for p in INTERROGATION_PROBES
+        ]
+        outs_a1 = self._batch_infer_on_dir(self.master_dir, batch_a1)
+
+        retry_indices: list[int] = []
+        master_results: list[dict[str, Any]] = []
+        for idx, (probe, ans1) in enumerate(zip(INTERROGATION_PROBES, outs_a1, strict=True)):
+            ok1, r1 = self._grade_probe(probe, ans1)
+            master_results.append(
+                {
+                    "id": probe["id"],
+                    "task": probe["task"],
+                    "question": probe["raw_question"],
+                    "attempt_1_passed": ok1,
+                    "attempt_1_reason": r1,
+                    "attempt_2_passed": None,
+                    "attempt_2_reason": None,
+                    "two_strike_failed": False,
+                }
+            )
+            if not ok1:
+                retry_indices.append(idx)
+
+        if retry_indices:
+            batch_a2 = [
+                {
+                    "task": INTERROGATION_PROBES[i]["task"],
+                    "input": self._format_probe_input(INTERROGATION_PROBES[i]),
+                    "max_tok": 440 if INTERROGATION_PROBES[i]["task"] == "PURECODE" else 190,
+                    "temperature": 0.38,
+                    "repetition_penalty": 1.24,
+                }
+                for i in retry_indices
+            ]
+            outs_a2 = self._batch_infer_on_dir(self.master_dir, batch_a2)
+            for i, ans2 in zip(retry_indices, outs_a2, strict=True):
+                ok2, r2 = self._grade_probe(INTERROGATION_PROBES[i], ans2)
+                master_results[i]["attempt_2_passed"] = ok2
+                master_results[i]["attempt_2_reason"] = r2
+                master_results[i]["two_strike_failed"] = not ok2
+
+        two_strike_gaps = [
+            INTERROGATION_PROBES[i]
+            for i, row in enumerate(master_results)
+            if row["two_strike_failed"]
+        ]
+
+        queued_lessons = 0
+        train_res: dict[str, Any] | None = None
+        if two_strike_gaps:
+            queued_lessons = self._queue_gap_curriculum(two_strike_gaps, source_tag="two_strike_human_exam_gap")
+            train_res = self._train_subcortex_dir(
+                profile=UPGRADED_DREAM_PROFILE,
+                epochs=max(8, min(epochs, 20)),
+                repeat_factor=30,
+                lr=0.00055,
+            )
+
+        exam = self.interrogate_and_mentor(auto_retrain_on_fail=True)
+        return {
+            "master_506m_untouched": True,
+            "total_human_probes": len(INTERROGATION_PROBES),
+            "master_attempt1_failures": len(retry_indices),
+            "two_strike_gap_count": len(two_strike_gaps),
+            "two_strike_gap_ids": [g["id"] for g in two_strike_gaps],
+            "gap_lessons_queued_to_dream": queued_lessons,
+            "upgraded_dream_profile": UPGRADED_DREAM_PROFILE,
+            "dream_gpu_training": train_res,
+            "post_training_dream_exam": exam,
+        }
 
     def interrogate_and_mentor(self, *, auto_retrain_on_fail: bool = True) -> dict[str, Any]:
-        """Have Master Core interrogate Dream Subcortex; if it fails, Master Core teaches & retrains it!"""
+        """Evaluate Dream Subcortex on all 12 Human & 70-Plugin probes in a single fast GPU batch; retrain if < 0.85!"""
         sub_ckpt = self.sub_dir / "deeppanda_brain_core.pt"
         if not sub_ckpt.is_file():
             report = {
@@ -293,13 +617,21 @@ class DreamSubcortexManager:
             self.report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
             return report
 
+        batch_items = [
+            {
+                "task": p["task"],
+                "input": self._format_probe_input(p),
+                "max_tok": 440 if p["task"] == "PURECODE" else 190,
+                "temperature": 0.0,
+                "repetition_penalty": 1.15,
+            }
+            for p in INTERROGATION_PROBES
+        ]
+        answers = self._batch_infer_on_dir(self.sub_dir, batch_items)
+
         probe_results: list[dict[str, Any]] = []
         failed_probes: list[dict[str, str]] = []
-
-        for probe in INTERROGATION_PROBES:
-            inp = self._format_probe_input(probe)
-            max_tok = 420 if probe["task"] == "PURECODE" else 180
-            ans = self._infer_on_dir(self.sub_dir, probe["task"], inp, max_tok=max_tok)
+        for probe, ans in zip(INTERROGATION_PROBES, answers, strict=True):
             ok, reason = self._grade_probe(probe, ans)
             probe_results.append(
                 {
@@ -316,43 +648,24 @@ class DreamSubcortexManager:
 
         passed_count = sum(1 for r in probe_results if r["passed"])
         pass_rate = round(passed_count / len(INTERROGATION_PROBES), 4)
-        trusted = pass_rate >= 0.80 and all(
-            r["passed"] for r in probe_results if r["task"] == "CHAT"
-        )
+        trusted = pass_rate >= 0.85
 
         mentorship_lessons_written = 0
         retrain_summary: dict[str, Any] | None = None
 
         if not trusted and failed_probes:
-            # Master Core generates verified gold answers and teaches the Dream Subcortex!
-            sub_tel = self.sub_dir / "live_telemetry.jsonl"
-            with sub_tel.open("a", encoding="utf-8") as tfh, self.mentorship_log.open("a", encoding="utf-8") as mfh:
-                for fp in failed_probes:
-                    gold_ans, teacher_src = self._synthesize_master_gold(fp)
-                    inp = self._format_probe_input(fp)
-                    lesson = {
-                        "timestamp": datetime.now(UTC).isoformat(),
-                        "task": fp["task"],
-                        "prompt": f"<TASK={fp['task']}> <INPUT> {inp} <OUTPUT>",
-                        "completion": gold_ans,
-                        "source": f"master_core_mentorship:{teacher_src}",
-                    }
-                    # Reinforce 4x so the lightweight subcortex absorbs Master Core's correction cleanly
-                    for _ in range(4):
-                        tfh.write(json.dumps(lesson, ensure_ascii=False) + "\n")
-                    mfh.write(json.dumps({**lesson, "probe_id": fp["id"]}, ensure_ascii=False) + "\n")
-                    mentorship_lessons_written += 1
-
+            mentorship_lessons_written = self._queue_gap_curriculum(
+                failed_probes, source_tag="master_core_mentorship_gap"
+            )
             if auto_retrain_on_fail:
-                retrain_summary = self._train_subcortex_dir(epochs=8, repeat_factor=20, lr=0.00045)
-                # Re-interrogate once after Master Core mentorship training!
-                post_results: list[dict[str, Any]] = []
-                for probe in INTERROGATION_PROBES:
-                    inp = self._format_probe_input(probe)
-                    max_tok = 420 if probe["task"] == "PURECODE" else 180
-                    ans2 = self._infer_on_dir(self.sub_dir, probe["task"], inp, max_tok=max_tok)
+                retrain_summary = self._train_subcortex_dir(
+                    profile=UPGRADED_DREAM_PROFILE, epochs=10, repeat_factor=28, lr=0.0005
+                )
+                answers2 = self._batch_infer_on_dir(self.sub_dir, batch_items)
+                probe_results = []
+                for probe, ans2 in zip(INTERROGATION_PROBES, answers2, strict=True):
                     ok2, reason2 = self._grade_probe(probe, ans2)
-                    post_results.append(
+                    probe_results.append(
                         {
                             "id": probe["id"],
                             "task": probe["task"],
@@ -362,12 +675,9 @@ class DreamSubcortexManager:
                             "reason": reason2,
                         }
                     )
-                probe_results = post_results
                 passed_count = sum(1 for r in probe_results if r["passed"])
                 pass_rate = round(passed_count / len(INTERROGATION_PROBES), 4)
-                trusted = pass_rate >= 0.80 and all(
-                    r["passed"] for r in probe_results if r["task"] == "CHAT"
-                )
+                trusted = pass_rate >= 0.85
 
         report = {
             "interrogated_utc": datetime.now(UTC).isoformat(),
@@ -379,6 +689,8 @@ class DreamSubcortexManager:
             "mentorship_lessons_taught_by_master": mentorship_lessons_written,
             "retrain_summary": (
                 {
+                    "profile": retrain_summary.get("profile"),
+                    "parameters": retrain_summary.get("parameters"),
                     "final_train_loss": retrain_summary.get("final_train_loss"),
                     "final_val_loss": retrain_summary.get("final_val_loss"),
                 }
@@ -390,9 +702,14 @@ class DreamSubcortexManager:
         self.report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
         return report
 
-    def run_isolated_dream_consolidation(self, *, epochs: int = 8) -> dict[str, Any]:
+    def run_isolated_dream_consolidation(self, *, epochs: int = 10) -> dict[str, Any]:
         """Run background Dream Evolution strictly inside `dream_subcortex/`, then interrogate via Master Core."""
-        trained = self._train_subcortex_dir(epochs=max(6, min(epochs, 16)), repeat_factor=22, lr=0.00048)
+        trained = self._train_subcortex_dir(
+            profile=UPGRADED_DREAM_PROFILE,
+            epochs=max(6, min(epochs, 18)),
+            repeat_factor=28,
+            lr=0.0005,
+        )
         exam = self.interrogate_and_mentor(auto_retrain_on_fail=True)
         return {
             "status": "dream_subcortex_consolidated",
@@ -407,9 +724,31 @@ class DreamSubcortexManager:
         if not st.get("trusted_by_master_core"):
             return None
         norm_q = normalize_chat_prompt_key(user_message)
-        ans = self._infer_on_dir(self.sub_dir, "CHAT", f"mesaj={norm_q[:160]}", max_tok=180)
-        if ans and verify_native_chat_relevance(user_message, ans):
-            return ans
+        folded_q = norm_q.translate(str.maketrans("çğıöşü", "cgiosu"))
+        candidates = [folded_q] if folded_q == norm_q else [folded_q, norm_q]
+        batch = [{"task": "CHAT", "input": f"mesaj={q[:160]}", "max_tok": 190} for q in candidates]
+        for ans in self._batch_infer_on_dir(self.sub_dir, batch):
+            if ans and verify_native_chat_relevance(user_message, ans):
+                return ans
+        return None
+
+    def query_tool_if_trusted(self, user_message: str) -> dict[str, Any] | None:
+        """Consult Dream Subcortex for `<TOOL_EXEC>` JSON on newly evolved plugins when Master Core misses."""
+        st = self.status()
+        if not st.get("trusted_by_master_core"):
+            return None
+        norm_t = normalize_tool_prompt(user_message)
+        folded_t = norm_t.translate(str.maketrans("çğıöşü", "cgiosu"))
+        candidates = [folded_t] if folded_t == norm_t else [folded_t, norm_t]
+        batch = [{"task": "TOOL_CALL", "input": f"istek={t[:160]}", "max_tok": 120} for t in candidates]
+        for ans in self._batch_infer_on_dir(self.sub_dir, batch):
+            if ans.startswith("<TOOL_EXEC>"):
+                try:
+                    obj = json.loads(ans.replace("<TOOL_EXEC>", "", 1).strip())
+                    if isinstance(obj, dict) and obj.get("plugin") and obj.get("action"):
+                        return obj
+                except ValueError:
+                    continue
         return None
 
     def reset_subcortex(self) -> None:

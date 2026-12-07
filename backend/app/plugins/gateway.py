@@ -89,6 +89,7 @@ ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
     ("updater", "download_and_stage_update"),
     ("deeppanda_native_brain", "engineer_project"),
     ("deeppanda_native_brain", "self_heal_project"),
+    ("deeppanda_native_brain", "human_gap_exam_and_evolve"),
     ("sbom_compliance", "export_compliance_bundle"),
     ("api_forge", "save_api_bundle"),
     ("digital_twin_sim", "export_twin_report"),

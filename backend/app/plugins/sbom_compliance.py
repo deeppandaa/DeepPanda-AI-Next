@@ -140,8 +140,13 @@ def _shannon_entropy(token: str) -> float:
 
 def _parse_requirements_txt(raw: str, source_label: str = "requirements.txt") -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
-    for raw_line in (raw or "").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
+    cleaned_raw = (raw or "").lstrip("\ufeff")
+    # Collapse backslash line continuations (`--hash=... \`)
+    logical_lines = re.sub(r"\\\r?\n\s*", " ", cleaned_raw).splitlines()
+    for raw_line in logical_lines:
+        line = raw_line.split("#", 1)[0].split(";", 1)[0].strip()
+        if "--hash=" in line:
+            line = line.split("--hash=", 1)[0].strip()
         if not line or line.startswith(("-", "--", "git+", "http://", "https://")):
             continue
         m = _REQ_LINE_RE.match(line)

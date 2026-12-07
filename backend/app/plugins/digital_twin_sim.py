@@ -193,16 +193,25 @@ class DigitalTwinSimPlugin:
     def _resolve_plant(self, payload: dict[str, Any]) -> dict[str, Any]:
         preset_key = str(payload.get("preset") or "thermal_furnace").strip().lower()
         base = dict(_PLANT_PRESETS.get(preset_key, _PLANT_PRESETS["thermal_furnace"]))
+
+        def _opt_float(key: str) -> float | None:
+            raw_v = payload.get(key)
+            if raw_v is None or (isinstance(raw_v, str) and not raw_v.strip()):
+                return None
+            try:
+                val = float(raw_v)
+            except (TypeError, ValueError) as exc:
+                raise DigitalTwinValidationError(f"{key} geçerli bir sayı olmalıdır ({raw_v!r}).") from exc
+            if not math.isfinite(val):
+                raise DigitalTwinValidationError(f"{key} sonlu bir sayı olmalıdır.")
+            return val
+
         for num_key in ("k_gain", "tau_sec", "dead_time_sec", "ambient", "safety_trip_limit"):
-            if payload.get(num_key) is not None:
-                val = float(payload[num_key])
-                if not math.isfinite(val):
-                    raise DigitalTwinValidationError(f"{num_key} sonlu bir sayı olmalıdır.")
-                base[num_key] = val
-        sp = float(payload.get("setpoint") if payload.get("setpoint") is not None else base["default_setpoint"])
-        if not math.isfinite(sp):
-            raise DigitalTwinValidationError("setpoint sonlu bir sayı olmalıdır.")
-        base["setpoint"] = sp
+            parsed_v = _opt_float(num_key)
+            if parsed_v is not None:
+                base[num_key] = parsed_v
+        sp_override = _opt_float("setpoint")
+        base["setpoint"] = sp_override if sp_override is not None else float(base["default_setpoint"])
         base["preset"] = preset_key
         return base
 

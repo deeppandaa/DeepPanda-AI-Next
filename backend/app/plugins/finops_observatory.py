@@ -126,11 +126,23 @@ class FinOpsObservatoryPlugin:
         raise ValueError(f"Unsupported finops_observatory action: {action}")
 
     def _estimate_roi_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
-        monthly_requests = int(payload.get("monthly_requests") or 15000)
-        avg_in_tok = int(payload.get("avg_input_tokens") or 2400)
-        avg_out_tok = int(payload.get("avg_output_tokens") or 850)
-        gpu_watts = float(payload.get("gpu_tdp_watts") or 115.0)
-        elec_rate = float(payload.get("electricity_usd_per_kwh") or 0.11)
+        def _num(key: str, default: float) -> float:
+            raw_v = payload.get(key)
+            if raw_v is None or (isinstance(raw_v, str) and not raw_v.strip()):
+                return default
+            try:
+                val = float(raw_v)
+            except (TypeError, ValueError) as exc:
+                raise FinOpsValidationError(f"{key} geçerli bir sayı olmalıdır ({raw_v!r}).") from exc
+            if not math.isfinite(val):
+                raise FinOpsValidationError(f"{key} sonlu bir sayı olmalıdır.")
+            return val
+
+        monthly_requests = int(_num("monthly_requests", 15000))
+        avg_in_tok = int(_num("avg_input_tokens", 2400))
+        avg_out_tok = int(_num("avg_output_tokens", 850))
+        gpu_watts = _num("gpu_tdp_watts", 115.0)
+        elec_rate = _num("electricity_usd_per_kwh", 0.11)
         ref_model = str(payload.get("reference_cloud_model") or "claude_sonnet_4_6").strip().lower()
 
         if monthly_requests <= 0 or avg_in_tok < 0 or avg_out_tok <= 0 or gpu_watts <= 0 or elec_rate < 0:

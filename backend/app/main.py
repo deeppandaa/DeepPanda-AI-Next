@@ -585,7 +585,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="2.0.0", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="2.0.1", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -698,6 +698,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "configure_idle_evolution"),
         ("deeppanda_native_brain", "engineer_project"),
         ("deeppanda_native_brain", "self_heal_project"),
+        ("deeppanda_native_brain", "human_gap_exam_and_evolve"),
         ("updater", "download_and_stage_update"),
         ("sbom_compliance", "export_compliance_bundle"),
         ("api_forge", "save_api_bundle"),
@@ -2053,26 +2054,39 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 selected_auto_tool: tuple[str, str, dict[str, Any]] | None = None
                 if request.mode == "agent" and not is_generic_coding_capability_question(effective_msg):
                     try:
-                        tc_live = await plugin_gateway.invoke(
-                            "deeppanda_native_brain",
-                            "infer",
-                            {
-                                "task": "TOOL_CALL",
-                                "input": f"istek={normalize_tool_prompt(effective_msg)[:360]}",
-                                "max_new_tokens": 180,
-                            },
-                        )
-                        tc_live_out = str(tc_live.get("output") or "").strip()
-                        if tc_live_out.startswith("<TOOL_EXEC>"):
-                            tc_obj = json.loads(tc_live_out.replace("<TOOL_EXEC>", "", 1).strip())
-                            cand_p = str(tc_obj.get("plugin") or "").strip()
-                            cand_a = str(tc_obj.get("action") or "").strip()
-                            cand_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
-                            if (cand_p, cand_a) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and (
-                                not explicit_python_code_request
-                                or cand_p in {"scada_studio", "lora_studio", "ktransformers"}
-                            ):
-                                selected_auto_tool = (cand_p, cand_a, cand_args)
+                        norm_tc_in = f"istek={normalize_tool_prompt(effective_msg)[:360]}"
+                        for tc_attempt in (1, 2):
+                            tc_live = await plugin_gateway.invoke(
+                                "deeppanda_native_brain",
+                                "infer",
+                                {
+                                    "task": "TOOL_CALL",
+                                    "input": norm_tc_in,
+                                    "max_new_tokens": 180,
+                                    "temperature": 0.0 if tc_attempt == 1 else 0.35,
+                                    "repetition_penalty": 1.15 if tc_attempt == 1 else 1.24,
+                                },
+                            )
+                            tc_live_out = str(tc_live.get("output") or "").strip()
+                            if tc_live_out.startswith("<TOOL_EXEC>"):
+                                tc_obj = json.loads(tc_live_out.replace("<TOOL_EXEC>", "", 1).strip())
+                                cand_p = str(tc_obj.get("plugin") or "").strip()
+                                cand_a = str(tc_obj.get("action") or "").strip()
+                                cand_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
+                                if (cand_p, cand_a) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and (
+                                    not explicit_python_code_request
+                                    or cand_p in {"scada_studio", "lora_studio", "ktransformers"}
+                                ):
+                                    selected_auto_tool = (cand_p, cand_a, cand_args)
+                                    break
+                        if selected_auto_tool is None:
+                            dream_tc = await asyncio.to_thread(DreamSubcortexManager().query_tool_if_trusted, effective_msg)
+                            if isinstance(dream_tc, dict):
+                                dp_id = str(dream_tc.get("plugin") or "").strip()
+                                da_id = str(dream_tc.get("action") or "").strip()
+                                da_args = dream_tc.get("args") if isinstance(dream_tc.get("args"), dict) else {}
+                                if (dp_id, da_id) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and not explicit_python_code_request:
+                                    selected_auto_tool = (dp_id, da_id, da_args)
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign live TOOL_CALL check skipped: %s", exc)
                 if selected_auto_tool is None and not explicit_python_code_request:
@@ -2105,17 +2119,22 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
                 elif sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
-                    chat_res = await plugin_gateway.invoke(
-                        "deeppanda_native_brain",
-                        "infer",
-                        {
-                            "task": "CHAT",
-                            "input": f"mesaj={norm_chat_in[:160]}",
-                            "max_new_tokens": 200,
-                            "repetition_penalty": 1.15,
-                        },
-                    )
-                    raw_chat = str(chat_res.get("output") or "").strip()
+                    raw_chat = ""
+                    for chat_attempt in (1, 2):
+                        chat_res = await plugin_gateway.invoke(
+                            "deeppanda_native_brain",
+                            "infer",
+                            {
+                                "task": "CHAT",
+                                "input": f"mesaj={norm_chat_in[:160]}",
+                                "max_new_tokens": 200,
+                                "temperature": 0.0 if chat_attempt == 1 else 0.38,
+                                "repetition_penalty": 1.15 if chat_attempt == 1 else 1.24,
+                            },
+                        )
+                        raw_chat = str(chat_res.get("output") or "").strip()
+                        if verify_native_chat_relevance(effective_msg, raw_chat):
+                            break
                     if not verify_native_chat_relevance(effective_msg, raw_chat) and is_generic_coding_capability_question(effective_msg):
                         cap_res = await plugin_gateway.invoke(
                             "deeppanda_native_brain",

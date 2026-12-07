@@ -407,7 +407,18 @@ class ScadaStudioPlugin:
     def _resolve_card_spec(self, payload: dict[str, Any]) -> dict[str, Any]:
         board_id = str(payload.get("board_id") or "stm32_rs485_rtu").strip()
         if board_id not in BOARD_PROFILES:
-            raise ValueError(f"Bilinmeyen board_id: {board_id}. Seçenekler: {', '.join(BOARD_PROFILES)}")
+            low_b = board_id.lower()
+            alias_map = (
+                (("esp32",), "esp32_eth_modbus_rtu"),
+                (("stm32",), "stm32_rs485_rtu"),
+                (("opta", "arduino"), "arduino_opta_plc"),
+                (("rp2040", "pico"), "rp2040_industrial_io"),
+                (("openplc", "iec61131", "softplc"), "openplc_iec61131_softplc"),
+            )
+            matched_b = next((target for keys, target in alias_map if any(k in low_b for k in keys) and target in BOARD_PROFILES), None)
+            if matched_b is None:
+                raise ValueError(f"Bilinmeyen board_id: {board_id}. Seçenekler: {', '.join(BOARD_PROFILES)}")
+            board_id = matched_b
         board = BOARD_PROFILES[board_id]
         preset_id = str(payload.get("preset") or "pump_pressure_station").strip()
         base = PRESET_TEMPLATES.get(preset_id, PRESET_TEMPLATES["pump_pressure_station"])

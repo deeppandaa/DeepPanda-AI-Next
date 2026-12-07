@@ -112,6 +112,7 @@ class DeepPandaNativeBrainPlugin:
             "evolve_now",
             "dream_subcortex_status",
             "interrogate_dream_subcortex",
+            "human_gap_exam_and_evolve",
             "engineer_status",
             "engineer_project",
             "self_heal_project",
@@ -710,6 +711,7 @@ class DeepPandaNativeBrainPlugin:
                 "explore_disk_curiosity",
                 "evolve_now",
                 "interrogate_dream_subcortex",
+                "human_gap_exam_and_evolve",
                 "engineer_project",
                 "self_heal_project",
             }
@@ -808,6 +810,12 @@ class DeepPandaNativeBrainPlugin:
             auto_retrain = bool(data.get("auto_retrain_on_fail", True))
             return await run_thread(
                 partial(self._dream_subcortex.interrogate_and_mentor, auto_retrain_on_fail=auto_retrain),
+                logger,
+            )
+        if action == "human_gap_exam_and_evolve":
+            epochs = max(6, min(int(data.get("epochs", 12)), 20))
+            return await run_thread(
+                partial(self._dream_subcortex.run_two_strike_human_gap_exam_and_evolve, epochs=epochs),
                 logger,
             )
         if action == "engineer_project":

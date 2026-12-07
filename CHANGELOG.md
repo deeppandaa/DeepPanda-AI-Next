@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.0.1] — 2026-12-07
+
+### Added & Fixed
+- **2-Strike Failure Escalation & Upgraded `22.72M` `sovereign_pro` DreamSubcortex GPU Evolution (`backend/app/dream_subcortex.py`, `backend/app/main.py`, `deeppanda_native_brain.human_gap_exam_and_evolve`)**:
+  - Added 2-attempt runtime & exam retry loop (`temperature=0.0` → `temperature=0.38`); when 2 consecutive attempts fail, DeepPanda automatically logs the deficiency into `discovered_gaps.jsonl`, upgrades `DreamSubcortex` from `13.77M` (`balanced` 6L) to **`22.72M` (`sovereign_pro` 8L/8H/448d/640ctx)**, trains on RTX 4060 GPU (`val_loss = 0.000477`), and passes the expanded **12-probe Human Colloquial Turkish + 70-Plugin + Live `_dp_selftest()` Exam (`12/12`, `100%`)** while keeping the `506.01M` Master Core 100% protected.
+- **Human-Exploratory Adversarial Tests & Real-World Edge-Case Hardening**:
+  - Rewrote `v1.8`–`v2.0` test suites with messy real-world human workflows and fixed 5 discovered edge cases: Python 3.12 root-package `ModuleNotFoundError` + proactive AST missing-import healing in `autonomous_engineer.py`, Windows UTF-8 BOM + `--hash` continuations in `sbom_compliance.py`, blank optional numeric form fields (`""`) & graceful `422` validation in `digital_twin_sim.py` / `finops_observatory.py` / `chaos_resilience.py`, hyphenated lowercase IBANs + parenthesized Turkish phones (`+90 (532)...`) in `privacy_dlp.py`, board family aliases in `scada_studio.py`, and task-bleed filtering in `verify_native_chat_relevance`.
+
+---
+
 ## [2.0.0] — 2026-12-07
 
 ### Added

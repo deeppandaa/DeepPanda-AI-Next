@@ -244,11 +244,23 @@ class ChaosResiliencePlugin:
         }
 
     def _calculate_slo_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
-        slo_pct = float(payload.get("slo_target_percent") or 99.9)
-        window_days = int(payload.get("window_days") or 30)
-        err_rate_1h = float(payload.get("error_rate_1h") if payload.get("error_rate_1h") is not None else 0.0004)
-        err_rate_6h = float(payload.get("error_rate_6h") if payload.get("error_rate_6h") is not None else 0.0003)
-        err_rate_72h = float(payload.get("error_rate_72h") if payload.get("error_rate_72h") is not None else 0.0002)
+        def _num(key: str, default: float) -> float:
+            raw_v = payload.get(key)
+            if raw_v is None or (isinstance(raw_v, str) and not raw_v.strip()):
+                return default
+            try:
+                val = float(raw_v)
+            except (TypeError, ValueError) as exc:
+                raise ChaosResilienceValidationError(f"{key} geçerli bir sayı olmalıdır ({raw_v!r}).") from exc
+            if not math.isfinite(val):
+                raise ChaosResilienceValidationError(f"{key} sonlu bir sayı olmalıdır.")
+            return val
+
+        slo_pct = _num("slo_target_percent", 99.9)
+        window_days = int(_num("window_days", 30))
+        err_rate_1h = _num("error_rate_1h", 0.0004)
+        err_rate_6h = _num("error_rate_6h", 0.0003)
+        err_rate_72h = _num("error_rate_72h", 0.0002)
 
         if not (90.0 <= slo_pct < 100.0) or window_days <= 0:
             raise ChaosResilienceValidationError("slo_target_percent [90, 100) aralığında ve window_days > 0 olmalıdır.")

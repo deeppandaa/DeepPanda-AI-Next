@@ -612,9 +612,10 @@ def test_anti_downgrade_lock_anti_stutter_and_dream_subcortex_interrogation(
     (mgr.sub_dir / "deeppanda_brain_core.pt").write_bytes(b"SUB_MOCK")
     monkeypatch.setattr(mgr, "_infer_on_dir", lambda target_dir, task, inp, max_tok=220: "bö bö bö bö." if target_dir == mgr.sub_dir else "")
     rep = mgr.interrogate_and_mentor(auto_retrain_on_fail=False)
+    from app.dream_subcortex import INTERROGATION_PROBES
     assert rep["trusted"] is False
     assert rep["mentorship_triggered"] is True
-    assert rep["mentorship_lessons_taught_by_master"] == 5
+    assert rep["mentorship_lessons_taught_by_master"] == len(INTERROGATION_PROBES)
     assert (mgr.sub_dir / "live_telemetry.jsonl").is_file()
     assert (bdir / "deeppanda_brain_core.pt").read_bytes() == b"MASTER_SENTINEL"
 

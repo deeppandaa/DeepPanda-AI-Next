@@ -28,10 +28,10 @@ class PrivacyDlpValidationError(Exception):
 
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,12}\b")
-_TR_IBAN_RE = re.compile(r"\bTR\d{2}(?:\s?\d{4}){5}\s?\d{2}\b", re.IGNORECASE)
+_TR_IBAN_RE = re.compile(r"\bTR\d{2}(?:[\s-]?\d{4}){5}[\s-]?\d{2}\b", re.IGNORECASE)
 _ELEVEN_DIGITS_RE = re.compile(r"(?<!\d)[1-9]\d{10}(?!\d)")
 _CARD_CANDIDATE_RE = re.compile(r"(?<!\d)(?:\d[ -]?){13,18}\d(?!\d)")
-_TR_PHONE_RE = re.compile(r"(?<!\d)(?:\+90|0)\s*5\d{2}[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)")
+_TR_PHONE_RE = re.compile(r"(?<!\d)(?:\+90|0)\s*\(?\s*5\d{2}\s*\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)")
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
 
 
@@ -49,7 +49,7 @@ def _is_valid_tckn(digits: str) -> bool:
 
 def _is_valid_iban_mod97(raw_iban: str) -> bool:
     """Verify ISO 7064 Mod-97-10 checksum for Turkish IBAN (`TR` + 24 digits = 26 chars)."""
-    compact = re.sub(r"\s+", "", raw_iban).upper()
+    compact = re.sub(r"[\s-]+", "", raw_iban).upper()
     if len(compact) != 26 or not compact.startswith("TR") or not compact[2:].isdigit():
         return False
     rearranged = compact[4:] + compact[:4]

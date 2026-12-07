@@ -55,7 +55,8 @@ class EngineerStepRecord:
 
 
 def _slugify_project_name(raw_name: str) -> str:
-    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", (raw_name or "").strip().lower()).strip("_-")
+    folded = (raw_name or "").strip().translate(str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosucgiosu")).lower()
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", folded).strip("_-")
     if len(cleaned) < 2:
         cleaned = f"dp_project_{uuid.uuid4().hex[:6]}"
     cleaned = cleaned[:48].rstrip("_-")
@@ -153,49 +154,88 @@ def _auto_repair_python_source(
                 if _inspect_python_safety_and_syntax(cand, rel_path)[0]:
                     updated[rel_path] = cand
 
-    # 3) NameError: missing common stdlib imports (`math`, `json`, `re`, `Path`, `dataclass`, `Any`)
+    # 3) NameError & Proactive AST Unbound Stdlib Symbol Healing (`math`, `json`, `re`, `Path`, `dataclass`, `Any`)
+    stdlib_imports = {
+        "math": "import math",
+        "json": "import json",
+        "re": "import re",
+        "time": "import time",
+        "hashlib": "import hashlib",
+        "statistics": "import statistics",
+        "Path": "from pathlib import Path",
+        "dataclass": "from dataclasses import dataclass",
+        "Any": "from typing import Any",
+    }
     m_name = re.search(r"NameError: name '([A-Za-z_][A-Za-z0-9_]*)' is not defined", failure_output)
-    if m_name:
-        missing_sym = m_name.group(1)
-        stdlib_imports = {
-            "math": "import math",
-            "json": "import json",
-            "re": "import re",
-            "time": "import time",
-            "hashlib": "import hashlib",
-            "Path": "from pathlib import Path",
-            "dataclass": "from dataclasses import dataclass",
-            "Any": "from typing import Any",
-        }
-        inject_stmt = stdlib_imports.get(missing_sym)
-        if inject_stmt:
-            for rel_path, content in list(updated.items()):
-                if not rel_path.endswith(".py"):
-                    continue
-                if re.search(rf"\b{re.escape(missing_sym)}\b", content) and inject_stmt not in content:
-                    lines = content.splitlines()
-                    insert_at = 1 if (lines and "from __future__" in lines[0]) else 0
-                    lines.insert(insert_at, inject_stmt)
-                    cand = "\n".join(lines) + "\n"
-                    if _inspect_python_safety_and_syntax(cand, rel_path)[0]:
-                        updated[rel_path] = cand
-                        applied_fixes.append(f"{rel_path}: eksik `{inject_stmt}` içe aktarımı otomatik eklendi")
+    explicit_missing = {m_name.group(1)} if m_name else set()
+
+    for rel_path, content in list(updated.items()):
+        if not rel_path.endswith(".py"):
+            continue
+        ok_ast, _, tree = _inspect_python_safety_and_syntax(content, rel_path)
+        bound_names: set[str] = set()
+        used_names: set[str] = set()
+        if ok_ast and tree is not None:
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        bound_names.add((alias.asname or alias.name).split(".")[0])
+                elif isinstance(node, ast.ImportFrom):
+                    for alias in node.names:
+                        bound_names.add(alias.asname or alias.name)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    bound_names.add(node.name)
+                elif isinstance(node, ast.Name):
+                    if isinstance(node.ctx, ast.Store):
+                        bound_names.add(node.id)
+                    elif isinstance(node.ctx, ast.Load):
+                        used_names.add(node.id)
+
+        needed_stmts: list[str] = []
+        for sym, stmt in stdlib_imports.items():
+            if (sym in explicit_missing or (sym in used_names and sym not in bound_names)) and stmt not in content:
+                needed_stmts.append(stmt)
+
+        if needed_stmts:
+            lines = content.splitlines()
+            insert_at = 1 if (lines and "from __future__" in lines[0]) else 0
+            for stmt in reversed(needed_stmts):
+                lines.insert(insert_at, stmt)
+                applied_fixes.append(f"{rel_path}: eksik `{stmt}` içe aktarımı AST analiziyle otomatik eklendi")
+            cand = "\n".join(lines) + "\n"
+            if _inspect_python_safety_and_syntax(cand, rel_path)[0]:
+                updated[rel_path] = cand
 
     # 4) ModuleNotFoundError / ImportError for sibling local modules when package prefix mismatches
     m_mod = re.search(r"ModuleNotFoundError: No module named '([A-Za-z_][A-Za-z0-9_.]*)'", failure_output)
     if m_mod:
         bad_mod = m_mod.group(1)
-        leaf = bad_mod.split(".")[-1]
-        if f"{leaf}.py" in updated and "." in bad_mod:
+        if "." in bad_mod:
+            leaf = bad_mod.split(".")[-1]
+            if f"{leaf}.py" in updated:
+                for rel_path, content in list(updated.items()):
+                    if not rel_path.endswith(".py"):
+                        continue
+                    replaced = content.replace(f"from {bad_mod} import", f"from {leaf} import").replace(
+                        f"import {bad_mod}", f"import {leaf}"
+                    )
+                    if replaced != content and _inspect_python_safety_and_syntax(replaced, rel_path)[0]:
+                        updated[rel_path] = replaced
+                        applied_fixes.append(f"{rel_path}: kırık `{bad_mod}` modül yolu `{leaf}` olarak düzeltildi")
+        else:
+            # Python 3.12 reports only the root missing package (`No module named 'eski_paket'`) for `from eski_paket.hesap import ...`
+            local_modules = {Path(k).stem for k in updated if k.endswith(".py")}
             for rel_path, content in list(updated.items()):
                 if not rel_path.endswith(".py"):
                     continue
-                replaced = content.replace(f"from {bad_mod} import", f"from {leaf} import").replace(
-                    f"import {bad_mod}", f"import {leaf}"
-                )
+                def _heal_from(match: re.Match[str]) -> str:
+                    submod = match.group(1)
+                    return f"from {submod} import" if submod in local_modules else match.group(0)
+
+                replaced = re.sub(rf"\bfrom\s+{re.escape(bad_mod)}\.([A-Za-z_][A-Za-z0-9_]*)\s+import\b", _heal_from, content)
                 if replaced != content and _inspect_python_safety_and_syntax(replaced, rel_path)[0]:
                     updated[rel_path] = replaced
-                    applied_fixes.append(f"{rel_path}: kırık `{bad_mod}` modül yolu `{leaf}` olarak düzeltildi")
+                    applied_fixes.append(f"{rel_path}: kırık `{bad_mod}.*` paket ön-eki yerel modüle bağlandı")
 
     # 5) AssertionError simple off-by-one / return None guard when a function forgot `return`
     if not applied_fixes and "AssertionError" in failure_output and "None !=" in failure_output:

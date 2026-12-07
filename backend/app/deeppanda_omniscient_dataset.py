@@ -106,6 +106,15 @@ PLUGIN_TR_SUMMARIES: dict[str, str] = {
     "windows_watchdog": "İzlenen Windows süreçlerinin çökmesini yakalar, hata izini analiz edip otomatik onarır ve yeniden başlatır.",
     "workflows": "Standart, Plan, Debug, Review, Audit ve Minimal çalışma modlarının sistem talimatlarını yönetir.",
     "workspace": "Proje çalışma alanı içindeki dosyaları yedekli okur/yazar, geri alır (rollback) ve onaylı komut çalıştırır.",
+    "sbom_compliance": "CycloneDX 1.5 SBOM üretir, SPDX Copyleft lisans, Damerau-Levenshtein typosquatting ve AB Siber Dayanıklılık Yasası (CRA) & KVKK uyumluluğunu denetler.",
+    "api_forge": "OWASP API Top 10 sertleştirilmiş OpenAPI 3.1.0 sözleşmesi, statik güvenlik denetimi ve Python/TypeScript/C# istemci SDK üretir.",
+    "digital_twin_sim": "FOPDT endüstriyel proses dijital ikizi, SIMC/Ziegler-Nichols PID otomatik ayarlama, ISO 10816-3 rulman analizi ve RUL ömür tahmini yapar.",
+    "finops_observatory": "Yerel GPU elektriği (kWh/CO2) ile Bulut API maliyet ROI kıyaslaması ve kod koruyucu yapısal RAG/prompt sıkıştırma sunar.",
+    "chaos_resilience": "3 durumlu Devre Kesici (CLOSED/OPEN/HALF_OPEN) SVG simülasyonu, Full-Jitter fırtına testi ve Google SRE çok pencereli SLO hata bütçesi analizi yapar.",
+    "formal_verifier": "Kripke BFS güvenlik değişmezi ispatı, karşı-örnek izi, Tarjan SCC deadlock/livelock tespiti ve Python AST sözleşme denetimi sağlar.",
+    "iac_shield": "Dockerfile, Docker Compose, Kubernetes ve GitHub Actions iş akışlarını CIS/SLSA kurallarıyla denetler ve sıkılaştırılmış IaC üretir.",
+    "edge_export": "GGUF (Q4_K_M..Q8_0) ve BF16 için GQA KV-Cache + VRAM sığma matrisi, tok/sn hız tahmini ve Ollama Modelfile reçetesi oluşturur.",
+    "privacy_dlp": "Mod-10 TC Kimlik No, ISO-7064 Mod-97 TR IBAN ve Luhn kart sağlama toplamlarıyla çevrimdışı KVKK/GDPR kişisel veri maskeleme ve k-Anonimlik ölçümü yapar.",
 }
 
 HARDWARE_AND_ARCHITECTURE_LESSONS: tuple[tuple[str, str], ...] = (

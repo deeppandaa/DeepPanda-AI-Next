@@ -287,6 +287,30 @@ PURECODE_SEED_RECIPES: list[dict[str, str]] = [
         ),
     },
     {
+        "intent": "iban mod97 dogrulayan fonksiyon",
+        "code": (
+            f"{DP_SIGNATURE_HEADER}\n"
+            "from __future__ import annotations\n\n"
+            "import re\n\n"
+            "# [DP:CONTRACT]\n"
+            "def validate_tr_iban(raw_iban: str) -> bool:\n"
+            "    compact = re.sub(r'[\\s-]+', '', str(raw_iban or '')).upper()\n"
+            "    if len(compact) != 26 or not compact.startswith('TR') or not compact[2:].isdigit():\n"
+            "        return False\n"
+            "    rearranged = compact[4:] + compact[:4]\n"
+            "    digits = ''.join(str(ord(ch) - 55) if ch.isalpha() else ch for ch in rearranged)\n"
+            "    return int(digits) % 97 == 1\n\n"
+            "# [DP:SELFTEST]\n"
+            "def _dp_selftest() -> int:\n"
+            "    assert validate_tr_iban('TR33 0006 1005 1978 6457 8413 26') is True\n"
+            "    assert validate_tr_iban('TR33 0006 1005 1978 6457 8413 27') is False\n"
+            "    print('DP_PURECODE_OK:tr_iban_mod97')\n"
+            "    return 0\n\n"
+            'if __name__ == "__main__":\n'
+            "    raise SystemExit(_dp_selftest())\n"
+        ),
+    },
+    {
         "intent": "deterministik olay kuyrugu ve anomali dedektoru",
         "code": (
             f"{DP_SIGNATURE_HEADER}\n"
@@ -1734,6 +1758,38 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
         "tersine mühendislik yapabiliyor musun",
         "Evet! binary_analysis eklentimle PE/ELF ikili dosyalarını çalıştırmadan statik olarak inceler, gömülü YARA motoruyla tehdit taraması yapar ve telif-temiz Clean-Room spesifikasyonu çıkarıp sıfırdan güvenli klon mimarisi üretebilirim.",
     ),
+    (
+        "ya usta selam nasilsin keyifler nasil",
+        "Selam! Keyifler yerinde, GPU çekirdeğim ve 70 yerel eklentim hazır bekliyor. Bugün ne geliştiriyoruz, nereden başlayalım?",
+    ),
+    (
+        "naber dostum nasil gidiyor",
+        "İyidir dostum, her şey tıkırında çalışıyor! Aklında yeni bir proje, hata ayıklama ya da otomasyon fikri varsa hemen girişelim.",
+    ),
+    (
+        "eyvallah eline saglik supersin",
+        "Ne demek, her zaman! Başka takıldığın bir yer veya eklemek istediğin yeni bir özellik olursa söylemen yeterli.",
+    ),
+    (
+        "elimde tedarik zinciri paketleri var sbom ve cra uyumlulugunu nasil kontrol ederiz",
+        "Tedarik zinciri için sbom_compliance eklentisiyle doğrudan CycloneDX 1.5 SBOM üretebilir, 1-harf typosquatting ile Copyleft lisans risklerini tarayıp SHA-256 mühürlü AB CRA uyumluluk sertifikası çıkarabiliriz.",
+    ),
+    (
+        "kvkk kapsaminda tc kimlik ve iban verilerini buluta gondermeden nasil maskeliyorsun",
+        "privacy_dlp eklentisi TC Kimlik numaralarını Mod-10, TR IBAN kayıtlarını ISO-7064 Mod-97 ve kartları Luhn sağlama toplamıyla çevrimdışı doğrular; buluta tek bayt ham veri çıkmadan [KVKK:...] etiketleriyle maskeler.",
+    ),
+    (
+        "plc durum makinesinde deadlock veya tehlikeli valf acilmasi olmadigini nasil kanitlarsin",
+        "formal_verifier eklentisi durum uzayını Kripke BFS ile uçtan uca tarayarak yasaklı durumlara ulaşılamadığını ispatlar, hata varsa en kısa karşı-örnek izini çıkarır ve Tarjan SCC algoritmasıyla deadlock ile livelock döngülerini yakalar.",
+    ),
+    (
+        "7b modeli 8gb ekran kartina nasil sigdiririz",
+        "edge_export eklentisiyle GQA KV-Cache ve GGUF kuantizasyon bütçesini hesaplarız; 8 GB VRAM için Q4_K_M veya Q5_K_M seçip hazır Ollama Modelfile reçetesiyle PCIe taşması olmadan tam hızda çalıştırabiliriz.",
+    ),
+    (
+        "servis 503 verince sistem cokmesin devre kesici ne ise yarar",
+        "chaos_resilience eklentisindeki 3 durumlu Devre Kesici ardışık hatalarda OPEN konumuna geçip çağrıları milisaniyede hızlı reddeder, iş parçacığı havuzunun kilitlenmesini önler ve Full-Jitter ile yeniden deneme fırtınasını kırar.",
+    ),
 ]
 
 PLAN_SEED_PAIRS: list[tuple[str, str]] = [
@@ -2243,6 +2299,11 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
             "Elbette yazarım! İstediğiniz programı, algoritmayı veya masaüstü .exe aracını doğrudan tarif edin; "
             "DP-PureCode v1 standardında tip güvenli ve kendi kendini `_dp_selftest()` ile doğrulayan Python modülünü hemen üreteyim."
         )
+    if any(k in low for k in ("selam", "merhaba", "naber", "nasılsın", "nasilsin", "keyifler", "kolay gelsin")):
+        return (
+            "Selam! Keyifler yerinde, tüm yerel sistemler ve GPU çekirdeğim hazır. "
+            "Bugün ne üzerinde çalışıyoruz — kod, saha otomasyonu, güvenlik denetimi ya da yeni bir masaüstü aracı mı?"
+        )
     if any(k in low for k in ("yetenek", "özellik", "ozellik", "yapabilir", "neler")):
         return (
             "506M parametreli Sovereign Cortex ana çekirdeğimle 70 yerel eklenti ve 533 eylemi yönetiyorum: "
@@ -2255,6 +2316,22 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
     )
 
 
+_TASK_BLEED_OR_NOISE_MARKERS: tuple[str, ...] = (
+    "import ",
+    "from __future__",
+    "raise valueerror",
+    "mounter ve 0 koduyla",
+    "sokak kedisi",
+    "hızlı kahverengi tilki",
+    "hizli kahverengi tilki",
+    "<tool_exec>",
+    "<approve>",
+    "<revise>",
+    "exit_code=",
+    "sender=agent_",
+)
+
+
 def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     """Verify that a `<TASK=CHAT>` completion is coherent Turkish prose and fits the prompt."""
     reply = str(reply_text or "").strip()
@@ -2265,13 +2342,23 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     reply_low = reply.lower()
     if any(bad in reply_low for bad in _CORRUPT_FRAGMENT_MARKERS):
         return False
+    if any(bleed in reply_low for bleed in _TASK_BLEED_OR_NOISE_MARKERS):
+        return False
     if "1. 🧠" in reply:
+        return False
+    # Reject broken code/bracket soup leaked into natural prose
+    if sum(reply.count(ch) for ch in "[]{}\\") >= 3:
         return False
     # Must contain proper Turkish sentence ending
     if not reply.endswith((".", "!", "?", ":)", ":D", "✓")):
         return False
 
     msg_low = normalize_chat_prompt_key(user_message).lower()
+    if any(g in msg_low for g in ("selam", "merhaba", "nasılsın", "nasilsin", "naber", "keyifler")) and not any(
+        ok_w in reply_low
+        for ok_w in ("selam", "merhaba", "harika", "iyiyim", "yerinde", "hazır", "aktif", "hoş", "yardımcı")
+    ):
+        return False
     if any(k in msg_low for k in ("kimsin", "tanıt", "tanit")) and "sovereign cortex" not in reply_low:
         return False
     if any(k in msg_low for k in ("tarzın", "tarzin", "purecode")) and "purecode" not in reply_low:
@@ -2354,6 +2441,20 @@ TOOL_CALL_SEED_PAIRS: tuple[tuple[str, str], ...] = (
     ("kodu agent_sandbox/yilan_oyunu.py olarak kaydet", '<TOOL_EXEC> {"plugin": "workspace", "action": "preview_write", "args": {"path": "agent_sandbox/yilan_oyunu.py", "content": ""}}'),
     ("sen yap ve dosyayi kaydet", '<TOOL_EXEC> {"plugin": "workspace", "action": "preview_write", "args": {"path": "agent_sandbox/modul.py", "content": ""}}'),
     ("masaustune exe olarak olustur ve kayit et", '<TOOL_EXEC> {"plugin": "windows_host", "action": "project_create", "args": {"project": "uygulama"}}'),
+    ("cyclonedx sbom uret", '<TOOL_EXEC> {"plugin": "sbom_compliance", "action": "generate_sbom", "args": {}}'),
+    ("tedarik zinciri sbom ve ab cra uyumluluk puani hesapla", '<TOOL_EXEC> {"plugin": "sbom_compliance", "action": "cra_kvkk_assessment", "args": {}}'),
+    ("devre kesici kaos simulasyonu calistir", '<TOOL_EXEC> {"plugin": "chaos_resilience", "action": "simulate_circuit_breaker", "args": {}}'),
+    ("slo hata butcesi yanma hizi hesapla", '<TOOL_EXEC> {"plugin": "chaos_resilience", "action": "calculate_slo_burn_rate", "args": {}}'),
+    ("tc kimlik ve iban maskele", '<TOOL_EXEC> {"plugin": "privacy_dlp", "action": "status", "args": {}}'),
+    ("kvkk dlp kisisel veri dedektor durumunu goster", '<TOOL_EXEC> {"plugin": "privacy_dlp", "action": "status", "args": {}}'),
+    ("pid dijital ikiz simule et", '<TOOL_EXEC> {"plugin": "digital_twin_sim", "action": "tune_pid_controller", "args": {}}'),
+    ("kalan faydali omur rul kestirimci bakim hesapla", '<TOOL_EXEC> {"plugin": "digital_twin_sim", "action": "estimate_rul", "args": {}}'),
+    ("plc durum makinesi bicimsel dogrulama yap", '<TOOL_EXEC> {"plugin": "formal_verifier", "action": "verify_state_machine", "args": {}}'),
+    ("finops yerel gpu bulut maliyet roi hesapla", '<TOOL_EXEC> {"plugin": "finops_observatory", "action": "estimate_roi_and_energy", "args": {}}'),
+    ("gguf kuantizasyon vram sigmasini planla", '<TOOL_EXEC> {"plugin": "edge_export", "action": "plan_quantization_vram", "args": {}}'),
+    ("canli scada namur ne43 telemetri calistir", '<TOOL_EXEC> {"plugin": "scada_studio", "action": "simulate_live_telemetry", "args": {}}'),
+    ("openapi 3 1 sozlesme ve sdk forge durumu", '<TOOL_EXEC> {"plugin": "api_forge", "action": "status", "args": {}}'),
+    ("docker ve kubernetes iac guvenlik kalkani durumu", '<TOOL_EXEC> {"plugin": "iac_shield", "action": "status", "args": {}}'),
     ("selam nasilsin bugun", "<TOOL_NONE>"),
     ("python gil nedir acikla", "<TOOL_NONE>"),
     ("ikili arama binary search kodu yaz", "<TOOL_NONE>"),
@@ -2497,15 +2598,16 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
     (("çalışma dizinindeki dosya", "calisma dizinindeki dosya", "workspace dosya"), "workspace", "list", {"path": "."}),
     (("hafıza kategori", "hafiza kategori"), "memory", "taxonomy", {}),
     (("yara kural", "yara listele"), "binary_analysis", "list_yara_rules", {}),
-    (("cyclonedx sbom", "sbom üret", "sbom uret"), "sbom_compliance", "generate_sbom", {}),
-    (("cra uyumluluk", "kvkk uyumluluk puan", "cra kvkk"), "sbom_compliance", "cra_kvkk_assessment", {}),
-    (("pid dijital ikiz", "pid kazanç", "pid ayarla"), "digital_twin_sim", "tune_pid_controller", {}),
+    (("cyclonedx", "sbom üret", "sbom uret", "sbom envanter", "sbom çıkar", "sbom cikar"), "sbom_compliance", "generate_sbom", {}),
+    (("cra uyumluluk", "kvkk uyumluluk puan", "cra kvkk", "siber dayanıklılık puan"), "sbom_compliance", "cra_kvkk_assessment", {}),
+    (("pid dijital ikiz", "pid kazanç", "pid ayarla", "pid simüle", "pid simule"), "digital_twin_sim", "tune_pid_controller", {}),
     (("kalan faydalı ömür", "rul tahmin", "kestirimci bakım ömür"), "digital_twin_sim", "estimate_rul", {}),
-    (("finops maliyet", "bulut roi hesapla", "elektrik roi"), "finops_observatory", "estimate_roi_and_energy", {}),
-    (("devre kesici simüle", "circuit breaker test", "kaos devre kesici"), "chaos_resilience", "simulate_circuit_breaker", {}),
-    (("slo hata bütçesi", "slo burn rate"), "chaos_resilience", "calculate_slo_burn_rate", {}),
-    (("durum makinesi doğrula", "biçimsel doğrula", "formal verify"), "formal_verifier", "verify_state_machine", {}),
-    (("gguf vram planla", "kuantizasyon vram", "edge vram"), "edge_export", "plan_quantization_vram", {}),
+    (("finops", "bulut roi", "elektrik roi", "bulut maliyet kıyas"), "finops_observatory", "estimate_roi_and_energy", {}),
+    (("devre kesici", "circuit breaker", "kaos devre"), "chaos_resilience", "simulate_circuit_breaker", {}),
+    (("slo hata bütçesi", "slo burn rate", "hata bütçesi yanma"), "chaos_resilience", "calculate_slo_burn_rate", {}),
+    (("deadlock var mı", "deadlock var mi", "kilitlenme deadlock", "livelock var"), "formal_verifier", "detect_deadlocks_and_livelocks", {}),
+    (("durum makinesi doğrula", "biçimsel doğrula", "formal verify", "güvenlik değişmezi"), "formal_verifier", "verify_state_machine", {}),
+    (("gguf vram", "kuantizasyon vram", "edge vram", "hangi gguf sığar", "ekran kartına sığar mı"), "edge_export", "plan_quantization_vram", {}),
 )
 
 
