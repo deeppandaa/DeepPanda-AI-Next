@@ -89,6 +89,10 @@ ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
     ("updater", "download_and_stage_update"),
     ("deeppanda_native_brain", "engineer_project"),
     ("deeppanda_native_brain", "self_heal_project"),
+    ("sbom_compliance", "export_compliance_bundle"),
+    ("api_forge", "save_api_bundle"),
+    ("digital_twin_sim", "export_twin_report"),
+    ("finops_observatory", "record_usage_event"),
 })
 
 _active_trace_id: contextvars.ContextVar[str] = contextvars.ContextVar("dp_active_trace_id", default="")

@@ -160,6 +160,9 @@ class CommandCenterPage(QWidget):
             ("Örnek A/B PoC Deneyi Çalıştır", self.run_sample_ab_poc),
             ("Otonom Mühendis v1.8 Durumu", self.show_autonomous_engineer_v18),
             ("Canlı SCADA NAMUR NE43 Testi", self.run_live_scada_telemetry),
+            ("CycloneDX SBOM & CRA Denetimi", self.run_sbom_cra_check),
+            ("PID Dijital İkiz & RUL Testi", self.run_digital_twin_check),
+            ("FinOps Yerel/Bulut ROI Hesabı", self.run_finops_roi_check),
         )):
             btn = QPushButton(b_label)
             btn.setStyleSheet("min-width: 0px; padding: 5px 8px;")
@@ -628,6 +631,43 @@ class CommandCenterPage(QWidget):
                 "scada_studio",
                 "simulate_live_telemetry",
                 {"board_id": "stm32_rs485_rtu", "preset": "pump_pressure_station", "ticks": 18, "fault_mode": "normal_pid"},
+            ),
+            lambda out: self.harness_box.setPlainText(
+                json.dumps({k: v for k, v in out.items() if k != "svg_chart"}, ensure_ascii=False, indent=2)
+            ),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def run_sbom_cra_check(self) -> None:
+        run_background(
+            lambda: {
+                "cra_kvkk": self.ctx.api.action("sbom_compliance", "cra_kvkk_assessment", {}),
+                "sbom_status": self.ctx.api.action("sbom_compliance", "status", {}),
+            },
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def run_digital_twin_check(self) -> None:
+        def work() -> dict[str, Any]:
+            pid = self.ctx.api.action("digital_twin_sim", "tune_pid_controller", {"preset": "thermal_furnace"})
+            if isinstance(pid.get("step_response"), dict):
+                pid["step_response"] = {k: v for k, v in pid["step_response"].items() if k != "svg_chart"}
+            rul = self.ctx.api.action("digital_twin_sim", "estimate_rul", {"failure_threshold": 20})
+            return {"pid_tuning": pid, "remaining_useful_life": rul}
+
+        run_background(
+            work,
+            lambda out: self.harness_box.setPlainText(json.dumps(out, ensure_ascii=False, indent=2)),
+            lambda err: self.status.set(error_text(err), "error"),
+        )
+
+    def run_finops_roi_check(self) -> None:
+        run_background(
+            lambda: self.ctx.api.action(
+                "finops_observatory",
+                "estimate_roi_and_energy",
+                {"reference_cloud_model": "claude_sonnet_4_6", "monthly_requests": 15000},
             ),
             lambda out: self.harness_box.setPlainText(
                 json.dumps({k: v for k, v in out.items() if k != "svg_chart"}, ensure_ascii=False, indent=2)

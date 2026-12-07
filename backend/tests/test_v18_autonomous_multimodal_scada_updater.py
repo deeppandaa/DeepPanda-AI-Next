@@ -175,7 +175,7 @@ def test_pillar3_scada_live_namur_telemetry_and_engineering_report() -> None:
 
 
 def test_pillar4_ed25519_signed_update_stager_and_qt_onboarding_wizard(tmp_path: Path) -> None:
-    assert APP_VERSION == "1.8.0"
+    assert tuple(int(x) for x in APP_VERSION.split(".")) >= (1, 8, 0)
     priv = Ed25519PrivateKey.generate()
     pub_b64 = base64.b64encode(priv.public_key().public_bytes_raw()).decode("ascii")
 

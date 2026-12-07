@@ -113,6 +113,16 @@ READ_ONLY_ACTIONS = {
     ("speech", "voice_command_preview"),
     ("scada_studio", "simulate_live_telemetry"),
     ("updater", "onboarding_status"),
+    ("sbom_compliance", "status"),
+    ("sbom_compliance", "cra_kvkk_assessment"),
+    ("api_forge", "status"),
+    ("digital_twin_sim", "status"),
+    ("digital_twin_sim", "tune_pid_controller"),
+    ("digital_twin_sim", "analyze_vibration_bearing"),
+    ("digital_twin_sim", "estimate_rul"),
+    ("finops_observatory", "status"),
+    ("finops_observatory", "estimate_roi_and_energy"),
+    ("finops_observatory", "cost_breakdown_report"),
 }
 MAX_AGENT_STEPS = 3
 MAX_PROGRAM_STEPS = 8

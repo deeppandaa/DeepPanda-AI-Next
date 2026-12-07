@@ -6609,5 +6609,617 @@
         ]
       }
     ]
+  },
+  {
+    "id": "sbom_compliance",
+    "label": "SBOM, Tedarik Zinciri & CRA/KVKK",
+    "forms": [
+      {
+        "title": "SBOM & AB CRA / KVKK uyumluluk motoru durumu",
+        "plugin": "sbom_compliance",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "CycloneDX 1.5 SBOM üret (depo veya satır içi manifest)",
+        "plugin": "sbom_compliance",
+        "action": "generate_sbom",
+        "fields": [
+          {
+            "name": "application_name",
+            "label": "Uygulama adı",
+            "value": "DeepPanda-AI-Next",
+            "maxLength": 80
+          },
+          {
+            "name": "application_version",
+            "label": "Sürüm",
+            "value": "1.9.0",
+            "maxLength": 32
+          },
+          {
+            "name": "requirements_txt",
+            "label": "Satır içi requirements.txt (boşsa aktif depoyu tarar)",
+            "type": "textarea",
+            "maxLength": 30000
+          },
+          {
+            "name": "package_json",
+            "label": "Satır içi package.json (opsiyonel JSON)",
+            "type": "textarea",
+            "maxLength": 30000
+          }
+        ]
+      },
+      {
+        "title": "SPDX açık kaynak lisans riski ve Copyleft denetimi",
+        "plugin": "sbom_compliance",
+        "action": "audit_licenses",
+        "fields": [
+          {
+            "name": "distribution_mode",
+            "label": "Dağıtım modeli",
+            "type": "select",
+            "options": [
+              "proprietary_commercial",
+              "saas_hosted",
+              "open_source_permissive"
+            ]
+          },
+          {
+            "name": "license_map",
+            "label": "Paket -> SPDX lisans eşlemesi (JSON)",
+            "type": "json",
+            "value": "{\"fastapi\":\"MIT\",\"cryptography\":\"Apache-2.0\",\"pyside6\":\"LGPL-3.0\"}",
+            "required": true,
+            "maxLength": 20000
+          }
+        ]
+      },
+      {
+        "title": "Typosquatting, kurulum kancası ve sır tedarik zinciri taraması",
+        "plugin": "sbom_compliance",
+        "action": "scan_supply_chain_risks",
+        "fields": [
+          {
+            "name": "requirements_txt",
+            "label": "requirements.txt içeriği",
+            "type": "textarea",
+            "value": "fastapi==0.115.6\nhttpx==0.28.1",
+            "maxLength": 20000
+          },
+          {
+            "name": "package_json",
+            "label": "package.json içeriği (opsiyonel)",
+            "type": "textarea",
+            "maxLength": 20000
+          },
+          {
+            "name": "code_or_script_snippet",
+            "label": "Kod veya betik parçası (entropi/sır taraması)",
+            "type": "textarea",
+            "maxLength": 20000
+          }
+        ]
+      },
+      {
+        "title": "AB Siber Dayanıklılık Yasası (CRA) & KVKK uyumluluk puanı",
+        "plugin": "sbom_compliance",
+        "action": "cra_kvkk_assessment",
+        "fields": [
+          {
+            "name": "sbom_cyclonedx_generated",
+            "label": "CycloneDX SBOM üretildi",
+            "type": "checkbox",
+            "value": true
+          },
+          {
+            "name": "signed_updates_ed25519",
+            "label": "Ed25519 imzalı güncelleme doğrulaması aktif",
+            "type": "checkbox",
+            "value": true
+          },
+          {
+            "name": "local_loopback_default",
+            "label": "Varsayılan 127.0.0.1 yerel sınır aktif",
+            "type": "checkbox",
+            "value": true
+          },
+          {
+            "name": "encrypted_backups_aes256_gcm",
+            "label": "AES-256-GCM şifreli yedekleme aktif",
+            "type": "checkbox",
+            "value": true
+          }
+        ]
+      },
+      {
+        "title": "SHA-256 mühürlü SBOM + CRA/KVKK uyumluluk paketi dışa aktar",
+        "plugin": "sbom_compliance",
+        "action": "export_compliance_bundle",
+        "approval": "CycloneDX 1.5 SBOM ve CRA/KVKK uyumluluk sertifikası veri dizinine kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "application_name",
+            "label": "Uygulama adı",
+            "value": "DeepPanda-AI-Next",
+            "maxLength": 80
+          },
+          {
+            "name": "application_version",
+            "label": "Sürüm",
+            "value": "1.9.0",
+            "maxLength": 32
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "api_forge",
+    "label": "OpenAPI 3.1, OWASP & SDK Forge",
+    "forms": [
+      {
+        "title": "API Forge ve OWASP kural seti durumu",
+        "plugin": "api_forge",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "OWASP-sertleştirilmiş OpenAPI 3.1.0 sözleşmesi tasarla",
+        "plugin": "api_forge",
+        "action": "design_openapi_spec",
+        "fields": [
+          {
+            "name": "service_name",
+            "label": "Servis adı",
+            "value": "DeepPanda Telemetry API",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "base_url",
+            "label": "Temel HTTPS URL",
+            "value": "https://api.example.com/v1",
+            "maxLength": 200
+          },
+          {
+            "name": "auth_scheme",
+            "label": "Kimlik doğrulama şeması",
+            "type": "select",
+            "options": [
+              "bearer_jwt",
+              "api_key_header",
+              "none"
+            ]
+          },
+          {
+            "name": "resources",
+            "label": "Kaynaklar (virgülle ayrılmış: sensors, alarms, orders)",
+            "value": "sensors, alarms",
+            "maxLength": 200
+          }
+        ]
+      },
+      {
+        "title": "OpenAPI şemasını OWASP API Top 10 (2023) kurallarıyla denetle",
+        "plugin": "api_forge",
+        "action": "lint_api_security",
+        "fields": [
+          {
+            "name": "service_name",
+            "label": "Varsayılan servis adı (özel JSON verilmezse)",
+            "value": "DeepPanda Telemetry API",
+            "maxLength": 80
+          },
+          {
+            "name": "openapi_spec",
+            "label": "OpenAPI 3.x JSON şeması (opsiyonel)",
+            "type": "textarea",
+            "maxLength": 60000
+          }
+        ]
+      },
+      {
+        "title": "Tip-güvenli istemci SDK üret (Python httpx / TypeScript / C#)",
+        "plugin": "api_forge",
+        "action": "generate_typed_sdk",
+        "fields": [
+          {
+            "name": "target_language",
+            "label": "Hedef SDK dili",
+            "type": "select",
+            "options": [
+              "python_httpx",
+              "typescript_fetch",
+              "csharp_httpclient"
+            ]
+          },
+          {
+            "name": "service_name",
+            "label": "Servis adı",
+            "value": "DeepPanda Telemetry API",
+            "maxLength": 80
+          },
+          {
+            "name": "resources",
+            "label": "Kaynaklar",
+            "value": "sensors, alarms",
+            "maxLength": 200
+          }
+        ]
+      },
+      {
+        "title": "Otomatik OpenAPI sözleşme birim testi (unittest) üret",
+        "plugin": "api_forge",
+        "action": "generate_contract_tests",
+        "fields": [
+          {
+            "name": "service_name",
+            "label": "Servis adı",
+            "value": "DeepPanda Telemetry API",
+            "maxLength": 80
+          },
+          {
+            "name": "resources",
+            "label": "Kaynaklar",
+            "value": "sensors, alarms",
+            "maxLength": 200
+          }
+        ]
+      },
+      {
+        "title": "OpenAPI 3.1 + SDK + sözleşme testi paketini diske kaydet",
+        "plugin": "api_forge",
+        "action": "save_api_bundle",
+        "approval": "OpenAPI 3.1 sözleşmesi, SDK kodu ve sözleşme testi veri dizinine kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "service_name",
+            "label": "Servis adı",
+            "value": "DeepPanda Telemetry API",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "target_language",
+            "label": "SDK dili",
+            "type": "select",
+            "options": [
+              "python_httpx",
+              "typescript_fetch",
+              "csharp_httpclient"
+            ]
+          },
+          {
+            "name": "resources",
+            "label": "Kaynaklar",
+            "value": "sensors, alarms",
+            "maxLength": 200
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "digital_twin_sim",
+    "label": "PID Dijital İkiz & Kestirimci Bakım",
+    "forms": [
+      {
+        "title": "Dijital ikiz tesis modelleri ve ISO 10816-3 durumu",
+        "plugin": "digital_twin_sim",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "FOPDT otomatik PID kazanç sentezi ve SVG adım yanıtı (SIMC / Z-N / C-C)",
+        "plugin": "digital_twin_sim",
+        "action": "tune_pid_controller",
+        "fields": [
+          {
+            "name": "preset",
+            "label": "Endüstriyel tesis modeli",
+            "type": "select",
+            "options": [
+              "thermal_furnace",
+              "centrifugal_pump_pressure",
+              "hydraulic_servo_press"
+            ]
+          },
+          {
+            "name": "method",
+            "label": "PID ayarlama kuralı",
+            "type": "select",
+            "options": [
+              "simc_skogestad",
+              "ziegler_nichols",
+              "cohen_coon"
+            ]
+          },
+          {
+            "name": "setpoint",
+            "label": "Hedef Setpoint (opsiyonel)",
+            "type": "number",
+            "step": 0.5
+          }
+        ]
+      },
+      {
+        "title": "Bozucu yük ve sensör gürültüsü altında kapalı çevrim dijital ikiz simülasyonu",
+        "plugin": "digital_twin_sim",
+        "action": "simulate_plant_twin",
+        "fields": [
+          {
+            "name": "preset",
+            "label": "Tesis modeli",
+            "type": "select",
+            "options": [
+              "thermal_furnace",
+              "centrifugal_pump_pressure",
+              "hydraulic_servo_press"
+            ]
+          },
+          {
+            "name": "disturbance_magnitude",
+            "label": "Yük bozucusu genliği",
+            "type": "number",
+            "value": "-12.0",
+            "step": 0.5
+          },
+          {
+            "name": "sensor_noise_amplitude",
+            "label": "Sensör gürültü genliği",
+            "type": "number",
+            "value": "0.3",
+            "min": 0,
+            "step": 0.1
+          }
+        ]
+      },
+      {
+        "title": "ISO 10816-3 titreşim & rulman (1X / 2X / BPFO) spektral arıza analizi",
+        "plugin": "digital_twin_sim",
+        "action": "analyze_vibration_bearing",
+        "fields": [
+          {
+            "name": "fault_profile",
+            "label": "Titreşim / rulman senaryosu",
+            "type": "select",
+            "options": [
+              "healthy_rotor",
+              "unbalance_1x",
+              "misalignment_2x",
+              "outer_race_spall_bpfo"
+            ]
+          },
+          {
+            "name": "shaft_rpm",
+            "label": "Şaft devir hızı (RPM)",
+            "type": "number",
+            "value": "1800",
+            "min": 60,
+            "max": 60000,
+            "step": 10
+          }
+        ]
+      },
+      {
+        "title": "Kalan Faydalı Ömür (RUL) ve %90 güven aralığı kestirimci bakım hesabı",
+        "plugin": "digital_twin_sim",
+        "action": "estimate_rul",
+        "fields": [
+          {
+            "name": "failure_threshold",
+            "label": "Kritik bakım eşiği (0-95 sağlık puanı)",
+            "type": "number",
+            "value": "20",
+            "min": 0,
+            "max": 94,
+            "step": 1
+          }
+        ]
+      },
+      {
+        "title": "SHA-256 mühürlü Dijital İkiz + Kestirimci Bakım raporu kaydet",
+        "plugin": "digital_twin_sim",
+        "action": "export_twin_report",
+        "approval": "Dijital ikiz PID adım yanıtı SVG grafiği ve kestirimci bakım raporu kaydedilsin mi?",
+        "fields": [
+          {
+            "name": "preset",
+            "label": "Tesis modeli",
+            "type": "select",
+            "options": [
+              "thermal_furnace",
+              "centrifugal_pump_pressure",
+              "hydraulic_servo_press"
+            ]
+          },
+          {
+            "name": "fault_profile",
+            "label": "Titreşim profili",
+            "type": "select",
+            "options": [
+              "healthy_rotor",
+              "unbalance_1x",
+              "misalignment_2x",
+              "outer_race_spall_bpfo"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "finops_observatory",
+    "label": "AI FinOps, Enerji ROI & Sıkıştırma",
+    "forms": [
+      {
+        "title": "AI FinOps model fiyat ve yerel GPU güç kataloğu",
+        "plugin": "finops_observatory",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Yerel GPU vs Bulut API aylık USD / elektrik (kWh) / karbon ROI hesabı",
+        "plugin": "finops_observatory",
+        "action": "estimate_roi_and_energy",
+        "fields": [
+          {
+            "name": "reference_cloud_model",
+            "label": "Karşılaştırılacak bulut modeli",
+            "type": "select",
+            "options": [
+              "claude_sonnet_4_6",
+              "gpt_4_1",
+              "gemini_2_5_flash",
+              "deepseek_v3",
+              "groq_llama_70b"
+            ]
+          },
+          {
+            "name": "monthly_requests",
+            "label": "Aylık istek adedi",
+            "type": "number",
+            "value": "15000",
+            "min": 1,
+            "max": 10000000,
+            "step": 500
+          },
+          {
+            "name": "avg_input_tokens",
+            "label": "Ortalama girdi token",
+            "type": "number",
+            "value": "2400",
+            "min": 10,
+            "max": 200000,
+            "step": 100
+          },
+          {
+            "name": "avg_output_tokens",
+            "label": "Ortalama çıktı token",
+            "type": "number",
+            "value": "850",
+            "min": 10,
+            "max": 64000,
+            "step": 50
+          },
+          {
+            "name": "gpu_tdp_watts",
+            "label": "Yerel GPU TDP gücü (Watt)",
+            "type": "number",
+            "value": "115",
+            "min": 15,
+            "max": 1000,
+            "step": 5
+          }
+        ]
+      },
+      {
+        "title": "Kod koruyucu yapısal Prompt & RAG bağlam sıkıştırıcı",
+        "plugin": "finops_observatory",
+        "action": "compress_prompt_context",
+        "fields": [
+          {
+            "name": "prompt_text",
+            "label": "Sıkıştırılacak prompt / RAG bağlamı",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 80000
+          },
+          {
+            "name": "preserve_code_blocks",
+            "label": "Kod bloklarını (```...```) dokunmadan koru",
+            "type": "checkbox",
+            "value": true
+          }
+        ]
+      },
+      {
+        "title": "Aylık bütçe ve VRAM'e göre optimal model yönlendirme politikası öner",
+        "plugin": "finops_observatory",
+        "action": "recommend_routing_budget",
+        "fields": [
+          {
+            "name": "monthly_budget_usd",
+            "label": "Aylık bulut bütçe tavanı (USD, 0 = %100 çevrimdışı)",
+            "type": "number",
+            "value": "0",
+            "min": 0,
+            "max": 100000,
+            "step": 5
+          },
+          {
+            "name": "vram_gb",
+            "label": "Yerel GPU VRAM (GB)",
+            "type": "number",
+            "value": "8",
+            "min": 2,
+            "max": 192,
+            "step": 1
+          },
+          {
+            "name": "privacy_tier",
+            "label": "Veri mahremiyet katmanı",
+            "type": "select",
+            "options": [
+              "strict_offline",
+              "hybrid_redacted",
+              "cloud_burst"
+            ]
+          }
+        ]
+      },
+      {
+        "title": "FinOps kullanım ve gecikme defteri kaydı ekle",
+        "plugin": "finops_observatory",
+        "action": "record_usage_event",
+        "approval": "Bu model kullanım ve gecikme ölçümü yerel FinOps defterine eklensin mi?",
+        "fields": [
+          {
+            "name": "model_id",
+            "label": "Model kimliği",
+            "type": "select",
+            "options": [
+              "sovereign_506m_local",
+              "ollama_qwen_7b_local",
+              "claude_sonnet_4_6",
+              "gpt_4_1",
+              "gemini_2_5_flash"
+            ]
+          },
+          {
+            "name": "input_tokens",
+            "label": "Girdi token",
+            "type": "number",
+            "value": "1800",
+            "min": 0,
+            "step": 50
+          },
+          {
+            "name": "output_tokens",
+            "label": "Çıktı token",
+            "type": "number",
+            "value": "640",
+            "min": 0,
+            "step": 50
+          },
+          {
+            "name": "latency_ms",
+            "label": "Gecikme (ms)",
+            "type": "number",
+            "value": "420",
+            "min": 0,
+            "step": 10
+          }
+        ]
+      },
+      {
+        "title": "FinOps toplam harcama ve kaçınılan bulut maliyeti raporu",
+        "plugin": "finops_observatory",
+        "action": "cost_breakdown_report",
+        "fields": []
+      }
+    ]
   }
 ]

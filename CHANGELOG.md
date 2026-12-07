@@ -5,6 +5,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [1.9.0] — 2026-12-07
+
+### Added
+- **CycloneDX 1.5 SBOM, Supply-Chain Security & EU CRA / KVKK Compliance Studio (`backend/app/plugins/sbom_compliance.py`)**:
+  - Added locked core plugin #62 (`status`, `generate_sbom`, `audit_licenses`, `scan_supply_chain_risks`, `cra_kvkk_assessment`, `export_compliance_bundle`) generating deterministic CycloneDX 1.5 BOM JSON with `purl` references, SPDX copyleft contamination checks, Levenshtein-1 typosquatting + lifecycle-hook + Shannon-entropy secret scanning, and SHA-256 sealed EU Cyber Resilience Act (CRA) + KVKK compliance certificates.
+- **OpenAPI 3.1 Contract Designer, OWASP API Top 10 Linter & Multi-Language SDK Forge (`backend/app/plugins/api_forge.py`)**:
+  - Added locked core plugin #63 (`status`, `design_openapi_spec`, `lint_api_security`, `generate_typed_sdk`, `generate_contract_tests`, `save_api_bundle`) synthesizing RFC 9457 `ProblemDetails`-hardened OpenAPI 3.1.0 contracts, auditing against OWASP API Security Top 10 (2023), and generating syntax-verified Python (`httpx`), TypeScript (`fetch`), and C# (`HttpClient`) client SDKs plus runnable `unittest` contract suites.
+- **Industrial FOPDT PID Digital Twin, ISO 10816-3 Vibration/Bearing Analyzer & RUL Engine (`backend/app/plugins/digital_twin_sim.py`)**:
+  - Added locked core plugin #64 (`status`, `tune_pid_controller`, `simulate_plant_twin`, `analyze_vibration_bearing`, `estimate_rul`, `export_twin_report`) providing Skogestad IMC (SIMC) / Ziegler-Nichols / Cohen-Coon PID auto-tuning with inline SVG step-response charts, Goertzel/DFT 1X/2X/BPFO bearing fault diagnostics under ISO 10816-3 (`Zone A..D`), and 90%-confidence Remaining Useful Life (RUL) forecasting.
+- **AI FinOps, Local GPU vs Cloud Energy/Carbon ROI & Structural Prompt Compressor (`backend/app/plugins/finops_observatory.py`)**:
+  - Added locked core plugin #65 (`status`, `estimate_roi_and_energy`, `compress_prompt_context`, `recommend_routing_budget`, `record_usage_event`, `cost_breakdown_report`) comparing local GPU electricity (`kWh` / `kgCO2`) against Cloud APIs with inline SVG cost charts and lossless code-block-preserving RAG prompt deduplication.
+- **Web Studio Engineering Hub (`/engineering-hub.html`, `/engineering-hub.js`) & Qt Catalog Expansion**:
+  - Added interactive dark-theme Engineering Hub dashboard, XSS-safe `data:image/svg+xml;base64` chart previews in `frontend/tools.js`, 24 new forms (`378` Qt forms across `49` groups), and 4 new Qt Catalog entries (`23` total).
+
+---
+
 ## [1.8.0] — 2026-12-07
 
 ### Added

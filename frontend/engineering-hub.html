@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DeepPanda Mühendislik Hub v1.9</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        --bg: #0b101b;
+        --panel: #131b2e;
+        --border: #25324c;
+        --text: #e2e8f0;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --ok: #10b981;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 24px;
+        background: #0f172a;
+        border-bottom: 1px solid var(--border);
+      }
+      header a {
+        color: var(--accent);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      .container {
+        max-width: 1180px;
+        margin: 22px auto;
+        padding: 0 18px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 14px;
+        margin-bottom: 18px;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      .card h3 {
+        margin: 0 0 8px;
+        font-size: 1rem;
+      }
+      .card p {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 0.88rem;
+        line-height: 1.45;
+      }
+      select, input, button {
+        font: inherit;
+        border-radius: 8px;
+      }
+      select, input {
+        width: 100%;
+        padding: 7px 10px;
+        margin-bottom: 8px;
+        background: #0b1324;
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+      button {
+        cursor: pointer;
+        padding: 8px 14px;
+        border: none;
+        background: #0284c7;
+        color: #fff;
+        font-weight: 600;
+        width: 100%;
+      }
+      button:hover { background: #0369a1; }
+      #chart-stage {
+        margin-bottom: 14px;
+      }
+      #chart-stage img {
+        max-width: 100%;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+      }
+      pre {
+        background: #070b14;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+        overflow: auto;
+        max-height: 460px;
+        font-size: 0.83rem;
+        color: #cbd5e1;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div><strong>🐼 DeepPanda Mühendislik Hub</strong> <span style="color:#94a3b8">· v1.9.0 (SCADA · PID Dijital İkiz · CycloneDX SBOM · OpenAPI 3.1 · FinOps)</span></div>
+      <div style="display:flex;gap:14px;">
+        <a href="/">← Ana Stüdyo</a>
+        <a href="/pe-lab.html">PE Lab</a>
+        <a href="/portal.html">Portal &amp; Lisans</a>
+      </div>
+    </header>
+
+    <div class="container">
+      <div class="grid">
+        <section class="card">
+          <h3>⚡ Canlı SCADA NAMUR NE43</h3>
+          <p>4–20 mA akım döngüsü, Modbus RTU CRC-16 ve arıza modlarını SVG trendle simüle eder.</p>
+          <select id="scada-fault">
+            <option value="normal_pid">Normal PID Kararlı Döngü</option>
+            <option value="wire_break_fault">Kablo Kopması (&lt; 3.6 mA)</option>
+            <option value="overrange_spike">Aşırı Akım (&gt; 20.5 mA)</option>
+            <option value="hihi_thermal_trip">HiHi Termal Trip</option>
+            <option value="e_stop_emergency">Acil Durdurma (E-Stop)</option>
+          </select>
+          <button id="btn-scada" type="button">SCADA Telemetri Çalıştır</button>
+        </section>
+
+        <section class="card">
+          <h3>🎛️ PID Dijital İkiz &amp; ISO 10816</h3>
+          <p>FOPDT prosesi için otomatik PID (SIMC / Ziegler-Nichols) adım yanıtı ve RUL ömrü hesaplar.</p>
+          <select id="twin-preset">
+            <option value="thermal_furnace">Endüstriyel Termal Fırın (°C)</option>
+            <option value="centrifugal_pump_pressure">Santrifüj Pompa Basınç (bar)</option>
+            <option value="hydraulic_servo_press">Hidrolik Servo Pres (kN)</option>
+          </select>
+          <button id="btn-twin" type="button">PID &amp; Kestirimci Bakım Simüle Et</button>
+        </section>
+
+        <section class="card">
+          <h3>🛡️ CycloneDX 1.5 SBOM &amp; CRA</h3>
+          <p>Bağımlılıklardan CycloneDX 1.5 SBOM üretir, AB CRA ve KVKK uyumluluk puanını ölçer.</p>
+          <input id="sbom-app" value="DeepPanda-AI-Next" aria-label="Uygulama adı" />
+          <button id="btn-sbom" type="button">SBOM &amp; CRA/KVKK Denetle</button>
+        </section>
+
+        <section class="card">
+          <h3>🔌 OpenAPI 3.1 &amp; SDK Forge</h3>
+          <p>OWASP API Top 10 sertleştirilmiş OpenAPI 3.1 şeması ve tip-güvenli istemci SDK üretir.</p>
+          <select id="sdk-lang">
+            <option value="python_httpx">Python (httpx Tip-Güvenli SDK)</option>
+            <option value="typescript_fetch">TypeScript (fetch SDK)</option>
+            <option value="csharp_httpclient">C# (.NET HttpClient SDK)</option>
+          </select>
+          <button id="btn-api" type="button">OpenAPI + SDK Sentezle</button>
+        </section>
+
+        <section class="card">
+          <h3>📊 AI FinOps &amp; Enerji ROI</h3>
+          <p>Yerel GPU elektriği (kWh) ile Bulut API (Claude / GPT / Gemini) aylık USD tasarrufunu kıyaslar.</p>
+          <select id="finops-model">
+            <option value="claude_sonnet_4_6">Anthropic Claude Sonnet 4.6</option>
+            <option value="gpt_4_1">OpenAI GPT-4.1</option>
+            <option value="gemini_2_5_flash">Google Gemini 2.5 Flash</option>
+            <option value="deepseek_v3">DeepSeek-V3</option>
+          </select>
+          <button id="btn-finops" type="button">FinOps ROI &amp; Enerji Hesapla</button>
+        </section>
+      </div>
+
+      <section class="card">
+        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki mühendislik modüllerinden birini çalıştırın.</div>
+        <div id="chart-stage"></div>
+        <pre id="hub-output">{}</pre>
+      </section>
+    </div>
+
+    <script src="/engineering-hub.js"></script>
+  </body>
+</html>

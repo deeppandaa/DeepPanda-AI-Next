@@ -231,6 +231,26 @@ from app.plugins.scada_studio import (
     ScadaSafetyViolationError,
     ScadaStudioPlugin,
 )
+from app.plugins.sbom_compliance import (
+    SbomApprovalRequired,
+    SbomCompliancePlugin,
+    SbomValidationError,
+)
+from app.plugins.api_forge import (
+    ApiForgeApprovalRequired,
+    ApiForgePlugin,
+    ApiForgeValidationError,
+)
+from app.plugins.digital_twin_sim import (
+    DigitalTwinApprovalRequired,
+    DigitalTwinSimPlugin,
+    DigitalTwinValidationError,
+)
+from app.plugins.finops_observatory import (
+    FinOpsApprovalRequired,
+    FinOpsObservatoryPlugin,
+    FinOpsValidationError,
+)
 from app.plugins.self_evolution import (
     SelfEvolutionApprovalRequired,
     SelfEvolutionPlugin,
@@ -475,6 +495,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(ScadaStudioPlugin())
         plugin_gateway.register(UpdaterPlugin())
         plugin_gateway.register(DeepPandaNativeBrainPlugin())
+        plugin_gateway.register(SbomCompliancePlugin())
+        plugin_gateway.register(ApiForgePlugin())
+        plugin_gateway.register(DigitalTwinSimPlugin())
+        plugin_gateway.register(FinOpsObservatoryPlugin())
         # Register SelfEvolutionPlugin last so all core built-in plugin IDs (including
         # saas_platform, agent_harness, agentic_core, repair_capsules) are protected.
         plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
@@ -531,7 +555,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="1.8.0", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="1.9.0", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -645,6 +669,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "engineer_project"),
         ("deeppanda_native_brain", "self_heal_project"),
         ("updater", "download_and_stage_update"),
+        ("sbom_compliance", "export_compliance_bundle"),
+        ("api_forge", "save_api_bundle"),
+        ("digital_twin_sim", "export_twin_report"),
+        ("finops_observatory", "record_usage_event"),
         ("deeppanda_native_brain", "explore_disk_curiosity"),
         ("deeppanda_native_brain", "evolve_now"),
     })
@@ -1341,6 +1369,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             ScadaApprovalRequired,
             ScadaSafetyViolationError,
             UpdaterApprovalRequired,
+            SbomApprovalRequired,
+            ApiForgeApprovalRequired,
+            DigitalTwinApprovalRequired,
+            FinOpsApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
         except SaasAuthError as exc:
@@ -1357,7 +1389,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 status_code=404,
                 detail="Dosya bulunamadı." if isinstance(exc, AssetNotFoundError) else str(exc),
             ) from exc
-        except (RepairCapsuleSignatureError, LanBundleIntegrityError) as exc:
+        except (
+            RepairCapsuleSignatureError,
+            LanBundleIntegrityError,
+            SbomValidationError,
+            ApiForgeValidationError,
+            DigitalTwinValidationError,
+            FinOpsValidationError,
+        ) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except (
             ReportDependencyError,

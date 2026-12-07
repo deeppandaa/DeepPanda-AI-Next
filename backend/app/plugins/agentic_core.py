@@ -63,6 +63,7 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "convert_markdown", "query_temporal_facts", "temporal_history",
     "rosters", "divisions", "project_list",
     "engineer_status", "onboarding_status",
+    "cost_breakdown_report",
 })
 
 DRAFT_ACTIONS: frozenset[str] = frozenset({
@@ -77,6 +78,10 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "validate_io_map", "generate_firmware", "simulate_scan_cycle", "modbus_frame",
     "simulate_live_telemetry", "generate_engineering_report",
     "vision_to_ui", "voice_command_preview",
+    "generate_sbom", "audit_licenses", "scan_supply_chain_risks", "cra_kvkk_assessment",
+    "design_openapi_spec", "lint_api_security", "generate_typed_sdk", "generate_contract_tests",
+    "tune_pid_controller", "simulate_plant_twin", "analyze_vibration_bearing", "estimate_rul",
+    "estimate_roi_and_energy", "compress_prompt_context", "recommend_routing_budget",
     "rewrite_sql", "analytics_query", "generate_renode_emulation",
     "ast_rewrite_preview",
     "reality_check", "nexus_readiness",
