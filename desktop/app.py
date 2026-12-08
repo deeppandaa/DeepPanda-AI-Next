@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
 from desktop.api import ApiError
 from desktop.config import Settings
 from desktop.context import AppContext
+from desktop.i18n import apply_qt_language, normalize_lang
 from desktop.page_catalog import CatalogPage
 from desktop.page_chat import ChatPage
 from desktop.page_command_center import CommandCenterPage
@@ -231,11 +233,23 @@ class MainWindow(QMainWindow):
         brand_layout = QVBoxLayout(brand_box)
         brand_layout.setContentsMargins(16, 16, 16, 14)
         brand_layout.setSpacing(2)
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(0, 0, 0, 0)
         brand = QLabel("DeepPanda")
         brand.setObjectName("brand")
+        self.lang_btn = QPushButton("🌐 TR | EN")
+        self.lang_btn.setObjectName("langToggleBtn")
+        self.lang_btn.setStyleSheet(
+            "padding: 3px 8px; font-size: 8.25pt; font-weight: 700; border-radius: 999px; "
+            "background: #131b2e; border: 1px solid #2563eb; color: #e2e8f0;"
+        )
+        self.lang_btn.clicked.connect(self.toggle_language)
+        brand_row.addWidget(brand)
+        brand_row.addStretch(1)
+        brand_row.addWidget(self.lang_btn)
         brand_sub = QLabel("AGENTIC STUDIO")
         brand_sub.setObjectName("brandSub")
-        brand_layout.addWidget(brand)
+        brand_layout.addLayout(brand_row)
         brand_layout.addWidget(brand_sub)
         column.addWidget(brand_box)
         column.addWidget(self.nav, 1)
@@ -285,6 +299,22 @@ class MainWindow(QMainWindow):
         self.nav.setCurrentRow(0)
         QTimer.singleShot(200, self.check_health)
         self._restore_ui_state()
+        self.set_language(self.ctx.settings.ui_language, persist=False)
+
+    def set_language(self, lang: str, *, persist: bool = True) -> None:
+        clean = normalize_lang(lang)
+        self.ctx.settings.ui_language = clean
+        if persist:
+            self.ctx.settings.save()
+        self.lang_btn.setText("🌐 EN | TR" if clean == "en" else "🌐 TR | EN")
+        self.lang_btn.setToolTip(
+            "Switch interface to Turkish (Türkçe)" if clean == "en" else "Arayüzü İngilizceye çevir (English)"
+        )
+        apply_qt_language(self, clean)
+
+    def toggle_language(self) -> None:
+        next_lang = "tr" if normalize_lang(self.ctx.settings.ui_language) == "en" else "en"
+        self.set_language(next_lang, persist=True)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         retries = getattr(self, "_close_retries", 0)

@@ -16,17 +16,18 @@ from PySide6.QtWidgets import (
 )
 
 from desktop.context import AppContext, confirm, error_text
+from desktop.i18n import apply_qt_language, normalize_lang
 from desktop.tasks import run_background
 from desktop.widgets import StatusLabel
 
 
 class OnboardingAndUpdateDialog(QDialog):
-    """Qt First-Run Onboarding Checklist & Ed25519 Signed Update Checker/Stager (`v2.1.0`)."""
+    """Qt First-Run Onboarding Checklist & Ed25519 Signed Update Checker/Stager (`v2.1.1`)."""
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setWindowTitle("DeepPanda v2.1.0 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
+        self.setWindowTitle("DeepPanda v2.1.1 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
         self.resize(740, 520)
 
         root = QVBoxLayout(self)
@@ -70,13 +71,28 @@ class OnboardingAndUpdateDialog(QDialog):
         root.addWidget(self.report_box, 1)
 
         footer = QHBoxLayout()
+        self.lang_btn = QPushButton("🌐 TR | EN")
+        self.lang_btn.setObjectName("langToggleBtn")
+        self.lang_btn.clicked.connect(self._toggle_lang)
+        footer.addWidget(self.lang_btn)
         footer.addStretch(1)
         close_btn = QPushButton("Kapat")
         close_btn.clicked.connect(self.accept)
         footer.addWidget(close_btn)
         root.addLayout(footer)
 
+        self._apply_lang(normalize_lang(self.ctx.settings.ui_language))
         self.refresh_status()
+
+    def _apply_lang(self, lang: str) -> None:
+        self.lang_btn.setText("🌐 EN | TR" if lang == "en" else "🌐 TR | EN")
+        apply_qt_language(self, lang)
+
+    def _toggle_lang(self) -> None:
+        next_lang = "tr" if normalize_lang(self.ctx.settings.ui_language) == "en" else "en"
+        self.ctx.settings.ui_language = next_lang
+        self.ctx.settings.save()
+        self._apply_lang(next_lang)
 
     def refresh_status(self) -> None:
         self.status.set("Kurulum hazırlığı ve lisans durumu sorgulanıyor…", "busy")

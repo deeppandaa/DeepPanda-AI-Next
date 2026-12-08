@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.1] — 2026-12-08
+
+### Added
+- **Live Bidirectional English & Turkish (`🌐 EN / TR`) Localization Across Desktop Qt & Web Studio (`desktop/i18n.py`, `frontend/i18n.js`)**:
+  - One-click `🌐 TR | EN` language switcher in the PySide6 Qt Control Center (`desktop/app.py`, `desktop/wizard_onboarding.py`, persisted in `Settings.ui_language`) and across all 4 Web Studio pages (`/`, `/engineering-hub.html` 10 Studios, `/portal.html`, `/pe-lab.html`, persisted in `localStorage.dp_ui_lang` with automatic browser-locale detection).
+  - Full bilingual (`🇬🇧 English | 🇹🇷 Türkçe`) official public documentation & Gumroad `VANA1` Ed25519 license storefront integration (`30-Day`, `1-Year`, `2-Year`, `3-Year` plans).
+
+---
+
 ## [2.1.0] — 2026-12-08
 
 ### Added

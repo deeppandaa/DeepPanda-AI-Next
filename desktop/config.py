@@ -28,6 +28,7 @@ class Settings:
     program_review_model: str = ""
     max_repair_attempts: int = 2
     chat_font_size: int = 11
+    ui_language: str = "tr"
 
     @classmethod
     def load(cls) -> Settings:

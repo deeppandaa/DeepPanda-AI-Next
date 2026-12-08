@@ -137,7 +137,7 @@ try {
         & $venvPython $graphBuilder --root $installRoot | Out-Null
     }
 
-    $appVersion = '2.1.0'
+    $appVersion = '2.1.1'
     $manifest = [ordered]@{
         product = 'DeepPanda'
         version = $appVersion
