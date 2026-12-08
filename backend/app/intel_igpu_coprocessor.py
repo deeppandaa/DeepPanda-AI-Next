@@ -1322,6 +1322,109 @@ class IntelIGPUDreamEngine:
             "embeddings": [row.tolist() for row in embs],
         }
 
+    def score_options_and_capture_head_heat(
+        self,
+        prompt_text: str,
+        candidates: list[str],
+        auto_export: bool = False,
+    ) -> dict[str, Any] | None:
+        """Zero-generation single-pass batched option log-likelihood scoring + live 8x8 neural head activation capture."""
+        if not candidates or not self.ensure_loaded(auto_export=auto_export):
+            return None
+        import numpy as np
+
+        bos_id = int(self._tokenizer.token_to_id("<BOS>"))
+        eos_id = int(self._tokenizer.token_to_id("<EOS>"))
+        prefix_raw = list(self._tokenizer.encode(prompt_text).ids)
+        opt_token_lists: list[list[int]] = []
+        max_opt_len = 1
+        for cand in candidates:
+            oids = list(self._tokenizer.encode(" " + str(cand).strip()).ids) or [eos_id]
+            oids = oids[:32]
+            opt_token_lists.append(oids)
+            if len(oids) > max_opt_len:
+                max_opt_len = len(oids)
+
+        max_prefix = max(16, KV_CACHE_CAPACITY - max_opt_len - 2)
+        if len(prefix_raw) > max_prefix:
+            prefix_raw = prefix_raw[-max_prefix:]
+        prefix_ids = [bos_id, *prefix_raw]
+        p_len = len(prefix_ids)
+
+        max_total = p_len + max_opt_len
+        bucket = next((b for b in _PREFILL_BUCKETS if b >= max_total), KV_CACHE_CAPACITY)
+        batch_n = len(opt_token_lists)
+        id_mat = np.zeros((batch_n, bucket), dtype=np.int64)
+        vm_mat = np.zeros((batch_n, bucket, 1), dtype=np.float32)
+
+        for r_idx, oids in enumerate(opt_token_lists):
+            full = (prefix_ids + oids)[:bucket]
+            id_mat[r_idx, : len(full)] = full
+            vm_mat[r_idx, : len(full), 0] = 1.0
+
+        t0 = time.perf_counter()
+        if self._prefill_compiled is not None:
+            req = self._prefill_compiled.create_infer_request()
+            out = req.infer({"input_ids": id_mat, "valid_mask": vm_mat})
+            logits = np.asarray(out[self._prefill_compiled.output(0)], dtype=np.float32)
+            k_all = np.asarray(out[self._prefill_compiled.output(1)], dtype=np.float32)
+            v_all = np.asarray(out[self._prefill_compiled.output(2)], dtype=np.float32)
+            embs = np.asarray(out[self._prefill_compiled.output(3)], dtype=np.float32)
+        else:
+            assert self._ort_prefill is not None
+            logits, k_all, v_all, embs = self._ort_prefill.run(
+                ["logits", "k_all", "v_all", "embed_768"],
+                {"input_ids": id_mat, "valid_mask": vm_mat},
+            )
+            logits = np.asarray(logits, dtype=np.float32)
+            k_all = np.asarray(k_all, dtype=np.float32)
+            v_all = np.asarray(v_all, dtype=np.float32)
+            embs = np.asarray(embs, dtype=np.float32)
+
+        elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+
+        norm_logprobs: list[float] = []
+        for r_idx, oids in enumerate(opt_token_lists):
+            acc = 0.0
+            scored = 0
+            for step_k, target_id in enumerate(oids):
+                pos = p_len - 1 + step_k
+                if pos >= bucket:
+                    break
+                row_l = logits[r_idx, pos, :]
+                m_val = float(np.max(row_l))
+                log_z = m_val + float(np.log(np.sum(np.exp(row_l - m_val)) + 1e-12))
+                acc += float(row_l[target_id] - log_z)
+                scored += 1
+            denom = max(1.0, float(scored) ** 0.72)
+            norm_logprobs.append(round(acc / denom, 5))
+
+        # Capture real 8-layer x 8-head activation energy from prefix tokens [8, batch, 8, seq, 56]
+        n_lay = min(8, k_all.shape[0])
+        n_hd = min(8, k_all.shape[2])
+        valid_p = min(p_len, k_all.shape[3])
+        heat_grid: list[list[float]] = []
+        for li in range(n_lay):
+            k_slice = k_all[li, 0, :n_hd, :valid_p, :]
+            v_slice = v_all[li, 0, :n_hd, :valid_p, :]
+            # Per-head RMS intensity across prefix positions
+            energies = np.sqrt(np.mean(k_slice * k_slice, axis=(1, 2))) * np.sqrt(np.mean(v_slice * v_slice, axis=(1, 2)))
+            e_min = float(np.min(energies))
+            e_span = float(np.max(energies) - e_min) or 1.0
+            norm_row = [round(float((e - e_min) / e_span), 4) for e in energies]
+            heat_grid.append(norm_row)
+
+        return {
+            "backend": self._backend_name,
+            "device": self._device_label,
+            "prompt_tokens_read": p_len,
+            "tokens_generated": 0,
+            "forward_pass_ms": elapsed_ms,
+            "candidate_logprobs": norm_logprobs,
+            "candidate_embeddings": embs.tolist(),
+            "layer_head_heat": heat_grid,
+        }
+
 
 _IGPU_ENGINES: dict[Path, IntelIGPUDreamEngine] = {}
 _IGPU_ENGINES_LOCK = threading.Lock()

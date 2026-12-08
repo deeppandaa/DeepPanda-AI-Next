@@ -1,14 +1,15 @@
-# DeepPanda AI Next (`v2.0.2`)
+# DeepPanda AI Next (`v2.1.0`)
 
 Yeni, tek başına çalışan yerel-öncelikli (*local-first*) otonom yapay zekâ ve yazılım mühendisliği stüdyosu. Eski LocalQwenAgent bu alandan bağımsız kalır.
 
-[Mimari ağacı ve güven sınırları](ARCHITECTURE.md) · [Kurulum Kılavuzu (v2.0.2)](INSTALL.md) · [Sıfırdan 506M Sovereign Beyin Rehberi](docs/SIFIRDAN_NATIVE_BEYIN_REHBERI.md) · [Microsoft Store & VANA1 Lisans Rehberi](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
+[Mimari ağacı ve güven sınırları](ARCHITECTURE.md) · [Kurulum Kılavuzu (v2.1.0)](INSTALL.md) · [Sıfırdan 506M Sovereign Beyin Rehberi](docs/SIFIRDAN_NATIVE_BEYIN_REHBERI.md) · [Microsoft Store & VANA1 Lisans Rehberi](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
 
-## Mimari sınır ve `v2.0.2` yetenek özeti
+## Mimari sınır ve `v2.1.0` yetenek özeti
 
 - Web istemcisi yalnızca API ile konuşur (`/`, `/engineering-hub.html`, `/pe-lab.html`, `/portal.html`).
 - API, eklentilere yalnızca `PluginGateway` üzerinden erişir.
-- Eklentiler sabit bir manifest ve action sözleşmesi uygular; çekirdek **70 eklenti (`540` eylem)** kilitlidir (`_protected_ids`) ve ezilemez. Yalnız kullanıcı onayıyla `self_evolution` üzerinden üretilen dinamik eklentiler `${AI_DATA_DIR}/dynamic_plugins` altından yüklenir.
+- Eklentiler sabit bir manifest ve action sözleşmesi uygular; çekirdek **70 eklenti (`542` eylem)** kilitlidir (`_protected_ids`) ve ezilemez. Yalnız kullanıcı onayıyla `self_evolution` üzerinden üretilen dinamik eklentiler `${AI_DATA_DIR}/dynamic_plugins` altından yüklenir.
+- **`System-One` Sıfır-Üretimli Olasılıksal Karar Kapısı & Öğrenen 64-Uzman Ateşleme Atlası (`v2.1.0`):** `POST /v1/systemone` ve `deeppanda_native_brain.system_one_decide` ile kod incelemesi, SCADA arızası ve sürüm kapısı kararlarını **`0` token üreterek** tek ileri geçişte (`openvino:GPU.0` + PMI kalibrasyonu) değerlendirir; kesin olasılık dağılımı ($\sum p_i = 1.0$), normalize Shannon entropisi ve güven skoru döndürür. Eşzamanlı olarak `8 Katman × 8 Uzman` (`64` hücre) ateşleme haritasını `dp_pathway_atlas.json` üzerinde öğrenip `16 Sıcak VRAM` / `32 Ilık 47.7 GB iGPU` / `16 Soğuk NVMe` hiyerarşisine yerleştirir, 1-katman-ileri **Router-Lookahead Ön-Okuma** isabetini izler ve 10 stüdyolu `/engineering-hub.html` üzerinde canlı SVG olarak çizer.
 - **Heterojen Çift-GPU (`NVIDIA dGPU + Intel iGPU 47.7 GB Paylaşılan Havuz`) Yardımcı İşlemci Motoru (`v2.0.2`):** Boşta duran Intel dahili GPU (`openvino:GPU.0` FP16 Native IR + `.blob` `153.6 ms` hızlı yükleme + Statik `384`-token KV-Cache) üzerinde `22.72M` `DreamSubcortex` çıkarımını (`185.2 ms`, **`0.0 MB` RTX VRAM**), `768-D` vektör aramayı (`intel-igpu-embed:768`, `~10.8 ms`/parça) ve FFmpeg Intel QuickSync (`av1_qsv`/`hevc_qsv`/`h264_qsv`) donanım video kodlamasını yürütür; `30B–70B` modeller için `CUDA0,Vulkan0` katman bölme planı ve Intel XTU `-HX` silikon danışmanı + 9 stüdyolu `/engineering-hub.html` SVG mimari haritası sunar.
 - **2-Deneme Hata Eskalasyonu & Yükseltilmiş `22.72M` `sovereign_pro` Rüya Alt-Beyni (`v2.0.1`):** Gündelik samimi insan Türkçesi ve yeni eklenti görevlerinde 1. deneme başarısız olursa farklı örnekleme ile 2. kez dener; **2 deneme de başarısız olursa** eksik konuyu `discovered_gaps.jsonl` müfredatına işleyip `506.01M` Ana Çekirdeğe dokunmadan **`22.72M` parametreli `8` katmanlı `sovereign_pro` `DreamSubcortex`** modelini GPU üzerinde eksik konular için eğitir (`val_loss = 0.000477`, **12/12 `%100` canlı insan sınavı başarısı**).
 - **`v2.0.0` İle Eklenen 5 Yüksek Güvenceli Çekirdek Eklenti (`#66`..`#70`):**

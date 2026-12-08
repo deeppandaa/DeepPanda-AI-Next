@@ -214,4 +214,82 @@
       statusEl.textContent = `Hata: ${err.message}`;
     }
   });
+
+  document.querySelector('#btn-system-one')?.addEventListener('click', async () => {
+    try {
+      statusEl.textContent = 'System-One 0-token olasılık kapısı ve 64-uzman ateşleme haritası çalıştırılıyor...';
+      const preset = document.querySelector('#sys1-preset')?.value || 'pr_untested_risk';
+      const presets = {
+        pr_untested_risk: {
+          state: 'PR #482: auth/payment_gateway.py dosyasina dogrudan SQL string birlestirme ve eval() eklendi; hic birim testi yok (no tests, untested, critical SQL injection risk).',
+          questions: {
+            review: {
+              type: 'choice',
+              instructions: 'Bu PR için mühendislik inceleme kararı ne olmalı?',
+              options: ['merge', 'request_changes', 'comment'],
+            },
+            risky: {
+              type: 'noul',
+              instructions: 'Üretim ortamı için güvenlik riski var mı?',
+            },
+            severity: {
+              type: 'score',
+              instructions: '1 (düşük) ile 5 (kritik) arasında risk şiddeti nedir?',
+              options: ['1', '2', '3', '4', '5'],
+            },
+          },
+        },
+        scada_wire_break: {
+          state: 'SCADA Hat-3 Basinc Sensoru: Akim 2.1 mA (< 3.6 mA NAMUR NE43 wire_break ariza bolgesi), HiHi termal alarm esigi yaklasiyor.',
+          questions: {
+            plc_action: {
+              type: 'choice',
+              instructions: 'PLC güvenlik kilidi hangi komutu vermeli?',
+              options: ['continue_normal', 'alarm_and_trip', 'ignore'],
+            },
+            fault_present: {
+              type: 'noul',
+              instructions: 'Fiziksel kablo kopması / sensör arızası mevcut mu?',
+            },
+            severity: {
+              type: 'score',
+              instructions: 'Arıza aciliyet skoru (1-5)?',
+              options: ['1', '2', '3', '4', '5'],
+            },
+          },
+        },
+        clean_signed_release: {
+          state: 'Release v2.1.0: all tests pass (1265/1265), 0 errors, CycloneDX SBOM clean, no vulnerabilities, MSIX signed and verified.',
+          questions: {
+            release_gate: {
+              type: 'choice',
+              instructions: 'Sürüm yayın kapısı kararı ne olmalı?',
+              options: ['approve', 'block', 'rollback'],
+            },
+            risky: {
+              type: 'noul',
+              instructions: 'Yayını engelleyecek kritik bir bulgu var mı?',
+            },
+            severity: {
+              type: 'score',
+              instructions: 'Risk seviyesi (1=çok düşük, 5=kritik)?',
+              options: ['1', '2', '3', '4', '5'],
+            },
+          },
+        },
+      };
+      const payload = presets[preset] || presets.pr_untested_risk;
+      const out = await callPlugin('deeppanda_native_brain', 'system_one_decide', payload);
+      const firstKey = Object.keys(out.decisions || {})[0] || 'decision';
+      const firstDec = (out.decisions || {})[firstKey] || {};
+      const atlas = out.expert_atlas || {};
+      showOutput(
+        `System-One Kararı: ${firstKey} → ${firstDec.chosen} (Güven: %${((firstDec.confidence || 0) * 100).toFixed(1)}, 0 Token Üretim, ${out.latency_ms} ms) · Lookahead İsabeti: %${((atlas.router_lookahead_prefetch_accuracy || 0) * 100).toFixed(1)}`,
+        out,
+        out.svg_chart
+      );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
 })();

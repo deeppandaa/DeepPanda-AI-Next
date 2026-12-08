@@ -32,6 +32,7 @@ from app.sovereign_cortex import (
     verify_native_code_relevance,
     verify_native_plan_relevance,
 )
+from app.sovereign_system_one import evaluate_system_one_decisions
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
@@ -323,5 +324,19 @@ def build_openai_compat_router() -> APIRouter:
                 },
             }
         )
+
+    @router.post("/v1/systemone")
+    async def system_one_decision_endpoint(request: Request) -> JSONResponse:
+        try:
+            body = await request.json()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Geçerli bir JSON gövdesi bekleniyor.") from exc
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="JSON gövdesi bir nesne (object) olmalıdır.")
+        try:
+            result = await asyncio.to_thread(evaluate_system_one_decisions, body)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return JSONResponse(content=result)
 
     return router

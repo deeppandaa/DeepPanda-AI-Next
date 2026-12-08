@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.0] — 2026-12-08
+
+### Added
+- **Clean-Room `System-One` Zero-Generation Probabilistic Decision Gate & 64-Cell Learned Expert Atlas (`backend/app/sovereign_system_one.py`, `backend/app/intel_igpu_coprocessor.py`, `POST /v1/systemone`)**:
+  - Evaluates closed-world engineering decisions (`choice`, `noul`/`boolean`, `score`) over PR diffs, SCADA telemetry, security findings, and release gates in a single batched forward pass on `openvino:GPU.0` with **`0` generated tokens**, Contextual PMI Calibration, exact Boltzmann posterior probabilities ($\sum p_i = 1.0$), normalized Shannon entropy, and calibrated confidence (`abstain_recommended`).
+  - **Persistent 64-Cell Neural Expert Heat Atlas & 1-Layer-Ahead Markov Router-Lookahead Prefetch (`dp_pathway_atlas.json`)**: Learns active expert firing patterns across `8 Layers × 8 Experts` (`64` cells), dynamically assigning blocks across the 3-tier memory hierarchy (`16 HOT_VRAM_PINNED` → `32 WARM_IGPU_SHARED_47GB` → `16 COLD_NVME_STREAM`) and predicting next-layer experts online.
+  - **10th Engineering Hub Studio (`⚡ System-One Karar & 64-Uzman Haritası`)**: Live XSS-safe 900×340 SVG neural firing matrix + posterior probability bars on `/engineering-hub.html`, `deeppanda_native_brain.system_one_decide`, `deeppanda_native_brain.neural_expert_atlas`, and `POST /v1/systemone`.
+
+---
+
 ## [2.0.2] — 2026-12-08
 
 ### Added

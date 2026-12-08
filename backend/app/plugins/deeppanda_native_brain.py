@@ -68,6 +68,10 @@ from app.sovereign_cortex import (
     record_self_reflection,
     summarize_self_reflection,
 )
+from app.sovereign_system_one import (
+    evaluate_system_one_decisions,
+    get_pathway_atlas,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +130,8 @@ class DeepPandaNativeBrainPlugin:
             "intel_igpu_embed",
             "offload_subcortex_to_intel_igpu",
             "benchmark_heterogeneous_gpus",
+            "system_one_decide",
+            "neural_expert_atlas",
         ),
     )
 
@@ -700,6 +706,10 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._intel_igpu_embed_sync, data), logger)
         if action == "benchmark_heterogeneous_gpus":
             return await run_thread(partial(self._benchmark_heterogeneous_gpus_sync, data), logger)
+        if action == "system_one_decide":
+            return await run_thread(partial(evaluate_system_one_decisions, data, self.base_dir), logger)
+        if action == "neural_expert_atlas":
+            return await run_thread(get_pathway_atlas(self.base_dir).snapshot, logger)
         if action == "disk_curiosity_status":
             return await run_thread(self._disk.status, logger)
         if action == "github_dataset_status":

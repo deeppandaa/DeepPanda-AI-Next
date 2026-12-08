@@ -188,12 +188,13 @@ try {
             Remove-Item -Force
 
         $trialReadme = @"
-# DeepPanda AI Next (v1.7.4) — 30 Günlük Ücretsiz Deneme Sürümü
+# DeepPanda AI Next (v2.1.0) — 30 Günlük Ücretsiz Deneme Sürümü
 
 Kurulum tamamlandığında Başlat Menüsü veya Masaüstündeki **DeepPanda** kısayolundan uygulamayı başlatabilirsiniz.
 
 - **Deneme Süresi:** İlk açılıştan itibaren **30 gün** çevrimdışı ücretsiz deneme otomatik tanımlanır.
 - **Tam Lisans (`VANA1`):** Deneme süresi sonunda kesintisiz kullanım için uygulama içindeki **Lisans Merkezi** ekranından `VANA1` lisans anahtarınızı etkinleştirebilirsiniz.
+- **Resmî Dokümantasyon & Beta Kanalı:** https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-
 - **İletişim & Lisans Talebi:** https://github.com/deeppandaa
 "@
         [IO.File]::WriteAllText((Join-Path $payloadRoot 'README.md'), $trialReadme, (New-Object Text.UTF8Encoding($false)))

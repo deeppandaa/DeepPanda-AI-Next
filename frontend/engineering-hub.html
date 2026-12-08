@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>DeepPanda Mühendislik Hub v2.0.2</title>
+    <title>DeepPanda Mühendislik Hub v2.1.0</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       :root {
@@ -103,7 +103,7 @@
   </head>
   <body>
     <header>
-      <div><strong>🐼 DeepPanda Mühendislik Hub</strong> <span style="color:#94a3b8">· v2.0.2 (70 Kilitli Eklenti · 9 Mühendislik Stüdyosu · Çift-GPU + 47.7 GB Havuz)</span></div>
+      <div><strong>🐼 DeepPanda Mühendislik Hub</strong> <span style="color:#94a3b8">· v2.1.0 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)</span></div>
       <div style="display:flex;gap:14px;">
         <a href="/">← Ana Stüdyo</a>
         <a href="/pe-lab.html">PE Lab</a>
@@ -210,10 +210,21 @@
           </select>
           <button id="btn-intel-igpu" type="button">Çift-GPU &amp; XTU Analiz Et</button>
         </section>
+
+        <section class="card">
+          <h3>⚡ System-One Karar &amp; 64-Uzman Haritası</h3>
+          <p>0-token tek ileri geçişle kesin olasılık dağılımı (entropi/güven) ve öğrenen 64-uzman ateşleme matrisi.</p>
+          <select id="sys1-preset">
+            <option value="pr_untested_risk">Testsiz SQLi PR İncelemesi</option>
+            <option value="scada_wire_break">SCADA 2.1 mA Kablo Kopması</option>
+            <option value="clean_signed_release">Temiz İmzalı Sürüm Kapısı</option>
+          </select>
+          <button id="btn-system-one" type="button">System-One Kararı Çalıştır</button>
+        </section>
       </div>
 
       <section class="card">
-        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki 9 mühendislik stüdyosundan birini çalıştırın.</div>
+        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki 10 mühendislik stüdyosundan birini çalıştırın.</div>
         <div id="chart-stage"></div>
         <pre id="hub-output">{}</pre>
       </section>
