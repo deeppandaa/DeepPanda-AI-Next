@@ -41,10 +41,11 @@ try {
     }
     $marker = Join-Path $installRoot 'DeepPanda.install.json'
     $progressMarker = Join-Path $installRoot '.DeepPanda.installing'
-    if ((Test-Path -LiteralPath $installRoot) -and
-        -not (Test-Path -LiteralPath $marker -PathType Leaf) -and
-        -not (Test-Path -LiteralPath $progressMarker -PathType Leaf)) {
-        throw "Hedef klasor zaten var ve DeepPanda kurulumu olarak isaretli degil; uzerine yazmiyorum: $installRoot"
+    if (Test-Path -LiteralPath $installRoot) {
+        $rootItem = Get-Item -LiteralPath $installRoot -Force
+        if (($rootItem.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) {
+            throw "Guvenlik nedeniyle sembolik baglanti / junction kurulum hedefi reddedildi: $installRoot"
+        }
     }
 
     $isUpgrade = Test-Path -LiteralPath $marker -PathType Leaf
@@ -66,17 +67,25 @@ try {
         }
     }
 
-    # Stop any running DeepPanda executables/interpreters inside installRoot so upgrades never hit file locks
+    # Stop any running DeepPanda executables/interpreters (including child venv python/uvicorn processes) inside installRoot
     if (Test-Path -LiteralPath $installRoot -PathType Container) {
-        Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
-            Where-Object {
-                $_.ProcessId -ne $PID -and
-                $_.Name -in @('DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe', 'python.exe', 'pythonw.exe') -and
-                $_.ExecutablePath -and
-                $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)
-            } |
-            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-        Start-Sleep -Milliseconds 300
+        $procsToStop = @(
+            Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+                Where-Object {
+                    $_.ProcessId -ne $PID -and
+                    $_.Name -in @('DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe', 'python.exe', 'pythonw.exe') -and (
+                        ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) -or
+                        ($_.CommandLine -and $_.CommandLine.IndexOf($installRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+                    )
+                }
+        )
+        foreach ($proc in $procsToStop) {
+            Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+            Wait-Process -Id $proc.ProcessId -Timeout 5 -ErrorAction SilentlyContinue
+        }
+        if ($procsToStop.Count -gt 0) {
+            Start-Sleep -Milliseconds 500
+        }
     }
 
     $archiveHandle = [System.IO.Compression.ZipFile]::OpenRead($archive)
@@ -88,7 +97,8 @@ try {
     }
     $root = [System.IO.Path]::GetPathRoot($installRoot).Substring(0, 1)
     $drive = Get-PSDrive -Name $root -ErrorAction Stop
-    $minimumFree = $required + 1GB
+    $hasExistingRuntime = Test-Path -LiteralPath (Join-Path $installRoot 'runtimes') -PathType Container
+    $minimumFree = if ($hasExistingRuntime) { 256MB } else { $required + 512MB }
     if ($drive.Free -lt $minimumFree) {
         throw ('Kurulum icin en az {0:N1} GiB bos alan gerekli; mevcut: {1:N1} GiB.' -f
             ($minimumFree / 1GB), ($drive.Free / 1GB))
@@ -116,7 +126,16 @@ try {
                 if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
                     New-Item -ItemType Directory -Force -Path $parentDir | Out-Null
                 }
-                [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
+                for ($attempt = 1; $attempt -le 3; $attempt++) {
+                    try {
+                        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $destPath, $true)
+                        break
+                    }
+                    catch {
+                        if ($attempt -eq 3) { throw }
+                        Start-Sleep -Milliseconds (300 * $attempt)
+                    }
+                }
             }
         }
     }
@@ -150,7 +169,7 @@ try {
         & $venvPython $graphBuilder --root $installRoot | Out-Null
     }
 
-    $appVersion = '2.1.2'
+    $appVersion = '2.1.3'
     $manifest = [ordered]@{
         product = 'DeepPanda'
         version = $appVersion

@@ -114,7 +114,12 @@ if (-not $apiRunning) {
 try {
     & $python -m desktop @args
 } finally {
-    if ($localApiProcess -and -not $localApiProcess.HasExited) {
-        Stop-Process -Id $localApiProcess.Id -Force -ErrorAction SilentlyContinue
+    if ($localApiProcess) {
+        $apiPid = $localApiProcess.Id
+        Get-CimInstance Win32_Process -Filter "ParentProcessId = $apiPid" -ErrorAction SilentlyContinue |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        if (-not $localApiProcess.HasExited) {
+            Stop-Process -Id $apiPid -Force -ErrorAction SilentlyContinue
+        }
     }
 }

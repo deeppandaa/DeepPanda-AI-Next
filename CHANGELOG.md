@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.3] — 2026-12-09
+
+### Fixed
+- **Self-Healing Reinstall & Clean Uninstall Hardening (`packaging/windows/Install-DeepPanda.ps1`, `packaging/windows/Uninstall-DeepPanda.ps1`, `run-desktop.ps1`)**:
+  - Removed the false-positive existing-directory block when `%LOCALAPPDATA%\Programs\DeepPanda` contains leftover subdirectories (such as `_tmp` or preserved `data/`) after an uninstall or interrupted update, while retaining strict `ReparsePoint` (symlink/junction) protection.
+  - Hardened process termination on upgrade/uninstall to stop child Python/uvicorn processes referencing the install root, added 3-attempt Defender-safe `ExtractToFile` retries, smart upgrade disk-space thresholds, multi-attempt directory cleanup on uninstall, and `&&` Qt mnemonic escaping in `ModelInstallerDialog`.
+
+---
+
 ## [2.1.2] — 2026-12-09
 
 ### Added & Fixed
