@@ -24,6 +24,10 @@ from desktop.api import ApiError
 from desktop.config import Settings
 from desktop.context import AppContext
 from desktop.i18n import apply_qt_language, normalize_lang
+from desktop.model_installer_dialog import (
+    ModelInstallerDialog,
+    has_any_ready_local_model,
+)
 from desktop.page_catalog import CatalogPage
 from desktop.page_chat import ChatPage
 from desktop.page_command_center import CommandCenterPage
@@ -231,26 +235,27 @@ class MainWindow(QMainWindow):
         brand_box = QWidget()
         brand_box.setObjectName("brandBox")
         brand_layout = QVBoxLayout(brand_box)
-        brand_layout.setContentsMargins(16, 16, 16, 14)
-        brand_layout.setSpacing(2)
-        brand_row = QHBoxLayout()
-        brand_row.setContentsMargins(0, 0, 0, 0)
+        brand_layout.setContentsMargins(16, 14, 14, 12)
+        brand_layout.setSpacing(4)
         brand = QLabel("DeepPanda")
         brand.setObjectName("brand")
+        sub_row = QHBoxLayout()
+        sub_row.setContentsMargins(0, 0, 0, 0)
+        sub_row.setSpacing(6)
+        brand_sub = QLabel("AGENTIC STUDIO")
+        brand_sub.setObjectName("brandSub")
         self.lang_btn = QPushButton("🌐 TR | EN")
         self.lang_btn.setObjectName("langToggleBtn")
         self.lang_btn.setStyleSheet(
-            "padding: 3px 8px; font-size: 8.25pt; font-weight: 700; border-radius: 999px; "
+            "padding: 2px 7px; font-size: 7.75pt; font-weight: 700; border-radius: 999px; "
             "background: #131b2e; border: 1px solid #2563eb; color: #e2e8f0;"
         )
         self.lang_btn.clicked.connect(self.toggle_language)
-        brand_row.addWidget(brand)
-        brand_row.addStretch(1)
-        brand_row.addWidget(self.lang_btn)
-        brand_sub = QLabel("AGENTIC STUDIO")
-        brand_sub.setObjectName("brandSub")
-        brand_layout.addLayout(brand_row)
-        brand_layout.addWidget(brand_sub)
+        sub_row.addWidget(brand_sub)
+        sub_row.addStretch(1)
+        sub_row.addWidget(self.lang_btn)
+        brand_layout.addWidget(brand)
+        brand_layout.addLayout(sub_row)
         column.addWidget(brand_box)
         column.addWidget(self.nav, 1)
 
@@ -291,15 +296,46 @@ class MainWindow(QMainWindow):
         ctx.navigate = self.navigate
         ctx.insert_into_chat = self._insert_into_chat
         ctx.judge_updated = self.refresh_judge_report
+        ctx.open_model_installer = self.open_model_installer  # type: ignore[attr-defined]
 
         self.health_timer = QTimer(self)
         self.health_timer.setInterval(30_000)
         self.health_timer.timeout.connect(self.check_health)
         self.health_timer.start()
         self.nav.setCurrentRow(0)
+        first_page = self.pages[PAGES[0][0]]
+        if hasattr(first_page, "activate"):
+            first_page.activate()
         QTimer.singleShot(200, self.check_health)
+        QTimer.singleShot(950, self._maybe_show_first_run_model_wizard)
         self._restore_ui_state()
         self.set_language(self.ctx.settings.ui_language, persist=False)
+
+    def _on_models_installed(self) -> None:
+        chat_page = self.pages.get("chat")
+        if hasattr(chat_page, "refresh_models"):
+            chat_page.refresh_models()
+        self.check_health()
+
+    def open_model_installer(self, *, is_first_run_auto: bool = False) -> None:
+        dlg = ModelInstallerDialog(
+            self.ctx,
+            self,
+            on_models_installed=self._on_models_installed,
+            is_first_run_auto=is_first_run_auto,
+        )
+        dlg.exec()
+
+    def _maybe_show_first_run_model_wizard(self) -> None:
+        import os as _os
+
+        if "pytest" in sys.modules or _os.getenv("PYTEST_CURRENT_TEST"):
+            return
+        auto_pref = str(self.ctx.ui_settings.value("models/auto_show_wizard", "true")).lower()
+        if auto_pref in {"0", "false", "no"}:
+            return
+        if not has_any_ready_local_model():
+            self.open_model_installer(is_first_run_auto=True)
 
     def set_language(self, lang: str, *, persist: bool = True) -> None:
         clean = normalize_lang(lang)

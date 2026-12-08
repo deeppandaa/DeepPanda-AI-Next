@@ -500,6 +500,13 @@ class ChatPage(QWidget):
         reload_models.clicked.connect(self.refresh_models)
         header_top.addWidget(reload_models)
 
+        install_models_btn = QPushButton("📥 Modeller")
+        install_models_btn.setObjectName("ghost")
+        install_models_btn.setToolTip("Dil modellerini seç ve otomatik kur (500M → 500B+)")
+        install_models_btn.setStyleSheet("padding: 5px 8px; color: #38bdf8; font-weight: 600;")
+        install_models_btn.clicked.connect(self._open_model_installer)
+        header_top.addWidget(install_models_btn)
+
         self.font_smaller_btn = QPushButton("A-")
         self.font_smaller_btn.setObjectName("iconGhost")
         self.font_smaller_btn.setFixedWidth(28)
@@ -1028,6 +1035,16 @@ class ChatPage(QWidget):
             self.attachment_list.addItem(item)
         self.attachment_list.setVisible(bool(self.attachments))
         self.context_label.setText(f"{len(self.attachments)} ek · {len(self.tool_context)} araç sonucu")
+
+    def _open_model_installer(self) -> None:
+        open_fn = getattr(self.ctx, "open_model_installer", None)
+        if callable(open_fn):
+            open_fn(is_first_run_auto=False)
+            return
+        from desktop.model_installer_dialog import ModelInstallerDialog
+
+        dlg = ModelInstallerDialog(self.ctx, self, on_models_installed=self.refresh_models, is_first_run_auto=False)
+        dlg.exec()
 
     def toggle_tools(self) -> None:
         visible = not self.tool_panel.isVisible()

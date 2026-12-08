@@ -68,6 +68,8 @@
 
     // Engineering Hub (10 Studios — engineering-hub.html)
     '🐼 DeepPanda Mühendislik Hub': '🐼 DeepPanda Engineering Hub',
+    '· v2.1.2 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)':
+      '· v2.1.2 (70 Locked Plugins · 10 Engineering Studios · System-One + Dual-GPU)',
     '· v2.1.1 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)':
       '· v2.1.1 (70 Locked Plugins · 10 Engineering Studios · System-One + Dual-GPU)',
     '· v2.1.0 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)':

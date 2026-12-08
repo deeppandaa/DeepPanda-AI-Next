@@ -62,10 +62,30 @@ if (-not $apiRunning) {
 
     if (-not $env:OLLAMA_BASE_URL -or $env:OLLAMA_BASE_URL -match 'http://ollama:') {
         $ollamaUrl = 'http://127.0.0.1:11434'
+        $ollamaUp = $false
         try {
             Invoke-RestMethod -Uri 'http://127.0.0.1:11435/api/version' -TimeoutSec 1 -ErrorAction Stop | Out-Null
             $ollamaUrl = 'http://127.0.0.1:11435'
+            $ollamaUp = $true
         } catch {}
+        if (-not $ollamaUp) {
+            try {
+                Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 1 -ErrorAction Stop | Out-Null
+                $ollamaUp = $true
+            } catch {}
+        }
+        if (-not $ollamaUp) {
+            foreach ($cand in @(
+                (Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'),
+                (Join-Path $env:ProgramFiles 'Ollama\ollama.exe')
+            )) {
+                if ($cand -and (Test-Path -LiteralPath $cand -PathType Leaf)) {
+                    $env:OLLAMA_HOST = '127.0.0.1:11434'
+                    Start-Process -FilePath $cand -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
+                    break
+                }
+            }
+        }
         $env:OLLAMA_BASE_URL = $ollamaUrl
     }
 

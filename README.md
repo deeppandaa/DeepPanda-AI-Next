@@ -1,10 +1,10 @@
-# DeepPanda AI Next (`v2.1.1`) · 🇬🇧 EN / 🇹🇷 TR
+# DeepPanda AI Next (`v2.1.2`) · 🇬🇧 EN / 🇹🇷 TR
 
-Yeni, tek başına çalışan yerel-öncelikli (*local-first*) otonom yapay zekâ ve yazılım mühendisliği stüdyosu (`🌐 TR | EN` çift dilli Masaüstü Qt & Web Studio). Eski LocalQwenAgent bu alandan bağımsız kalır.
+Yeni, tek başına çalışan yerel-öncelikli (*local-first*) otonom yapay zekâ ve yazılım mühendisliği stüdyosu (`🌐 TR | EN` çift dilli Masaüstü Qt & Web Studio + İlk Kurulum `506M → 500B+` Otomatik Model Seçici). Eski LocalQwenAgent bu alandan bağımsız kalır.
 
-[Mimari ağacı ve güven sınırları](ARCHITECTURE.md) · [Kurulum Kılavuzu (v2.1.1)](INSTALL.md) · [Sıfırdan 506M Sovereign Beyin Rehberi](docs/SIFIRDAN_NATIVE_BEYIN_REHBERI.md) · [Microsoft Store & VANA1 Lisans Rehberi](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
+[Mimari ağacı ve güven sınırları](ARCHITECTURE.md) · [Kurulum Kılavuzu (v2.1.2)](INSTALL.md) · [Sıfırdan 506M Sovereign Beyin Rehberi](docs/SIFIRDAN_NATIVE_BEYIN_REHBERI.md) · [Microsoft Store & VANA1 Lisans Rehberi](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
 
-## Mimari sınır ve `v2.1.1` yetenek özeti
+## Mimari sınır ve `v2.1.2` yetenek özeti
 
 - Web istemcisi yalnızca API ile konuşur (`/`, `/engineering-hub.html`, `/pe-lab.html`, `/portal.html`).
 - API, eklentilere yalnızca `PluginGateway` üzerinden erişir.

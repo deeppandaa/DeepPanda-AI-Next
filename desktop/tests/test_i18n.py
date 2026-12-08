@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from desktop.i18n import apply_qt_language
+from desktop.model_installer_dialog import MODEL_CATALOG, ModelInstallerDialog
 
 
 def _ensure_qapp() -> QApplication:
@@ -89,3 +90,25 @@ def test_web_studio_i18n_bundle_wired_across_all_html_pages() -> None:
     for page_name in ("index.html", "engineering-hub.html", "portal.html", "pe-lab.html"):
         html_txt = (fe_dir / page_name).read_text(encoding="utf-8")
         assert "/i18n.js" in html_txt, f"{page_name} missing /i18n.js include"
+
+
+def test_model_installer_catalog_500m_to_500b_and_bilingual_dialog() -> None:
+    _ensure_qapp()
+    from desktop.config import Settings
+    from desktop.context import AppContext
+
+    ids = {entry["id"] for entry in MODEL_CATALOG}
+    assert "sovereign_500m_pack" in ids
+    assert "qwen2.5-coder:1.5b" in ids
+    assert "qwen2.5-coder:7b" in ids
+    assert "qwen3-coder:480b-cloud" in ids
+    assert "deepseek-v3.1:671b-cloud" in ids
+
+    settings = Settings(ui_language="en")
+    ctx = AppContext(settings=settings)
+    dlg = ModelInstallerDialog(ctx, is_first_run_auto=True)
+    assert "Select & Install Language Models" in dlg.windowTitle()
+    dlg._apply_preset({"sovereign_500m_pack", "qwen3-coder:480b-cloud"})
+    assert dlg._selected_ids() == {"sovereign_500m_pack", "qwen3-coder:480b-cloud"}
+    dlg.close()
+

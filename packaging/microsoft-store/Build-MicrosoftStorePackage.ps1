@@ -16,10 +16,10 @@ param(
     [string]$Publisher = 'CN=DeepPanda Local Code Signing',
     [string]$DisplayName = 'DeepPanda AI',
     [string]$PublisherDisplayName = 'DeepPanda',
-    [string]$Version = '2.1.1.0',
+    [string]$Version = '2.1.2.0',
     [string]$OutputName = 'DeepPanda-Store.msix',
     [string]$SignThumbprint = '',
-    [string]$ReleaseDownloadUrl = 'https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v2.1.1/DeepPanda-Setup.exe',
+    [string]$ReleaseDownloadUrl = 'https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v2.1.2/DeepPanda-Setup.exe',
     [switch]$SkipSetupRebuild
 )
 
@@ -77,7 +77,7 @@ try {
     $bootstrapCs = Join-Path $PSScriptRoot 'DeepPandaStoreBootstrap.cs'
     $storeLauncherExe = Join-Path $stageDir 'DeepPanda-StoreLauncher.exe'
     & $csc /nologo /optimize+ /target:winexe /platform:x64 `
-        /r:System.dll /r:System.Windows.Forms.dll `
+        /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
         "/out:$storeLauncherExe" $bootstrapCs
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $storeLauncherExe)) {
         throw 'DeepPanda-StoreLauncher.exe derlenemedi.'

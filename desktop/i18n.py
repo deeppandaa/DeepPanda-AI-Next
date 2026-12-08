@@ -44,6 +44,8 @@ QT_TR_TO_EN: dict[str, str] = {
     "Sil": "Delete",
     "Aktif yapay zekâ modeli": "Active AI model",
     "Model listesini yenile": "Refresh model list",
+    "📥 Modeller": "📥 Models",
+    "Dil modellerini seç ve otomatik kur (500M → 500B+)": "Select & auto-install AI language models (500M → 500B+)",
     "Sohbet yazı boyutunu küçült": "Decrease chat font size",
     "Sohbet yazı boyutunu büyüt": "Increase chat font size",
     "Araçlar / MCP": "Tools / MCP",
@@ -148,6 +150,8 @@ QT_TR_TO_EN: dict[str, str] = {
     "Hibrit Bulut (Claude/GPT/Gemini)": "Hybrid Cloud (Claude/GPT/Gemini)",
     "DB yöneticisi": "DB Manager",
     "Web arayüzü": "Web Studio",
+    "DeepPanda v2.1.2 — İlk Kurulum & İmzalı Güncelleme Sihirbazı":
+        "DeepPanda v2.1.2 — First-Run Setup & Signed Update Wizard",
     "DeepPanda v2.1.1 — İlk Kurulum & İmzalı Güncelleme Sihirbazı":
         "DeepPanda v2.1.1 — First-Run Setup & Signed Update Wizard",
     "🐼 İlk Kurulum Hazırlığı & Ed25519 Güncelleme Merkezi":

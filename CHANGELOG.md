@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.2] — 2026-12-09
+
+### Added & Fixed
+- **Interactive First-Run & On-Demand AI Model Selection & Auto-Installer Wizard (`desktop/model_installer_dialog.py`, `packaging/ollama/Ensure-LocalModels.ps1`)**:
+  - Automatically detects system RAM, free disk, GPU, and Ollama service state on first launch (and anytime from the **`📥 Modeller / Models`** Chat toolbar button), presenting a multi-select catalog from **DeepPanda Sovereign Cortex `506M` + `22.72M` BrainPack** (`SHA-256` verified) and **`Qwen 2.5 Coder 1.5B` / `3B` / `7B` / `14B` / `32B`**, **`DeepSeek-R1 8B`**, **`Llama 3.3 70B`** up to **`Qwen3-Coder 480B` & `DeepSeek-V3.1 671B` (`500B+` class)** with automatic zero-UAC user-mode Ollama installation (`OllamaSetup.exe /VERYSILENT`) and 3 specialist Modelfile profiles.
+- **Zero-Config Clean-PC Chat Fallback, First-Launch Model Dropdown & Microsoft Store Bootstrap Hardening**:
+  - Fixed `MainWindow` initial tab activation so `ChatPage.activate()` populates the model selector immediately on first launch; moved `🌐 TR | EN` badge onto the subtitle row to prevent overlap on narrow sidebars.
+  - Added single-instance OS Named Mutexes (`Local\DeepPandaStoreBootstrapMutex`, `Local\DeepPandaInstallMutex`) + dark WinForms live progress splash in `DeepPandaStoreBootstrap.cs` to prevent concurrent `[WinError 32]` pip collisions on double-click.
+  - Added automatic `Sovereign Cortex` fallback when `Otomatik` chat is used before external models are installed.
+
+---
+
 ## [2.1.1] — 2026-12-08
 
 ### Added

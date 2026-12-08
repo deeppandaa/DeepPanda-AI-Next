@@ -12,7 +12,15 @@ function Show-Error([string]$Message) {
     ) | Out-Null
 }
 
+$installMutex = New-Object System.Threading.Mutex($false, 'Local\DeepPandaInstallMutex')
+$mutexAcquired = $false
 try {
+    try {
+        $mutexAcquired = $installMutex.WaitOne([TimeSpan]::FromMinutes(10))
+    }
+    catch [System.Threading.AbandonedMutexException] {
+        $mutexAcquired = $true
+    }
     $packageRoot = [System.IO.Path]::GetFullPath($PackageRoot)
     $archive = Join-Path $packageRoot 'DeepPandaPayload.zip'
     $hashFile = Join-Path $packageRoot 'DeepPandaPayload.sha256'
@@ -46,6 +54,11 @@ try {
             $oldManifest = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
             if ($oldManifest -and $oldManifest.payload_sha256) {
                 $previousPayloadHash = [string]$oldManifest.payload_sha256
+                if ([string]::Equals($previousPayloadHash, $actualHash, [StringComparison]::OrdinalIgnoreCase) -and
+                    (Test-Path -LiteralPath (Join-Path $installRoot 'dist\DeepPanda.exe') -PathType Leaf)) {
+                    # Already installed by a concurrent bootstrap click while waiting on the mutex
+                    exit 0
+                }
             }
         }
         catch {
@@ -137,7 +150,7 @@ try {
         & $venvPython $graphBuilder --root $installRoot | Out-Null
     }
 
-    $appVersion = '2.1.1'
+    $appVersion = '2.1.2'
     $manifest = [ordered]@{
         product = 'DeepPanda'
         version = $appVersion
@@ -215,7 +228,7 @@ try {
     Remove-Item -LiteralPath $progressMarker -Force
 
     $verb = if ($isUpgrade) { "guncellendi (v$appVersion)" } else { "kuruldu (v$appVersion)" }
-    $message = "DeepPanda $verb.`r`n`r`nBaslat menusu: DeepPanda`r`nKurulum konumu: $installRoot`r`n`r`nQt istemcisi ve Web Studio yerel API'ye baglanmaya hazir."
+    $message = "DeepPanda $verb.`r`n`r`nBaslat menusu: DeepPanda`r`nKurulum konumu: $installRoot`r`n`r`nIlk acilista Dil Modeli Secim Sihirbazi ile istediginiz modelleri tek tikla kurabilirsiniz."
     if ($Quiet) {
         Write-Output $message
     }
@@ -232,4 +245,10 @@ catch {
     $message = "Kurulum tamamlanamadi. Hata: " + $_.Exception.Message + "`r`n`r`nKismi dosyalar, duzeltmeden sonra kurulumu tekrar denemek icin birakilmis olabilir."
     if ($Quiet) { Write-Error $message } else { Show-Error $message }
     exit 1
+}
+finally {
+    if ($mutexAcquired) {
+        try { $installMutex.ReleaseMutex() } catch {}
+    }
+    $installMutex.Dispose()
 }

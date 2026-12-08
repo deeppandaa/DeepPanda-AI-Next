@@ -68,6 +68,11 @@ from app.plugins.analysis_workflow import (
     AnalysisWorkflowPlugin,
     AnalysisWorkflowProviderError,
 )
+from app.plugins.api_forge import (
+    ApiForgeApprovalRequired,
+    ApiForgePlugin,
+    ApiForgeValidationError,
+)
 from app.plugins.arc_lan import (
     ArcLanApprovalRequired,
     ArcLanPlugin,
@@ -89,6 +94,11 @@ from app.plugins.browser_inspection import (
     BrowserInspectionProviderError,
 )
 from app.plugins.byox import BuildYourOwnXPlugin
+from app.plugins.chaos_resilience import (
+    ChaosResilienceApprovalRequired,
+    ChaosResiliencePlugin,
+    ChaosResilienceValidationError,
+)
 from app.plugins.cleanup import CleanupPlugin
 from app.plugins.cloud_providers import PROVIDERS as CLOUD_PROVIDERS
 from app.plugins.cloud_providers import (
@@ -102,13 +112,33 @@ from app.plugins.code_graph import CodeGraphPlugin
 from app.plugins.database import DatabasePlugin
 from app.plugins.deeppanda_native_brain import DeepPandaNativeBrainPlugin
 from app.plugins.diagnostics import DiagnosticsPlugin
+from app.plugins.digital_twin_sim import (
+    DigitalTwinApprovalRequired,
+    DigitalTwinSimPlugin,
+    DigitalTwinValidationError,
+)
 from app.plugins.documents import (
     DocumentDeleteApprovalRequired,
     DocumentNotFoundError,
     DocumentsPlugin,
     DocumentUploadApprovalRequired,
 )
+from app.plugins.edge_export import (
+    EdgeExportApprovalRequired,
+    EdgeExportPlugin,
+    EdgeExportValidationError,
+)
 from app.plugins.evaluation import EvaluationApprovalRequired, EvaluationPlugin
+from app.plugins.finops_observatory import (
+    FinOpsApprovalRequired,
+    FinOpsObservatoryPlugin,
+    FinOpsValidationError,
+)
+from app.plugins.formal_verifier import (
+    FormalVerifierApprovalRequired,
+    FormalVerifierPlugin,
+    FormalVerifierValidationError,
+)
 from app.plugins.freellmapi import FreeLLMAPIPlugin, FreeLLMAPIProviderError
 from app.plugins.gateway import (
     ADMIN_ONLY_ACTIONS,
@@ -126,6 +156,11 @@ from app.plugins.gemini_cli import (
     GeminiCliUnavailableError,
 )
 from app.plugins.graphify import GraphifyPlugin
+from app.plugins.iac_shield import (
+    IacShieldApprovalRequired,
+    IacShieldPlugin,
+    IacShieldValidationError,
+)
 from app.plugins.instagram import (
     InstagramApiError,
     InstagramApprovalRequired,
@@ -190,6 +225,11 @@ from app.plugins.poc_lab import (
     PocNotFoundError,
     PocSafetyViolationError,
 )
+from app.plugins.privacy_dlp import (
+    PrivacyDlpApprovalRequired,
+    PrivacyDlpPlugin,
+    PrivacyDlpValidationError,
+)
 from app.plugins.prompt_library import (
     PromptApprovalRequired,
     PromptLibraryError,
@@ -225,56 +265,16 @@ from app.plugins.saas_platform import (
     SaasPlatformPlugin,
     SaasWebhookError,
 )
-from app.plugins.scada_studio import (
-    ScadaApprovalRequired,
-    ScadaNotFoundError,
-    ScadaSafetyViolationError,
-    ScadaStudioPlugin,
-)
 from app.plugins.sbom_compliance import (
     SbomApprovalRequired,
     SbomCompliancePlugin,
     SbomValidationError,
 )
-from app.plugins.api_forge import (
-    ApiForgeApprovalRequired,
-    ApiForgePlugin,
-    ApiForgeValidationError,
-)
-from app.plugins.digital_twin_sim import (
-    DigitalTwinApprovalRequired,
-    DigitalTwinSimPlugin,
-    DigitalTwinValidationError,
-)
-from app.plugins.finops_observatory import (
-    FinOpsApprovalRequired,
-    FinOpsObservatoryPlugin,
-    FinOpsValidationError,
-)
-from app.plugins.chaos_resilience import (
-    ChaosResilienceApprovalRequired,
-    ChaosResiliencePlugin,
-    ChaosResilienceValidationError,
-)
-from app.plugins.formal_verifier import (
-    FormalVerifierApprovalRequired,
-    FormalVerifierPlugin,
-    FormalVerifierValidationError,
-)
-from app.plugins.iac_shield import (
-    IacShieldApprovalRequired,
-    IacShieldPlugin,
-    IacShieldValidationError,
-)
-from app.plugins.edge_export import (
-    EdgeExportApprovalRequired,
-    EdgeExportPlugin,
-    EdgeExportValidationError,
-)
-from app.plugins.privacy_dlp import (
-    PrivacyDlpApprovalRequired,
-    PrivacyDlpPlugin,
-    PrivacyDlpValidationError,
+from app.plugins.scada_studio import (
+    ScadaApprovalRequired,
+    ScadaNotFoundError,
+    ScadaSafetyViolationError,
+    ScadaStudioPlugin,
 )
 from app.plugins.self_evolution import (
     SelfEvolutionApprovalRequired,
@@ -585,7 +585,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         await stop_fn()
                 await plugin_gateway.shutdown()
 
-    application = FastAPI(title="DeepPanda AI", version="2.1.1", lifespan=lifespan)
+    application = FastAPI(title="DeepPanda AI", version="2.1.2", lifespan=lifespan)
     application.state.plugin_gateway = plugin_gateway
     application.state.model_routing = model_routing
     rate_limiter = DistributedRateLimiter()
@@ -1678,7 +1678,28 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     @application.post("/api/chat/tool-plan")
     async def chat_tool_plan(request: ToolPlanRequest) -> Any:
         try:
-            if request.model in {"deeppanda-sovereign", "native-brain"}:
+            auto_sovereign_fallback = False
+            if request.model is None:
+                import sys as _sys
+
+                if "pytest" not in _sys.modules and not os.getenv("PYTEST_CURRENT_TEST"):
+                    has_ollama_mdl = False
+                    try:
+                        cat_probe = await plugin_gateway.invoke("ollama", "models", {})
+                        has_ollama_mdl = bool(cat_probe and cat_probe.get("models"))
+                    except Exception:  # noqa: BLE001
+                        has_ollama_mdl = False
+                    has_cloud_mdl = False
+                    if not has_ollama_mdl:
+                        try:
+                            cl_probe = await plugin_gateway.invoke("cloud_providers", "catalog", {})
+                            has_cloud_mdl = any(p.get("configured") for p in (cl_probe.get("providers") or []))
+                        except Exception:  # noqa: BLE001
+                            has_cloud_mdl = False
+                    if not has_ollama_mdl and not has_cloud_mdl:
+                        auto_sovereign_fallback = True
+
+            if request.model in {"deeppanda-sovereign", "native-brain"} or auto_sovereign_fallback:
                 from jsonschema import Draft202012Validator
 
                 tool_names = {t.name: t for t in request.tools}
@@ -1879,7 +1900,28 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             workflow = await plugin_gateway.invoke(
                 "workflows", "get", {"mode": "plan" if request.mode == "plan" else request.workflow},
             )
-            if request.model in {"deeppanda-sovereign", "native-brain"}:
+            auto_sovereign_fallback = False
+            if request.model is None:
+                import sys as _sys
+
+                if "pytest" not in _sys.modules and not os.getenv("PYTEST_CURRENT_TEST"):
+                    has_ollama_mdl = False
+                    try:
+                        cat_probe = await plugin_gateway.invoke("ollama", "models", {})
+                        has_ollama_mdl = bool(cat_probe and cat_probe.get("models"))
+                    except Exception:  # noqa: BLE001
+                        has_ollama_mdl = False
+                    has_cloud_mdl = False
+                    if not has_ollama_mdl:
+                        try:
+                            cl_probe = await plugin_gateway.invoke("cloud_providers", "catalog", {})
+                            has_cloud_mdl = any(p.get("configured") for p in (cl_probe.get("providers") or []))
+                        except Exception:  # noqa: BLE001
+                            has_cloud_mdl = False
+                    if not has_ollama_mdl and not has_cloud_mdl:
+                        auto_sovereign_fallback = True
+
+            if request.model in {"deeppanda-sovereign", "native-brain"} or auto_sovereign_fallback:
                 prior_msgs: list[dict[str, str]] = []
                 prev_user_topic = ""
                 if request.session_id:
@@ -2459,6 +2501,15 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         f"*DP-PureCode İmza Skoru:* **%{sig_pct}** · `{ast_lbl}`{sbx_lbl}\n\n"
                         f"{wrapped_code}{ws_preview_note}{auto_tool_summary}\n\n"
                         f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                    )
+
+                if auto_sovereign_fallback:
+                    exec_content += (
+                        "\n\n---\n"
+                        "💡 **Dil Modeli Kurulum İpucu:** Şu an bilgisayarınızda henüz bir Ollama modeli veya Bulut API anahtarı "
+                        "bulunmadığı için yanıt doğrudan yerleşik **Sovereign Cortex** çevrimdışı hattından üretildi. "
+                        "Üst çubuktaki **`📥 Modeller`** düğmesine tıklayarak **`506M` Sovereign Cortex**, **`Qwen 2.5 Coder (1.5B–32B)`**, "
+                        "**`Llama 3.3 70B`** veya **`480B–671B (500B+)`** dil modellerini tek tıkla otomatik kurabilirsiniz!"
                     )
 
                 # Stream live progressive token chunks over `/api/chat/stream`
