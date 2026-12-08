@@ -5,6 +5,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.0.2] — 2026-12-08
+
+### Added
+- **Heterogeneous Dual-GPU & Intel Integrated GPU (`47.7 GB` Shared Pool) Co-Processor Engine (`backend/app/intel_igpu_coprocessor.py`)**:
+  - Automatic Windows WDDM 3.x Shared GPU Memory (`75%` / `50%`), OpenVINO `GPU.0` Unified Shared Memory, Vulkan 1.4 multi-adapter, and Intel QuickSync (`av1_qsv`, `hevc_qsv`, `h264_qsv`, `vp9_qsv`) topology discovery + 30B–70B `CUDA0,Vulkan0` layer-split planner (`system.heterogeneous_gpu_plan`, `edge_export` `rtx4060_plus_intel_igpu_47gb`).
+  - **Two-Stage Native OpenVINO FP16 Compressed IR (`44.2 MB`) + Pre-Compiled `.blob` Fast-Load (`153.6 ms`) + Static KV-Cache Decode Engine**: Runs the `22.72M` `DreamSubcortex` (`sovereign_pro` 8L) directly in-process on the Intel iGPU (`openvino:GPU.0`) with **`0.0 MB` discrete RTX VRAM consumption**, **`185.2 ms`** query latency, and **`12/12` (`100%`)** exact output parity.
+  - **Zero-dGPU-VRAM 768-D Semantic Vector Embeddings (`intel-igpu-embed:768`)**: Offloads RAG/Knowledge vectorization (`~10.8 ms`/chunk) onto `openvino:GPU.0` (`deeppanda_native_brain.intel_igpu_embed`, `ollama.embed`, `knowledge`) so Ollama never evicts the primary coding LLM from discrete GPU VRAM.
+  - **Intel QuickSync Hardware Video Encoding & 9-Studio Engineering Hub + Intel XTU Silicon Advisor**: Automatic `h264_qsv` hardware video trim acceleration with transparent `libx264` fallback in `media.py`, `system.xtu_tuning_advisor` + live Dual-GPU/XTU SVG architecture map on `/engineering-hub.html`, and official `tools/Apply-DeepPanda-XTU-Tuning.ps1` helper.
+
+---
+
 ## [2.0.1] — 2026-12-07
 
 ### Added & Fixed

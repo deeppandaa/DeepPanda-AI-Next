@@ -21,12 +21,12 @@ from desktop.widgets import StatusLabel
 
 
 class OnboardingAndUpdateDialog(QDialog):
-    """Qt First-Run Onboarding Checklist & Ed25519 Signed Update Checker/Stager (`v2.0.1`)."""
+    """Qt First-Run Onboarding Checklist & Ed25519 Signed Update Checker/Stager (`v2.0.2`)."""
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setWindowTitle("DeepPanda v2.0.1 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
+        self.setWindowTitle("DeepPanda v2.0.2 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
         self.resize(740, 520)
 
         root = QVBoxLayout(self)
