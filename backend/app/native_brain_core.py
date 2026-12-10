@@ -812,6 +812,33 @@ def build_multitask_dataset(
                         records.append(dict(syn_rec))
                     syn_added += 1
 
+    sc_added = 0
+    sc_candidates = (
+        bdir / "systemcore_hardware_agent" / "systemcore_hardware_corpus.jsonl",
+        bdir.parent / "systemcore_hardware_agent" / "systemcore_hardware_corpus.jsonl",
+    )
+    sc_path = next((p for p in sc_candidates if p.is_file()), None)
+    if sc_path is not None:
+        sc_replay = max(4, min(10, max(4, repeat // 2)))
+        with sc_path.open("r", encoding="utf-8") as scfh:
+            for raw_line in scfh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    sc_rec = {
+                        "task": str(obj.get("task", "CHAT")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(sc_replay):
+                        records.append(dict(sc_rec))
+                    sc_added += 1
+
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
     val_records = records[:val_count]
@@ -843,6 +870,7 @@ def build_multitask_dataset(
         "enterprise_polymath_samples_merged": ent_added,
         "autonomous_erp_kb_samples_merged": erp_kb_added,
         "cross_domain_synthesis_samples_merged": syn_added,
+        "systemcore_hardware_samples_merged": sc_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }

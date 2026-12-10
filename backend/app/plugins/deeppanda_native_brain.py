@@ -76,6 +76,7 @@ from app.sovereign_system_one import (
     evaluate_system_one_decisions,
     get_pathway_atlas,
 )
+from app.systemcore_hardware_agent_curriculum import get_systemcore_hardware_engine
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,9 @@ class DeepPandaNativeBrainPlugin:
             "synthesis_engine_status",
             "build_synthesis_curriculum",
             "synthesize_cross_domain_system",
+            "systemcore_hardware_status",
+            "build_systemcore_curriculum",
+            "synthesize_systemcore_v2_bundle",
         ),
     )
 
@@ -166,6 +170,7 @@ class DeepPandaNativeBrainPlugin:
         self._ent = get_enterprise_polymath_engine(self.base_dir)
         self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
         self._syn = get_cross_domain_synthesizer(self.base_dir)
+        self._sc = get_systemcore_hardware_engine(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -196,6 +201,7 @@ class DeepPandaNativeBrainPlugin:
         self._ent = get_enterprise_polymath_engine(self.base_dir)
         self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
         self._syn = get_cross_domain_synthesizer(self.base_dir)
+        self._sc = get_systemcore_hardware_engine(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -761,6 +767,8 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._auto_erp.analyze_job_or_interview, txt), logger)
         if action == "synthesis_engine_status":
             return await run_thread(self._syn.status, logger)
+        if action == "systemcore_hardware_status":
+            return await run_thread(self._sc.status, logger)
         if action == "verify_purecode_sandbox":
             raw_code = str(data.get("code") or "").strip()
             timeout_s = max(0.5, min(float(data.get("timeout_seconds", 2.5)), 8.0))
@@ -781,6 +789,8 @@ class DeepPandaNativeBrainPlugin:
                 "synthesize_autonomous_erp",
                 "build_synthesis_curriculum",
                 "synthesize_cross_domain_system",
+                "build_systemcore_curriculum",
+                "synthesize_systemcore_v2_bundle",
                 "audit_and_curate_dataset",
                 "build_dataset",
                 "train_scratch",
@@ -990,6 +1000,10 @@ class DeepPandaNativeBrainPlugin:
                 ),
                 logger,
             )
+        if action == "build_systemcore_curriculum":
+            return await run_thread(self._sc.build_systemcore_curriculum, logger)
+        if action == "synthesize_systemcore_v2_bundle":
+            return await run_thread(self._sc.synthesize_systemcore_v2_bundle, logger)
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")
 
