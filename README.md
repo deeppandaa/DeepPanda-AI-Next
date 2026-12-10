@@ -4,6 +4,11 @@ Yeni, tek başına çalışan yerel-öncelikli (*local-first*) otonom yapay zek�
 
 [Mimari ağacı ve güven sınırları](ARCHITECTURE.md) · [Kurulum Kılavuzu (v2.1.3)](INSTALL.md) · [Sıfırdan 506M Sovereign Beyin Rehberi](docs/SIFIRDAN_NATIVE_BEYIN_REHBERI.md) · [Microsoft Store & VANA1 Lisans Rehberi](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
 
+- 🛍️ **Microsoft Store (`v2.1.3.0` Yayında):** https://apps.microsoft.com/detail/9ND83RZ2W84R
+- 🎬 **Resmî YouTube Kanalı (`@DeepPandaAI`) & `1080p` Canlı Çalışma Demosu:** https://youtu.be/pIX2Qmj40WY · [Short #1 (506M→671B Local AI)](https://youtube.com/shorts/p5741TIh9rQ) · [Short #2 (System-One 0-Token & SCADA)](https://youtube.com/shorts/89zLsKOCAmI)
+- 📦 **Genel (`EN / TR`) Dokümantasyon, 30 Günlük Deneme & `506M` BrainPack:** https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/tag/v2.1.3
+- 🔑 **Gumroad `VANA1` Çevrimdışı Lisans Vitrinleri:** [Aylık (\$15)](https://emrekocak.gumroad.com/l/deeppanda-ai-monthly) · [1 Yıl (\$79)](https://emrekocak.gumroad.com/l/deeppanda-ai-1year) · [2 Yıl (\$139)](https://emrekocak.gumroad.com/l/deeppanda-ai-2year) · [3 Yıl (\$189)](https://emrekocak.gumroad.com/l/deeppanda-ai-3year)
+
 ## Mimari sınır ve `v2.1.3` yetenek özeti
 
 - Web istemcisi yalnızca API ile konuşur (`/`, `/engineering-hub.html`, `/pe-lab.html`, `/portal.html`).

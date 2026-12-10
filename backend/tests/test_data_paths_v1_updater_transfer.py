@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 import time
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
-
 from app.data_paths import (
     REPO_ROOT,
     resolve_ai_data_dir,
@@ -19,6 +18,7 @@ from app.main import create_app
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.updater import UpdaterPlugin
+
 from tools.deeppanda_keygen import (
     generate_keypair,
     issue_license,
@@ -229,3 +229,19 @@ def test_controlled_license_device_transfer_preserves_expiry_and_logs_audit(tmp_
             audit_csv_path=audit_csv,
             now=orig_expires + 60,
         )
+
+
+def test_unplugged_windows_drive_falls_back_cleanly(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from app.data_paths import describe_native_brain_location
+
+    monkeypatch.setenv("AI_DATA_DIR", r"Q:\UnpluggedExternalSSD\DeepPanda\data")
+    monkeypatch.setenv("DEEPPANDA_NATIVE_BRAIN_DIR", r"Q:\UnpluggedExternalSSD\DeepPanda\data\native_brain")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "LocalApp"))
+
+    if not Path("Q:\\").exists():
+        data_dir = resolve_ai_data_dir()
+        assert data_dir == (REPO_ROOT / "data").resolve()
+        info = describe_native_brain_location()
+        assert info["source"] != "env_override"
+        assert not info["active_brain_dir"].upper().startswith("Q:\\")
+

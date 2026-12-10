@@ -81,6 +81,12 @@ if (-not $apiRunning) {
             )) {
                 if ($cand -and (Test-Path -LiteralPath $cand -PathType Leaf)) {
                     $env:OLLAMA_HOST = '127.0.0.1:11434'
+                    if ($env:OLLAMA_MODELS) {
+                        $mRoot = [IO.Path]::GetPathRoot($env:OLLAMA_MODELS)
+                        if ($mRoot -and -not (Test-Path -LiteralPath $mRoot)) {
+                            $env:OLLAMA_MODELS = Join-Path $env:USERPROFILE '.ollama\models'
+                        }
+                    }
                     Start-Process -FilePath $cand -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
                     break
                 }

@@ -65,6 +65,15 @@
     'Önizlemeyi kapat': 'Close preview',
     'Canlı Uyarılar & Onay Kuyruğu': 'Live Alerts & Approval Queue',
     'Kapat': 'Close',
+    'YEREL WORKSPACE · SALT OKUNUR': 'LOCAL WORKSPACE · READ-ONLY',
+    'Hata analizi': 'Diagnostics Analysis',
+    'Tarama başlatılmadı.': 'Scan not started.',
+    'Workspace salt okunur olarak taranıyor...': 'Scanning workspace in read-only mode...',
+    'YEREL MODEL · ÖNERİ': 'LOCAL MODEL · SUGGESTION',
+    'İstek yönlendirme': 'Intent Routing',
+    'Öğrenme önerisi': 'Learning Proposal',
+    'Başka yapay zekâya sor': 'Ask another AI',
+    'Başlangıç sağlığı uyarılı': 'Startup health warning',
 
     // Engineering Hub (10 Studios — engineering-hub.html)
     '🐼 DeepPanda Mühendislik Hub': '🐼 DeepPanda Engineering Hub',

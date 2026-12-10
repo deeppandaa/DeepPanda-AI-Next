@@ -29,13 +29,23 @@ def _is_linux_container() -> bool:
     return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
 
 
+def _is_drive_accessible(path: Path) -> bool:
+    """Return False on Windows when a path's drive letter (e.g. unplugged `F:\\`) is offline."""
+    if os.name != "nt":
+        return True
+    anchor = path.anchor
+    return bool(not anchor or Path(anchor).exists())
+
+
 def resolve_ai_data_dir(explicit: str | Path | None = None) -> Path:
     """Return the active persistent data directory without polluting Windows drive roots."""
     if explicit is not None and str(explicit).strip():
         return Path(explicit).expanduser().resolve()
     env_val = os.getenv("AI_DATA_DIR", "").strip()
     if env_val:
-        return Path(env_val).expanduser().resolve()
+        cand = Path(env_val).expanduser().resolve()
+        if _is_drive_accessible(cand):
+            return cand
     if _is_linux_container() or (os.name != "nt" and Path("/data").is_dir()):
         return Path("/data").resolve()
     return (REPO_ROOT / "data").resolve()
@@ -181,15 +191,21 @@ def describe_native_brain_location(explicit: str | Path | None = None) -> dict[s
         active = Path(explicit).expanduser().resolve()
         source = "explicit"
         label_tr = "Doğrudan Parametre"
-    elif env_dir_raw:
+    elif env_dir_raw and _is_drive_accessible(Path(env_dir_raw).expanduser()):
         active = Path(env_dir_raw).expanduser().resolve()
         source = "env_override"
         label_tr = "Ortam Değişkeni (DEEPPANDA_NATIVE_BRAIN_DIR)"
     elif custom_dir_raw:
         try:
-            active = validate_custom_brain_dir(custom_dir_raw)
-            source = "user_settings"
-            label_tr = "Kullanıcı Özel Konumu (Ayarlar)"
+            cand = validate_custom_brain_dir(custom_dir_raw)
+            if _is_drive_accessible(cand):
+                active = cand
+                source = "user_settings"
+                label_tr = "Kullanıcı Özel Konumu (Ayarlar)"
+            else:
+                active = fixed_default
+                source = "fixed_default_unplugged_fallback"
+                label_tr = "Sabit Varsayılan Alan (Harici Sürücü Takılı Değil)"
         except ValueError:
             active = fixed_default
             source = "fixed_default"
