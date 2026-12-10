@@ -81,6 +81,12 @@ if (-not $apiRunning) {
             )) {
                 if ($cand -and (Test-Path -LiteralPath $cand -PathType Leaf)) {
                     $env:OLLAMA_HOST = '127.0.0.1:11434'
+                    if ($env:OLLAMA_MODELS) {
+                        $mRoot = [IO.Path]::GetPathRoot($env:OLLAMA_MODELS)
+                        if ($mRoot -and -not (Test-Path -LiteralPath $mRoot)) {
+                            $env:OLLAMA_MODELS = Join-Path $env:USERPROFILE '.ollama\models'
+                        }
+                    }
                     Start-Process -FilePath $cand -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
                     break
                 }
@@ -114,7 +120,12 @@ if (-not $apiRunning) {
 try {
     & $python -m desktop @args
 } finally {
-    if ($localApiProcess -and -not $localApiProcess.HasExited) {
-        Stop-Process -Id $localApiProcess.Id -Force -ErrorAction SilentlyContinue
+    if ($localApiProcess) {
+        $apiPid = $localApiProcess.Id
+        Get-CimInstance Win32_Process -Filter "ParentProcessId = $apiPid" -ErrorAction SilentlyContinue |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        if (-not $localApiProcess.HasExited) {
+            Stop-Process -Id $apiPid -Force -ErrorAction SilentlyContinue
+        }
     }
 }

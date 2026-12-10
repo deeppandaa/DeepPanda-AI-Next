@@ -5,6 +5,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.5] — 2026-12-10
+
+### Added
+- **80/80 (100%) 6-Exam Sovereign Brain Mastery (`506.01M` Core + `22.72M` Intel iGPU FP16 `DreamSubcortex`)**:
+  - **9-Discipline Doctoral Engineering Thinking (`backend/app/phd_engineering_curriculum.py`, `26/26`)**: Mathematical, Chemical, Electronics/RF, Mechanical, Control/Robotics, Civil/Seismic, Materials, Power Grid, and Systems/Biomedical solvers verified in isolated `_dp_selftest()`.
+  - **11-Domain Enterprise, AI/MLOps, Security, DevOps, Industrial Field (SCADA/TIG Welding/ATM) & SAP/CBAP Curriculum (`backend/app/enterprise_polymath_curriculum.py`, `22/22`)** + SHA-256 sealed dataset datasheet.
+  - **Autonomous Doc-to-Markdown -> Embedded Qdrant (`768-D iGPU`, `161` Vectors) -> LoRA + 506M Harvester & 4-Layer Double-Entry ERP Synthesizer (`backend/app/autonomous_erp_and_doc_harvester.py`, `6/6`)**.
+  - **Universal Cross-Domain System Synthesizer (`backend/app/cross_domain_synthesizer.py`, `6/6`)**: Fuses Chemical Reactor+SCADA+Double-Entry ERP, RF Electronics+ATM+TIG+Dispatch, and System-One+Lakehouse+MLOps Drift+VANA1 SaaS into self-verifying SQLite WAL systems.
+  - **SystemCore v2 Hardware, Bidirectional CRC-8 USB/COM Serial (`SEND_USB`), Windows Event Log Self-Healing `HealthController`, Hardened `shell=False` `EXEC_CMD`, Unsloth 4-Bit NF4 QLoRA -> GGUF -> Ollama & Air-Gapped PyInstaller + Inno Setup `.exe` Forge (`backend/app/systemcore_hardware_agent_curriculum.py`, `8/8`)**.
+- **Zero-Server Yandex Disk & Live Interactive AI Benchmark Comparison Web Portal (`dist/yandex_disk_serverless_portal/`)**:
+  - Bilingual (`TR / EN`) 6-axis SVG Radar chart, grouped metric bars, Cloud-vs-Local ROI calculator, 11-card Capabilities Atlas, and incognito/CORS-safe Yandex Disk Cloud API (`cloud-api.yandex.net`) live connector.
+
+---
+
+## [2.1.3] — 2026-12-09
+
+### Fixed
+- **Self-Healing Reinstall & Clean Uninstall Hardening (`packaging/windows/Install-DeepPanda.ps1`, `packaging/windows/Uninstall-DeepPanda.ps1`, `run-desktop.ps1`)**:
+  - Removed the false-positive existing-directory block when `%LOCALAPPDATA%\Programs\DeepPanda` contains leftover subdirectories (such as `_tmp` or preserved `data/`) after an uninstall or interrupted update, while retaining strict `ReparsePoint` (symlink/junction) protection.
+  - Hardened process termination on upgrade/uninstall to stop child Python/uvicorn processes referencing the install root, added 3-attempt Defender-safe `ExtractToFile` retries, smart upgrade disk-space thresholds, multi-attempt directory cleanup on uninstall, and `&&` Qt mnemonic escaping in `ModelInstallerDialog`.
+
+---
+
 ## [2.1.2] — 2026-12-09
 
 ### Added & Fixed

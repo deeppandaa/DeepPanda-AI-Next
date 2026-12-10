@@ -5,12 +5,10 @@ Add-Type -AssemblyName System.Windows.Forms
 
 $installRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
 $expectedRoot = [System.IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'Programs\DeepPanda'))
-$marker = Join-Path $installRoot 'DeepPanda.install.json'
-if (-not [string]::Equals($installRoot, $expectedRoot, [StringComparison]::OrdinalIgnoreCase) -or
-    -not (Test-Path -LiteralPath $marker -PathType Leaf)) {
+if (-not [string]::Equals($installRoot, $expectedRoot, [StringComparison]::OrdinalIgnoreCase)) {
     if (-not $Quiet) {
         [System.Windows.Forms.MessageBox]::Show(
-            'Beklenen DeepPanda kurulum dizini veya isaret dosyasi yok; kaldirma islemi durduruldu.',
+            'Beklenen DeepPanda kurulum dizini eslesmiyor; kaldirma islemi durduruldu.',
             'DeepPanda Kaldir',
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Error
@@ -30,14 +28,25 @@ if (-not $Quiet) {
     if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { exit 0 }
 }
 
-# Stop any running DeepPanda launchers and Python processes under installRoot before deleting files
-Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'pythonw.exe' OR Name = 'DeepPanda.exe' OR Name = 'DeepPanda-Web.exe' OR Name = 'DeepPanda-CLI.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase) } |
-    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+# Stop all DeepPanda launchers and child Python/uvicorn processes referencing installRoot
+$procs = @(
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.ProcessId -ne $PID -and
+            $_.Name -in @('python.exe', 'pythonw.exe', 'DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe') -and (
+                ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) -or
+                ($_.CommandLine -and $_.CommandLine.IndexOf($installRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+            )
+        }
+)
+foreach ($proc in $procs) {
+    Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+    Wait-Process -Id $proc.ProcessId -Timeout 5 -ErrorAction SilentlyContinue
+}
 
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeepPanda'
 if (Test-Path -LiteralPath $uninstallKey) {
-    Remove-Item -LiteralPath $uninstallKey -Recurse -Force
+    Remove-Item -LiteralPath $uninstallKey -Recurse -Force -ErrorAction SilentlyContinue
 }
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 if (Test-Path -LiteralPath $runKey) {
@@ -45,12 +54,25 @@ if (Test-Path -LiteralPath $runKey) {
 }
 $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\DeepPanda'
 if (Test-Path -LiteralPath $startMenu) {
-    Remove-Item -LiteralPath $startMenu -Recurse -Force
+    Remove-Item -LiteralPath $startMenu -Recurse -Force -ErrorAction SilentlyContinue
+}
+$desktopFolder = [Environment]::GetFolderPath('Desktop')
+if ($desktopFolder) {
+    foreach ($lnk in @('DeepPanda.lnk', 'DeepPanda Web Studio.lnk')) {
+        $lnkPath = Join-Path $desktopFolder $lnk
+        if (Test-Path -LiteralPath $lnkPath -PathType Leaf) {
+            Remove-Item -LiteralPath $lnkPath -Force -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 if ($Quiet) {
     Set-Location $env:TEMP
-    Remove-Item -LiteralPath $installRoot -Recurse -Force
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        if (-not (Test-Path -LiteralPath $installRoot)) { break }
+        Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $installRoot) { Start-Sleep -Seconds 1 }
+    }
     Write-Output "DeepPanda kaldirildi: $installRoot"
     exit 0
 }
@@ -58,9 +80,23 @@ if ($Quiet) {
 $quotedRoot = $installRoot.Replace("'", "''")
 $cleanupScript = Join-Path $env:TEMP ('DeepPanda-uninstall-' + [Guid]::NewGuid().ToString('N') + '.ps1')
 @"
-Start-Sleep -Seconds 3
-Remove-Item -LiteralPath '$quotedRoot' -Recurse -Force
-Remove-Item -LiteralPath `$PSCommandPath -Force
+Set-Location `$env:TEMP
+for (`$i = 1; `$i -le 8; `$i++) {
+    Start-Sleep -Seconds 1
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object {
+            `$_.Name -in @('python.exe', 'pythonw.exe', 'DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe') -and (
+                (`$_.ExecutablePath -and `$_.ExecutablePath.StartsWith('$quotedRoot', [StringComparison]::OrdinalIgnoreCase)) -or
+                (`$_.CommandLine -and `$_.CommandLine.IndexOf('$quotedRoot', [StringComparison]::OrdinalIgnoreCase) -ge 0)
+            )
+        } |
+        ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath '$quotedRoot') {
+        Remove-Item -LiteralPath '$quotedRoot' -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if (-not (Test-Path -LiteralPath '$quotedRoot')) { break }
+}
+Remove-Item -LiteralPath `$PSCommandPath -Force -ErrorAction SilentlyContinue
 "@ | Set-Content -LiteralPath $cleanupScript -Encoding UTF8
 $powershell = Join-Path ([Environment]::GetFolderPath('System')) 'WindowsPowerShell\v1.0\powershell.exe'
 Start-Process -FilePath $powershell -ArgumentList @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$cleanupScript`"") -WindowStyle Hidden

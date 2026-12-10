@@ -188,7 +188,7 @@ try {
             Remove-Item -Force
 
         $trialReadme = @"
-# DeepPanda AI Next (v2.1.2) — 30-Day Free Trial / 30 Günlük Ücretsiz Deneme Sürümü
+# DeepPanda AI Next (v2.1.5) — 30-Day Free Trial / 30 Günlük Ücretsiz Deneme Sürümü
 
 Kurulum tamamlandığında Başlat Menüsü veya Masaüstündeki **DeepPanda** kısayolundan uygulamayı başlatabilirsiniz.
 
