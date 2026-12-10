@@ -277,7 +277,7 @@
       for (const attr of ['placeholder', 'title', 'aria-label']) {
         const val = el.getAttribute(attr);
         if (!val) continue;
-        const dataKey = `dpTr_${attr}`;
+        const dataKey = `dpTr_${attr.replace(/-/g, '_')}`;
         if (el.dataset[dataKey] === undefined) {
           if (TR_TO_EN[val.trim()]) {
             el.dataset[dataKey] = val.trim();
