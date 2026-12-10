@@ -345,171 +345,104 @@ DP_TASK_SIGNATURE = "autonomous_double_entry_erp_synthesizer"
 
 
 @dataclass(slots=True, frozen=True)
-class ErpHealthAudit:
-    order_state: str
-    trial_balance_diff_kurus: int
-    stock_on_hand: int
+class ErpAudit:
+    state: str
+    tb_diff: int
+    stock: int
     anomalies: tuple[str, ...]
-    migrated_columns: tuple[str, ...]
+    cols: tuple[str, ...]
 
 
 # [DP:CORE]
-class CleanRoomAutonomousErp:
-    ALLOWED_TRANSITIONS = {
-        "draft": ("approved", "cancelled"),
-        "approved": ("shipped", "cancelled"),
-        "shipped": ("invoiced",),
-        "invoiced": (),
-        "cancelled": (),
-    }
+class CleanRoomErp:
+    FLOW = {"draft": ("approved", "cancelled"), "approved": ("shipped", "cancelled"), "shipped": ("invoiced",)}
 
     def __init__(self, db_path: str = ":memory:") -> None:
-        self.conn = sqlite3.connect(db_path)
-        self.conn.execute("PRAGMA foreign_keys = ON;")
-        self._init_schema()
-
-    def _init_schema(self) -> None:
-        self.conn.executescript(
-            \"\"\"
-            CREATE TABLE IF NOT EXISTS partners (
-                partner_id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                partner_type TEXT NOT NULL CHECK(partner_type IN ('CUSTOMER', 'SUPPLIER')),
-                credit_limit_kurus INTEGER NOT NULL CHECK(credit_limit_kurus >= 0)
-            );
-            CREATE TABLE IF NOT EXISTS items (
-                sku TEXT PRIMARY KEY,
-                title TEXT NOT NULL,
-                reorder_level INTEGER NOT NULL CHECK(reorder_level >= 0),
-                unit_price_kurus INTEGER NOT NULL CHECK(unit_price_kurus >= 0)
-            );
-            CREATE TABLE IF NOT EXISTS orders (
-                order_id TEXT PRIMARY KEY,
-                partner_id TEXT NOT NULL REFERENCES partners(partner_id),
-                sku TEXT NOT NULL REFERENCES items(sku),
-                qty INTEGER NOT NULL CHECK(qty > 0),
-                total_kurus INTEGER NOT NULL CHECK(total_kurus >= 0),
-                state TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS stock_ledger (
-                entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                sku TEXT NOT NULL REFERENCES items(sku),
-                delta_qty INTEGER NOT NULL,
-                voucher_ref TEXT NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS gl_entries (
-                entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
-                tx_ref TEXT NOT NULL,
-                account_code TEXT NOT NULL,
-                debit_kurus INTEGER NOT NULL CHECK(debit_kurus >= 0),
-                credit_kurus INTEGER NOT NULL CHECK(credit_kurus >= 0)
-            );
-            \"\"\"
+        self.db = sqlite3.connect(db_path)
+        self.db.execute("PRAGMA foreign_keys = ON;")
+        self.db.executescript(
+            "CREATE TABLE partners(id TEXT PRIMARY KEY, name TEXT NOT NULL);"
+            "CREATE TABLE items(sku TEXT PRIMARY KEY, reorder INTEGER NOT NULL);"
+            "CREATE TABLE orders(id TEXT PRIMARY KEY, partner_id TEXT REFERENCES partners(id), sku TEXT REFERENCES items(sku), qty INTEGER NOT NULL, kurus INTEGER NOT NULL, state TEXT NOT NULL);"
+            "CREATE TABLE stock_ledger(id INTEGER PRIMARY KEY AUTOINCREMENT, sku TEXT REFERENCES items(sku), delta INTEGER NOT NULL, ref TEXT NOT NULL);"
+            "CREATE TABLE gl_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL, acct TEXT NOT NULL, debit INTEGER NOT NULL, credit INTEGER NOT NULL);"
         )
 
-    def stock_balance(self, sku: str) -> int:
-        row = self.conn.execute("SELECT COALESCE(SUM(delta_qty), 0) FROM stock_ledger WHERE sku = ?", (sku,)).fetchone()
-        return int(row[0]) if row else 0
+    def stock_of(self, sku: str) -> int:
+        return int(self.db.execute("SELECT COALESCE(SUM(delta), 0) FROM stock_ledger WHERE sku=?", (sku,)).fetchone()[0])
 
-    def post_stock_movement(self, sku: str, delta_qty: int, voucher_ref: str) -> int:
-        new_bal = self.stock_balance(sku) + delta_qty
-        if new_bal < 0:
-            raise ValueError(f"Negative stock prohibited for {sku}: {new_bal}")
-        self.conn.execute(
-            "INSERT INTO stock_ledger(sku, delta_qty, voucher_ref) VALUES (?, ?, ?)",
-            (sku, delta_qty, voucher_ref),
-        )
-        self.conn.commit()
-        return new_bal
+    def move_stock(self, sku: str, delta: int, ref: str) -> int:
+        bal = self.stock_of(sku) + delta
+        if bal < 0:
+            raise ValueError("Negative stock blocked")
+        self.db.execute("INSERT INTO stock_ledger(sku, delta, ref) VALUES (?,?,?)", (sku, delta, ref))
+        self.db.commit()
+        return bal
 
-    def post_double_entry(self, tx_ref: str, legs: tuple[tuple[str, int, int], ...]) -> None:
-        if len(legs) < 2:
-            raise ValueError("Double-entry requires >= 2 legs")
-        total_debit = sum(d for _, d, _ in legs)
-        total_credit = sum(c for _, _, c in legs)
-        if total_debit <= 0 or total_debit != total_credit:
-            raise ValueError(f"Unbalanced GL journal {tx_ref}: debit={total_debit} != credit={total_credit}")
-        for acct, deb, cred in legs:
-            self.conn.execute(
-                "INSERT INTO gl_entries(tx_ref, account_code, debit_kurus, credit_kurus) VALUES (?, ?, ?, ?)",
-                (tx_ref, acct, deb, cred),
-            )
-        self.conn.commit()
+    def post_gl(self, ref: str, legs: tuple[tuple[str, int, int], ...]) -> None:
+        deb = sum(d for _, d, _ in legs)
+        cred = sum(c for _, _, c in legs)
+        if len(legs) < 2 or deb <= 0 or deb != cred:
+            raise ValueError("Unbalanced Double-Entry GL")
+        for acct, d, c in legs:
+            self.db.execute("INSERT INTO gl_entries(ref, acct, debit, credit) VALUES (?,?,?,?)", (ref, acct, d, c))
+        self.db.commit()
 
-    def transition_order(self, order_id: str, target_state: str, actor_role: str) -> str:
-        row = self.conn.execute("SELECT sku, qty, total_kurus, state FROM orders WHERE order_id = ?", (order_id,)).fetchone()
-        if row is None:
-            raise ValueError("Order not found")
-        sku, qty, total_kurus, cur_state = str(row[0]), int(row[1]), int(row[2]), str(row[3])
-        if target_state not in self.ALLOWED_TRANSITIONS.get(cur_state, ()):
-            raise ValueError(f"Illegal ERP transition: {cur_state} -> {target_state}")
-        if target_state == "approved" and actor_role not in {"manager", "erp_admin"}:
-            raise ValueError("RBAC violation: approval requires manager or erp_admin")
-        if target_state == "shipped":
-            self.post_stock_movement(sku, -qty, f"SHIP:{order_id}")
-        if target_state == "invoiced":
-            # Martin Fowler Double-Entry: Debit 120_Accounts_Receivable, Credit 600_Sales_Revenue
-            self.post_double_entry(
-                f"INV:{order_id}",
-                (("120_ALICILAR", total_kurus, 0), ("600_YURTICI_SATISLAR", 0, total_kurus)),
-            )
-        self.conn.execute("UPDATE orders SET state = ? WHERE order_id = ?", (target_state, order_id))
-        self.conn.commit()
-        return target_state
+    def advance(self, oid: str, nxt: str, role: str) -> str:
+        sku, qty, kurus, cur = self.db.execute("SELECT sku, qty, kurus, state FROM orders WHERE id=?", (oid,)).fetchone()
+        if nxt not in self.FLOW.get(cur, ()):
+            raise ValueError("Illegal transition")
+        if nxt == "approved" and role not in {"manager", "erp_admin"}:
+            raise ValueError("RBAC denied")
+        if nxt == "shipped":
+            self.move_stock(sku, -int(qty), f"SHIP:{oid}")
+        if nxt == "invoiced":
+            self.post_gl(f"INV:{oid}", (("120_ALICILAR", int(kurus), 0), ("600_SATISLAR", 0, int(kurus))))
+        self.db.execute("UPDATE orders SET state=? WHERE id=?", (nxt, oid))
+        self.db.commit()
+        return nxt
 
-    def safe_add_column_migration(self, table: str, column: str, col_def: str) -> tuple[str, ...]:
-        if table not in {"partners", "items", "orders"} or not column.isidentifier():
-            raise ValueError("Unsafe migration target")
-        existing = [str(r[1]) for r in self.conn.execute(f"PRAGMA table_info({table})").fetchall()]
-        if column not in existing:
-            self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
-            self.conn.commit()
-        return tuple(str(r[1]) for r in self.conn.execute(f"PRAGMA table_info({table})").fetchall())
+    def migrate_orders_col(self, col: str) -> tuple[str, ...]:
+        if not col.isidentifier():
+            raise ValueError("Bad column")
+        cols = [str(r[1]) for r in self.db.execute("PRAGMA table_info(orders)").fetchall()]
+        if col not in cols:
+            self.db.execute(f"ALTER TABLE orders ADD COLUMN {col} TEXT NOT NULL DEFAULT 'STD'")
+            self.db.commit()
+        return tuple(str(r[1]) for r in self.db.execute("PRAGMA table_info(orders)").fetchall())
 
-    def audit_health_and_anomalies(self, order_id: str, sku: str) -> ErpHealthAudit:
-        tb_row = self.conn.execute("SELECT COALESCE(SUM(debit_kurus) - SUM(credit_kurus), 0) FROM gl_entries").fetchone()
-        tb_diff = int(tb_row[0]) if tb_row else 0
-        on_hand = self.stock_balance(sku)
-        reo_row = self.conn.execute("SELECT reorder_level FROM items WHERE sku = ?", (sku,)).fetchone()
-        reorder = int(reo_row[0]) if reo_row else 0
-        st_row = self.conn.execute("SELECT state FROM orders WHERE order_id = ?", (order_id,)).fetchone()
-        anomalies: list[str] = []
-        if tb_diff != 0:
-            anomalies.append("GL_TRIAL_BALANCE_MISMATCH")
-        if on_hand <= reorder:
-            anomalies.append(f"LOW_STOCK_ALERT:{sku}:{on_hand}<={reorder}")
-        cols = tuple(str(r[1]) for r in self.conn.execute("PRAGMA table_info(orders)").fetchall())
-        return ErpHealthAudit(str(st_row[0]), tb_diff, on_hand, tuple(anomalies), cols)
+    def audit(self, oid: str, sku: str) -> ErpAudit:
+        diff = int(self.db.execute("SELECT COALESCE(SUM(debit)-SUM(credit),0) FROM gl_entries").fetchone()[0])
+        rem = self.stock_of(sku)
+        reo = int(self.db.execute("SELECT reorder FROM items WHERE sku=?", (sku,)).fetchone()[0])
+        st = str(self.db.execute("SELECT state FROM orders WHERE id=?", (oid,)).fetchone()[0])
+        anom = tuple(["GL_IMBALANCE"] * (diff != 0) + ["LOW_STOCK"] * (rem <= reo))
+        cols = tuple(str(r[1]) for r in self.db.execute("PRAGMA table_info(orders)").fetchall())
+        return ErpAudit(st, diff, rem, anom, cols)
 
 
 # [DP:SELFTEST]
 def _dp_selftest() -> int:
-    erp = CleanRoomAutonomousErp(":memory:")
-    erp.conn.execute("INSERT INTO partners VALUES ('CARI-01', 'Anadolu Otomasyon AS', 'CUSTOMER', 5000000)")
-    erp.conn.execute("INSERT INTO items VALUES ('SKU-PLC-01', 'Endustriyel PLC CPU', 10, 450000)")
-    erp.post_stock_movement("SKU-PLC-01", 15, "OPENING:01")
-    erp.conn.execute("INSERT INTO orders VALUES ('SIP-101', 'CARI-01', 'SKU-PLC-01', 8, 3600000, 'draft')")
-    erp.conn.commit()
-
-    erp.transition_order("SIP-101", "approved", "manager")
-    erp.transition_order("SIP-101", "shipped", "warehouse")
-    erp.transition_order("SIP-101", "invoiced", "accounting")
-
-    # Verify negative-stock block works
-    blocked_neg = False
+    erp = CleanRoomErp()
+    erp.db.execute("INSERT INTO partners VALUES ('C1', 'Anadolu AS')")
+    erp.db.execute("INSERT INTO items VALUES ('PLC-01', 10)")
+    erp.move_stock("PLC-01", 15, "OPEN")
+    erp.db.execute("INSERT INTO orders VALUES ('O1', 'C1', 'PLC-01', 8, 360000, 'draft')")
+    erp.db.commit()
+    erp.advance("O1", "approved", "manager")
+    erp.advance("O1", "shipped", "warehouse")
+    erp.advance("O1", "invoiced", "accounting")
+    neg_blocked = False
     try:
-        erp.post_stock_movement("SKU-PLC-01", -99, "ILLEGAL_ISSUE")
+        erp.move_stock("PLC-01", -50, "BAD")
     except ValueError:
-        blocked_neg = True
-    assert blocked_neg
-
-    # Non-destructive schema migration preserving existing rows
-    cols = erp.safe_add_column_migration("orders", "delivery_channel", "TEXT NOT NULL DEFAULT 'KARGO'")
-    audit = erp.audit_health_and_anomalies("SIP-101", "SKU-PLC-01")
-    assert audit.order_state == "invoiced" and audit.trial_balance_diff_kurus == 0
-    assert audit.stock_on_hand == 7 and len(audit.anomalies) == 1  # 7 <= reorder_level 10 triggered!
-    assert "delivery_channel" in cols
-    print(f"DP_SELFTEST_OK:{DP_TASK_SIGNATURE}:tb_diff={audit.trial_balance_diff_kurus}:stock={audit.stock_on_hand}")
+        neg_blocked = True
+    assert neg_blocked
+    cols = erp.migrate_orders_col("delivery_channel")
+    rep = erp.audit("O1", "PLC-01")
+    assert rep.state == "invoiced" and rep.tb_diff == 0 and rep.stock == 7
+    assert rep.anomalies == ("LOW_STOCK",) and "delivery_channel" in cols
+    print(f"DP_SELFTEST_OK:{DP_TASK_SIGNATURE}:tb={rep.tb_diff}:stock={rep.stock}")
     return 0
 
 
@@ -1275,10 +1208,10 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from .erp_core_engine import CleanRoomAutonomousErp
+from .erp_core_engine import CleanRoomErp
 
 router = APIRouter(prefix="/api/erp/{slug}", tags=["autonomous_erp_{slug}"])
-_ERP = CleanRoomAutonomousErp("{slug}.db")
+_ERP = CleanRoomErp("{slug}.db")
 
 
 class OrderTransitionRequest(BaseModel):
@@ -1290,7 +1223,7 @@ class OrderTransitionRequest(BaseModel):
 @router.post("/orders/transition")
 def transition_order_endpoint(req: OrderTransitionRequest) -> dict[str, str]:
     try:
-        new_state = _ERP.transition_order(req.order_id, req.target_state, req.actor_role)
+        new_state = _ERP.advance(req.order_id, req.target_state, req.actor_role)
         return {{"order_id": req.order_id, "state": new_state}}
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
