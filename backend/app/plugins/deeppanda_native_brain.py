@@ -22,6 +22,7 @@ from typing import Any
 
 from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
 from app.autonomous_engineer import AutonomousSoftwareEngineer
+from app.autonomous_erp_and_doc_harvester import get_autonomous_erp_harvester
 from app.data_paths import (
     describe_native_brain_location,
     reset_native_brain_location_settings,
@@ -140,6 +141,11 @@ class DeepPandaNativeBrainPlugin:
             "enterprise_curriculum_status",
             "build_enterprise_curriculum",
             "run_enterprise_polymath_exam",
+            "autonomous_erp_kb_status",
+            "ingest_docs_to_qdrant_and_training",
+            "search_qdrant_engineering_kb",
+            "synthesize_autonomous_erp",
+            "analyze_job_or_interview",
         ),
     )
 
@@ -154,6 +160,7 @@ class DeepPandaNativeBrainPlugin:
         self._gh = get_github_dataset_harvester(self.base_dir)
         self._phd = get_phd_engineering_engine(self.base_dir)
         self._ent = get_enterprise_polymath_engine(self.base_dir)
+        self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -182,6 +189,7 @@ class DeepPandaNativeBrainPlugin:
         self._gh = get_github_dataset_harvester(self.base_dir)
         self._phd = get_phd_engineering_engine(self.base_dir)
         self._ent = get_enterprise_polymath_engine(self.base_dir)
+        self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -732,6 +740,19 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._phd.status, logger)
         if action == "enterprise_curriculum_status":
             return await run_thread(self._ent.status, logger)
+        if action == "autonomous_erp_kb_status":
+            return await run_thread(self._auto_erp.status, logger)
+        if action == "search_qdrant_engineering_kb":
+            q = str(data.get("query") or "").strip()
+            lim = max(1, min(int(data.get("limit", 5)), 15))
+            cat = str(data.get("category") or "").strip()
+            return await run_thread(
+                partial(self._auto_erp.search_qdrant_kb, q, limit=lim, category=cat),
+                logger,
+            )
+        if action == "analyze_job_or_interview":
+            txt = str(data.get("text") or data.get("prompt") or "").strip()
+            return await run_thread(partial(self._auto_erp.analyze_job_or_interview, txt), logger)
         if action == "verify_purecode_sandbox":
             raw_code = str(data.get("code") or "").strip()
             timeout_s = max(0.5, min(float(data.get("timeout_seconds", 2.5)), 8.0))
@@ -748,6 +769,8 @@ class DeepPandaNativeBrainPlugin:
                 "run_phd_qualifying_exam",
                 "build_enterprise_curriculum",
                 "run_enterprise_polymath_exam",
+                "ingest_docs_to_qdrant_and_training",
+                "synthesize_autonomous_erp",
                 "audit_and_curate_dataset",
                 "build_dataset",
                 "train_scratch",
@@ -908,6 +931,37 @@ class DeepPandaNativeBrainPlugin:
                     target=target,
                     auto_evolve_on_gap=auto_evolve,
                     evolve_epochs=ev_epochs,
+                ),
+                logger,
+            )
+        if action == "ingest_docs_to_qdrant_and_training":
+            fetch_web = data.get("fetch_live_web", True) is not False
+            raw_urls = data.get("extra_urls")
+            extra_urls = [str(u).strip() for u in raw_urls] if isinstance(raw_urls, list) else None
+            raw_md = data.get("local_markdown_files")
+            local_md = [str(p).strip() for p in raw_md] if isinstance(raw_md, list) else None
+            return await run_thread(
+                partial(
+                    self._auto_erp.ingest_docs_to_qdrant_and_training,
+                    fetch_live_web=fetch_web,
+                    extra_urls=extra_urls,
+                    local_markdown_files=local_md,
+                ),
+                logger,
+            )
+        if action == "synthesize_autonomous_erp":
+            proj_name = str(data.get("project_name") or "sovereign_erp").strip()
+            brief = str(
+                data.get("business_brief")
+                or "Cari, stok, siparis durum makinesi ve cift kayit muhasebeli kurumsal ERP"
+            ).strip()
+            mig_col = str(data.get("custom_migration_column") or "cost_center_code").strip()
+            return await run_thread(
+                partial(
+                    self._auto_erp.synthesize_autonomous_erp,
+                    project_name=proj_name,
+                    business_brief=brief,
+                    custom_migration_column=mig_col,
                 ),
                 logger,
             )

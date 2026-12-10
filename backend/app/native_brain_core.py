@@ -758,6 +758,33 @@ def build_multitask_dataset(
                         records.append(dict(ent_rec))
                     ent_added += 1
 
+    erp_kb_added = 0
+    erp_kb_candidates = (
+        bdir / "autonomous_erp_kb" / "autonomous_erp_corpus.jsonl",
+        bdir.parent / "autonomous_erp_kb" / "autonomous_erp_corpus.jsonl",
+    )
+    erp_kb_path = next((p for p in erp_kb_candidates if p.is_file()), None)
+    if erp_kb_path is not None:
+        erp_replay = max(4, min(10, max(4, repeat // 2)))
+        with erp_kb_path.open("r", encoding="utf-8") as kfh:
+            for raw_line in kfh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    kb_rec = {
+                        "task": str(obj.get("task", "CHAT")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(erp_replay):
+                        records.append(dict(kb_rec))
+                    erp_kb_added += 1
+
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
     val_records = records[:val_count]
@@ -787,6 +814,7 @@ def build_multitask_dataset(
         "omniscient_samples_merged": omniscient_added,
         "phd_engineering_samples_merged": phd_added,
         "enterprise_polymath_samples_merged": ent_added,
+        "autonomous_erp_kb_samples_merged": erp_kb_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }
