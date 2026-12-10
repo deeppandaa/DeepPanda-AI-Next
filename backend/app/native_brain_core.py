@@ -731,6 +731,33 @@ def build_multitask_dataset(
                         records.append(dict(phd_rec))
                     phd_added += 1
 
+    ent_added = 0
+    ent_candidates = (
+        bdir / "enterprise_polymath" / "enterprise_polymath_corpus.jsonl",
+        bdir.parent / "enterprise_polymath" / "enterprise_polymath_corpus.jsonl",
+    )
+    ent_path = next((p for p in ent_candidates if p.is_file()), None)
+    if ent_path is not None:
+        ent_replay = max(4, min(10, max(4, repeat // 2)))
+        with ent_path.open("r", encoding="utf-8") as efh:
+            for raw_line in efh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    ent_rec = {
+                        "task": str(obj.get("task", "CHAT")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(ent_replay):
+                        records.append(dict(ent_rec))
+                    ent_added += 1
+
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
     val_records = records[:val_count]
@@ -759,6 +786,7 @@ def build_multitask_dataset(
         "github_samples_merged": github_added,
         "omniscient_samples_merged": omniscient_added,
         "phd_engineering_samples_merged": phd_added,
+        "enterprise_polymath_samples_merged": ent_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }
