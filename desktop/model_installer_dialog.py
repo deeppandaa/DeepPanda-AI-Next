@@ -57,8 +57,8 @@ MODEL_CATALOG: tuple[dict[str, Any], ...] = (
         "min_ram_gb": 4.0,
         "title_tr": "🐼 DeepPanda Sovereign Cortex 506M + 22.72M Alt-Beyin (Özel Sinir Ağı Paketi)",
         "title_en": "🐼 DeepPanda Sovereign Cortex 506M + 22.72M Subcortex (Official Brain Pack)",
-        "desc_tr": "~1.0 GB · SHA-256 doğrulamalı deeppanda_brain_core.pt + System-One FP16 IR (Çevrimdışı Özel Beyin)",
-        "desc_en": "~1.0 GB · SHA-256 verified deeppanda_brain_core.pt + System-One FP16 IR (Offline Native Brain)",
+        "desc_tr": "~1.0 GB · 80/80 Doktora + 11-Alan + Otonom ERP + Sentez + SystemCore v2 eğitilmiş 506M + 22.72M FP16 IR (SHA-256 doğrulamalı)",
+        "desc_en": "~1.0 GB · 80/80 PhD + 11-Domain + Auto-ERP + Synthesis + SystemCore v2 trained 506M + 22.72M FP16 IR (SHA-256 verified)",
     },
     {
         "id": "qwen2.5-coder:1.5b",
@@ -347,7 +347,7 @@ class ModelInstallerDialog(QDialog):
         btn_rec.clicked.connect(
             lambda: self._apply_preset({"sovereign_500m_pack", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b"})
         )
-        btn_500b = QPushButton("🌌 Add 500B+ Frontier (480B & 671B)" if en else "🌌 500B+ Dev Modelleri Ekle (480B & 671B)")
+        btn_500b = QPushButton("🌌 Add 500B+ Frontier (480B && 671B)" if en else "🌌 500B+ Dev Modelleri Ekle (480B && 671B)")
         btn_500b.clicked.connect(
             lambda: self._apply_preset(
                 self._selected_ids() | {"qwen3-coder:480b-cloud", "deepseek-v3.1:671b-cloud"}
@@ -385,7 +385,7 @@ class ModelInstallerDialog(QDialog):
             c_lay.setSpacing(3)
 
             badge = ("  [✓ Installed]" if en else "  [✓ Kurulu]") if is_inst else ""
-            title = (entry["title_en"] if en else entry["title_tr"]) + badge
+            title = ((entry["title_en"] if en else entry["title_tr"]) + badge).replace("&", "&&")
             cb = QCheckBox(title)
             cb.setChecked((not is_inst) and (mid in default_precheck))
             cb.stateChanged.connect(self._update_size_summary)

@@ -22,6 +22,8 @@ from typing import Any
 
 from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
 from app.autonomous_engineer import AutonomousSoftwareEngineer
+from app.autonomous_erp_and_doc_harvester import get_autonomous_erp_harvester
+from app.cross_domain_synthesizer import get_cross_domain_synthesizer
 from app.data_paths import (
     describe_native_brain_location,
     reset_native_brain_location_settings,
@@ -30,6 +32,7 @@ from app.data_paths import (
 from app.deeppanda_omniscient_dataset import audit_prune_and_enrich_dataset
 from app.disk_curiosity_explorer import get_disk_curiosity_explorer
 from app.dream_subcortex import DreamSubcortexManager
+from app.enterprise_polymath_curriculum import get_enterprise_polymath_engine
 from app.github_dataset_harvester import get_github_dataset_harvester
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.intel_igpu_coprocessor import (
@@ -53,6 +56,7 @@ from app.native_brain_core import (
     torch_and_tokenizers_available,
     train_from_scratch_inprocess,
 )
+from app.phd_engineering_curriculum import get_phd_engineering_engine
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import (
     IntegrationApprovalRequired,
@@ -72,6 +76,7 @@ from app.sovereign_system_one import (
     evaluate_system_one_decisions,
     get_pathway_atlas,
 )
+from app.systemcore_hardware_agent_curriculum import get_systemcore_hardware_engine
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +137,23 @@ class DeepPandaNativeBrainPlugin:
             "benchmark_heterogeneous_gpus",
             "system_one_decide",
             "neural_expert_atlas",
+            "phd_engineering_status",
+            "harvest_phd_engineering",
+            "run_phd_qualifying_exam",
+            "enterprise_curriculum_status",
+            "build_enterprise_curriculum",
+            "run_enterprise_polymath_exam",
+            "autonomous_erp_kb_status",
+            "ingest_docs_to_qdrant_and_training",
+            "search_qdrant_engineering_kb",
+            "synthesize_autonomous_erp",
+            "analyze_job_or_interview",
+            "synthesis_engine_status",
+            "build_synthesis_curriculum",
+            "synthesize_cross_domain_system",
+            "systemcore_hardware_status",
+            "build_systemcore_curriculum",
+            "synthesize_systemcore_v2_bundle",
         ),
     )
 
@@ -144,6 +166,11 @@ class DeepPandaNativeBrainPlugin:
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._gh = get_github_dataset_harvester(self.base_dir)
+        self._phd = get_phd_engineering_engine(self.base_dir)
+        self._ent = get_enterprise_polymath_engine(self.base_dir)
+        self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
+        self._syn = get_cross_domain_synthesizer(self.base_dir)
+        self._sc = get_systemcore_hardware_engine(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -170,6 +197,11 @@ class DeepPandaNativeBrainPlugin:
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._gh = get_github_dataset_harvester(self.base_dir)
+        self._phd = get_phd_engineering_engine(self.base_dir)
+        self._ent = get_enterprise_polymath_engine(self.base_dir)
+        self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
+        self._syn = get_cross_domain_synthesizer(self.base_dir)
+        self._sc = get_systemcore_hardware_engine(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -716,6 +748,27 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._gh.status, logger)
         if action == "huggingface_dataset_status":
             return await run_thread(self._gh.hf_status, logger)
+        if action == "phd_engineering_status":
+            return await run_thread(self._phd.status, logger)
+        if action == "enterprise_curriculum_status":
+            return await run_thread(self._ent.status, logger)
+        if action == "autonomous_erp_kb_status":
+            return await run_thread(self._auto_erp.status, logger)
+        if action == "search_qdrant_engineering_kb":
+            q = str(data.get("query") or "").strip()
+            lim = max(1, min(int(data.get("limit", 5)), 15))
+            cat = str(data.get("category") or "").strip()
+            return await run_thread(
+                partial(self._auto_erp.search_qdrant_kb, q, limit=lim, category=cat),
+                logger,
+            )
+        if action == "analyze_job_or_interview":
+            txt = str(data.get("text") or data.get("prompt") or "").strip()
+            return await run_thread(partial(self._auto_erp.analyze_job_or_interview, txt), logger)
+        if action == "synthesis_engine_status":
+            return await run_thread(self._syn.status, logger)
+        if action == "systemcore_hardware_status":
+            return await run_thread(self._sc.status, logger)
         if action == "verify_purecode_sandbox":
             raw_code = str(data.get("code") or "").strip()
             timeout_s = max(0.5, min(float(data.get("timeout_seconds", 2.5)), 8.0))
@@ -728,6 +781,16 @@ class DeepPandaNativeBrainPlugin:
                 "reset_brain_location",
                 "harvest_github_datasets",
                 "harvest_huggingface_datasets",
+                "harvest_phd_engineering",
+                "run_phd_qualifying_exam",
+                "build_enterprise_curriculum",
+                "run_enterprise_polymath_exam",
+                "ingest_docs_to_qdrant_and_training",
+                "synthesize_autonomous_erp",
+                "build_synthesis_curriculum",
+                "synthesize_cross_domain_system",
+                "build_systemcore_curriculum",
+                "synthesize_systemcore_v2_bundle",
                 "audit_and_curate_dataset",
                 "build_dataset",
                 "train_scratch",
@@ -853,6 +916,94 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._engineer.self_heal_existing_project, data), logger)
         if action == "offload_subcortex_to_intel_igpu":
             return await run_thread(partial(self._offload_subcortex_to_intel_igpu_sync, data), logger)
+        if action == "harvest_phd_engineering":
+            fetch_online = data.get("fetch_online_literature", True) is not False
+            return await run_thread(
+                partial(self._phd.build_and_verify_phd_corpus, fetch_online_literature=fetch_online),
+                logger,
+            )
+        if action == "run_phd_qualifying_exam":
+            target = str(data.get("target") or "dream_subcortex").strip().lower()
+            if target not in {"dream_subcortex", "master_core"}:
+                raise ValueError("target alanı 'dream_subcortex' veya 'master_core' olmalıdır.")
+            auto_evolve = bool(data.get("auto_evolve_on_gap", False))
+            ev_epochs = max(6, min(int(data.get("evolve_epochs", 10)), 20))
+            return await run_thread(
+                partial(
+                    self._phd.run_phd_qualifying_exam,
+                    target=target,
+                    auto_evolve_on_gap=auto_evolve,
+                    evolve_epochs=ev_epochs,
+                ),
+                logger,
+            )
+        if action == "build_enterprise_curriculum":
+            return await run_thread(self._ent.build_corpus_and_datasheet, logger)
+        if action == "run_enterprise_polymath_exam":
+            target = str(data.get("target") or "dream_subcortex").strip().lower()
+            if target not in {"dream_subcortex", "master_core"}:
+                raise ValueError("target alanı 'dream_subcortex' veya 'master_core' olmalıdır.")
+            auto_evolve = bool(data.get("auto_evolve_on_gap", False))
+            ev_epochs = max(5, min(int(data.get("evolve_epochs", 6)), 16))
+            return await run_thread(
+                partial(
+                    self._ent.run_enterprise_polymath_exam,
+                    target=target,
+                    auto_evolve_on_gap=auto_evolve,
+                    evolve_epochs=ev_epochs,
+                ),
+                logger,
+            )
+        if action == "ingest_docs_to_qdrant_and_training":
+            fetch_web = data.get("fetch_live_web", True) is not False
+            raw_urls = data.get("extra_urls")
+            extra_urls = [str(u).strip() for u in raw_urls] if isinstance(raw_urls, list) else None
+            raw_md = data.get("local_markdown_files")
+            local_md = [str(p).strip() for p in raw_md] if isinstance(raw_md, list) else None
+            return await run_thread(
+                partial(
+                    self._auto_erp.ingest_docs_to_qdrant_and_training,
+                    fetch_live_web=fetch_web,
+                    extra_urls=extra_urls,
+                    local_markdown_files=local_md,
+                ),
+                logger,
+            )
+        if action == "synthesize_autonomous_erp":
+            proj_name = str(data.get("project_name") or "sovereign_erp").strip()
+            brief = str(
+                data.get("business_brief")
+                or "Cari, stok, siparis durum makinesi ve cift kayit muhasebeli kurumsal ERP"
+            ).strip()
+            mig_col = str(data.get("custom_migration_column") or "cost_center_code").strip()
+            return await run_thread(
+                partial(
+                    self._auto_erp.synthesize_autonomous_erp,
+                    project_name=proj_name,
+                    business_brief=brief,
+                    custom_migration_column=mig_col,
+                ),
+                logger,
+            )
+        if action == "build_synthesis_curriculum":
+            return await run_thread(self._syn.build_synthesis_curriculum, logger)
+        if action == "synthesize_cross_domain_system":
+            proj = str(data.get("project_name") or "synthesized_system").strip()
+            brief = str(data.get("brief") or "").strip()
+            arch_id = str(data.get("archetype_id") or "").strip()
+            return await run_thread(
+                partial(
+                    self._syn.synthesize_cross_domain_system,
+                    project_name=proj,
+                    brief=brief,
+                    archetype_id=arch_id,
+                ),
+                logger,
+            )
+        if action == "build_systemcore_curriculum":
+            return await run_thread(self._sc.build_systemcore_curriculum, logger)
+        if action == "synthesize_systemcore_v2_bundle":
+            return await run_thread(self._sc.synthesize_systemcore_v2_bundle, logger)
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")
 

@@ -1,0 +1,12 @@
+# SystemCore v2 Donanım (USB/COM Seri Port), Windows Event Log Self-Healing, Unsloth NF4 QLoRA → GGUF ve Çevrimdışı `.exe` Dağıtım Mimarisi
+
+Bu mimari kılavuz, `Al eğtim text kayıt` klasöründeki 6 referans belgenin (`PROJE_PLANI.txt`, `taslak böyle.txt`, `gerekli plan proje betiği.txt`, `Yeni Metin Belgesi.txt`, `exe dönüşüm.txt`, `Yeni Metin Belgesi (2).txt`) eksiksiz **22/22 tamamlanmış üretim karşılığını** tanımlar ve DeepPanda Sovereign Brain (`506.01M` + `22.72M`) ile Gömülü Qdrant (`768-D iGPU`) hafızasına işler.
+
+## 1. Tamamlanan Eksikler ve Güvenlik Sertleştirmeleri (`PROJE_PLANI 9–22`)
+
+1. **`psutil`-Bağımsız Saf Stdlib `TelemetryEngine` (`#14`):** Harici C eklentisi gerektirmeden Windows `ctypes.windll.kernel32.GlobalMemoryStatusEx` ve `shutil.disk_usage` üzerinden RAM yüzdesi, toplam bellek, mantıksal CPU çekirdeği ve boş disk alanını ölçer.
+2. **Kurulu Program Envanteri & Windows Event Log `HealthController` (`#10, #11`):** `Program Files`, `Program Files (x86)` ve `%LOCALAPPDATA%\Programs` dizinlerini tarayarak sanal makineleri (`VirtualBox`, `VMware`, `Docker`) ve yerel AI/geliştirici araçlarını (`Ollama`, `DeepPanda`, `Git`, `Inno Setup 6`) otomatik tespit eder; `EventID 1000/1001/7031/7034` çökmelerinde otonom `Self-Healing` kurtarma aksiyonunu devreye alır.
+3. **Çift Yönlü `CRC-8` Çerçeveli `HardwareSerialDriver` (`#15`):** `SEND_USB: COM3 | RELAY_1_ON` emirlerini `<STX>PAYLOAD|CRC8<ETX>` bütünlük özetiyle çerçeveler, `PySerial` üzerinden yazar ve MCU/Arduino/PLC `ACK` yanıtını çift yönlü okur.
+4. **Komut Enjeksiyonuna Kapalı `OSExecutionDriver` (`#16`):** Taslaktaki güvensiz `shell=True` çağrısı yerine `shell=False` `shlex` ayrıştırması, kabuk meta-karakter blokajı (`;&|><$\``) ve çalıştırılabilir ikili beyaz listesi (`allowlist`) uygular.
+5. **Düşük VRAM `Unsloth` 4-Bit `NF4` `QLoRA` → `GGUF` → `Ollama Modelfile` (`gerekli plan proje betiği.txt`):** `RTX 3050 (4 GB)` ve `RTX 4060 (8 GB)` kartlarda `Llama-3.2-3B-Instruct` ve `Qwen2.5` modellerini `BitsandBytes` NF4 + `PEFT` (`r=16, alpha=32`) + `TRL` `SFTTrainer` ile eğitir, `q4_k_m` `GGUF` olarak dışa aktarır ve yerel `Modelfile` ile internetsiz `Ollama` ortamına gömer.
+6. **Tek Parça Çevrimdışı `.exe` (`PyInstaller` + `Inno Setup`):** `build_agent.spec` (`serial.tools.list_ports`, `UPX`) ve `installer_setup_offline.iss` (`Compression=lzma2/ultra64`, `TR/EN` dil desteği, Pascal Script `IsOllamaRunning()` ön-kontrolü ve `offline_bundle\*` çevrimdışı kurulum paketi) ile internetsiz sahada tek tıkla kurulur.

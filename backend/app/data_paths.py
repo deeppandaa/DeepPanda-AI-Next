@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+_WIN_DRIVE_PREFIX_RE = re.compile(r"^([A-Za-z]):[\\/]")
 
 _BLOCKED_BRAIN_DIR_TOKENS = (
     "deeppanda-license-admin",
@@ -29,12 +31,24 @@ def _is_linux_container() -> bool:
     return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
 
 
+def _is_drive_accessible(path: str | Path, *, raw_hint: str = "") -> bool:
+    """Return False when a Windows drive letter (e.g. unplugged `F:\\` or `Q:\\` on POSIX) is offline."""
+    probe_text = (raw_hint or str(path)).strip().strip('"').strip("'")
+    match = _WIN_DRIVE_PREFIX_RE.match(probe_text)
+    if os.name != "nt":
+        return match is None
+    if match:
+        return Path(f"{match.group(1)}:\\").exists()
+    anchor = Path(path).anchor
+    return bool(not anchor or Path(anchor).exists())
+
+
 def resolve_ai_data_dir(explicit: str | Path | None = None) -> Path:
     """Return the active persistent data directory without polluting Windows drive roots."""
     if explicit is not None and str(explicit).strip():
         return Path(explicit).expanduser().resolve()
     env_val = os.getenv("AI_DATA_DIR", "").strip()
-    if env_val:
+    if env_val and _is_drive_accessible(env_val, raw_hint=env_val):
         return Path(env_val).expanduser().resolve()
     if _is_linux_container() or (os.name != "nt" and Path("/data").is_dir()):
         return Path("/data").resolve()
@@ -181,15 +195,21 @@ def describe_native_brain_location(explicit: str | Path | None = None) -> dict[s
         active = Path(explicit).expanduser().resolve()
         source = "explicit"
         label_tr = "Doğrudan Parametre"
-    elif env_dir_raw:
+    elif env_dir_raw and _is_drive_accessible(env_dir_raw, raw_hint=env_dir_raw):
         active = Path(env_dir_raw).expanduser().resolve()
         source = "env_override"
         label_tr = "Ortam Değişkeni (DEEPPANDA_NATIVE_BRAIN_DIR)"
     elif custom_dir_raw:
         try:
-            active = validate_custom_brain_dir(custom_dir_raw)
-            source = "user_settings"
-            label_tr = "Kullanıcı Özel Konumu (Ayarlar)"
+            if _is_drive_accessible(custom_dir_raw, raw_hint=custom_dir_raw):
+                cand = validate_custom_brain_dir(custom_dir_raw)
+                active = cand
+                source = "user_settings"
+                label_tr = "Kullanıcı Özel Konumu (Ayarlar)"
+            else:
+                active = fixed_default
+                source = "fixed_default_unplugged_fallback"
+                label_tr = "Sabit Varsayılan Alan (Harici Sürücü Takılı Değil)"
         except ValueError:
             active = fixed_default
             source = "fixed_default"

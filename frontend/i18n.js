@@ -65,11 +65,22 @@
     'Önizlemeyi kapat': 'Close preview',
     'Canlı Uyarılar & Onay Kuyruğu': 'Live Alerts & Approval Queue',
     'Kapat': 'Close',
+    'YEREL WORKSPACE · SALT OKUNUR': 'LOCAL WORKSPACE · READ-ONLY',
+    'Hata analizi': 'Diagnostics Analysis',
+    'Tarama başlatılmadı.': 'Scan not started.',
+    'Workspace salt okunur olarak taranıyor...': 'Scanning workspace in read-only mode...',
+    'YEREL MODEL · ÖNERİ': 'LOCAL MODEL · SUGGESTION',
+    'İstek yönlendirme': 'Intent Routing',
+    'Öğrenme önerisi': 'Learning Proposal',
+    'Başka yapay zekâya sor': 'Ask another AI',
+    'Başlangıç sağlığı uyarılı': 'Startup health warning',
 
     // Engineering Hub (10 Studios — engineering-hub.html)
     '🐼 DeepPanda Mühendislik Hub': '🐼 DeepPanda Engineering Hub',
-    '· v2.1.2 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)':
-      '· v2.1.2 (70 Locked Plugins · 10 Engineering Studios · System-One + Dual-GPU)',
+    '· v2.1.5 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU · 80/80 Sentez)':
+      '· v2.1.5 (70 Locked Plugins · 10 Engineering Studios · System-One + Dual-GPU · 80/80 Synthesis)',
+    '· v2.1.3 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)':
+      '· v2.1.3 (70 Locked Plugins · 10 Engineering Studios · System-One + Dual-GPU)',
     '· v2.1.1 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)':
       '· v2.1.1 (70 Locked Plugins · 10 Engineering Studios · System-One + Dual-GPU)',
     '· v2.1.0 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU)':
@@ -266,7 +277,7 @@
       for (const attr of ['placeholder', 'title', 'aria-label']) {
         const val = el.getAttribute(attr);
         if (!val) continue;
-        const dataKey = `dpTr_${attr}`;
+        const dataKey = `dpTr_${attr.replace(/-/g, '_')}`;
         if (el.dataset[dataKey] === undefined) {
           if (TR_TO_EN[val.trim()]) {
             el.dataset[dataKey] = val.trim();
