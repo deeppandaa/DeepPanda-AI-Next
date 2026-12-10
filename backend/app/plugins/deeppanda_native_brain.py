@@ -23,6 +23,7 @@ from typing import Any
 from app.ai_radar_and_curiosity import get_radar_and_curiosity_engine
 from app.autonomous_engineer import AutonomousSoftwareEngineer
 from app.autonomous_erp_and_doc_harvester import get_autonomous_erp_harvester
+from app.cross_domain_synthesizer import get_cross_domain_synthesizer
 from app.data_paths import (
     describe_native_brain_location,
     reset_native_brain_location_settings,
@@ -33,7 +34,6 @@ from app.disk_curiosity_explorer import get_disk_curiosity_explorer
 from app.dream_subcortex import DreamSubcortexManager
 from app.enterprise_polymath_curriculum import get_enterprise_polymath_engine
 from app.github_dataset_harvester import get_github_dataset_harvester
-from app.phd_engineering_curriculum import get_phd_engineering_engine
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.intel_igpu_coprocessor import (
     get_intel_igpu_dream_engine,
@@ -56,6 +56,7 @@ from app.native_brain_core import (
     torch_and_tokenizers_available,
     train_from_scratch_inprocess,
 )
+from app.phd_engineering_curriculum import get_phd_engineering_engine
 from app.plugins.contracts import PluginManifest
 from app.plugins.integration_errors import (
     IntegrationApprovalRequired,
@@ -146,6 +147,9 @@ class DeepPandaNativeBrainPlugin:
             "search_qdrant_engineering_kb",
             "synthesize_autonomous_erp",
             "analyze_job_or_interview",
+            "synthesis_engine_status",
+            "build_synthesis_curriculum",
+            "synthesize_cross_domain_system",
         ),
     )
 
@@ -161,6 +165,7 @@ class DeepPandaNativeBrainPlugin:
         self._phd = get_phd_engineering_engine(self.base_dir)
         self._ent = get_enterprise_polymath_engine(self.base_dir)
         self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
+        self._syn = get_cross_domain_synthesizer(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -190,6 +195,7 @@ class DeepPandaNativeBrainPlugin:
         self._phd = get_phd_engineering_engine(self.base_dir)
         self._ent = get_enterprise_polymath_engine(self.base_dir)
         self._auto_erp = get_autonomous_erp_harvester(self.base_dir)
+        self._syn = get_cross_domain_synthesizer(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -753,6 +759,8 @@ class DeepPandaNativeBrainPlugin:
         if action == "analyze_job_or_interview":
             txt = str(data.get("text") or data.get("prompt") or "").strip()
             return await run_thread(partial(self._auto_erp.analyze_job_or_interview, txt), logger)
+        if action == "synthesis_engine_status":
+            return await run_thread(self._syn.status, logger)
         if action == "verify_purecode_sandbox":
             raw_code = str(data.get("code") or "").strip()
             timeout_s = max(0.5, min(float(data.get("timeout_seconds", 2.5)), 8.0))
@@ -771,6 +779,8 @@ class DeepPandaNativeBrainPlugin:
                 "run_enterprise_polymath_exam",
                 "ingest_docs_to_qdrant_and_training",
                 "synthesize_autonomous_erp",
+                "build_synthesis_curriculum",
+                "synthesize_cross_domain_system",
                 "audit_and_curate_dataset",
                 "build_dataset",
                 "train_scratch",
@@ -962,6 +972,21 @@ class DeepPandaNativeBrainPlugin:
                     project_name=proj_name,
                     business_brief=brief,
                     custom_migration_column=mig_col,
+                ),
+                logger,
+            )
+        if action == "build_synthesis_curriculum":
+            return await run_thread(self._syn.build_synthesis_curriculum, logger)
+        if action == "synthesize_cross_domain_system":
+            proj = str(data.get("project_name") or "synthesized_system").strip()
+            brief = str(data.get("brief") or "").strip()
+            arch_id = str(data.get("archetype_id") or "").strip()
+            return await run_thread(
+                partial(
+                    self._syn.synthesize_cross_domain_system,
+                    project_name=proj,
+                    brief=brief,
+                    archetype_id=arch_id,
                 ),
                 logger,
             )

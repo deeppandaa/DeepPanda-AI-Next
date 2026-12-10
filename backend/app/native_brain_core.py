@@ -785,6 +785,33 @@ def build_multitask_dataset(
                         records.append(dict(kb_rec))
                     erp_kb_added += 1
 
+    syn_added = 0
+    syn_candidates = (
+        bdir / "cross_domain_synthesis" / "cross_domain_synthesis_corpus.jsonl",
+        bdir.parent / "cross_domain_synthesis" / "cross_domain_synthesis_corpus.jsonl",
+    )
+    syn_path = next((p for p in syn_candidates if p.is_file()), None)
+    if syn_path is not None:
+        syn_replay = max(4, min(10, max(4, repeat // 2)))
+        with syn_path.open("r", encoding="utf-8") as sfh:
+            for raw_line in sfh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    syn_rec = {
+                        "task": str(obj.get("task", "CHAT")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(syn_replay):
+                        records.append(dict(syn_rec))
+                    syn_added += 1
+
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
     val_records = records[:val_count]
@@ -815,6 +842,7 @@ def build_multitask_dataset(
         "phd_engineering_samples_merged": phd_added,
         "enterprise_polymath_samples_merged": ent_added,
         "autonomous_erp_kb_samples_merged": erp_kb_added,
+        "cross_domain_synthesis_samples_merged": syn_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }
