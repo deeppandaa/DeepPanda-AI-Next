@@ -31,6 +31,7 @@ from app.deeppanda_omniscient_dataset import audit_prune_and_enrich_dataset
 from app.disk_curiosity_explorer import get_disk_curiosity_explorer
 from app.dream_subcortex import DreamSubcortexManager
 from app.github_dataset_harvester import get_github_dataset_harvester
+from app.phd_engineering_curriculum import get_phd_engineering_engine
 from app.idle_dream_evolver import BELOW_NORMAL_PRIORITY_CLASS, get_idle_dream_evolver
 from app.intel_igpu_coprocessor import (
     get_intel_igpu_dream_engine,
@@ -132,6 +133,9 @@ class DeepPandaNativeBrainPlugin:
             "benchmark_heterogeneous_gpus",
             "system_one_decide",
             "neural_expert_atlas",
+            "phd_engineering_status",
+            "harvest_phd_engineering",
+            "run_phd_qualifying_exam",
         ),
     )
 
@@ -144,6 +148,7 @@ class DeepPandaNativeBrainPlugin:
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._gh = get_github_dataset_harvester(self.base_dir)
+        self._phd = get_phd_engineering_engine(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -170,6 +175,7 @@ class DeepPandaNativeBrainPlugin:
         self._radar = get_radar_and_curiosity_engine(self.base_dir)
         self._disk = get_disk_curiosity_explorer(self.base_dir)
         self._gh = get_github_dataset_harvester(self.base_dir)
+        self._phd = get_phd_engineering_engine(self.base_dir)
         self._dream_subcortex = DreamSubcortexManager(self.base_dir)
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
@@ -716,6 +722,8 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._gh.status, logger)
         if action == "huggingface_dataset_status":
             return await run_thread(self._gh.hf_status, logger)
+        if action == "phd_engineering_status":
+            return await run_thread(self._phd.status, logger)
         if action == "verify_purecode_sandbox":
             raw_code = str(data.get("code") or "").strip()
             timeout_s = max(0.5, min(float(data.get("timeout_seconds", 2.5)), 8.0))
@@ -728,6 +736,8 @@ class DeepPandaNativeBrainPlugin:
                 "reset_brain_location",
                 "harvest_github_datasets",
                 "harvest_huggingface_datasets",
+                "harvest_phd_engineering",
+                "run_phd_qualifying_exam",
                 "audit_and_curate_dataset",
                 "build_dataset",
                 "train_scratch",
@@ -853,6 +863,27 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(partial(self._engineer.self_heal_existing_project, data), logger)
         if action == "offload_subcortex_to_intel_igpu":
             return await run_thread(partial(self._offload_subcortex_to_intel_igpu_sync, data), logger)
+        if action == "harvest_phd_engineering":
+            fetch_online = data.get("fetch_online_literature", True) is not False
+            return await run_thread(
+                partial(self._phd.build_and_verify_phd_corpus, fetch_online_literature=fetch_online),
+                logger,
+            )
+        if action == "run_phd_qualifying_exam":
+            target = str(data.get("target") or "dream_subcortex").strip().lower()
+            if target not in {"dream_subcortex", "master_core"}:
+                raise ValueError("target alanı 'dream_subcortex' veya 'master_core' olmalıdır.")
+            auto_evolve = bool(data.get("auto_evolve_on_gap", False))
+            ev_epochs = max(6, min(int(data.get("evolve_epochs", 10)), 20))
+            return await run_thread(
+                partial(
+                    self._phd.run_phd_qualifying_exam,
+                    target=target,
+                    auto_evolve_on_gap=auto_evolve,
+                    evolve_epochs=ev_epochs,
+                ),
+                logger,
+            )
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")
 

@@ -88,7 +88,7 @@ PIPELINE_SEQUENCE: tuple[str, ...] = (
 MODEL_PROFILES: dict[str, dict[str, int]] = {
     "prototype": {"n_layers": 4, "n_heads": 4, "n_kv_heads": 4, "d_model": 256, "d_ff": 768, "max_seq_len": 512},
     "balanced": {"n_layers": 6, "n_heads": 6, "n_kv_heads": 6, "d_model": 384, "d_ff": 1024, "max_seq_len": 512},
-    "sovereign_pro": {"n_layers": 8, "n_heads": 8, "n_kv_heads": 8, "d_model": 448, "d_ff": 1344, "max_seq_len": 640},
+    "sovereign_pro": {"n_layers": 8, "n_heads": 8, "n_kv_heads": 8, "d_model": 448, "d_ff": 1344, "max_seq_len": 3072},
     "deep_coder": {"n_layers": 8, "n_heads": 8, "n_kv_heads": 8, "d_model": 512, "d_ff": 1536, "max_seq_len": 1024},
     "sovereign_ultra": {"n_layers": 12, "n_heads": 9, "n_kv_heads": 9, "d_model": 576, "d_ff": 1536, "max_seq_len": 768},
     "sovereign_titan": {"n_layers": 20, "n_heads": 12, "n_kv_heads": 4, "d_model": 768, "d_ff": 2304, "max_seq_len": 2048},
@@ -704,6 +704,33 @@ def build_multitask_dataset(
                         records.append(dict(om_rec))
                     omniscient_added += 1
 
+    phd_added = 0
+    phd_candidates = (
+        bdir / "phd_engineering" / "phd_engineering_corpus.jsonl",
+        bdir.parent / "phd_engineering" / "phd_engineering_corpus.jsonl",
+    )
+    phd_path = next((p for p in phd_candidates if p.is_file()), None)
+    if phd_path is not None:
+        phd_replay = max(4, min(10, max(4, repeat // 2)))
+        with phd_path.open("r", encoding="utf-8") as pfh:
+            for raw_line in pfh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    phd_rec = {
+                        "task": str(obj.get("task", "CHAT")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(phd_replay):
+                        records.append(dict(phd_rec))
+                    phd_added += 1
+
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
     val_records = records[:val_count]
@@ -731,6 +758,7 @@ def build_multitask_dataset(
         "telemetry_samples_merged": telemetry_added,
         "github_samples_merged": github_added,
         "omniscient_samples_merged": omniscient_added,
+        "phd_engineering_samples_merged": phd_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }
@@ -1011,7 +1039,9 @@ def _build_torch_classes() -> tuple[Any, Any]:
 
             x = self.tok_emb(input_ids)
             next_kvs: list[tuple[torch.Tensor, torch.Tensor]] = []
-            use_grad_ckpt = self.training and not use_cache and self.cfg.n_layers >= 14
+            use_grad_ckpt = self.training and not use_cache and (
+                self.cfg.n_layers >= 14 or input_ids.size(1) >= 1024
+            )
             for idx, blk in enumerate(self.blocks):
                 pkv = past_kvs[idx] if past_kvs is not None else None
                 if use_grad_ckpt:
@@ -1325,7 +1355,7 @@ def train_from_scratch_inprocess(
                 raw_samples: list[tuple[list[int], list[int]]] = []
                 bos = tok.token_to_id("<BOS>")
                 eos = tok.token_to_id("<EOS>")
-                seq_cap = min(cfg.max_seq_len, 640 if cfg.n_layers >= 24 else 896)
+                seq_cap = min(cfg.max_seq_len, 768 if cfg.n_layers >= 24 else cfg.max_seq_len)
                 for row in rows:
                     p_ids = tok.encode(row["prompt"]).ids
                     c_ids = tok.encode(row["completion"]).ids
@@ -1374,9 +1404,13 @@ def train_from_scratch_inprocess(
         clean_bs = max(4, min(int(batch_size), 128))
         # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 5.6 GB)
         max_safe_micro = (
-            3
+            2
             if cfg.n_layers >= 24
-            else (6 if cfg.n_layers >= 16 else (12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24))
+            else (
+                4
+                if (cfg.n_layers >= 16 or cfg.max_seq_len >= 2048)
+                else (12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24)
+            )
         )
         micro_bs = min(clean_bs, max_safe_micro) if device.type == "cuda" else clean_bs
         grad_accum = max(1, math.ceil(clean_bs / micro_bs))

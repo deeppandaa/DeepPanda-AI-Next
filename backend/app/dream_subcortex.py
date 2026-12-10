@@ -229,8 +229,14 @@ class DreamSubcortexManager:
             ]
 
         # Zero-dGPU-VRAM Offload: if running DreamSubcortex and Intel iGPU ONNX engine is up-to-date,
-        # execute directly in-process on Intel iGPU (`openvino:GPU.0` FP16) with 0 MB RTX 4060 VRAM!
-        if target_dir.resolve() == self.sub_dir.resolve() and os.getenv("DP_DISABLE_INTEL_IGPU_OFFLOAD") != "1":
+        # execute short/medium queries (<= 340 new tokens) directly in-process on Intel iGPU (`openvino:GPU.0` FP16);
+        # long multi-equation `<TASK=PURECODE>` solvers (> 340 tokens) use the full-context PyTorch RoPE path.
+        max_requested_tok = max((int(it.get("max_tok", 220)) for it in items), default=220)
+        if (
+            max_requested_tok <= 340
+            and target_dir.resolve() == self.sub_dir.resolve()
+            and os.getenv("DP_DISABLE_INTEL_IGPU_OFFLOAD") != "1"
+        ):
             igpu_eng = get_intel_igpu_dream_engine(self.sub_dir)
             if igpu_eng.is_onnx_up_to_date() and igpu_eng.ensure_loaded(auto_export=False):
                 return [
