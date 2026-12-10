@@ -57,8 +57,8 @@ MODEL_CATALOG: tuple[dict[str, Any], ...] = (
         "min_ram_gb": 4.0,
         "title_tr": "🐼 DeepPanda Sovereign Cortex 506M + 22.72M Alt-Beyin (Özel Sinir Ağı Paketi)",
         "title_en": "🐼 DeepPanda Sovereign Cortex 506M + 22.72M Subcortex (Official Brain Pack)",
-        "desc_tr": "~1.0 GB · SHA-256 doğrulamalı deeppanda_brain_core.pt + System-One FP16 IR (Çevrimdışı Özel Beyin)",
-        "desc_en": "~1.0 GB · SHA-256 verified deeppanda_brain_core.pt + System-One FP16 IR (Offline Native Brain)",
+        "desc_tr": "~1.0 GB · 80/80 Doktora + 11-Alan + Otonom ERP + Sentez + SystemCore v2 eğitilmiş 506M + 22.72M FP16 IR (SHA-256 doğrulamalı)",
+        "desc_en": "~1.0 GB · 80/80 PhD + 11-Domain + Auto-ERP + Synthesis + SystemCore v2 trained 506M + 22.72M FP16 IR (SHA-256 verified)",
     },
     {
         "id": "qwen2.5-coder:1.5b",

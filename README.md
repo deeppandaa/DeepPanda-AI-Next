@@ -1,15 +1,16 @@
-# DeepPanda AI Next (`v2.1.3`) · 🇬🇧 EN / 🇹🇷 TR
+# DeepPanda AI Next (`v2.1.5`) · 🇬🇧 EN / 🇹🇷 TR
 
-Yeni, tek başına çalışan yerel-öncelikli (*local-first*) otonom yapay zekâ ve yazılım mühendisliği stüdyosu (`🌐 TR | EN` çift dilli Masaüstü Qt & Web Studio + İlk Kurulum `506M → 500B+` Otomatik Model Seçici). Eski LocalQwenAgent bu alandan bağımsız kalır.
+Yeni, tek başına çalışan yerel-öncelikli (*local-first*) otonom yapay zekâ ve yazılım mühendisliği stüdyosu (`🌐 TR | EN` çift dilli Masaüstü Qt & Web Studio + İlk Kurulum `506M → 500B+` Otomatik Model Seçici + `80 / 80` Doktora, Kurumsal, Otonom ERP, Çapraz Sentez & SystemCore v2 Donanım/EXE Beyni). Eski LocalQwenAgent bu alandan bağımsız kalır.
 
-[Mimari ağacı ve güven sınırları](ARCHITECTURE.md) · [Kurulum Kılavuzu (v2.1.3)](INSTALL.md) · [Sıfırdan 506M Sovereign Beyin Rehberi](docs/SIFIRDAN_NATIVE_BEYIN_REHBERI.md) · [Microsoft Store & VANA1 Lisans Rehberi](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) · [Sürüm Geçmişi](CHANGELOG.md) · [Güvenlik Tarama Raporu](SECURITY_SCAN_REPORT.md) · [Proje Denetim Günlüğü](PROJECT_AUDIT_LOG.md) · [Geliştirici Notları](docs/DEVELOPER_NOTES.md).
+[Mimari ağacı ve güven sınırları](ARCHITECTURE.md) · [Kurulum Kılavuzu (v2.1.5)](INSTALL.md) · [Sıfırdan 506M Sovereign Beyin Rehberi](docs/SIFIRDAN_NATIVE_BEYIN_REHBERI.md) · [Doktora Mühendislik Düşünme Atlası](docs/DOKTORA_MUHENDISLIK_DUSUNME_ATLASI.md) · [11-Alan Kurumsal Eğitim Planı](docs/KURUMSAL_11_ALAN_EGITIM_PLANI_VE_DATASHEET.md) · [Otonom ERP Veri Seti](docs/DEEPPANDA_BIRLESIK_YETKINLIK_VE_OTONOM_ERP_VERI_SETI.md) · [SystemCore v2 Donanım & EXE Mimarisi](docs/SYSTEMCORE_V2_DONANIM_SERIPORT_UNSLOTH_EXE_MIMARISI.md) · [Microsoft Store & VANA1 Lisans Rehberi](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md) · [Sürüm Geçmişi](CHANGELOG.md).
 
-- 🛍️ **Microsoft Store (`v2.1.3.0` Yayında):** https://apps.microsoft.com/detail/9ND83RZ2W84R
+- 🛍️ **Microsoft Store (`v2.1.5.0`):** https://apps.microsoft.com/detail/9ND83RZ2W84R
+- 📊 **Canlı İnteraktif AI Karşılaştırma & Yetenek Web Portalı (`0-Server`):** https://deeppandaa.github.io/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/ · [Yandex Disk Canlı Klasör](https://disk.yandex.com.tr/d/sq0NBiS1dJ-ctg)
 - 🎬 **Resmî YouTube Kanalı (`@DeepPandaAI`) & `1080p` Canlı Çalışma Demosu:** https://youtu.be/pIX2Qmj40WY · [Short #1 (506M→671B Local AI)](https://youtube.com/shorts/p5741TIh9rQ) · [Short #2 (System-One 0-Token & SCADA)](https://youtube.com/shorts/89zLsKOCAmI)
-- 📦 **Genel (`EN / TR`) Dokümantasyon, 30 Günlük Deneme & `506M` BrainPack:** https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/tag/v2.1.3
+- 📦 **Genel (`EN / TR`) Dokümantasyon, 30 Günlük Deneme & `506M` BrainPack:** https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/tag/v2.1.5
 - 🔑 **Gumroad `VANA1` Çevrimdışı Lisans Vitrinleri:** [Aylık (\$15)](https://emrekocak.gumroad.com/l/deeppanda-ai-monthly) · [1 Yıl (\$79)](https://emrekocak.gumroad.com/l/deeppanda-ai-1year) · [2 Yıl (\$139)](https://emrekocak.gumroad.com/l/deeppanda-ai-2year) · [3 Yıl (\$189)](https://emrekocak.gumroad.com/l/deeppanda-ai-3year)
 
-## Mimari sınır ve `v2.1.3` yetenek özeti
+## Mimari sınır ve `v2.1.5` yetenek özeti
 
 - Web istemcisi yalnızca API ile konuşur (`/`, `/engineering-hub.html`, `/pe-lab.html`, `/portal.html`).
 - API, eklentilere yalnızca `PluginGateway` üzerinden erişir.

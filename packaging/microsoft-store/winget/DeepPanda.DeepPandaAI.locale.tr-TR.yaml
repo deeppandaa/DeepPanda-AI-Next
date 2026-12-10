@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
 PackageIdentifier: DeepPanda.DeepPandaAI
-PackageVersion: 2.1.3
+PackageVersion: 2.1.5
 PackageLocale: tr-TR
 Publisher: DeepPanda
 PackageName: DeepPanda AI
