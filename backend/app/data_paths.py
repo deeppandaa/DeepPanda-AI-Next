@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -55,6 +56,20 @@ def resolve_ai_data_dir(explicit: str | Path | None = None) -> Path:
     return (REPO_ROOT / "data").resolve()
 
 
+def _windows_local_deeppanda_dir() -> Path:
+    """Resolve per-user `%LOCALAPPDATA%\\DeepPanda` safely even when HOME/USERPROFILE are unset."""
+    local_app = os.getenv("LOCALAPPDATA", "").strip()
+    if local_app:
+        return (Path(local_app) / "DeepPanda").resolve()
+    profile = os.getenv("USERPROFILE", "").strip() or os.getenv("HOME", "").strip()
+    if profile:
+        return (Path(profile) / "AppData" / "Local" / "DeepPanda").resolve()
+    try:
+        return (Path.home() / "AppData" / "Local" / "DeepPanda").resolve()
+    except RuntimeError:
+        return (resolve_ai_data_dir() / "DeepPanda").resolve()
+
+
 def default_fixed_native_brain_dir() -> Path:
     """Return the standard fixed per-user learning & brain directory for end users.
 
@@ -65,10 +80,7 @@ def default_fixed_native_brain_dir() -> Path:
     if _is_linux_container() or (os.name != "nt" and Path("/data").is_dir()):
         return (Path("/data") / "native_brain").resolve()
     if os.name == "nt":
-        local_app = os.getenv("LOCALAPPDATA", "").strip()
-        if local_app:
-            return (Path(local_app) / "DeepPanda" / "ai_data" / "native_brain").resolve()
-        return (Path.home() / "AppData" / "Local" / "DeepPanda" / "ai_data" / "native_brain").resolve()
+        return (_windows_local_deeppanda_dir() / "ai_data" / "native_brain").resolve()
     return (resolve_ai_data_dir() / "native_brain").resolve()
 
 
@@ -78,10 +90,7 @@ def _per_user_config_path(filename: str, env_override: str) -> Path:
     if override:
         return Path(override).expanduser().resolve()
     if os.name == "nt":
-        local_app = os.getenv("LOCALAPPDATA", "").strip()
-        if local_app:
-            return (Path(local_app) / "DeepPanda" / filename).resolve()
-        return (Path.home() / "AppData" / "Local" / "DeepPanda" / filename).resolve()
+        return (_windows_local_deeppanda_dir() / filename).resolve()
     return (resolve_ai_data_dir() / filename).resolve()
 
 
@@ -176,10 +185,11 @@ def validate_custom_gpu_python(raw_path: str | Path | None) -> Path | None:
     return cand
 
 
-def _load_per_user_json(cfg_path: Path, test_env_override: str) -> dict[str, Any]:
+def _load_per_user_json(cfg_path_fn: Callable[[], Path], test_env_override: str) -> dict[str, Any]:
     """Load a per-user JSON settings file, ignoring host state in isolated pytest runs."""
     if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv(test_env_override, "").strip():
         return {}
+    cfg_path = cfg_path_fn()
     if not cfg_path.is_file():
         return {}
     try:
@@ -211,7 +221,7 @@ def _clear_per_user_json(cfg_path: Path) -> bool:
 
 def load_native_brain_location_settings() -> dict[str, Any]:
     """Load per-user custom brain location settings safely."""
-    return _load_per_user_json(native_brain_location_config_path(), "DEEPPANDA_BRAIN_LOCATION_CONFIG")
+    return _load_per_user_json(native_brain_location_config_path, "DEEPPANDA_BRAIN_LOCATION_CONFIG")
 
 
 def save_native_brain_location_settings(
@@ -354,7 +364,7 @@ def default_fixed_models_dir() -> Path:
 
 def load_models_location_settings() -> dict[str, Any]:
     """Load per-user custom local models & Ollama directory settings safely."""
-    return _load_per_user_json(models_location_config_path(), "DEEPPANDA_MODELS_LOCATION_CONFIG")
+    return _load_per_user_json(models_location_config_path, "DEEPPANDA_MODELS_LOCATION_CONFIG")
 
 
 def save_models_location_settings(

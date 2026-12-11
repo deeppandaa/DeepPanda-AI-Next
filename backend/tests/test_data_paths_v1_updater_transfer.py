@@ -52,8 +52,10 @@ def test_data_paths_never_leak_to_windows_drive_root(monkeypatch: pytest.MonkeyP
     monkeypatch.delenv("DEEPPANDA_MODELS_DIR", raising=False)
     monkeypatch.delenv("MODELS_DIR", raising=False)
     monkeypatch.delenv("DEEPPANDA_RUNTIMES_DIR", raising=False)
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.delenv("USERPROFILE", raising=False)
 
-    with patch("app.data_paths.os.name", "nt"):
+    with patch("app.data_paths.os.name", "nt"), patch("pathlib.Path.home", side_effect=RuntimeError("no home")):
         data_dir = resolve_ai_data_dir()
         models_dir = resolve_models_dir()
         runtimes_dir = resolve_runtimes_dir()
