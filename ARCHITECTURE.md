@@ -1,38 +1,82 @@
 # DeepPanda AI Next — mimari ve tamamlanma ağacı
 
-Son gözden geçirme: 6 Aralık 2026 (`v1.7.4`). Bu belge mevcut kaynak ağacını, doğrulanmış
+Son gözden geçirme: 11 Aralık 2026 (`v2.1.5`, MSIX `2.1.5.0`). Bu belge mevcut kaynak ağacını, doğrulanmış
 çalıştırma sınırlarını ve tek kuruculu temiz başlangıç hedefini birlikte tanımlar.
 Plan; GitHub'a yayın, commit veya mevcut kullanıcı verilerini temizleme izni vermez.
 
 ## Mevcut mimari ağacı
 
 ```text
-DeepPanda AI Next (v1.7.4)
+DeepPanda AI Next (v2.1.5)
 ├─ Windows kurulum, mağaza ve başlatma
-│  ├─ packaging/windows/DeepPanda-Setup.exe üretimi (kullanıcı kapsamlı Win32 kurucu)
-│  ├─ packaging/microsoft-store/Build-MicrosoftStorePackage.ps1 (.msix + WinGet 1.6.0)
+│  ├─ packaging/windows/Build-DeepPandaSetup.ps1 → DeepPanda-Setup.exe (kullanıcı kapsamlı Win32 kurucu)
+│  │  └─ -CompileSourceless → kaynaksız (.pyc) DeepPanda-Trial-Setup.exe (30 günlük deneme)
+│  ├─ packaging/microsoft-store/Build-MicrosoftStorePackage.ps1 (.msix 2.1.5.0, Invoke-Expression'sız; Store ID 9ND83RZ2W84R)
+│  ├─ WinGet manifesti (paket 2.1.5, şema 1.6.0)
+│  ├─ packaging/ollama/Ensure-LocalModels.ps1  Sıfır-UAC kullanıcı modu Ollama + başlangıç modeli kurulumu
+│  ├─ desktop/model_installer_dialog.py  İlk kurulum 506M → 500B+ model seçimi/otomatik kurulum sihirbazı
+│  │  └─ SHA-256 doğrulamalı DeepPanda-Sovereign-500M-BrainPack.zip; 480B/671B = Ollama Cloud Bridge (~0 MB disk)
 │  ├─ Kullanıcı kapsamlı kurulum: %LOCALAPPDATA%\Programs\DeepPanda
 │  ├─ Sabit SHA-256 ile doğrulanan Python 3.12.10 runtime (.venv + izole GPU .venv-native-brain)
-│  ├─ Qt launcher → run-desktop.ps1 → desktop.app (veya Standalone FastAPI :8787)
-│  ├─ tools/deeppanda_doctor.py  Salt-okunur kurulum/servis denetimi
+│  ├─ Qt launcher → run-desktop.ps1 (hızlı soğuk açılış) → desktop.app (veya Standalone FastAPI :8787)
+│  ├─ run-web.ps1 --profile web  Yalnız Web Studio profili
+│  ├─ cli/*.cmd (14 sarmalayıcı) → python -m tools.dp_mcp_cli (kaynaksız .pyc kurulumlarda da çalışır)
+│  ├─ tools/deeppanda_doctor.py  Salt-okunur kurulum/servis denetimi (gömülü Qdrant, native beyin, 70 eklenti/v2.1.5 yetenekleri)
 │  ├─ switch-compose-profile.ps1  Onaylı, volume-silmeden profil geçişi
 │  ├─ tools/run-isolated-python.ps1  Salt-okunur kaynaklı, ağsız CLI konteyneri
 │  ├─ tools/build_local_graph.py  Kaynak göndermeyen AST grafiği üretimi
 │  └─ Windows kaldırma kaydı ve Başlat menüsü kısayolu
 ├─ İstemciler
 │  ├─ desktop/       PySide6 kontrol merkezi; API, 256-grup sayfalı ChatAgent ve Windows host araçları
-│  └─ frontend/      Nginx veya Standalone API ile sunulan Web Studio (/ , /pe-lab.html , /portal.html)
+│  │  ├─ forms.py + tool_forms.json  443 Qt formu (405 web formu + masaüstüne özel + 33 Windows host; (plugin, action) birleştirme)
+│  │  ├─ tool_catalog.py / page_catalog.py  32 kartlık araç kataloğu
+│  │  ├─ page_command_center.py  Otonom Komuta Merkezi (v2.1.5 hızlı eylemleri)
+│  │  ├─ i18n.py        Canlı EN / TR arayüz (ağaç öğeleri, placeholder'lar, tembel formlar dahil)
+│  │  └─ wizard_onboarding.py + model_installer_dialog.py  İlk kurulum ve model sihirbazları
+│  ├─ frontend/      Nginx veya Standalone API ile sunulan Web Studio
+│  │  ├─ / (tools.js: 55 grup / 405 form), /pe-lab.html, /portal.html, i18n.js (EN / TR)
+│  │  └─ /engineering-hub.html + engineering-hub.js  14 stüdyo: SCADA NAMUR NE43, PID Dijital İkiz & RUL,
+│  │     CycloneDX SBOM & CRA, OpenAPI 3.1 & SDK Forge, AI FinOps ROI, SRE Kaos & Devre Kesici,
+│  │     Biçimsel Model Denetçisi, IaC Kalkanı & Edge GGUF, Çift-GPU & Intel XTU, System-One & 64-Uzman Haritası,
+│  │     9-Dal Doktora & 11-Alan Kurumsal Sınav, Otonom ERP & Qdrant 768-D Hafıza,
+│  │     Çapraz Disiplin Sistem Sentezleyici, SystemCore v2 Seri Port & Çevrimdışı EXE
+│  └─ Sunucusuz kıyaslama portalı (GitHub Pages + Yandex Disk eşitlemesi; dist/yandex_disk_serverless_portal/)
 ├─ Sıfırdan Sovereign Cortex & Native Beyin Katmanı
 │  ├─ backend/app/native_brain_core.py  506.01M (sovereign_500m) ByteLevel BPE + 28L GQA/RoPE/SwiGLU
-│  ├─ backend/app/dream_subcortex.py    İzole 13.77M Hipokampus Rüya Alt-Beyni + Ana Çekirdek sorgu/eğitim kilidi
-│  ├─ backend/app/sovereign_cortex.py   DP-PureCode v1, _dp_selftest(), <TOOL_CALL_DIRECT> ve Gölge Hasatçı
+│  ├─ backend/app/dream_subcortex.py    İzole 22.72M sovereign_pro Rüya Alt-Beyni (8L, max_seq_len 3072, val_loss 0.000902)
+│  │                                     + 2-deneme hata eskalasyonu + Ana Çekirdek sorgu/eğitim kilidi
+│  ├─ backend/app/intel_igpu_coprocessor.py  Intel iGPU OpenVINO GPU.0 FP16 IR alt-beyin, 768-D embedding, QuickSync, XTU danışmanı
+│  ├─ backend/app/sovereign_system_one.py    System-One 0-token karar kapısı + 64 hücreli uzman ateşleme atlası (/v1/systemone)
+│  ├─ backend/app/autonomous_engineer.py     Unittest Traceback tabanlı öz-iyileşen çok dosyalı mühendis
+│  ├─ backend/app/vision_ui_studio.py        Çevrimdışı görselden-arayüze stüdyosu
+│  ├─ backend/app/phd_engineering_curriculum.py  9 doktora dalı (PHD 26/26): Matematik; Kimya; Elektronik/RF;
+│  │     Makine/Termo-Akışkan; Kontrol/Robotik (DARE LQR + Lyapunov); İnşaat/Sismik (Newmark-Beta);
+│  │     Malzeme (Arrhenius-Fick karbürizasyon + Griffith-Irwin K_IC); Güç Şebekesi (Newton-Raphson AC güç akışı);
+│  │     Bilgisayar/Sistem (Erlang-C kuyruk + EDF/RMS zamanlama + Kripke model denetimi)
+│  ├─ backend/app/enterprise_polymath_curriculum.py  11 kurumsal/saha alanı (ENT 22/22)
+│  ├─ backend/app/autonomous_erp_and_doc_harvester.py  Otonom çift-kayıt ERP + Doc → Markdown → gömülü Qdrant
+│  │                                     (768-D, 22 doküman / 161 vektör) → eğitim verisi (ERP 6/6)
+│  ├─ backend/app/cross_domain_synthesizer.py  Çapraz disiplin sistem sentezleyici (SYN 6/6)
+│  ├─ backend/app/systemcore_hardware_agent_curriculum.py  SystemCore v2 donanım telemetrisi, USB/COM seri port,
+│  │                                     EventLog, QLoRA → GGUF, çevrimdışı .exe paketi (SC2 8/8)
+│  ├─ backend/app/sovereign_cortex.py   DP-PureCode v1, _dp_selftest(), <TOOL_CALL_DIRECT>, Gölge Hasatçı,
+│  │                                     güvenli salt-okunur otomatik araç listesi ve onay kapılı doğal dil sentez önerileri
+│  ├─ Mezuniyet: 80/80 = PHD 26/26 + ENT 22/22 + ERP 6/6 + SYN 6/6 + SC2 8/8 + HUMAN 12/12
+│  │     (DeepPandaBrainCore 506.01M, val_loss 0.022945, CUDA)
 │  └─ setup-native-brain.ps1            Ana .venv'i şişirmeden izole CUDA PyTorch (.venv-native-brain) kurulumu
-├─ API ve yetenekler (61 kilitli çekirdek eklenti / 474 eylem)
-│  ├─ backend/app/   FastAPI uygulaması (/api/*, /api/agent/stream SSE, /v1/* OpenAI köprüsü)
+├─ API ve yetenekler (70 kilitli çekirdek eklenti / 559 eylem)
+│  ├─ backend/app/   FastAPI uygulaması (/api/*, /api/agent/stream SSE + search_docs, /v1/chat/completions, /v1/models, /v1/systemone)
+│  ├─ backend/app/plugins/intent_router.py + sıfır-LLM deterministik sezgisel niyet yönlendirme yedeği
+│  ├─ backend/app/chat_tools.py         Salt-okunur sohbet araçları (gömülü Qdrant KB araması dahil)
 │  └─ backend/app/plugins/
-│     ├─ contracts.py + gateway.py  Sabit eklenti manifesti, RBAC ve tek dispatch kapısı (61 _protected_ids)
-│     ├─ deeppanda_native_brain.py  Sovereign 506M çıkarım, 8 mikro ajan, rüya evrimi ve DP-PureCode
-│     ├─ scada_studio.py            IEC 61131-3 PLC kodu, Modbus RTU CRC-16 ve 4–20 mA endüstriyel doğrulama
+│     ├─ contracts.py + gateway.py  Sabit eklenti manifesti, RBAC (ADMIN_ONLY_ACTIONS) ve tek dispatch kapısı
+│     ├─ self_evolution.py          SelfEvolutionPlugin._protected_ids (70 kilitli çekirdek kimlik)
+│     ├─ deeppanda_native_brain.py  59 eylem: Sovereign 506M çıkarım, 8 mikro ajan (run_pipeline), rüya evrimi,
+│     │                             Dual-GPU/System-One, 9-Dal Doktora, 11-Alan, Otonom ERP/Qdrant, Sentez, SystemCore v2
+│     ├─ scada_studio.py            14 eylem: IEC 61131-3 PLC kodu, Modbus RTU/TCP, NAMUR NE43 telemetri ve rapor
+│     ├─ sbom_compliance, api_forge, digital_twin_sim, finops_observatory (v1.9.0)
+│     ├─ chaos_resilience, formal_verifier, iac_shield, edge_export, privacy_dlp (v2.0.0)
+│     ├─ licensing.py               VANA1 Ed25519: monthly, quarterly, annual, biennial/2year, triennial/3year, lifetime
 │     ├─ *.py                       Yerel model, veri, iş, analiz, güvenlik, SaaS, VANA1 lisans ve e-ticaret eklentileri
 │     ├─ workspace.py               Sınırlı workspace dosya/komut aracı
 │     └─ mcp_bridge.py              Yapılandırılmış harici MCP istemci köprüsü
@@ -49,7 +93,7 @@ DeepPanda AI Next (v1.7.4)
 │  ├─ Docker named volume'larındaki veritabanları ve Ollama modelleri
 │  └─ models/, runtimes/ ve kullanıcı projects/ içerikleri
 └─ Test ve doğrulama
-   ├─ backend/tests/ + desktop/tests/
+   ├─ backend/tests/ + desktop/tests/  (pytest: 934 geçti, 2 atlandı, 1.631 alt test)
    ├─ projects/<örnek>/test_*.py  Her örnek kendi çalışma dizininde çalıştırılır
    ├─ Docker Compose profil/sağlık kontrolleri (7/7 startup health)
    └─ packaging/windows/ + packaging/microsoft-store/ kurulum, MSIX, hash ve payload kontrolleri
@@ -57,13 +101,19 @@ DeepPanda AI Next (v1.7.4)
 
 ### Şu an kanıtlanmış paket sınırı
 
-- Setup EXE, kaynak kodu, sabitlenmiş Python runtime'ını ve launcher'ı taşır;
+- Setup EXE, kaynak kodu (Trial kurucuda yalnız `.pyc`), sabitlenmiş Python runtime'ını, `cli/` ve launcher'ı taşır;
   payload'a gizli `.env`, MCP ayarı, kullanıcı projeleri veya `data/` dosyaları
   konulmaz.
 - Qt/Python bağımlılıkları kurulumda PyPI'den alınır. Docker Desktop/Engine,
   Docker image'ları, model ağırlıkları, hesaplar ve sağlayıcı anahtarları Setup
   EXE içinde değildir. Dolayısıyla mevcut EXE tek kurulum dosyasıdır, fakat tek
-  başına çevrimdışı çalışan eksiksiz AI yığını değildir.
+  başına çevrimdışı çalışan eksiksiz AI yığını değildir. İlk açılışta model sihirbazı
+  (`desktop/model_installer_dialog.py`) kullanıcı onayıyla SHA-256 doğrulamalı
+  `DeepPanda-Sovereign-500M-BrainPack.zip` dosyasını, `Ensure-LocalModels.ps1` ile
+  sıfır-UAC kullanıcı modu Ollama'yı ve seçilen modelleri indirir; `480B` / `671B`
+  modeller Ollama Cloud Bridge üzerinden çalışır (~`0 MB` yerel disk).
+- Gömülü Qdrant mühendislik bilgi tabanı (`22` doküman / `161` vektör, `768-D`) yerel
+  `data/` altında tutulur; dış Qdrant sunucusu gerektirmez.
 - `docker compose up` sabit `deeppanda-ai-next` projesini ve ona ait named
   volume'ları kullanır. Bu davranış mevcut verileri korumak içindir; temiz
   başlangıç bu volume'ları silerek yapılmamalıdır.

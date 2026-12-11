@@ -1,4 +1,4 @@
-# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v1.7.4)
+# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v2.1.5)
 
 Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, şifreli yedeklemeyi, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), sürüm geçmişi için [CHANGELOG.md](CHANGELOG.md), lisans yönetimi ve Microsoft Store (`.msix` / WinGet) yayınlama adımları için [docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md), tüm değişiklik günlüğü için [PROJECT_AUDIT_LOG.md](PROJECT_AUDIT_LOG.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
 
@@ -6,20 +6,46 @@ Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, y
 
 - **İşletim Sistemi:** Windows 11 (x64), PowerShell 5.1+
 - **Konteyner Çalışma Zamanı (önerilen):** Docker Desktop (Linux containers + Compose v2). Yerel GPU hızlandırması için güncel NVIDIA sürücüsü ve WSL2 desteği gerekir.
-- **Dizin Bütünlüğü:** Tüm kaynak klasörleri (`backend`, `desktop`, `frontend`, `tools`, `graphify`, `packaging`, `runtimes`) aynı proje kök dizininde bulunmalıdır.
+- **Dizin Bütünlüğü:** Tüm kaynak klasörleri (`backend`, `desktop`, `frontend`, `tools`, `cli`, `deploy`, `graphify`, `packaging`, `runtimes`) aynı proje kök dizininde bulunmalıdır.
+- **İsteğe bağlı donanım:** NVIDIA RTX (CUDA, `506.01M` `DeepPandaBrainCore`) + Intel iGPU (OpenVINO `GPU.0` FP16 IR, `22.72M` `DreamSubcortex`, `768-D` embedding). Yalnız CPU ile de çalışır.
 
 ---
 
-## 1. Hızlı Kurulum (`DeepPanda-Setup.exe`)
+## 1. Hızlı Kurulum (`DeepPanda-Setup.exe`, `DeepPanda-Trial-Setup.exe`, Microsoft Store, WinGet)
+
+Dağıtım kanalları (`v2.1.5`):
+
+| Kanal | Ayrıntı |
+|---|---|
+| Microsoft Store | Store ID `9ND83RZ2W84R` (MSIX `2.1.5.0`): https://apps.microsoft.com/detail/9ND83RZ2W84R |
+| WinGet | `winget install DeepPanda.DeepPandaAI` (paket sürümü `2.1.5`) |
+| `DeepPanda-Setup.exe` | Kullanıcı kapsamlı tam kurucu (`dist\DeepPanda-Setup.exe` + `.sha256`) |
+| `DeepPanda-Trial-Setup.exe` | Kaynaksız (`.pyc`) 30 günlük deneme kurucusu (`dist\DeepPanda-Trial-Setup.exe` + `.sha256`) |
+| `DeepPanda-Sovereign-500M-BrainPack.zip` | SHA-256 doğrulamalı `506M` + `22.72M` Sovereign beyin paketi; ilk kurulum sihirbazı otomatik indirip çıkarır |
+| Sunucusuz portal | https://deeppandaa.github.io/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/ (Yandex Disk ile eşitlenir) |
 
 Kurulum paketini çalıştırmadan önce SHA-256 özetini doğrulayın:
 
 ```powershell
 (Get-FileHash .\dist\DeepPanda-Setup.exe -Algorithm SHA256).Hash.ToLower()
 Get-Content .\dist\DeepPanda-Setup.sha256
+# Deneme kurucusu için:
+(Get-FileHash .\dist\DeepPanda-Trial-Setup.exe -Algorithm SHA256).Hash.ToLower()
+Get-Content .\dist\DeepPanda-Trial-Setup.sha256
 ```
 
 İki özet eşleşmelidir. Kurucu yönetici yetkisi (`UAC`) istemeden `%LOCALAPPDATA%\Programs\DeepPanda` altına kurulur, masaüstü/Başlat menüsü kısayollarını oluşturur ve Windows **Yüklü Uygulamalar** listesine kaldırma kaydı ekler.
+
+### 1.1 İlk Kurulum `506M → 500B+` Model Seçimi ve Otomatik Kurulum Sihirbazı
+
+Temiz bir bilgisayarda ilk açılışta **📥 Modeller / Models** sihirbazı (`desktop/model_installer_dialog.py`) RAM, boş disk, GPU ve yerel çalışma zamanlarını algılar ve kullanıcı onayıyla şunları kurar:
+
+- `DeepPanda-Sovereign-500M-BrainPack.zip` (`506.01M` + `22.72M`; SHA-256 doğrulanıp `data/native_brain` altına çıkarılır),
+- `packaging\ollama\Ensure-LocalModels.ps1` ile sıfır-UAC kullanıcı modu Ollama,
+- `qwen2.5-coder` `1.5B` / `3B` / `7B` / `14B` / `32B`, `deepseek-r1:8b`, `llama3.3:70b` yerel modelleri,
+- `qwen3-coder:480b-cloud` (`480B`) ve `deepseek-v3.1:671b-cloud` (`671B`) — bu ikisi **Ollama Cloud Bridge** üzerinden çalışır (~`0 MB` yerel disk, Ollama hesabı oturumu gerekir).
+
+Arayüz dili Qt ve Web Studio'da `🌐 EN | TR` düğmesiyle canlı değiştirilebilir.
 
 > [!NOTE]
 > Kurulum paketi yerel geliştirici sertifikasıyla imzalanmıştır; kamuya açık dağıtımlarda kurumsal kod imzalama sertifikası kullanılması önerilir.
@@ -80,7 +106,9 @@ docker compose exec ollama ollama pull qwen2.5-coder:7b
   - API Sağlık: `http://127.0.0.1:8787/api/health` ve `http://127.0.0.1:8787/api/health/startup`
   - Çok Adımlı SSE Tool-Calling Akışı (`text/event-stream`): `POST http://127.0.0.1:8787/api/agent/stream` (veya `http://127.0.0.1:8788/api/agent/stream`)
   - OpenAI Uyumlu Yerel IDE Köprüsü (Continue / Cline / Cursor): `http://127.0.0.1:8787/v1` (veya `http://127.0.0.1:8788/v1`, model: `deeppanda-auto`)
-  - Web Studio: `http://127.0.0.1:8788/`
+  - Sovereign 0-token Karar Kapısı: `POST http://127.0.0.1:8787/v1/systemone`
+  - Web Studio: `http://127.0.0.1:8788/` (Standalone modda `http://127.0.0.1:8787/`)
+  - Mühendislik Üssü (14 stüdyo): `http://127.0.0.1:8788/engineering-hub.html` (Standalone: `http://127.0.0.1:8787/engineering-hub.html`)
   - Lisans & SaaS Portalı: `http://127.0.0.1:8788/portal.html`
   - PE / Binary Lab: `http://127.0.0.1:8788/pe-lab.html`
 
@@ -90,19 +118,28 @@ Docker Desktop kurulu veya açık değilse hem masaüstü hem web başlatıcıla
 
 ```powershell
 .\run-desktop.ps1   # Qt Kontrol Merkezi
-.\run-web.ps1       # Tarayıcıda Web Studio
+.\run-web.ps1       # Tarayıcıda Web Studio (Docker yolunda --profile web kullanır)
 ```
+
+`run-desktop.ps1` soğuk açılışta tek hızlı modül kontrolü ve kısa TCP yoklamasıyla API'nin hazır olup olmadığını denetler. Kaynaksız (`.pyc`) Trial kurulumlarında `cli\*.cmd` sarmalayıcıları `python -m tools.dp_mcp_cli` ile çalışır.
 
 ### 2.4 Sıfırdan Native Beyin (`506.01M` GPU `.venv-native-brain`) Kurulumu
 
-Ana `.venv` ve hafif kurulum paketini şişirmeden `DeepPandaBrainCore` (`sovereign_500m`, `506.01M` parametre, `BF16` ~`985 MB` VRAM) ve izole Rüya Alt-Beyni (`DreamSubcortex`, `13.77M`) için CUDA destekli PyTorch ortamını hazırlamak üzere:
+Ana `.venv` ve hafif kurulum paketini şişirmeden `DeepPandaBrainCore` (`sovereign_500m`, `506.01M` parametre, `BF16` ~`985 MB` VRAM) ve izole Rüya Alt-Beyni (`DreamSubcortex`, `sovereign_pro`, `22.72M`, `8` katman, `max_seq_len 3072`) için CUDA destekli PyTorch ortamını hazırlamak üzere:
 
 ```powershell
 # İzole .venv-native-brain ortamını kurar ve GPU görünürlüğünü doğrular:
 .\setup-native-brain.ps1
 ```
 
-Kurulum tamamlandığında Qt **Sohbet** veya Web Studio model seçicisinden `deeppanda-sovereign` seçilerek ya da `/v1/chat/completions` (`model: "deeppanda-sovereign"`) üzerinden doğrudan yerel GPU çıkarımı, `DP-PureCode` üretimi ve 61 eklentili `<TOOL_CALL_DIRECT>` araç yönetimi çalıştırılabilir.
+Kurulum tamamlandığında Qt **Sohbet** veya Web Studio model seçicisinden `deeppanda-sovereign` seçilerek ya da `/v1/chat/completions` (`model: "deeppanda-sovereign"`) üzerinden doğrudan yerel GPU çıkarımı, `DP-PureCode` üretimi ve 70 eklentili (`559` eylem) `<TOOL_CALL_DIRECT>` araç yönetimi çalıştırılabilir.
+
+Kaynaktan kurulumda ağırlıkları eğitmek yerine hazır `DeepPanda-Sovereign-500M-BrainPack.zip` paketini Qt **📥 Modeller** sihirbazıyla (SHA-256 doğrulamalı) kurabilirsiniz.
+
+### 2.5 Intel iGPU (OpenVINO) Yardımcı İşlemci ve Gömülü Qdrant
+
+- `DreamSubcortex` Intel iGPU üzerinde OpenVINO `GPU.0` FP16 IR olarak çalışır (`0 MB` RTX VRAM); durum için `deeppanda_native_brain.intel_igpu_status`, kıyas için `benchmark_heterogeneous_gpus` eylemlerini kullanın. `system.xtu_tuning_advisor` ve `tools\Apply-DeepPanda-XTU-Tuning.ps1` yalnız açık kullanıcı kararıyla kullanılmalıdır.
+- Gömülü Qdrant mühendislik bilgi tabanı (`22` doküman / `161` vektör, `768-D`) dış sunucu gerektirmez; `deeppanda_native_brain.autonomous_erp_kb_status` ile durumu, `search_qdrant_engineering_kb` ile aramayı doğrulayın. `tools\deeppanda_doctor.py` gömülü Qdrant ve native beyni ayrıca denetler.
 
 ---
 
@@ -133,7 +170,6 @@ $env:PYTHONPATH = "backend;."
 # Node.js ve MCP entegrasyon testleri
 .\.tools\runtime\node-v24.22.2-win-x64\node.exe --test tools\test-project-env.mjs tools\test-local-mcp.mjs
 
-# Ruff hata/bug denetimi, Bandit SAST ve pip-audit
 # Ruff hata/bug denetimi, Git Guard, Bandit SAST ve pip-audit
 .\.venv\Scripts\python.exe .\tools\git_guard.py --install-hook
 .\.venv\Scripts\python.exe .\tools\git_guard.py --check-repo
@@ -142,13 +178,15 @@ bandit.exe -r backend/app desktop tools graphify -x "backend/tests,desktop/tests
 pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_audit_venv.json
 pip-audit.exe -r backend\requirements.txt --format json -o security_reports/pip_audit_requirements.json
 
-# Canlı Playwright tarayıcı E2E regresyon paketi (Web Studio + PE Lab + SaaS Portal):
+# Beklenen v2.1.5 sonucu: 934 passed, 2 skipped (1.631 alt test)
+
+# Canlı Playwright tarayıcı E2E regresyon paketi (Web Studio + Engineering Hub + PE Lab + SaaS Portal):
 $env:DEEPPANDA_REQUIRE_LIVE_E2E = "1"
 .\.venv\Scripts\python.exe -m pytest backend/tests/test_live_web_e2e.py -vv
 ```
 
 > [!WARNING]
-> Depo genelinde çalışan hiçbir bakım veya kod düzenleme betiği **`.venv`, `.tools` ve `runtimes` klasörlerine dokunmamalıdır**.
+> Depo genelinde çalışan hiçbir bakım veya kod düzenleme betiği **`.venv`, `.venv-native-brain`, `.tools` ve `runtimes` klasörlerine dokunmamalıdır**.
 
 ---
 
@@ -186,6 +224,9 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 # Geliştirici sertifikasıyla Setup.exe derleme + iç/dış ikilileri imzalama:
 .\packaging\windows\Build-DeepPandaSetup.ps1 -SignWithDevCert
+
+# Kaynaksız (.pyc) 30 günlük deneme kurucusu:
+.\packaging\windows\Build-DeepPandaSetup.ps1 -CompileSourceless -OutputName DeepPanda-Trial-Setup.exe
 .\Sign-Installer.ps1 -CreateSelfSignedDevCert
 
 # Mevcut EXE imza durumlarını sorgulama:
@@ -196,7 +237,7 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 # Ed25519 imzalı update-manifest.json üretme ve doğrulama (Vendor):
 .\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py init-keys
-.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py sign-manifest --version 1.7.4 --download-url https://updates.deeppanda.com.tr/DeepPanda-Setup.exe
+.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py sign-manifest --version 2.1.5 --download-url https://updates.deeppanda.com.tr/DeepPanda-Setup.exe
 
 # Kontrollü lisans cihaz transferi (orijinal bitiş süresini korur, license_transfers.csv denetim izi tutar):
 .\.venv\Scripts\python.exe .\tools\deeppanda_keygen.py transfer --old-key ".\eski_lisans.txt" --new-machine-id "<YENI_64_HEX_KIMLIK>" --reason "Onaylanan cihaz değişikliği"
@@ -204,7 +245,7 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 ### 6.1 Microsoft Store (`.msix`) ve WinGet Paketi Üretimi
 
-Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sızıntı denetimli mağaza paketi (`dist\DeepPanda-Store-PartnerCenter.msix`) ile WinGet `1.6.0` manifestlerini üretmek için:
+Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sızıntı denetimli mağaza paketi (`dist\DeepPanda-Store-PartnerCenter.msix`) ile WinGet manifestlerini (paket `2.1.5`, şema `1.6.0`) üretmek için. Betik `Invoke-Expression` kullanmaz:
 
 ```powershell
 .\packaging\microsoft-store\Build-MicrosoftStorePackage.ps1 `
@@ -212,7 +253,7 @@ Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sız
   -Publisher "CN=A61A0E3A-3B0F-4875-87D5-B946F640BAAD" `
   -PublisherDisplayName "DeepPanda" `
   -DisplayName "DeepPanda AI" `
-  -Version "1.7.4.0" `
+  -Version "2.1.5.0" `
   -OutputName "DeepPanda-Store-PartnerCenter.msix"
 ```
 
@@ -226,4 +267,6 @@ Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sız
 | `No module named 'ast_grep_py'` | Sistemdeki global Python yerine `.\.venv\Scripts\python.exe` yorumlayıcısını kullanın. |
 | `db-manager` konteyneri kapanıyor | `.env` dosyasına güçlü bir `SQLITE_WEB_PASSWORD` ekleyin (`v1.2.2` parolasız çalışmayı reddeder). |
 | Docker imajında yeni kod görünmüyor | `docker compose build --no-cache api web && docker compose --profile web up -d api web` çalıştırın. |
-| Kurulum denetimi çalıştırma | `.\.venv\Scripts\python.exe .\tools\deeppanda_doctor.py` komutuyla tüm yerel port ve bileşenleri salt-okunur kontrol edin. |
+| Kurulum denetimi çalıştırma | `.\.venv\Scripts\python.exe .\tools\deeppanda_doctor.py` komutuyla tüm yerel port ve bileşenleri (gömülü Qdrant, native beyin, 70 eklenti / v2.1.5 yetenekleri dahil) salt-okunur kontrol edin. |
+| `480B` / `671B` model yanıt vermiyor | Bu modeller `-cloud` etiketli Ollama Cloud Bridge modelleridir; Ollama hesabıyla oturum açın veya yerel bir model (`1.5B`–`70B`) seçin. |
+| Sohbette niyet yönlendirici uyarısı | `v2.1.5` itibarıyla `intent_router` erişilemezse sıfır-LLM deterministik sezgisel yönlendirme yedeği devreye girer; uyarı basılmaz. |

@@ -9,13 +9,48 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 - **80/80 (100%) 6-Exam Sovereign Brain Mastery (`506.01M` Core + `22.72M` Intel iGPU FP16 `DreamSubcortex`)**:
-  - **9-Discipline Doctoral Engineering Thinking (`backend/app/phd_engineering_curriculum.py`, `26/26`)**: Mathematical, Chemical, Electronics/RF, Mechanical, Control/Robotics, Civil/Seismic, Materials, Power Grid, and Systems/Biomedical solvers verified in isolated `_dp_selftest()`.
+  - **9-Discipline Doctoral Engineering Thinking (`backend/app/phd_engineering_curriculum.py`, `26/26`)**: Mathematical; Chemical; Electronics/RF; Mechanical/Thermo-Fluids; Control/Robotics (DARE LQR + Lyapunov); Civil/Seismic (Newmark-Beta); Materials (Arrhenius-Fick carburization + Griffith-Irwin K_IC); Power Grid (Newton-Raphson AC power flow); and Computer/Systems (Erlang-C queueing + EDF/RMS scheduling + Kripke model checking) solvers verified in isolated `_dp_selftest()`.
   - **11-Domain Enterprise, AI/MLOps, Security, DevOps, Industrial Field (SCADA/TIG Welding/ATM) & SAP/CBAP Curriculum (`backend/app/enterprise_polymath_curriculum.py`, `22/22`)** + SHA-256 sealed dataset datasheet.
   - **Autonomous Doc-to-Markdown -> Embedded Qdrant (`768-D iGPU`, `161` Vectors) -> LoRA + 506M Harvester & 4-Layer Double-Entry ERP Synthesizer (`backend/app/autonomous_erp_and_doc_harvester.py`, `6/6`)**.
   - **Universal Cross-Domain System Synthesizer (`backend/app/cross_domain_synthesizer.py`, `6/6`)**: Fuses Chemical Reactor+SCADA+Double-Entry ERP, RF Electronics+ATM+TIG+Dispatch, and System-One+Lakehouse+MLOps Drift+VANA1 SaaS into self-verifying SQLite WAL systems.
   - **SystemCore v2 Hardware, Bidirectional CRC-8 USB/COM Serial (`SEND_USB`), Windows Event Log Self-Healing `HealthController`, Hardened `shell=False` `EXEC_CMD`, Unsloth 4-Bit NF4 QLoRA -> GGUF -> Ollama & Air-Gapped PyInstaller + Inno Setup `.exe` Forge (`backend/app/systemcore_hardware_agent_curriculum.py`, `8/8`)**.
+  - **Human Colloquial Turkish & 70-Plugin Routing Exam (`12/12`)**: natural everyday Turkish requests routed across all 70 locked core plugins. Total: `26 + 22 + 6 + 6 + 8 + 12 = 80/80`.
+  - Final model metrics: `DeepPandaBrainCore` `506.01M` params (`val_loss 0.022945`, CUDA); `DreamSubcortex` `sovereign_pro` `22.72M` params, `8` layers, `max_seq_len 3072` (`val_loss 0.000902`), exported as Intel iGPU OpenVINO `GPU.0` FP16 IR.
+- **17 new `deeppanda_native_brain` gateway actions** (`phd_engineering_status`, `harvest_phd_engineering`, `run_phd_qualifying_exam`, `enterprise_curriculum_status`, `build_enterprise_curriculum`, `run_enterprise_polymath_exam`, `autonomous_erp_kb_status`, `ingest_docs_to_qdrant_and_training`, `search_qdrant_engineering_kb`, `synthesize_autonomous_erp`, `analyze_job_or_interview`, `synthesis_engine_status`, `build_synthesis_curriculum`, `synthesize_cross_domain_system`, `systemcore_hardware_status`, `build_systemcore_curriculum`, `synthesize_systemcore_v2_bundle`): `deeppanda_native_brain` now exposes `59` actions; the 70 locked core plugins expose `559` actions in total.
+- **Embedded Qdrant engineering knowledge base**: `22` documents / `161` vectors, `768-D`, no external Qdrant server required.
+- **Distribution**: `DeepPanda-Setup.exe`, sourceless (`.pyc`) `DeepPanda-Trial-Setup.exe`, Microsoft Store `9ND83RZ2W84R` (MSIX `2.1.5.0`), WinGet `2.1.5`, `DeepPanda-Sovereign-500M-BrainPack.zip`. `480B` (`qwen3-coder:480b-cloud`) and `671B` (`deepseek-v3.1:671b-cloud`) in the first-run model wizard run via Ollama Cloud Bridge (~`0 MB` local disk).
 - **Zero-Server Yandex Disk & Live Interactive AI Benchmark Comparison Web Portal (`dist/yandex_disk_serverless_portal/`)**:
   - Bilingual (`TR / EN`) 6-axis SVG Radar chart, grouped metric bars, Cloud-vs-Local ROI calculator, 11-card Capabilities Atlas, and incognito/CORS-safe Yandex Disk Cloud API (`cloud-api.yandex.net`) live connector.
+
+### v2.1.5 audit hardening
+
+#### Routing, chat & API
+- Deterministic zero-LLM heuristic intent routing fallback when `intent_router` is unavailable (or a `freellmapi:` model is selected); the `PluginNotFoundError` warning is no longer emitted.
+- Natural-language Sovereign synthesis proposals for Autonomous ERP, cross-domain systems, SystemCore v2 bundles and Qdrant document ingest; they are returned as approval-gated `pending_tool_proposal` previews and model output can never self-approve (`approved` is stripped from model-generated arguments).
+- Replaced 8 phantom auto-tool actions in the Sovereign safe auto-tool list with real manifest actions and added the read-only v2.1.5 actions (`search_qdrant_engineering_kb`, `autonomous_erp_kb_status`, `analyze_job_or_interview`, `synthesis_engine_status`, `systemcore_hardware_status`, `system_one_decide`, `neural_expert_atlas`, `intel_igpu_status`, `phd_engineering_status`, `enterprise_curriculum_status`, `windows_host.status`, `updater.status`, `reports.status`).
+- Embedded Qdrant KB search added to the chat read-only tools, `/api/agent/stream` `search_docs`, and `/v1/chat/completions`.
+
+#### Security & reliability
+- 13 heavy write/training actions added to admin-only RBAC (`ADMIN_ONLY_ACTIONS`).
+- UTF-8 subprocess decoding (`encoding="utf-8", errors="replace"`) in 9 plugins (`diagnostics`, `assets`, `evaluation`, `ktransformers_bridge`, `poc_lab`, `redteam_eval`, `scada_studio`, `system`, `workspace`).
+- `diagnostics` no longer reports a false Ruff pass when Ruff is missing or returns no output.
+- `tools/deeppanda_doctor.py` detects the embedded Qdrant KB and the Sovereign native brain and checks the 70-plugin / v2.1.5 capabilities.
+- VANA1 licensing adds `biennial`/`2year` (730 days) and `triennial`/`3year` (1095 days) plans next to `monthly`, `quarterly`, `annual` and `lifetime`; existing keys stay valid (same Ed25519 root).
+
+#### Packaging & launchers
+- Sourceless (`.pyc`) fixes for the 14 `cli/*.cmd` wrappers (`python -m tools.dp_mcp_cli`), the installer graph build and the encrypted backup task.
+- `run-web.ps1` uses `--profile web`; faster `run-desktop.ps1` cold start; MSIX build no longer uses `Invoke-Expression`.
+
+#### Desktop Qt & Web Studio
+- Fixed desktop form shadowing: `desktop/forms.py:load_groups()` merges per `(plugin, action)`, so previously hidden web forms are reachable again.
+- +41 tool forms (including `agent_harness`): Web Studio now has 405 forms in 55 groups (`frontend/tools.js` → `desktop/tool_forms.json`); Qt Desktop Tools shows 443 forms (web + desktop-only + 33 Windows host forms); Qt catalog has 32 cards.
+- Engineering Hub (`/engineering-hub.html`) grew from 10 to 14 studios: 9-Discipline PhD & 11-Domain Enterprise Exams; Autonomous ERP & Qdrant 768-D Memory; Cross-Domain System Synthesizer; SystemCore v2 Serial Port & Offline EXE.
+- TR/EN i18n fixes (page title, tree items, placeholders, lazily created forms) and a Web Studio send-button overflow fix.
+
+#### Verification
+- `pytest backend/tests desktop/tests`: 934 passed, 2 skipped (1,631 subtests).
+
+> Note: there is no separate `[2.1.4]` release; versioning went directly from `2.1.3` to `2.1.5`.
 
 ---
 
