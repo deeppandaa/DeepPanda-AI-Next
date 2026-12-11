@@ -572,7 +572,7 @@ if __name__ == "__main__":
         qa_flawed_proposal_tr="RAG sisteminde LLM yanıtını kaynak belgelerle karşılaştırmadan ve ajan araç çağrılarına izin kapısı koymadan doğrudan üretime açalım.",
         qa_verdict_tr="<REJECT> Kaynak örtüşme (grounding) kontrolü olmayan RAG uydurma sayı/atıf üretebilir ve korkuluksuz (unguarded) ajan araçları dosya/veritabanı tahribatına yol açar; bağlam doğrulama skoru ve MCP/Harness onay kapısı zorunludur.",
         tool_call_pairs=(
-            ("system one sifir token olasiliksal karar kapisini calistir", '<TOOL_EXEC> {"plugin": "deeppanda_native_brain", "action": "system_one_decide", "args": {}}'),
+            ("system one sifir token olasiliksal karar kapisini calistir", '<TOOL_EXEC> {"plugin": "deeppanda_native_brain", "action": "system_one_decide", "args": {"state": "system one sifir token olasiliksal karar kapisini calistir"}}'),
             ("yerel bulut llm maliyet ve enerji roi karsilastirmasini goster", '<TOOL_EXEC> {"plugin": "finops_observatory", "action": "status", "args": {}}'),
         ),
         purecode_intent_tr="system one shannon entropi karar kapisi ve rag halusinasyon kaynak dogrulayici",
@@ -1016,7 +1016,7 @@ if __name__ == "__main__":
         qa_verdict_tr="<REJECT> Canlı klasörün üzerine doğrulamasız yazmak yarım kalan indirmede veya bozuk pakette uygulamayı tamamen çalışmaz hale getirir; önce staging alanında SHA-256 doğrulaması, yedekleme ve atomik dizin değişimi zorunludur.",
         tool_call_pairs=(
             ("uygulama guncelleme ve sha256 paket durumunu kontrol et", '<TOOL_EXEC> {"plugin": "updater", "action": "status", "args": {}}'),
-            ("otonom girisim paketleme ve gumroad vitrin araclari durumuna bak", '<TOOL_EXEC> {"plugin": "venture_factory", "action": "status", "args": {}}'),
+            ("otonom girisim paketleme ve gumroad vitrin araclari durumuna bak", '<TOOL_EXEC> {"plugin": "venture_factory", "action": "list_ventures", "args": {}}'),
         ),
         purecode_intent_tr="sha256 imzali dagitim manifestosu ve atomik rollback surum yoneticisi",
         purecode_module="""# [DP:PURECODE v1 | stdlib-first | deterministic | selftest-ready]
@@ -1122,9 +1122,9 @@ if __name__ == "__main__":
         qa_flawed_proposal_tr="ATM sayımında Reject ve Retract kutusundaki banknotları müşteriye dağıtılmış kabul edelim; ayrıca TIG kaynağında akımı %40 artırıp ilerleme hızını yarıya düşürelim.",
         qa_verdict_tr="<REJECT> Reject (reddedilen) ve Retract (müşterinin almadığı geri çekilen) banknotlar hala ATM kasasının içindedir; dağıtılmış sayılması sahte kasa fazlası/açığı yaratır. Ayrıca TIG kaynağında akımı artırıp hızı yarıya indirmek ısı girdisini Q (kJ/mm) yaklaşık 2.8 katına çıkararak yanma oluğu ve çarpılmaya yol açar.",
         tool_call_pairs=(
-            ("scada studio plc ve modbus sensor araclarinin durumunu goster", '<TOOL_EXEC> {"plugin": "scada_studio", "action": "status", "args": {}}'),
+            ("scada studio plc ve modbus sensor araclarinin durumunu goster", '<TOOL_EXEC> {"plugin": "scada_studio", "action": "board_profiles", "args": {}}'),
             ("endustriyel pid dijital ikiz ve rul rulman analiz durumuna bak", '<TOOL_EXEC> {"plugin": "digital_twin_sim", "action": "status", "args": {}}'),
-            ("ikili dosya statik analiz ve yara tarama durumunu goster", '<TOOL_EXEC> {"plugin": "binary_analysis", "action": "status", "args": {}}'),
+            ("ikili dosya statik analiz ve yara tarama durumunu goster", '<TOOL_EXEC> {"plugin": "binary_analysis", "action": "list_yara_rules", "args": {}}'),
         ),
         purecode_intent_tr="mes oee spc cpk argon tig kaynak isi girdisi atm kaset mutabakati ve pe elf teshis motoru",
         purecode_module="""# [DP:PURECODE v1 | stdlib-first | deterministic | selftest-ready]

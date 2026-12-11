@@ -20,6 +20,70 @@ class IntentRouterProviderError(Exception):
         self.status_code = status_code
 
 
+_LOCAL_TOOL_SIGNAL_RE = re.compile(
+    r"\b(?:model|ollama|workflow|iş\s*akışı|is\s*akisi|job|arka\s*plan|codegraph|kod\s*graf|"
+    r"sembol|symbol|qdrant|mühendislik\s*hafıza|muhendislik\s*hafiza|systemcore|subcortex|alt-?beyin)\w*",
+    re.IGNORECASE,
+)
+_ACTION_SIGNAL_RE = re.compile(
+    r"(?:(?<!\w)\.?exe\b.*\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|yap\w*|build|create|package)\b|"
+    r"\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|sentezle\w*|kaydet\w*|dosyaya\s+yaz\w*|"
+    r"build|create|package|synthesize)\b.*(?:\.?exe\b|\berp\b|\bsystemcore\b|\bagent_sandbox\b|\bworkspace\b|\bdosya\w*\b))",
+    re.IGNORECASE | re.DOTALL,
+)
+_RESEARCH_SIGNAL_RE = re.compile(
+    r"\b(?:araştır\w*|arastir\w*|web'de\s+ara\w*|internette\s+ara\w*|github'da\s+ara\w*|qdrant'ta\s+ara\w*|"
+    r"search\s+the\s+web|research\s+sources)\b",
+    re.IGNORECASE,
+)
+_LEARN_SIGNAL_RE = re.compile(
+    r"\b(?:bunu\s+unutma|hafızaya\s+kaydet|bunu\s+hatırla|remember\s+that|save\s+this\s+preference)\b",
+    re.IGNORECASE,
+)
+_PLAN_SIGNAL_RE = re.compile(
+    r"\b(?:adım\s+adım\s+plan\w*|yol\s+haritası|mimari\s+plan\w*|step-by-step\s+plan)\b",
+    re.IGNORECASE,
+)
+
+
+def heuristic_route_intent(
+    message: str,
+    model: str | None = None,
+    *,
+    routing_status: str = "unavailable",
+    rationale: str = "Yerel sezgisel yönlendirme kullanıldı; sohbet kesintisiz devam etti.",
+) -> dict[str, Any]:
+    """Deterministic zero-LLM intent fallback used when `intent_router` or local Ollama is offline."""
+    clean = str(message or "").strip()
+    requires_tools = bool(_LOCAL_TOOL_SIGNAL_RE.search(clean))
+    intent = "answer"
+    next_step = ""
+    if _ACTION_SIGNAL_RE.search(clean):
+        intent = "action_request"
+        next_step = "Gerekli yerel araç veya sentez onay önerisini hazırla."
+    elif _RESEARCH_SIGNAL_RE.search(clean):
+        intent = "research"
+        next_step = "Yerel bilgi tabanı veya kaynak araması yap."
+    elif _LEARN_SIGNAL_RE.search(clean):
+        intent = "learn"
+        next_step = "Kullanıcı onaylı hafıza notu önerisi oluştur."
+    elif _PLAN_SIGNAL_RE.search(clean):
+        intent = "plan"
+        next_step = "Uygulanabilir mühendislik adımlarını sırala."
+    return {
+        "intent": intent,
+        "confidence": 0.65 if intent != "answer" or requires_tools else 0.0,
+        "rationale": rationale,
+        "next_step": next_step,
+        "requires_local_tools": requires_tools,
+        "learning_proposal": None,
+        "model": model,
+        "saved": False,
+        "executed": False,
+        "routing_status": routing_status,
+    }
+
+
 class IntentRouterPlugin:
     manifest = PluginManifest(
         plugin_id="intent_router",

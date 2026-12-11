@@ -69,13 +69,14 @@ try {
 
     # Stop any running DeepPanda executables/interpreters (including child venv python/uvicorn processes) inside installRoot
     if (Test-Path -LiteralPath $installRoot -PathType Container) {
+        $installPrefix = $installRoot.TrimEnd('\') + '\'
         $procsToStop = @(
             Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
                 Where-Object {
                     $_.ProcessId -ne $PID -and
                     $_.Name -in @('DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe', 'python.exe', 'pythonw.exe') -and (
-                        ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) -or
-                        ($_.CommandLine -and $_.CommandLine.IndexOf($installRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+                        ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) -or
+                        ($_.CommandLine -and $_.CommandLine.IndexOf($installPrefix, [StringComparison]::OrdinalIgnoreCase) -ge 0)
                     )
                 }
         )
@@ -164,9 +165,18 @@ try {
     }
 
     $venvPython = Join-Path $installRoot '.venv\Scripts\python.exe'
-    $graphBuilder = Join-Path $installRoot 'tools\build_local_graph.py'
-    if ((Test-Path -LiteralPath $venvPython -PathType Leaf) -and (Test-Path -LiteralPath $graphBuilder -PathType Leaf)) {
-        & $venvPython $graphBuilder --root $installRoot | Out-Null
+    $graphBuilderPy = Join-Path $installRoot 'tools\build_local_graph.py'
+    $graphBuilderPyc = Join-Path $installRoot 'tools\build_local_graph.pyc'
+    if ((Test-Path -LiteralPath $venvPython -PathType Leaf) -and
+        ((Test-Path -LiteralPath $graphBuilderPy -PathType Leaf) -or (Test-Path -LiteralPath $graphBuilderPyc -PathType Leaf))) {
+        $prevPyPath = $env:PYTHONPATH
+        $env:PYTHONPATH = "$(Join-Path $installRoot 'backend');$installRoot"
+        try {
+            & $venvPython -m tools.build_local_graph --root $installRoot | Out-Null
+        }
+        finally {
+            $env:PYTHONPATH = $prevPyPath
+        }
     }
 
     $appVersion = '2.1.5'
@@ -215,7 +225,7 @@ try {
         }
     }
 
-    $urlContent = "[InternetShortcut]`r`nURL=http://127.0.0.1:8788/`r`nIconIndex=13`r`nIconFile=$env:SystemRoot\System32\shell32.dll`r`n"
+    $urlContent = "[InternetShortcut]`r`nURL=http://127.0.0.1:8787/`r`nIconIndex=13`r`nIconFile=$env:SystemRoot\System32\shell32.dll`r`n"
     foreach ($urlDest in @(
         (Join-Path $startMenu 'DeepPanda Web Studio (Tarayici).url'),
         (Join-Path $installRoot 'dist\DeepPanda Web Studio (Tarayici).url')

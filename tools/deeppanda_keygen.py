@@ -34,6 +34,10 @@ PLAN_DURATIONS: dict[str, int] = {
     "monthly": 30 * 24 * 60 * 60,
     "quarterly": 90 * 24 * 60 * 60,
     "annual": 365 * 24 * 60 * 60,
+    "biennial": 730 * 24 * 60 * 60,
+    "2year": 730 * 24 * 60 * 60,
+    "triennial": 1095 * 24 * 60 * 60,
+    "3year": 1095 * 24 * 60 * 60,
     "lifetime": 100 * 365 * 24 * 60 * 60,
 }
 

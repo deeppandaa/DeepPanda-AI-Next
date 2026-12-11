@@ -2678,7 +2678,7 @@ class PhDEngineeringCurriculumEngine:
             url = f"http://export.arxiv.org/api/query?{params}"
             req = urllib.request.Request(
                 url,
-                headers={"User-Agent": "DeepPanda-PhD-Curriculum/2.1.3 (OpenScienceHarvester)"},
+                headers={"User-Agent": "DeepPanda-PhD-Curriculum/2.1.5 (OpenScienceHarvester)"},
             )
             try:
                 with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # nosec B310
@@ -2724,7 +2724,7 @@ class PhDEngineeringCurriculumEngine:
             repo = spec["repo"]
             headers = {
                 "Accept": "application/vnd.github+json",
-                "User-Agent": "DeepPanda-PhD-Curriculum/2.1.3",
+                "User-Agent": "DeepPanda-PhD-Curriculum/2.1.5",
             }
             if token:
                 headers["Authorization"] = f"Bearer {token}"

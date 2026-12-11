@@ -265,7 +265,7 @@ class AssetsPlugin:
                             "format=duration:stream=codec_name,width,height,sample_rate",
                             "-of", "json", str(path),
                         ],
-                        capture_output=True, text=True, timeout=5, check=False, shell=False,
+                        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False, shell=False,
                     )
                     if proc.returncode == 0 and proc.stdout.strip():
                         details["ffprobe"] = json.loads(proc.stdout)

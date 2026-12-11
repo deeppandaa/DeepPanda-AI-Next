@@ -223,7 +223,7 @@ class EvaluationPlugin:
         try:
             completed = subprocess.run(
                 [sys.executable, "-m", "unittest", "discover", "-s", "tests"],
-                cwd=self.backend_root, capture_output=True, text=True, timeout=self.timeout_seconds, check=False, shell=False,
+                cwd=self.backend_root, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=self.timeout_seconds, check=False, shell=False,
                 env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
             )
         except subprocess.TimeoutExpired:

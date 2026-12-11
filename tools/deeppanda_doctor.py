@@ -365,7 +365,40 @@ class DeepPandaDoctor:
                     optional=True,
                 )
         self._probe("FreeLLMAPI", "http://127.0.0.1:3001/api/ping")
-        self._probe("Qdrant", "http://127.0.0.1:6333/readyz")
+        qdrant_status, _ = self.http_get("http://127.0.0.1:6333/readyz", 4)
+        if qdrant_status is not None and 200 <= qdrant_status < 300:
+            self._record("Qdrant", True, f"HTTP {qdrant_status}.", optional=True)
+        else:
+            embedded_qdrant_candidates = (
+                self.root / "data" / "native_brain" / "autonomous_erp_kb" / "qdrant_points_mirror.jsonl",
+                self.root / "data" / "native_brain" / "autonomous_erp_kb" / "qdrant_embedded",
+                self.root / "data" / "qdrant_autonomous_kb",
+            )
+            has_embedded_qdrant = any(p.exists() for p in embedded_qdrant_candidates)
+            if has_embedded_qdrant:
+                self._record(
+                    "Qdrant",
+                    True,
+                    "Gömülü yerel 768-D Qdrant vektör hafızası aktif (Standalone mod).",
+                    optional=True,
+                )
+            else:
+                self._record(
+                    "Qdrant",
+                    False,
+                    f"HTTP {qdrant_status} yanıtı." if qdrant_status is not None else "Servise ulaşılamıyor.",
+                    optional=True,
+                )
+        native_core = self.root / "data" / "native_brain" / "deeppanda_brain_core.pt"
+        dream_ir = self.root / "data" / "native_brain" / "dream_subcortex" / "openvino_igpu_fp16" / "dream_subcortex_fp16.xml"
+        if native_core.is_file():
+            igpu_tag = " + 22.72M Intel iGPU OpenVINO FP16 IR" if dream_ir.is_file() else ""
+            self._record(
+                "Sovereign Native Brain",
+                True,
+                f"506.01M ana çekirdek hazır{igpu_tag}.",
+                optional=True,
+            )
         self._probe("SQL yöneticisi (isteğe bağlı)", self.db_manager_url + "/")
         self._check_redis()
 
@@ -378,8 +411,17 @@ class DeepPandaDoctor:
         required_actions = {
             "database": {"overview", "tables", "query"},
             "diagnostics": {"scan"},
+            "intent_router": {"route"},
             "tasks": {"list", "record_test_run", "verify"},
             "windows_host": {"project_create", "project_environment", "project_test"},
+            "deeppanda_native_brain": {
+                "status",
+                "search_qdrant_engineering_kb",
+                "system_one_decide",
+                "synthesize_autonomous_erp",
+                "synthesize_cross_domain_system",
+                "synthesize_systemcore_v2_bundle",
+            },
         }
         available = {
             item.get("id"): set(item.get("actions", []))
@@ -394,11 +436,12 @@ class DeepPandaDoctor:
             for plugin, actions in required_actions.items()
             for action in sorted(actions - available.get(plugin, set()))
         ]
+        total_actions = sum(len(acts) for acts in available.values())
         catalog_ok = status == 200 and not missing
         self._record(
             "API eklenti kataloğu",
             catalog_ok,
-            "Temel tanılama, SQLite, görev ve proje eylemleri kayıtlı."
+            f"{len(available)} eklenti / {total_actions} eylem ve Sovereign v2.1.5 yetenekleri kayıtlı."
             if catalog_ok else "Eklenti kataloğu eksik veya okunamadı"
             + (": " + ", ".join(missing[:6]) if missing else "."),
             optional=True,

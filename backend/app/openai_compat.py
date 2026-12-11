@@ -25,6 +25,8 @@ from app.sovereign_cortex import (
     analyze_dp_code_signature,
     canonicalize_to_dp_purecode,
     classify_sovereign_intent,
+    detect_sovereign_readonly_tool,
+    detect_sovereign_synthesis_proposal,
     execute_dp_purecode_sandbox,
     get_shadow_harvester,
     normalize_chat_prompt_key,
@@ -179,7 +181,35 @@ def build_openai_compat_router() -> APIRouter:
             max_new = min(int(body.max_tokens or 640), 1024)
             temp_val = float(body.temperature or 0.0)
             reply_text = ""
-            if sov_intent == "chat":
+            synth_prop = detect_sovereign_synthesis_proposal(last_user)
+            ro_tool = None if synth_prop is not None else detect_sovereign_readonly_tool(last_user)
+            if synth_prop is not None:
+                preview_json = ""
+                try:
+                    prev = await gateway.invoke(
+                        synth_prop["preview_plugin"],
+                        synth_prop["preview_action"],
+                        synth_prop["preview_args"],
+                    )
+                    preview_json = f"\n\n```json\n{json.dumps(prev, ensure_ascii=False, indent=2)[:1200]}\n```"
+                except Exception:  # noqa: BLE001
+                    preview_json = ""
+                reply_text = (
+                    f"### 🧬 {synth_prop['title_tr']}\n\n"
+                    f"Bu işlem diske sentezlenmiş mühendislik paketi yazacağı için onay kapısı (`approved=true`) gerektirir. "
+                    f"Hedef eylem: `{synth_prop['plugin']}.{synth_prop['action']}` (`{json.dumps(synth_prop['args'], ensure_ascii=False)}`)."
+                    f"{preview_json}"
+                )
+            elif ro_tool is not None:
+                try:
+                    t_res = await gateway.invoke(ro_tool[0], ro_tool[1], ro_tool[2])
+                    reply_text = (
+                        f"### ⚡ `{ro_tool[0]}.{ro_tool[1]}` Canlı Çıktısı\n\n"
+                        f"```json\n{json.dumps(t_res, ensure_ascii=False, indent=2)[:1600]}\n```"
+                    )
+                except Exception:  # noqa: BLE001
+                    reply_text = ""
+            if not reply_text and sov_intent == "chat":
                 norm_q = normalize_chat_prompt_key(last_user)
                 r_chat = await gateway.invoke(
                     "deeppanda_native_brain",

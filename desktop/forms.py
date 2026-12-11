@@ -1010,13 +1010,37 @@ PAGE_TOOL_SPECS: list[dict[str, Any]] = [
 
 
 def load_groups() -> list[dict[str, Any]]:
+    """Merge desktop-only EXTRA_GROUPS with the synced web forms by `(plugin, action)`.
+
+    Groups sharing an id are merged instead of shadowed, so web-only forms in a desktop
+    group (e.g. `deeppanda_native_brain`, `scada_studio`) remain reachable in Qt Tools and ChatAgent.
+    """
     try:
         web_groups = json.loads(WEB_FORMS_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         web_groups = []
-    extra_ids = {group["id"] for group in EXTRA_GROUPS} | {"windows_host"}
-    return [*EXTRA_GROUPS, {"id": "windows_host", "label": "Windows host / USB / COM / Kayıt", "forms": HOST_FORMS},
-            *(group for group in web_groups if group["id"] not in extra_ids)]
+    merged: list[dict[str, Any]] = [
+        {**group, "forms": list(group["forms"])} for group in EXTRA_GROUPS
+    ]
+    merged.append({"id": "windows_host", "label": "Windows host / USB / COM / Kayıt", "forms": list(HOST_FORMS)})
+    by_id = {group["id"]: group for group in merged}
+    seen = {(form.get("plugin"), form.get("action")) for group in merged for form in group["forms"]}
+    for group in web_groups:
+        if not isinstance(group, dict) or not isinstance(group.get("forms"), list):
+            continue
+        fresh = [
+            form for form in group["forms"]
+            if isinstance(form, dict) and (form.get("plugin"), form.get("action")) not in seen
+        ]
+        seen.update((form.get("plugin"), form.get("action")) for form in fresh)
+        target = by_id.get(group.get("id"))
+        if target is not None:
+            target["forms"].extend(fresh)
+        elif fresh:
+            new_group = {**group, "forms": fresh}
+            merged.append(new_group)
+            by_id[group.get("id")] = new_group
+    return merged
 
 
 def _number(raw: Any, default: float) -> float:
@@ -1081,7 +1105,7 @@ class FormWidget(QWidget):
 
     def _build_field(self, field: dict[str, Any]) -> QWidget:
         kind = field.get("type", "text")
-        value = field.get("value")
+        value = field.get("value", field.get("checked"))
         if kind in {"textarea", "lines", "json"}:
             widget: Any = QPlainTextEdit()
             widget.setFixedHeight(110 if kind != "json" else 140)

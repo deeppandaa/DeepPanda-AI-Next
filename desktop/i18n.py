@@ -165,6 +165,48 @@ QT_TR_TO_EN: dict[str, str] = {
     "Hazırlığı Yenile": "Refresh Readiness",
     "İmzalı Güncellemeyi İndir & Hazırla": "Download & Stage Signed Update",
     "Kapat": "Close",
+    "DeepPanda v2.1.5 — İlk Kurulum & İmzalı Güncelleme Sihirbazı":
+        "DeepPanda v2.1.5 — First-Run Setup & Signed Update Wizard",
+
+    # v2.1.5 Command Center quick actions
+    "Otonom Mühendis Durumu": "Autonomous Engineer Status",
+    "Canlı SCADA NAMUR NE43 Testi": "Live SCADA NAMUR NE43 Test",
+    "CycloneDX SBOM & CRA Denetimi": "CycloneDX SBOM & CRA Audit",
+    "PID Dijital İkiz & RUL Testi": "PID Digital Twin & RUL Test",
+    "FinOps Yerel/Bulut ROI Hesabı": "FinOps Local/Cloud ROI",
+    "İzleri & Yörüngeyi Göster": "Show Traces & Trajectories",
+    "Korkuluk & HITL Kayıtları": "Guardrail & HITL Logs",
+    "Canlı Harness + Yörünge Testi": "Live Harness + Trajectory Test",
+    "A2A Agent Card & Araç Şeması": "A2A Agent Card & Tool Schema",
+    "PoC Durumu & Öğrenme Kararı": "PoC Status & Learning Decision",
+    "Örnek A/B PoC Deneyi Çalıştır": "Run Sample A/B PoC",
+    "HITL Onayla & Harness Sürdür": "Approve HITL & Resume Harness",
+    "HITL Reddet": "Reject HITL",
+
+    # Tool groups & v2.1.5 native brain forms
+    "Sıfırdan Native Beyin & 8 Mikro Ajan": "From-Scratch Native Brain & 8 Micro-Agents",
+    "Native Beyin ve GPU çalışma ortamı durumu": "Native Brain & GPU runtime status",
+    "Aktif beyin ve öğrenme klasörü konumu": "Active brain & learning folder location",
+    "Rüya Alt-Beyni (Dream Subcortex 22.72M) durumu ve sınav raporu": "Dream Subcortex (22.72M) status & exam report",
+    "Çift-GPU: Intel iGPU OpenVINO + RTX topolojisi ve XTU danışmanı":
+        "Dual-GPU: Intel iGPU OpenVINO + RTX topology & XTU advisor",
+    "System-One: 0-token olasılıksal karar kapısı": "System-One: 0-token probabilistic decision gate",
+    "Öğrenen 64-uzman sinir yolu atlası": "Learned 64-expert neural pathway atlas",
+    "9-Dal Doktora mühendislik müfredatı durumu": "9-Discipline PhD engineering curriculum status",
+    "Doktora yeterlilik sınavını çalıştır (26 soru)": "Run PhD qualifying exam (26 probes)",
+    "11-Alan kurumsal müfredat durumu": "11-Domain enterprise curriculum status",
+    "11-Alan kurumsal polymath sınavını çalıştır (22 soru)": "Run 11-domain enterprise polymath exam (22 probes)",
+    "Otonom ERP & gömülü Qdrant 768-D bilgi tabanı durumu": "Autonomous ERP & embedded Qdrant 768-D KB status",
+    "Qdrant mühendislik bilgi tabanında anlamsal arama": "Semantic search in Qdrant engineering KB",
+    "İş ilanı / teknik mülakat sorusu analizi": "Job posting / technical interview analysis",
+    "Otonom çift-kayıt muhasebeli ERP sentezle (FastAPI + SQLite)":
+        "Synthesize autonomous double-entry ERP (FastAPI + SQLite)",
+    "Çapraz disiplin sistem sentezleyici durumu": "Cross-domain system synthesizer status",
+    "Çapraz disiplin sistem sentezle ve doğrula": "Synthesize & verify cross-domain system",
+    "SystemCore v2 donanım / seri port ajanı durumu": "SystemCore v2 hardware / serial-port agent status",
+    "SystemCore v2 USB/COM, EventLog ve çevrimdışı EXE paketini sentezle":
+        "Synthesize SystemCore v2 USB/COM, EventLog & offline EXE bundle",
+    "Onayla ve çalıştır": "Approve & Run",
 }
 
 
@@ -220,7 +262,7 @@ def apply_qt_language(root: QWidget, lang: str) -> None:
             next_title = _translate_str(w, "_dp_tr_title", w.title(), target_lang)
             if next_title is not None:
                 w.setTitle(next_title)
-        elif isinstance(w, QLineEdit) or isinstance(w, QPlainTextEdit) and w.objectName() == "composerInput":
+        elif isinstance(w, (QLineEdit, QPlainTextEdit)):
             next_ph = _translate_str(w, "_dp_tr_ph", w.placeholderText(), target_lang)
             if next_ph is not None:
                 w.setPlaceholderText(next_ph)
@@ -241,7 +283,7 @@ def apply_qt_language(root: QWidget, lang: str) -> None:
                 next_item = _translate_str(w, prop, cur_item, target_lang)
                 if next_item is not None:
                     item.setText(next_item)
-        elif isinstance(w, QComboBox) and w.count() <= 12:
+        elif isinstance(w, QComboBox) and (w.count() <= 12 or w.objectName() == "model_box"):
             for idx in range(w.count()):
                 cur_opt = w.itemText(idx)
                 prop = f"_dp_tr_opt_{idx}"
@@ -263,3 +305,23 @@ def apply_qt_language(root: QWidget, lang: str) -> None:
                     next_hdr = _translate_str(w, f"_dp_tr_treeh_{col}", hdr_item.text(col), target_lang)
                     if next_hdr is not None:
                         hdr_item.setText(col, next_hdr)
+            _translate_tree_items(w, target_lang)
+
+
+def _translate_tree_items(tree: QTreeWidget, target_lang: str) -> None:
+    """Translate QTreeWidget item labels (column 0) recursively, storing originals on each item."""
+    from PySide6.QtCore import Qt
+
+    role = int(Qt.ItemDataRole.UserRole) + 77
+    stack = [tree.topLevelItem(i) for i in range(tree.topLevelItemCount())]
+    while stack:
+        item = stack.pop()
+        if item is None:
+            continue
+        original = item.data(0, role)
+        if not isinstance(original, str):
+            original = item.text(0)
+            item.setData(0, role, original)
+        translated = QT_TR_TO_EN.get(original) if target_lang == "en" else None
+        item.setText(0, translated or original)
+        stack.extend(item.child(i) for i in range(item.childCount()))

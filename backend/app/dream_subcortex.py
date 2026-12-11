@@ -61,8 +61,9 @@ INTERROGATION_PROBES: tuple[dict[str, str], ...] = (
         "task": "CHAT",
         "raw_question": "yeteneklerin neler",
         "fallback_gold": (
-            "70 yerel eklenti ve 533 eylemi yönetiyorum: DP-PureCode Python ve Masaüstü .exe üretimi, "
-            "endüstriyel SCADA/PID Dijital İkiz, CycloneDX SBOM & KVKK DLP, OpenAPI 3.1 Forge, SRE Kaos/SLO ve Biçimsel Doğrulama yapabilirim."
+            "70 yerel eklenti ve 559 eylemi yönetiyorum: DP-PureCode Python ve Masaüstü .exe üretimi, "
+            "9-Dal Doktora çözücüleri, Otonom Çift-Kayıt ERP + 768-D Qdrant, Çapraz Disiplin Sistem Sentezi, SystemCore v2 Seri Port/EXE, "
+            "endüstriyel SCADA/PID Dijital İkiz ve CycloneDX SBOM & KVKK DLP yapabilirim."
         ),
     },
     {

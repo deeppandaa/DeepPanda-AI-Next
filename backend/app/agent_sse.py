@@ -205,6 +205,22 @@ async def execute_sse_agent_tool(
                                     "title": str(item.get("title") or item.get("category") or "memory"),
                                     "snippet": str(item.get("content") or "")[:600],
                                 })
+            if len(results) < limit:
+                with suppress(PluginNotFoundError, PluginActionNotFoundError, ValueError, TypeError):
+                    kb_res = await gateway.invoke(
+                        "deeppanda_native_brain",
+                        "search_qdrant_engineering_kb",
+                        {"query": query.strip(), "limit": limit - len(results)},
+                    )
+                    hits = kb_res.get("results") if isinstance(kb_res, dict) else None
+                    if isinstance(hits, list):
+                        for item in hits[: limit - len(results)]:
+                            if isinstance(item, dict):
+                                results.append({
+                                    "source": "qdrant_engineering_kb",
+                                    "title": str(item.get("title") or item.get("source_id") or "qdrant_kb"),
+                                    "snippet": str(item.get("text") or "")[:600],
+                                })
             return {"query": query.strip(), "limit": limit, "count": len(results), "results": results}, False
         return await execute_read_only_chat_tool(gateway, name, arguments)
     except (TypeError, ValueError) as exc:

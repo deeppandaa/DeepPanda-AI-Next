@@ -172,7 +172,11 @@ from app.plugins.integration_errors import (
     IntegrationNotFoundError,
     IntegrationUnavailableError,
 )
-from app.plugins.intent_router import IntentRouterPlugin, IntentRouterProviderError
+from app.plugins.intent_router import (
+    IntentRouterPlugin,
+    IntentRouterProviderError,
+    heuristic_route_intent,
+)
 from app.plugins.jobs import JobApprovalRequired, JobNotFoundError, JobsPlugin
 from app.plugins.knowledge import (
     KnowledgeApprovalRequired,
@@ -316,7 +320,7 @@ from app.plugins.task_assistant import (
     TaskAssistantProviderError,
 )
 from app.plugins.tasks import TaskApprovalRequired, TaskNotFoundError, TasksPlugin
-from app.plugins.updater import UpdaterApprovalRequired, UpdaterPlugin
+from app.plugins.updater import UpdaterApprovalRequired, UpdaterPlugin, UpdaterValidationError
 from app.plugins.venture_factory import (
     VentureApprovalRequired,
     VentureBuildError,
@@ -341,6 +345,7 @@ from app.sovereign_cortex import (
     classify_sovereign_intent,
     derive_default_workspace_py_path,
     detect_sovereign_readonly_tool,
+    detect_sovereign_synthesis_proposal,
     execute_dp_purecode_sandbox,
     get_shadow_harvester,
     has_file_save_or_exe_intent,
@@ -595,6 +600,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     application.include_router(build_agent_sse_router())
 
     async def route_intent(message: str, model: str | None) -> dict[str, Any]:
+        if not plugin_gateway.has_plugin("intent_router"):
+            logger.debug("Chat intent_router plugin not registered; using deterministic heuristic route.")
+            return heuristic_route_intent(
+                message,
+                model=None,
+                routing_status="unavailable",
+                rationale="Otomatik yönlendirme eklentisi kayıtlı değil; yerel sezgisel yönlendirme kullanıldı.",
+            )
         try:
             return await plugin_gateway.invoke("intent_router", "route", {"message": message, "model": model})
         except (
@@ -605,22 +618,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             TypeError,
             ValueError,
         ) as exc:
-            logger.warning(
-                "Chat intent routing unavailable; continuing without an intent proposal (%s).",
+            logger.info(
+                "Chat intent routing unavailable; falling back to heuristic routing (%s).",
                 type(exc).__name__,
             )
-            return {
-                "intent": "answer",
-                "confidence": 0.0,
-                "rationale": "Otomatik yönlendirme kullanılamadı; sohbet normal şekilde devam etti.",
-                "next_step": "",
-                "requires_local_tools": False,
-                "learning_proposal": None,
-                "model": None,
-                "saved": False,
-                "executed": False,
-                "routing_status": "unavailable",
-            }
+            return heuristic_route_intent(
+                message,
+                model=None,
+                routing_status="unavailable",
+                rationale="Otomatik yönlendirme kullanılamadı; sohbet sezgisel yönlendirmeyle devam etti.",
+            )
     license_exempt_prefixes = ("/api/health", "/api/plugins/licensing/", "/docs", "/openapi.json")
 
     @application.exception_handler(PluginShuttingDownError)
@@ -696,18 +703,6 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "watch_workflow"),
         ("deeppanda_native_brain", "autonomous_radar_daemon"),
         ("deeppanda_native_brain", "configure_idle_evolution"),
-        ("deeppanda_native_brain", "engineer_project"),
-        ("deeppanda_native_brain", "self_heal_project"),
-        ("deeppanda_native_brain", "human_gap_exam_and_evolve"),
-        ("updater", "download_and_stage_update"),
-        ("sbom_compliance", "export_compliance_bundle"),
-        ("api_forge", "save_api_bundle"),
-        ("digital_twin_sim", "export_twin_report"),
-        ("finops_observatory", "record_usage_event"),
-        ("chaos_resilience", "export_resilience_report"),
-        ("formal_verifier", "export_proof_certificate"),
-        ("edge_export", "save_deployment_recipe"),
-        ("privacy_dlp", "export_dlp_audit_log"),
         ("deeppanda_native_brain", "explore_disk_curiosity"),
         ("deeppanda_native_brain", "evolve_now"),
     })
@@ -1441,6 +1436,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             IacShieldValidationError,
             EdgeExportValidationError,
             PrivacyDlpValidationError,
+            UpdaterValidationError,
         ) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except (
@@ -2084,7 +2080,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         s.splitlines()[0][:90] for s in rag_snippets[:2]
                     )
 
-                # Autonomous 61-Plugin Neural `<TASK=TOOL_CALL>` Execution (Strict Gate before `<CHAT_DIRECT>` or `PURECODE`)
+                # Autonomous 70-Plugin / 559-Action Neural `<TASK=TOOL_CALL>` Execution (Strict Gate before `<CHAT_DIRECT>` or `PURECODE`)
                 explicit_python_code_request = bool(
                     re.search(
                         r"(?:\b(?:python|fonksiyon|script|betik|algoritma\w*|modül\w*|modul\w*|sınıf|class)\b.*?"
@@ -2093,8 +2089,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         re.IGNORECASE,
                     )
                 )
+                synth_proposal = None if explicit_python_code_request else detect_sovereign_synthesis_proposal(effective_msg)
                 selected_auto_tool: tuple[str, str, dict[str, Any]] | None = None
-                if request.mode == "agent" and not is_generic_coding_capability_question(effective_msg):
+                if request.mode == "agent" and synth_proposal is None and not is_generic_coding_capability_question(effective_msg):
                     try:
                         norm_tc_in = f"istek={normalize_tool_prompt(effective_msg)[:360]}"
                         for tc_attempt in (1, 2):
@@ -2114,7 +2111,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 tc_obj = json.loads(tc_live_out.replace("<TOOL_EXEC>", "", 1).strip())
                                 cand_p = str(tc_obj.get("plugin") or "").strip()
                                 cand_a = str(tc_obj.get("action") or "").strip()
-                                cand_args = tc_obj.get("args") if isinstance(tc_obj.get("args"), dict) else {}
+                                cand_args = dict(tc_obj.get("args")) if isinstance(tc_obj.get("args"), dict) else {}
+                                cand_args.pop("approved", None)
                                 if (cand_p, cand_a) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and (
                                     not explicit_python_code_request
                                     or cand_p in {"scada_studio", "lora_studio", "ktransformers"}
@@ -2126,13 +2124,36 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             if isinstance(dream_tc, dict):
                                 dp_id = str(dream_tc.get("plugin") or "").strip()
                                 da_id = str(dream_tc.get("action") or "").strip()
-                                da_args = dream_tc.get("args") if isinstance(dream_tc.get("args"), dict) else {}
+                                da_args = dict(dream_tc.get("args")) if isinstance(dream_tc.get("args"), dict) else {}
+                                da_args.pop("approved", None)
                                 if (dp_id, da_id) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and not explicit_python_code_request:
                                     selected_auto_tool = (dp_id, da_id, da_args)
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign live TOOL_CALL check skipped: %s", exc)
-                if selected_auto_tool is None and not explicit_python_code_request:
+                if synth_proposal is None and selected_auto_tool is None and not explicit_python_code_request:
                     selected_auto_tool = detect_sovereign_readonly_tool(effective_msg)
+
+                synth_preview_summary = ""
+                if synth_proposal is not None:
+                    sov_tools.append({
+                        "name": f"{synth_proposal['plugin']}.{synth_proposal['action']}",
+                        "status": "pending_approval",
+                    })
+                    try:
+                        await progress("tool", f"Sovereign Preview: {synth_proposal['preview_plugin']}.{synth_proposal['preview_action']}")
+                        prev_out = await plugin_gateway.invoke(
+                            synth_proposal["preview_plugin"],
+                            synth_proposal["preview_action"],
+                            synth_proposal["preview_args"],
+                        )
+                        prev_name = f"{synth_proposal['preview_plugin']}.{synth_proposal['preview_action']}"
+                        sov_tools.append({"name": prev_name, "status": "completed"})
+                        synth_preview_summary = (
+                            f"\n\n**🔍 Canlı Mühendislik Önizlemesi (`{prev_name}`):**\n"
+                            f"```json\n{json.dumps(prev_out, ensure_ascii=False, indent=2)[:1200]}\n```"
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("Sovereign synthesis preview skipped: %s", exc)
 
                 auto_tool_summary = ""
                 executed_auto_tool_name = ""
@@ -2150,7 +2171,17 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign autonomous tool skipped: %s", exc)
 
-                if auto_tool_summary and not explicit_python_code_request:
+                if synth_proposal is not None:
+                    sov_intent = "tool_proposal"
+                    exec_content = (
+                        f"### 🧬 DeepPanda Sovereign Cortex (`<SYNTHESIS_PROPOSAL>` · {synth_proposal['title_tr']}){rag_badge}\n\n"
+                        f"Bu sentez işlemi çalışma dizinine doğrulanmış mühendislik paketi yazacağı için **kullanıcı onay kapısı (`approved=true`)** ile korunmaktadır.\n\n"
+                        f"- **Önerilen Eylem:** `{synth_proposal['plugin']}.{synth_proposal['action']}`\n"
+                        f"- **Parametreler:** `{json.dumps(synth_proposal['args'], ensure_ascii=False)}`\n"
+                        f"- **Nasıl Çalıştırılır:** Web Mühendislik Üssü (`/engineering-hub.html`), Araçlar sekmesi veya `POST /api/plugins/{synth_proposal['plugin']}/actions/{synth_proposal['action']}` üzerinden onay vererek çalıştırabilirsiniz."
+                        f"{synth_preview_summary}"
+                    )
+                elif auto_tool_summary and not explicit_python_code_request:
                     sov_intent = "tool_call"
                     exec_content = (
                         f"### ⚡ DeepPanda Sovereign Cortex (`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)){rag_badge}\n\n"

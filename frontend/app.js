@@ -3377,13 +3377,14 @@ const queuedChatMessages = [];
 
 function updateWebSendButton() {
   sendButton.disabled = false;
-  if (!chatInFlight) {
-    sendButton.textContent = 'Gönder';
-  } else if (queuedChatMessages.length > 0) {
-    sendButton.textContent = `Sıraya Al (${queuedChatMessages.length})`;
-  } else {
-    sendButton.textContent = 'Sıraya Al';
+  // Keep the square 36x36 icon button compact; expose the state via tooltip / aria-label instead of long text.
+  let label = 'Gönder';
+  if (chatInFlight) {
+    label = queuedChatMessages.length > 0 ? `Sıraya Al (${queuedChatMessages.length})` : 'Sıraya Al';
   }
+  sendButton.textContent = chatInFlight && queuedChatMessages.length > 0 ? String(queuedChatMessages.length) : '↑';
+  sendButton.title = label;
+  sendButton.setAttribute('aria-label', label);
 }
 
 form.addEventListener('submit', async (event) => {

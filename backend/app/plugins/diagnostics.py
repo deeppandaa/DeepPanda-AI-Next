@@ -81,6 +81,10 @@ class DiagnosticsPlugin:
         "__pycache__",
         ".pytest_cache",
         ".ruff_cache",
+        ".hypothesis",
+        "backups",
+        "graphify-out",
+        "security_reports",
         "models",
         "ai-runtimes",
         "packages",
@@ -270,32 +274,29 @@ class DiagnosticsPlugin:
         return []
 
     def _run_ruff(self, files: list[Path], deadline: float) -> list[dict[str, Any]]:
-        if shutil.which("ruff") is None:
-            try:
-                import importlib.util
+        ruff_prefix: list[str] | None = None
+        try:
+            import importlib.util
 
-                if importlib.util.find_spec("ruff") is None:
-                    return [
-                        {
-                            "path": "",
-                            "line": None,
-                            "column": None,
-                            "severity": "warning",
-                            "code": "RUFF-UNAVAILABLE",
-                            "message": "Ruff is unavailable; Python syntax was checked, but lint diagnostics were skipped.",
-                        }
-                    ]
-            except (ImportError, ValueError):
-                return [
-                    {
-                        "path": "",
-                        "line": None,
-                        "column": None,
-                        "severity": "warning",
-                        "code": "RUFF-UNAVAILABLE",
-                        "message": "Ruff availability could not be determined; Python syntax was checked, but lint diagnostics were skipped.",
-                    }
-                ]
+            if importlib.util.find_spec("ruff") is not None:
+                ruff_prefix = [sys.executable, "-m", "ruff"]
+        except (ImportError, ValueError):
+            ruff_prefix = None
+        if ruff_prefix is None:
+            ruff_bin = shutil.which("ruff")
+            if ruff_bin:
+                ruff_prefix = [ruff_bin]
+        if ruff_prefix is None:
+            return [
+                {
+                    "path": "",
+                    "line": None,
+                    "column": None,
+                    "severity": "warning",
+                    "code": "RUFF-UNAVAILABLE",
+                    "message": "Ruff is unavailable; Python syntax was checked, but lint diagnostics were skipped.",
+                }
+            ]
 
         findings: list[dict[str, Any]] = []
         for start in range(0, len(files), self.ruff_batch_size):
@@ -314,9 +315,7 @@ class DiagnosticsPlugin:
                 break
             batch = files[start : start + self.ruff_batch_size]
             command = [
-                sys.executable,
-                "-m",
-                "ruff",
+                *ruff_prefix,
                 "check",
                 "--isolated",
                 "--no-cache",
@@ -332,6 +331,8 @@ class DiagnosticsPlugin:
                     cwd=self.root,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=min(20, remaining_seconds),
                     check=False,
                     shell=False,
@@ -360,7 +361,9 @@ class DiagnosticsPlugin:
                     }
                 )
                 break
-            if result.returncode not in {0, 1}:
+            if result.returncode not in {0, 1} or (
+                result.returncode == 1 and not (result.stdout or "").strip() and bool((result.stderr or "").strip())
+            ):
                 findings.append(
                     {
                         "path": "",

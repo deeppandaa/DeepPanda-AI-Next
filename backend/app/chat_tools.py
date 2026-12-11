@@ -105,6 +105,22 @@ READ_ONLY_CHAT_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_qdrant_engineering_kb",
+            "description": "Search DeepPanda's embedded 768-D Qdrant engineering knowledge base (ERP accounting patterns, dbt/PostgreSQL, FastAPI/Pydantic, MCP/OWASP LLM, SystemCore v2).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "minLength": 1, "maxLength": 200},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 MAX_TOOL_CALLS = 3
@@ -156,6 +172,18 @@ async def execute_read_only_chat_tool(
             if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
                 raise ValueError("limit must be an integer from 1 to 10.")
             result = await gateway.invoke("codegraph", "search", {"query": query, "limit": limit})
+        elif name == "search_qdrant_engineering_kb":
+            _validate_keys(arguments, {"query", "limit"}, required={"query"})
+            query, limit = arguments["query"], arguments.get("limit", 5)
+            if not isinstance(query, str) or not query.strip() or len(query) > 200:
+                raise ValueError("query must be non-empty text up to 200 characters.")
+            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+                raise ValueError("limit must be an integer from 1 to 10.")
+            result = await gateway.invoke(
+                "deeppanda_native_brain",
+                "search_qdrant_engineering_kb",
+                {"query": query.strip(), "limit": limit},
+            )
         else:
             _validate_keys(arguments, {"source", "target"}, required={"source", "target"})
             if any(

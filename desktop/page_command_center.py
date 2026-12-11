@@ -158,7 +158,7 @@ class CommandCenterPage(QWidget):
             ("A2A Agent Card & Araç Şeması", self.show_a2a_and_tools),
             ("PoC Durumu & Öğrenme Kararı", self.show_poc_lab_overview),
             ("Örnek A/B PoC Deneyi Çalıştır", self.run_sample_ab_poc),
-            ("Otonom Mühendis v1.8 Durumu", self.show_autonomous_engineer_v18),
+            ("Otonom Mühendis Durumu", self.show_autonomous_engineer_v18),
             ("Canlı SCADA NAMUR NE43 Testi", self.run_live_scada_telemetry),
             ("CycloneDX SBOM & CRA Denetimi", self.run_sbom_cra_check),
             ("PID Dijital İkiz & RUL Testi", self.run_digital_twin_check),

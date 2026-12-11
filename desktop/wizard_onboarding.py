@@ -22,12 +22,12 @@ from desktop.widgets import StatusLabel
 
 
 class OnboardingAndUpdateDialog(QDialog):
-    """Qt First-Run Onboarding Checklist & Ed25519 Signed Update Checker/Stager (`v2.1.2`)."""
+    """Qt First-Run Onboarding Checklist & Ed25519 Signed Update Checker/Stager (`v2.1.5`)."""
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setWindowTitle("DeepPanda v2.1.2 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
+        self.setWindowTitle("DeepPanda v2.1.5 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
         self.resize(740, 520)
 
         root = QVBoxLayout(self)
@@ -106,7 +106,7 @@ class OnboardingAndUpdateDialog(QDialog):
             onb = data.get("onboarding", {})
             lic = data.get("license", {})
             lines = [
-                f"Sürüm: v{onb.get('current_version', '1.8.0')}  |  Önerilen Profil: {onb.get('recommended_profile', '-')}",
+                f"Sürüm: v{onb.get('current_version', '2.1.5')}  |  Önerilen Profil: {onb.get('recommended_profile', '-')}",
                 f"Lisans / Deneme: {lic.get('status', '-')} (Aktif: {lic.get('active')}, Kalan Gün: {lic.get('remaining_days', '-')})",
                 "",
                 "=== BILEŞEN HAZIRLIK KONTROL LİSTESİ ===",

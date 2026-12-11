@@ -90,8 +90,7 @@ using System.IO;
 using System.Reflection;
 public static class Extractor {
     public static void Run(string exePath, string outDir) {
-        byte[] raw = File.ReadAllBytes(exePath);
-        Assembly asm = Assembly.Load(raw);
+        Assembly asm = Assembly.ReflectionOnlyLoadFrom(exePath);
         foreach (string resName in new[] { "DeepPandaPayload.zip", "DeepPandaPayload.sha256", "Install-DeepPanda.ps1" }) {
             using (Stream s = asm.GetManifestResourceStream("DeepPandaSetup." + resName) ?? asm.GetManifestResourceStream(resName)) {
                 if (s == null) throw new InvalidOperationException("Missing embedded resource: " + resName);
@@ -104,8 +103,8 @@ public static class Extractor {
 }
 "@
     $extractorId = "Extractor_" + [Guid]::NewGuid().ToString("N")
-    Add-Type -TypeDefinition ($extractScript -replace 'class Extractor', "class $extractorId")
-    Invoke-Expression "[$extractorId]::Run('$($setupExe.Replace("'", "''"))', '$((Join-Path $stageDir 'Payload').Replace("'", "''"))')"
+    $extractorType = Add-Type -TypeDefinition ($extractScript -replace 'class Extractor', "class $extractorId") -PassThru | Select-Object -First 1
+    $extractorType::Run($setupExe, (Join-Path $stageDir 'Payload'))
 
     # Double-check zero private keys or license_admin files inside DeepPandaPayload.zip
     $zipCheck = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $stageDir 'Payload\DeepPandaPayload.zip'))

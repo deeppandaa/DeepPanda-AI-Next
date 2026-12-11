@@ -83,7 +83,7 @@
       statusEl.textContent = 'CycloneDX 1.5 SBOM ve AB CRA / KVKK uyumluluğu taranıyor…';
       const appName = document.querySelector('#sbom-app').value || 'DeepPanda-AI-Next';
       const [sbom, cra] = await Promise.all([
-        callPlugin('sbom_compliance', 'generate_sbom', { application_name: appName, application_version: '2.0.0' }),
+        callPlugin('sbom_compliance', 'generate_sbom', { application_name: appName, application_version: '2.1.5' }),
         callPlugin('sbom_compliance', 'cra_kvkk_assessment', {}),
       ]);
       showOutput(
@@ -259,7 +259,7 @@
           },
         },
         clean_signed_release: {
-          state: 'Release v2.1.0: all tests pass (1265/1265), 0 errors, CycloneDX SBOM clean, no vulnerabilities, MSIX signed and verified.',
+          state: 'Release v2.1.5: all tests pass, 0 errors, CycloneDX SBOM clean, no vulnerabilities, MSIX signed and verified.',
           questions: {
             release_gate: {
               type: 'choice',
@@ -288,6 +288,87 @@
         out,
         out.svg_chart
       );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
+
+  document.querySelector('#btn-exams')?.addEventListener('click', async () => {
+    try {
+      const kind = document.querySelector('#exam-kind')?.value || 'phd';
+      statusEl.textContent = 'Mezuniyet sınavı ve müfredat raporu okunuyor…';
+      const action = kind === 'enterprise' ? 'enterprise_curriculum_status' : 'phd_engineering_status';
+      const out = await callPlugin('deeppanda_native_brain', action, {});
+      const exam = out.last_exam || out.exam_report || out.qualifying_exam || {};
+      const passed = exam.passed_probes ?? '—';
+      const total = exam.total_probes ?? '—';
+      showOutput(
+        `${kind === 'enterprise' ? '11-Alan Kurumsal Polymath' : '9-Dal Doktora'} Raporu · Sınav: ${passed}/${total}`,
+        out
+      );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
+
+  document.querySelector('#btn-erp-kb')?.addEventListener('click', async () => {
+    try {
+      const query = (document.querySelector('#kb-query')?.value || '').trim() || 'double entry ledger';
+      statusEl.textContent = 'Gömülü Qdrant 768-D mühendislik hafızasında aranıyor…';
+      const [kb, search] = await Promise.all([
+        callPlugin('deeppanda_native_brain', 'autonomous_erp_kb_status', {}),
+        callPlugin('deeppanda_native_brain', 'search_qdrant_engineering_kb', { query, limit: 5 }),
+      ]);
+      const top = (search.results || [])[0] || {};
+      showOutput(
+        `Qdrant (${search.engine || 'embedded'}) · ${search.count || 0} eşleşme · En iyi: ${top.title || '—'} (${top.score ?? '—'})`,
+        { erp_kb_status: kb, qdrant_search: search }
+      );
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
+
+  document.querySelector('#btn-synthesis')?.addEventListener('click', async () => {
+    try {
+      const archetype = document.querySelector('#syn-archetype')?.value || 'syn_01_chem_scada_erp_plant';
+      statusEl.textContent = 'Çapraz disiplin sentez motoru durumu okunuyor…';
+      const status = await callPlugin('deeppanda_native_brain', 'synthesis_engine_status', {});
+      const wantsRun = window.confirm(
+        `"${archetype}" arketipi şimdi sentezlenip _dp_selftest() ile doğrulansın mı?\n(İptal = yalnızca durumu göster)`
+      );
+      if (!wantsRun) {
+        showOutput('Çapraz Disiplin Sentez Motoru Durumu', status);
+        return;
+      }
+      statusEl.textContent = `"${archetype}" sentezleniyor ve doğrulanıyor…`;
+      const out = await callPlugin('deeppanda_native_brain', 'synthesize_cross_domain_system', {
+        approved: true,
+        archetype_id: archetype,
+        project_name: archetype,
+      });
+      showOutput(`Sentez Tamamlandı: ${archetype}`, { engine_status: status, synthesis: out });
+    } catch (err) {
+      statusEl.textContent = `Hata: ${err.message}`;
+    }
+  });
+
+  document.querySelector('#btn-systemcore')?.addEventListener('click', async () => {
+    try {
+      const mode = document.querySelector('#sc-mode')?.value || 'status';
+      if (mode === 'synthesize') {
+        if (!window.confirm('SystemCore v2 çevrimdışı ajan paketi sentezlensin mi?')) {
+          statusEl.textContent = 'Onay verilmedi; işlem yapılmadı.';
+          return;
+        }
+        statusEl.textContent = 'SystemCore v2 paketi sentezleniyor…';
+        const out = await callPlugin('deeppanda_native_brain', 'synthesize_systemcore_v2_bundle', { approved: true });
+        showOutput('SystemCore v2 Paketi Sentezlendi', out);
+        return;
+      }
+      statusEl.textContent = 'SystemCore v2 donanım / seri port ajanı durumu okunuyor…';
+      const out = await callPlugin('deeppanda_native_brain', 'systemcore_hardware_status', {});
+      showOutput('SystemCore v2 Donanım & Seri Port Ajanı Durumu', out);
     } catch (err) {
       statusEl.textContent = `Hata: ${err.message}`;
     }

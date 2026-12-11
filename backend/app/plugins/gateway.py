@@ -44,11 +44,7 @@ ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
     ("jobs", "queue_status"),
     ("jobs", "recovery_candidates"),
     ("workspace", "write"),
-    ("workspace", "write_file"),
-    ("workspace", "apply_patch"),
-    ("workspace", "delete_file"),
     ("workspace", "run"),
-    ("workspace", "run_command"),
     ("workspace", "rollback"),
     ("cloud_providers", "save_key"),
     ("cloud_providers", "remove_key"),
@@ -74,28 +70,31 @@ ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({
     ("scada_studio", "flash_card"),
     ("scada_studio", "detect_hardware"),
     ("scada_studio", "live_modbus_roundtrip"),
-    ("scada_studio", "stage_project"),
-    ("scada_studio", "flash_card"),
-    ("scada_studio", "detect_hardware"),
-    ("shopify", "save_connection"),
-    ("shopify", "remove_connection"),
-    ("shopify", "save_supplier"),
-    ("shopify_cj", "save_cj_config"),
-    ("repo_watch", "configure_polling"),
-    ("binary_analysis", "save_yara_rule"),
-    ("binary_analysis", "clone_software"),
     ("updater", "configure"),
     ("updater", "verify_installer_file"),
     ("updater", "download_and_stage_update"),
     ("deeppanda_native_brain", "engineer_project"),
     ("deeppanda_native_brain", "self_heal_project"),
     ("deeppanda_native_brain", "human_gap_exam_and_evolve"),
+    ("deeppanda_native_brain", "interrogate_dream_subcortex"),
+    ("deeppanda_native_brain", "offload_subcortex_to_intel_igpu"),
+    ("deeppanda_native_brain", "harvest_phd_engineering"),
+    ("deeppanda_native_brain", "run_phd_qualifying_exam"),
+    ("deeppanda_native_brain", "build_enterprise_curriculum"),
+    ("deeppanda_native_brain", "run_enterprise_polymath_exam"),
+    ("deeppanda_native_brain", "ingest_docs_to_qdrant_and_training"),
+    ("deeppanda_native_brain", "synthesize_autonomous_erp"),
+    ("deeppanda_native_brain", "build_synthesis_curriculum"),
+    ("deeppanda_native_brain", "synthesize_cross_domain_system"),
+    ("deeppanda_native_brain", "build_systemcore_curriculum"),
+    ("deeppanda_native_brain", "synthesize_systemcore_v2_bundle"),
     ("sbom_compliance", "export_compliance_bundle"),
     ("api_forge", "save_api_bundle"),
     ("digital_twin_sim", "export_twin_report"),
     ("finops_observatory", "record_usage_event"),
     ("chaos_resilience", "export_resilience_report"),
     ("formal_verifier", "export_proof_certificate"),
+    ("iac_shield", "generate_hardened_iac"),
     ("edge_export", "save_deployment_recipe"),
     ("privacy_dlp", "export_dlp_audit_log"),
 })
@@ -220,6 +219,9 @@ class PluginGateway:
 
     def unregister(self, plugin_id: str) -> bool:
         return self._plugins.pop(plugin_id, None) is not None
+
+    def has_plugin(self, plugin_id: str) -> bool:
+        return plugin_id in self._plugins
 
     def list_plugins(self) -> list[dict[str, Any]]:
         return [

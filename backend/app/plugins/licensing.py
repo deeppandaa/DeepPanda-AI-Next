@@ -73,6 +73,10 @@ class LicensingPlugin:
         "monthly": 30 * 24 * 60 * 60,
         "quarterly": 90 * 24 * 60 * 60,
         "annual": 365 * 24 * 60 * 60,
+        "biennial": 730 * 24 * 60 * 60,
+        "2year": 730 * 24 * 60 * 60,
+        "triennial": 1095 * 24 * 60 * 60,
+        "3year": 1095 * 24 * 60 * 60,
         "lifetime": 100 * 365 * 24 * 60 * 60,
     }
     PLAN_QUOTAS: ClassVar[dict[str, tuple[int, int]]] = {
@@ -80,6 +84,10 @@ class LicensingPlugin:
         "monthly": (5_000, 2),
         "quarterly": (20_000, 3),
         "annual": (100_000, 5),
+        "biennial": (500_000, 10),
+        "2year": (500_000, 10),
+        "triennial": (1_000_000, 10),
+        "3year": (1_000_000, 10),
         "lifetime": (1_000_000, 10),
     }
     max_key_chars: ClassVar[int] = 8_000

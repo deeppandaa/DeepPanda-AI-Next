@@ -160,8 +160,42 @@
     'SCADA 2.1 mA Kablo Kopması': 'SCADA 2.1 mA Wire Break',
     'Temiz İmzalı Sürüm Kapısı': 'Clean Signed Release Gate',
     'System-One Kararı Çalıştır': 'Run System-One Decision',
-    'Hazır — yukarıdaki 10 mühendislik stüdyosundan birini çalıştırın.':
-      'Ready — run any of the 10 engineering studios above.',
+    'Hazır — yukarıdaki 14 mühendislik stüdyosundan birini çalıştırın.':
+      'Ready — run any of the 14 engineering studios above.',
+    'DeepPanda Mühendislik Hub v2.1.5': 'DeepPanda Engineering Hub v2.1.5',
+    '· v2.1.5 (70 Kilitli Eklenti · 14 Mühendislik Stüdyosu · System-One + Çift-GPU · 80/80 Sentez)':
+      '· v2.1.5 (70 Locked Plugins · 14 Engineering Studios · System-One + Dual-GPU · 80/80 Synthesis)',
+    '🎓 9-Dal Doktora & 11-Alan Kurumsal Sınav': '🎓 9-Discipline PhD & 11-Domain Enterprise Exams',
+    'DARE LQR, Newmark-Beta, Newton-Raphson AC akış, Erlang-C çözücüleri ve 80/80 mezuniyet sınav raporları.':
+      'DARE LQR, Newmark-Beta, Newton-Raphson AC power flow, Erlang-C solvers & 80/80 graduation exam reports.',
+    '9-Dal Doktora Müfredatı (26/26)': '9-Discipline PhD Curriculum (26/26)',
+    '11-Alan Kurumsal Polymath (22/22)': '11-Domain Enterprise Polymath (22/22)',
+    'Sınav Durumunu Göster': 'Show Exam Status',
+    '🏢 Otonom ERP & Qdrant 768-D Hafıza': '🏢 Autonomous ERP & Qdrant 768-D Memory',
+    'Çift-kayıt muhasebe, stok/cari ve gömülü Qdrant mühendislik bilgi tabanında anlamsal arama.':
+      'Double-entry accounting, inventory/accounts & semantic search over the embedded Qdrant engineering KB.',
+    "Qdrant'ta Ara & ERP Durumu": 'Search Qdrant & ERP Status',
+    'Qdrant arama sorgusu': 'Qdrant search query',
+    '🧬 Çapraz Disiplin Sistem Sentezleyici': '🧬 Cross-Domain System Synthesizer',
+    'Kimya + SCADA + ERP, Elektronik + ATM + TIG veya AI Lakehouse + VANA1 sistemlerini sentezleyip doğrular.':
+      'Synthesizes & verifies Chemistry + SCADA + ERP, Electronics + ATM + TIG, or AI Lakehouse + VANA1 systems.',
+    'Kimya Reaktörü + SCADA + ERP': 'Chemical Reactor + SCADA + ERP',
+    'Elektronik + ATM + TIG Saha': 'Electronics + ATM + TIG Field Ops',
+    'AI Lakehouse + MLOps + VANA1': 'AI Lakehouse + MLOps + VANA1',
+    'Sentez Durumu / Sentezle': 'Synthesis Status / Synthesize',
+    '⚙️ SystemCore v2 Seri Port & Çevrimdışı EXE': '⚙️ SystemCore v2 Serial Port & Offline EXE',
+    'USB/COM seri port, Windows EventLog, Unsloth QLoRA→GGUF ve Inno Setup çevrimdışı ajan paketi.':
+      'USB/COM serial port, Windows EventLog, Unsloth QLoRA→GGUF & Inno Setup offline agent bundle.',
+    'Yalnızca durum ve 22 maddelik kontrol listesi': 'Status & 22-item checklist only',
+    'Paketi sentezle (onay gerekir)': 'Synthesize bundle (approval required)',
+    'SystemCore v2 Çalıştır': 'Run SystemCore v2',
+    'Portal & Lisans': 'Portal & License',
+    'Hızlı bağlantılar': 'Quick links',
+    'Gönder': 'Send',
+    'Sıraya Al': 'Queue',
+    'Durdur': 'Stop',
+    'Onayla ve çalıştır': 'Approve & Run',
+    'Çalıştır': 'Run',
 
     // Portal & License (portal.html)
     'Canlı API & Altyapı Sağlığı': 'Live API & Infrastructure Health',
@@ -330,6 +364,13 @@
     document.documentElement.lang = lang;
     ensureToggleButton();
     updateToggleButton(lang);
+    if (document.__dpTitleTr === undefined && TR_TO_EN[(document.title || '').trim()]) {
+      document.__dpTitleTr = document.title.trim();
+    }
+    if (document.__dpTitleTr) {
+      const nextTitle = lang === 'en' ? TR_TO_EN[document.__dpTitleTr] : document.__dpTitleTr;
+      if (nextTitle && document.title !== nextTitle) document.title = nextTitle;
+    }
     if (document.body) {
       translateNode(document.body, lang);
     }
@@ -349,13 +390,23 @@
       const lang = getLang();
       if (lang !== 'en') return;
       for (const m of mutations) {
+        if (m.type === 'characterData') {
+          const tgt = m.target;
+          const cur = (tgt && tgt.nodeValue ? tgt.nodeValue : '').trim();
+          if (tgt && tgt.__dpTr !== undefined && cur !== tgt.__dpTr && cur !== TR_TO_EN[tgt.__dpTr]) {
+            // Text node was rewritten by app code with new text; re-key it.
+            delete tgt.__dpTr;
+          }
+          translateNode(tgt, lang);
+          continue;
+        }
         for (const n of m.addedNodes) {
           translateNode(n, lang);
         }
       }
     });
     if (document.body) {
-      obs.observe(document.body, { childList: true, subtree: true });
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true });
     }
   };
 

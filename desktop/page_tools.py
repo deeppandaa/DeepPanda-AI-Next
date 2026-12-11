@@ -235,6 +235,12 @@ class ToolsPage(QWidget):
             widget.setWidget(inner)
             self.forms[key] = widget
             self.stack.addWidget(widget)
+            try:
+                from desktop.i18n import apply_qt_language, normalize_lang
+
+                apply_qt_language(inner, normalize_lang(self.ctx.settings.ui_language))
+            except (AttributeError, ImportError, RuntimeError):
+                pass
         self.stack.setCurrentWidget(widget)
 
     def _filter(self, text: str) -> None:

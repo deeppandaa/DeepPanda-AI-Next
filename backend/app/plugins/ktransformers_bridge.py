@@ -133,6 +133,8 @@ def detect_host_hardware() -> dict[str, Any]:
                 [nvidia_smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=3,
                 check=False,
             )

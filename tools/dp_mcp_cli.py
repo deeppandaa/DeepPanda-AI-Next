@@ -149,6 +149,10 @@ def _print_mcp_result(result: dict[str, Any]) -> int:
     return 1 if result.get("is_error") else 0
 
 
+def _py_or_pyc_exists(path: Path) -> bool:
+    return path.is_file() or path.with_suffix(".pyc").is_file()
+
+
 def _cli_catalog() -> list[dict[str, Any]]:
     node = _node_exe()
     rea_js = ROOT_DIR / "tools" / "node_modules" / "rea-agents" / "scripts" / "rea.mjs"
@@ -179,7 +183,7 @@ def _cli_catalog() -> list[dict[str, Any]]:
             "mcp_server": "graphify",
             "cli_command": "graphify",
             "mode": "Native CLI (Python)",
-            "ready": (ROOT_DIR / "graphify" / "cli.py").is_file(),
+            "ready": _py_or_pyc_exists(ROOT_DIR / "graphify" / "cli.py"),
             "summary": "Yerel Python AST bilgi grafiği (status, search, neighbors, path, hubs, build)",
         },
         {
@@ -244,35 +248,35 @@ def _cli_catalog() -> list[dict[str, Any]]:
             "mcp_server": "(sistem)",
             "cli_command": "clean",
             "mode": "Native Maintenance CLI",
-            "ready": (BACKEND_DIR / "app" / "cleanup_engine.py").is_file(),
+            "ready": _py_or_pyc_exists(BACKEND_DIR / "app" / "cleanup_engine.py"),
             "summary": "Seçmeli geçici hafıza, önbellek ve SQLite VACUUM temizlik aracı (scan / run)",
         },
         {
             "mcp_server": "database",
             "cli_command": "sql-audit",
             "mode": "Native SQL Guard CLI",
-            "ready": (BACKEND_DIR / "app" / "sql_join_guard.py").is_file(),
+            "ready": _py_or_pyc_exists(BACKEND_DIR / "app" / "sql_join_guard.py"),
             "summary": "SQL JOIN tip/yetim kayıt denetçisi, sayısal olmayan liste yakalayıcı ve geri alınabilir onarım",
         },
         {
             "mcp_server": "scada_studio",
             "cli_command": "scada",
             "mode": "Native SCADA Studio CLI",
-            "ready": (BACKEND_DIR / "app" / "plugins" / "scada_studio.py").is_file(),
+            "ready": _py_or_pyc_exists(BACKEND_DIR / "app" / "plugins" / "scada_studio.py"),
             "summary": "SCADA/RTU/PLC kart programlama (IEC 61131-3 ST + C++ Modbus RTU), Dijital İkiz simülatörü ve COM flash",
         },
         {
             "mcp_server": "lora_studio/redteam_eval",
             "cli_command": "steer",
             "mode": "Native Behavioral CLI",
-            "ready": (BACKEND_DIR / "app" / "behavioral_steering.py").is_file(),
+            "ready": _py_or_pyc_exists(BACKEND_DIR / "app" / "behavioral_steering.py"),
             "summary": "AGPL'siz Clean-Room Anti-Slop netlik puanlayıcı/temizleyici, DPO çift üretici ve Yanlış-Red testi",
         },
         {
             "mcp_server": "codegraph/database/poc_lab",
             "cli_command": "ast / fuzz / temporal / sql-rewrite",
             "mode": "Native Multi-Engine CLI",
-            "ready": (BACKEND_DIR / "app" / "sql_ast_analytics.py").is_file(),
+            "ready": _py_or_pyc_exists(BACKEND_DIR / "app" / "sql_ast_analytics.py"),
             "summary": "ast-grep kod analizi, SQLGlot AST düzeltici, DuckDB analitik, Graphiti zamansal hafıza ve Hypothesis fuzz",
         },
     ]
@@ -614,7 +618,10 @@ def _cmd_helm(argv: list[str]) -> int:
             include_perturbations=not args.no_perturbations,
         )
     )
-    out_file = ROOT_DIR / "data" / "model-evaluations" / "2026-11-27-helm-holistic.json"
+    from datetime import UTC, datetime
+
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d")
+    out_file = ROOT_DIR / "data" / "model-evaluations" / f"{stamp}-helm-holistic.json"
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False, indent=2))

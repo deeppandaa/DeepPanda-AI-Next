@@ -56,7 +56,7 @@ if (-not $targetUrl -and -not $CheckOnly) {
         if ($dockerAvailable -and (Test-Path -LiteralPath (Join-Path $root 'docker-compose.yml') -PathType Leaf)) {
             Push-Location $root
             try {
-                & docker.exe compose up -d api web 2>&1 | Out-Null
+                & docker.exe compose --profile web up -d api web 2>&1 | Out-Null
             }
             finally {
                 Pop-Location
@@ -92,8 +92,19 @@ if (-not $targetUrl -and -not $CheckOnly) {
         $backendDir = Join-Path $root 'backend'
         $env:PYTHONPATH = "$backendDir;$root"
         $env:AI_DATA_DIR = Join-Path $root 'data'
+        if (-not $env:WORKSPACE_BACKUP_DIR) {
+            $backupBase = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [IO.Path]::GetTempPath() }
+            $env:WORKSPACE_BACKUP_DIR = Join-Path $backupBase 'DeepPanda-Backups\workspace-backups'
+        }
         $env:WORKSPACE_ROOT = $root
         $env:DIAGNOSTICS_ROOT = $root
+        if (-not $env:GRAPHIFY_GRAPH) { $env:GRAPHIFY_GRAPH = Join-Path $root 'graphify-out\graph.json' }
+        if (-not $env:MCP_SERVERS_CONFIG) { $env:MCP_SERVERS_CONFIG = Join-Path $root 'mcp-servers.json' }
+        if (-not $env:MODEL_ROUTING_PREFERENCES) { $env:MODEL_ROUTING_PREFERENCES = Join-Path $root 'model-area-priorities.json' }
+        if (-not $env:DEEPPANDA_MODELS_DIR) { $env:DEEPPANDA_MODELS_DIR = Join-Path $root 'models' }
+        if (-not $env:DEEPPANDA_RUNTIMES_DIR) { $env:DEEPPANDA_RUNTIMES_DIR = Join-Path $root 'runtimes' }
+        if (-not $env:QDRANT_URL) { $env:QDRANT_URL = 'http://127.0.0.1:6333' }
+        if (-not $env:FREELLMAPI_BASE_URL) { $env:FREELLMAPI_BASE_URL = 'http://127.0.0.1:3001/v1' }
         $env:DEEPPANDA_SERVE_FRONTEND = '1'
         if (-not $env:OLLAMA_BASE_URL -or $env:OLLAMA_BASE_URL -match 'http://ollama:') {
             $env:OLLAMA_BASE_URL = 'http://127.0.0.1:11434'

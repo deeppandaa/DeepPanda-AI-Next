@@ -29,13 +29,14 @@ if (-not $Quiet) {
 }
 
 # Stop all DeepPanda launchers and child Python/uvicorn processes referencing installRoot
+$installPrefix = $installRoot.TrimEnd('\') + '\'
 $procs = @(
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Where-Object {
             $_.ProcessId -ne $PID -and
             $_.Name -in @('python.exe', 'pythonw.exe', 'DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe') -and (
-                ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($installRoot, [StringComparison]::OrdinalIgnoreCase)) -or
-                ($_.CommandLine -and $_.CommandLine.IndexOf($installRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+                ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($installPrefix, [StringComparison]::OrdinalIgnoreCase)) -or
+                ($_.CommandLine -and $_.CommandLine.IndexOf($installPrefix, [StringComparison]::OrdinalIgnoreCase) -ge 0)
             )
         }
 )
@@ -78,6 +79,7 @@ if ($Quiet) {
 }
 
 $quotedRoot = $installRoot.Replace("'", "''")
+$quotedPrefix = ($installRoot.TrimEnd('\') + '\').Replace("'", "''")
 $cleanupScript = Join-Path $env:TEMP ('DeepPanda-uninstall-' + [Guid]::NewGuid().ToString('N') + '.ps1')
 @"
 Set-Location `$env:TEMP
@@ -86,8 +88,8 @@ for (`$i = 1; `$i -le 8; `$i++) {
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Where-Object {
             `$_.Name -in @('python.exe', 'pythonw.exe', 'DeepPanda.exe', 'DeepPanda-Web.exe', 'DeepPanda-CLI.exe') -and (
-                (`$_.ExecutablePath -and `$_.ExecutablePath.StartsWith('$quotedRoot', [StringComparison]::OrdinalIgnoreCase)) -or
-                (`$_.CommandLine -and `$_.CommandLine.IndexOf('$quotedRoot', [StringComparison]::OrdinalIgnoreCase) -ge 0)
+                (`$_.ExecutablePath -and `$_.ExecutablePath.StartsWith('$quotedPrefix', [StringComparison]::OrdinalIgnoreCase)) -or
+                (`$_.CommandLine -and `$_.CommandLine.IndexOf('$quotedPrefix', [StringComparison]::OrdinalIgnoreCase) -ge 0)
             )
         } |
         ForEach-Object { Stop-Process -Id `$_.ProcessId -Force -ErrorAction SilentlyContinue }

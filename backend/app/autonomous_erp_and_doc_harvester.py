@@ -962,7 +962,7 @@ class AutonomousErpAndDocHarvester:
                 req = urllib.request.Request(
                     url,
                     headers={
-                        "User-Agent": "DeepPanda-AutonomousDocHarvester/2.1.3 (+https://github.com/deeppandaa)",
+                        "User-Agent": "DeepPanda-AutonomousDocHarvester/2.1.5 (+https://github.com/deeppandaa)",
                         "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8",
                     },
                 )

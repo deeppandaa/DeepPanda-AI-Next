@@ -249,7 +249,7 @@ class SystemPlugin:
         try:
             output = subprocess.run(
                 [nvidia, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                capture_output=True, text=True, timeout=5, check=True, shell=False,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=True, shell=False,
             ).stdout.splitlines()[0]
             name, memory_mb = (part.strip() for part in output.split(",", 1))
             return {"available": True, "name": name, "memory_mb": int(memory_mb), "error": None}

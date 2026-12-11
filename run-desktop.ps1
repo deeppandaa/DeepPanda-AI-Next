@@ -3,12 +3,19 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $python = Join-Path $root '.venv\Scripts\python.exe'
 . (Join-Path $root 'tools\project-env.ps1')
-& (Join-Path $root 'setup-python.ps1')
-& $python -I -c "import importlib.util, sys; sys.exit(not all(importlib.util.find_spec(name) for name in ('PySide6', 'httpx', 'mcp', 'jsonschema', 'fastapi', 'uvicorn', 'cryptography')))"
-if ($LASTEXITCODE -ne 0) {
-    Write-Host 'Masaüstü ve Standalone API bağımlılıkları kuruluyor...'
-    & $python -m pip install -r (Join-Path $root 'desktop\requirements.txt') -r (Join-Path $root 'backend\requirements.txt')
-    if ($LASTEXITCODE -ne 0) { throw 'Bağımlılıklar kurulamadı; uygulama başlatılmadı.' }
+$fastReady = $false
+if (Test-Path -LiteralPath $python -PathType Leaf) {
+    & $python -I -c "import importlib.util, sys; sys.exit(not all(importlib.util.find_spec(name) for name in ('PySide6', 'httpx', 'mcp', 'jsonschema', 'fastapi', 'uvicorn', 'cryptography', 'qdrant_client')))"
+    if ($LASTEXITCODE -eq 0) { $fastReady = $true }
+}
+if (-not $fastReady) {
+    & (Join-Path $root 'setup-python.ps1')
+    & $python -I -c "import importlib.util, sys; sys.exit(not all(importlib.util.find_spec(name) for name in ('PySide6', 'httpx', 'mcp', 'jsonschema', 'fastapi', 'uvicorn', 'cryptography', 'qdrant_client')))"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'Masaüstü ve Standalone API bağımlılıkları kuruluyor...'
+        & $python -m pip install -r (Join-Path $root 'desktop\requirements.txt') -r (Join-Path $root 'backend\requirements.txt')
+        if ($LASTEXITCODE -ne 0) { throw 'Bağımlılıklar kurulamadı; uygulama başlatılmadı.' }
+    }
 }
 Set-Location $root
 
@@ -61,18 +68,25 @@ if (-not $apiRunning) {
     $env:DEEPPANDA_SERVE_FRONTEND = '1'
 
     if (-not $env:OLLAMA_BASE_URL -or $env:OLLAMA_BASE_URL -match 'http://ollama:') {
+        function Test-LocalTcpPort([int]$Port) {
+            $client = New-Object System.Net.Sockets.TcpClient
+            try {
+                $iar = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
+                if ($iar.AsyncWaitHandle.WaitOne(120, $false)) {
+                    $client.EndConnect($iar)
+                    return $true
+                }
+            } catch {}
+            finally { $client.Close() }
+            return $false
+        }
         $ollamaUrl = 'http://127.0.0.1:11434'
         $ollamaUp = $false
-        try {
-            Invoke-RestMethod -Uri 'http://127.0.0.1:11435/api/version' -TimeoutSec 1 -ErrorAction Stop | Out-Null
+        if (Test-LocalTcpPort 11435) {
             $ollamaUrl = 'http://127.0.0.1:11435'
             $ollamaUp = $true
-        } catch {}
-        if (-not $ollamaUp) {
-            try {
-                Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 1 -ErrorAction Stop | Out-Null
-                $ollamaUp = $true
-            } catch {}
+        } elseif (Test-LocalTcpPort 11434) {
+            $ollamaUp = $true
         }
         if (-not $ollamaUp) {
             foreach ($cand in @(

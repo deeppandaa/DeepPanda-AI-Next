@@ -22,6 +22,381 @@
         "fields": []
       },
       {
+        "title": "Aktif beyin ve öğrenme klasörü konumu",
+        "plugin": "deeppanda_native_brain",
+        "action": "get_brain_location",
+        "fields": []
+      },
+      {
+        "title": "Rüya Alt-Beyni (Dream Subcortex 22.72M) durumu ve sınav raporu",
+        "plugin": "deeppanda_native_brain",
+        "action": "dream_subcortex_status",
+        "fields": []
+      },
+      {
+        "title": "GitHub açık kaynak veri seti durumu ve lisans özeti",
+        "plugin": "deeppanda_native_brain",
+        "action": "github_dataset_status",
+        "fields": []
+      },
+      {
+        "title": "HuggingFace açık kaynak veri seti durumu ve lisans özeti",
+        "plugin": "deeppanda_native_brain",
+        "action": "huggingface_dataset_status",
+        "fields": []
+      },
+      {
+        "title": "DP-PureCode modülünü izole sandbox içinde çalıştır ve _dp_selftest() kanıtla",
+        "plugin": "deeppanda_native_brain",
+        "action": "verify_purecode_sandbox",
+        "fields": [
+          {
+            "name": "code",
+            "label": "Test edilecek Python / DP-PureCode kodu",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 30000,
+            "preserveWhitespace": true
+          },
+          {
+            "name": "timeout_seconds",
+            "label": "Maksimum çalışma bütçesi (sn)",
+            "type": "number",
+            "value": "2.5",
+            "step": "any",
+            "min": 0.5,
+            "max": 8
+          }
+        ]
+      },
+      {
+        "title": "Çift-GPU: Intel iGPU OpenVINO + RTX topolojisi ve XTU danışmanı",
+        "plugin": "deeppanda_native_brain",
+        "action": "intel_igpu_status",
+        "fields": []
+      },
+      {
+        "title": "Intel iGPU üzerinde 768-D metin gömme (embedding) üret",
+        "plugin": "deeppanda_native_brain",
+        "action": "intel_igpu_embed",
+        "fields": [
+          {
+            "name": "input",
+            "label": "Gömülecek metinler (her satıra bir metin, en fazla 64)",
+            "type": "lines",
+            "maxLines": 64,
+            "required": true
+          }
+        ]
+      },
+      {
+        "title": "Heterojen GPU kıyaslaması (RTX CUDA vs Intel iGPU)",
+        "plugin": "deeppanda_native_brain",
+        "action": "benchmark_heterogeneous_gpus",
+        "fields": []
+      },
+      {
+        "title": "Rüya Alt-Beynini Intel iGPU'ya (OpenVINO FP16 IR) aktar",
+        "plugin": "deeppanda_native_brain",
+        "action": "offload_subcortex_to_intel_igpu",
+        "approval": "Rüya Alt-Beyni OpenVINO FP16 IR olarak dışa aktarılıp Intel iGPU'ya yüklensin mi?",
+        "fields": [
+          {
+            "name": "force_reexport",
+            "label": "Mevcut IR olsa bile yeniden dışa aktar",
+            "type": "checkbox"
+          }
+        ]
+      },
+      {
+        "title": "System-One: 0-token olasılıksal karar kapısı",
+        "plugin": "deeppanda_native_brain",
+        "action": "system_one_decide",
+        "fields": [
+          {
+            "name": "state",
+            "label": "Durum özeti (PR, SCADA alarmı, sürüm kapısı vb.)",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 8000
+          },
+          {
+            "name": "questions",
+            "label": "Sorular (JSON, isteğe bağlı; boşsa varsayılan karar sorusu)",
+            "type": "json"
+          },
+          {
+            "name": "min_confidence",
+            "label": "Minimum güven eşiği",
+            "type": "number",
+            "value": "0.35",
+            "step": "any",
+            "min": 0,
+            "max": 0.99
+          }
+        ]
+      },
+      {
+        "title": "Öğrenen 64-uzman sinir yolu atlası",
+        "plugin": "deeppanda_native_brain",
+        "action": "neural_expert_atlas",
+        "fields": []
+      },
+      {
+        "title": "9-Dal Doktora mühendislik müfredatı durumu",
+        "plugin": "deeppanda_native_brain",
+        "action": "phd_engineering_status",
+        "fields": []
+      },
+      {
+        "title": "9-Dal Doktora derlemini oluştur ve doğrula (arXiv + izinli GitHub)",
+        "plugin": "deeppanda_native_brain",
+        "action": "harvest_phd_engineering",
+        "approval": "9 mühendislik dalı için doktora derlemi oluşturulup çözücüler doğrulansın mı? (Copyleft depolar engellenir)",
+        "fields": [
+          {
+            "name": "fetch_online_literature",
+            "label": "arXiv ve GitHub'dan çevrimiçi literatür çek",
+            "type": "checkbox",
+            "value": true
+          }
+        ]
+      },
+      {
+        "title": "Doktora yeterlilik sınavını çalıştır (26 soru)",
+        "plugin": "deeppanda_native_brain",
+        "action": "run_phd_qualifying_exam",
+        "approval": "Doktora yeterlilik sınavı çalıştırılsın mı? (GPU kullanır)",
+        "fields": [
+          {
+            "name": "target",
+            "label": "Sınanacak model",
+            "type": "select",
+            "options": [
+              "dream_subcortex",
+              "master_core"
+            ]
+          },
+          {
+            "name": "auto_evolve_on_gap",
+            "label": "Eksik çıkarsa otomatik yeniden eğit",
+            "type": "checkbox"
+          },
+          {
+            "name": "evolve_epochs",
+            "label": "Yeniden eğitim turu (epoch)",
+            "type": "number",
+            "value": "10",
+            "min": 6,
+            "max": 20
+          }
+        ]
+      },
+      {
+        "title": "11-Alan kurumsal müfredat durumu",
+        "plugin": "deeppanda_native_brain",
+        "action": "enterprise_curriculum_status",
+        "fields": []
+      },
+      {
+        "title": "11-Alan kurumsal eğitim derlemi ve veri sayfasını oluştur",
+        "plugin": "deeppanda_native_brain",
+        "action": "build_enterprise_curriculum",
+        "approval": "11 kurumsal alan için eğitim derlemi ve veri sayfası yeniden oluşturulsun mu?",
+        "fields": []
+      },
+      {
+        "title": "11-Alan kurumsal polymath sınavını çalıştır (22 soru)",
+        "plugin": "deeppanda_native_brain",
+        "action": "run_enterprise_polymath_exam",
+        "approval": "Kurumsal polymath sınavı çalıştırılsın mı? (GPU kullanır)",
+        "fields": [
+          {
+            "name": "target",
+            "label": "Sınanacak model",
+            "type": "select",
+            "options": [
+              "dream_subcortex",
+              "master_core"
+            ]
+          },
+          {
+            "name": "auto_evolve_on_gap",
+            "label": "Eksik çıkarsa otomatik yeniden eğit",
+            "type": "checkbox"
+          },
+          {
+            "name": "evolve_epochs",
+            "label": "Yeniden eğitim turu (epoch)",
+            "type": "number",
+            "value": "6",
+            "min": 5,
+            "max": 16
+          }
+        ]
+      },
+      {
+        "title": "Otonom ERP & gömülü Qdrant 768-D bilgi tabanı durumu",
+        "plugin": "deeppanda_native_brain",
+        "action": "autonomous_erp_kb_status",
+        "fields": []
+      },
+      {
+        "title": "Qdrant mühendislik bilgi tabanında anlamsal arama",
+        "plugin": "deeppanda_native_brain",
+        "action": "search_qdrant_engineering_kb",
+        "fields": [
+          {
+            "name": "query",
+            "label": "Arama sorgusu",
+            "required": true,
+            "maxLength": 200
+          },
+          {
+            "name": "limit",
+            "label": "Sonuç sınırı",
+            "type": "number",
+            "value": "5",
+            "min": 1,
+            "max": 15
+          },
+          {
+            "name": "category",
+            "label": "Kategori filtresi (isteğe bağlı)",
+            "maxLength": 80
+          }
+        ]
+      },
+      {
+        "title": "İş ilanı / teknik mülakat sorusu analizi",
+        "plugin": "deeppanda_native_brain",
+        "action": "analyze_job_or_interview",
+        "fields": [
+          {
+            "name": "text",
+            "label": "İlan veya mülakat metni",
+            "type": "textarea",
+            "required": true,
+            "maxLength": 12000
+          }
+        ]
+      },
+      {
+        "title": "Mühendislik dokümanlarını Qdrant'a indeksle ve eğitim setine ekle",
+        "plugin": "deeppanda_native_brain",
+        "action": "ingest_docs_to_qdrant_and_training",
+        "approval": "Dokümanlar Markdown'a çevrilip gömülü Qdrant'a indekslensin ve eğitim setine eklensin mi?",
+        "fields": [
+          {
+            "name": "fetch_live_web",
+            "label": "Resmî dokümantasyon sayfalarını canlı çek",
+            "type": "checkbox",
+            "value": true
+          },
+          {
+            "name": "extra_urls",
+            "label": "Ek HTTPS doküman adresleri (her satıra bir URL)",
+            "type": "lines",
+            "maxLines": 20
+          },
+          {
+            "name": "local_markdown_files",
+            "label": "Yerel Markdown dosya yolları (her satıra bir yol)",
+            "type": "lines",
+            "maxLines": 20
+          }
+        ]
+      },
+      {
+        "title": "Otonom çift-kayıt muhasebeli ERP sentezle (FastAPI + SQLite)",
+        "plugin": "deeppanda_native_brain",
+        "action": "synthesize_autonomous_erp",
+        "approval": "Cari, stok, sipariş durum makinesi ve çift kayıt muhasebeli ERP projesi sentezlenip test edilsin mi?",
+        "fields": [
+          {
+            "name": "project_name",
+            "label": "Proje adı",
+            "value": "sovereign_erp",
+            "maxLength": 64
+          },
+          {
+            "name": "business_brief",
+            "label": "İş gereksinimi özeti",
+            "type": "textarea",
+            "maxLength": 4000
+          },
+          {
+            "name": "custom_migration_column",
+            "label": "Migrasyon testi sütunu",
+            "value": "cost_center_code",
+            "maxLength": 64
+          }
+        ]
+      },
+      {
+        "title": "Çapraz disiplin sistem sentezleyici durumu",
+        "plugin": "deeppanda_native_brain",
+        "action": "synthesis_engine_status",
+        "fields": []
+      },
+      {
+        "title": "Çapraz disiplin sentez müfredatını oluştur",
+        "plugin": "deeppanda_native_brain",
+        "action": "build_synthesis_curriculum",
+        "approval": "Çapraz disiplin sentez eğitim müfredatı yeniden oluşturulsun mu?",
+        "fields": []
+      },
+      {
+        "title": "Çapraz disiplin sistem sentezle ve doğrula",
+        "plugin": "deeppanda_native_brain",
+        "action": "synthesize_cross_domain_system",
+        "approval": "Seçilen arketipe göre çok disiplinli sistem sentezlenip _dp_selftest() ile doğrulansın mı?",
+        "fields": [
+          {
+            "name": "archetype_id",
+            "label": "Sistem arketipi",
+            "type": "select",
+            "options": [
+              "syn_01_chem_scada_erp_plant",
+              "syn_02_elec_atm_tig_field_dispatch",
+              "syn_03_ai_lakehouse_mlops_vana1_saas"
+            ]
+          },
+          {
+            "name": "project_name",
+            "label": "Proje adı",
+            "value": "synthesized_system",
+            "maxLength": 64
+          },
+          {
+            "name": "brief",
+            "label": "Ek gereksinim özeti (isteğe bağlı)",
+            "type": "textarea",
+            "maxLength": 4000
+          }
+        ]
+      },
+      {
+        "title": "SystemCore v2 donanım / seri port ajanı durumu",
+        "plugin": "deeppanda_native_brain",
+        "action": "systemcore_hardware_status",
+        "fields": []
+      },
+      {
+        "title": "SystemCore v2 eğitim müfredatını oluştur",
+        "plugin": "deeppanda_native_brain",
+        "action": "build_systemcore_curriculum",
+        "approval": "SystemCore v2 donanım/seri port eğitim müfredatı yeniden oluşturulsun mu?",
+        "fields": []
+      },
+      {
+        "title": "SystemCore v2 USB/COM, EventLog ve çevrimdışı EXE paketini sentezle",
+        "plugin": "deeppanda_native_brain",
+        "action": "synthesize_systemcore_v2_bundle",
+        "approval": "SystemCore v2 çevrimdışı ajan paketi (pyserial, EventLog, Unsloth->GGUF, Inno Setup) sentezlensin mi?",
+        "fields": []
+      },
+      {
         "title": "Otonom Mühendis v1.8 çalışma geçmişi ve öz-iyileştirme özeti",
         "plugin": "deeppanda_native_brain",
         "action": "engineer_status",
@@ -584,6 +959,112 @@
             "checked": true
           }
         ]
+      }
+    ]
+  },
+  {
+    "id": "agent_harness",
+    "label": "Agent Harness (İz · Korkuluk · HITL · A2A)",
+    "forms": [
+      {
+        "title": "Agent Harness durumu",
+        "plugin": "agent_harness",
+        "action": "status",
+        "fields": []
+      },
+      {
+        "title": "Son ajan izlerini (trace) listele",
+        "plugin": "agent_harness",
+        "action": "list_traces",
+        "fields": [
+          {
+            "name": "limit",
+            "label": "Sınır",
+            "type": "number",
+            "value": "30",
+            "min": 1,
+            "max": 200
+          }
+        ]
+      },
+      {
+        "title": "Ajan izinin ayrıntısı",
+        "plugin": "agent_harness",
+        "action": "get_trace",
+        "fields": [
+          {
+            "name": "trace_id",
+            "label": "İz kimliği (trace_id)",
+            "required": true,
+            "maxLength": 80
+          }
+        ]
+      },
+      {
+        "title": "Yörünge değerlendirme sonuçları",
+        "plugin": "agent_harness",
+        "action": "list_trajectory_evaluations",
+        "fields": []
+      },
+      {
+        "title": "Bir eylemi çalışma zamanı korkuluklarından geçir (çalıştırmaz)",
+        "plugin": "agent_harness",
+        "action": "evaluate_guardrails",
+        "fields": [
+          {
+            "name": "plugin_id",
+            "label": "Eklenti kimliği",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "action",
+            "label": "Eylem adı",
+            "required": true,
+            "maxLength": 80
+          },
+          {
+            "name": "action_payload",
+            "label": "Eylem gövdesi (JSON, isteğe bağlı)",
+            "type": "json"
+          }
+        ]
+      },
+      {
+        "title": "Korkuluk olay kayıtları",
+        "plugin": "agent_harness",
+        "action": "list_guardrail_events",
+        "fields": []
+      },
+      {
+        "title": "Bekleyen HITL onay noktaları",
+        "plugin": "agent_harness",
+        "action": "list_hitl_checkpoints",
+        "fields": []
+      },
+      {
+        "title": "Harness çalıştırma geçmişi",
+        "plugin": "agent_harness",
+        "action": "list_harness_runs",
+        "fields": []
+      },
+      {
+        "title": "Araç şemalarını dışa aktar (OpenAI / MCP biçimi)",
+        "plugin": "agent_harness",
+        "action": "export_tool_schemas",
+        "fields": []
+      },
+      {
+        "title": "A2A Agent Card",
+        "plugin": "agent_harness",
+        "action": "agent_card",
+        "fields": []
+      },
+      {
+        "title": "Kayıtlı A2A eşleri",
+        "plugin": "agent_harness",
+        "action": "list_a2a_peers",
+        "fields": []
       }
     ]
   },

@@ -11,7 +11,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $python = Join-Path $root '.venv\Scripts\python.exe'
-$backupScript = Join-Path $root 'tools\backup_ai_data.py'
 $src = if ([string]::IsNullOrWhiteSpace($SourceDir)) { Join-Path $root 'data' } else { $SourceDir }
 $dst = if ([string]::IsNullOrWhiteSpace($OutputDir)) { Join-Path $root 'backups' } else { $OutputDir }
 
@@ -26,11 +25,18 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 }
 
 if ($Action -eq 'RunNow') {
-    & $python $backupScript backup --source $src --output-dir $dst --keep $Keep
-    exit $LASTEXITCODE
+    $prevPyPath = $env:PYTHONPATH
+    $env:PYTHONPATH = "$(Join-Path $root 'backend');$root"
+    try {
+        & $python -m tools.backup_ai_data backup --source $src --output-dir $dst --keep $Keep
+        exit $LASTEXITCODE
+    }
+    finally {
+        $env:PYTHONPATH = $prevPyPath
+    }
 }
 
-$argLine = ('"{0}" backup --source "{1}" --output-dir "{2}" --keep {3}' -f $backupScript, $src, $dst, $Keep)
+$argLine = ('-m tools.backup_ai_data backup --source "{0}" --output-dir "{1}" --keep {2}' -f $src, $dst, $Keep)
 $taskAction = New-ScheduledTaskAction -Execute $python -Argument $argLine -WorkingDirectory $root
 $taskTrigger = New-ScheduledTaskTrigger -Daily -At $DailyAt
 $taskSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

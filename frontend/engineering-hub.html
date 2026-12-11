@@ -103,7 +103,7 @@
   </head>
   <body>
     <header>
-      <div><strong>🐼 DeepPanda Mühendislik Hub</strong> <span style="color:#94a3b8">· v2.1.5 (70 Kilitli Eklenti · 10 Mühendislik Stüdyosu · System-One + Çift-GPU · 80/80 Sentez)</span></div>
+      <div><strong>🐼 DeepPanda Mühendislik Hub</strong> <span style="color:#94a3b8">· v2.1.5 (70 Kilitli Eklenti · 14 Mühendislik Stüdyosu · System-One + Çift-GPU · 80/80 Sentez)</span></div>
       <div style="display:flex;gap:14px;">
         <a href="/">← Ana Stüdyo</a>
         <a href="/pe-lab.html">PE Lab</a>
@@ -221,16 +221,54 @@
           </select>
           <button id="btn-system-one" type="button">System-One Kararı Çalıştır</button>
         </section>
+
+        <section class="card">
+          <h3>🎓 9-Dal Doktora &amp; 11-Alan Kurumsal Sınav</h3>
+          <p>DARE LQR, Newmark-Beta, Newton-Raphson AC akış, Erlang-C çözücüleri ve 80/80 mezuniyet sınav raporları.</p>
+          <select id="exam-kind">
+            <option value="phd">9-Dal Doktora Müfredatı (26/26)</option>
+            <option value="enterprise">11-Alan Kurumsal Polymath (22/22)</option>
+          </select>
+          <button id="btn-exams" type="button">Sınav Durumunu Göster</button>
+        </section>
+
+        <section class="card">
+          <h3>🏢 Otonom ERP &amp; Qdrant 768-D Hafıza</h3>
+          <p>Çift-kayıt muhasebe, stok/cari ve gömülü Qdrant mühendislik bilgi tabanında anlamsal arama.</p>
+          <input id="kb-query" value="double entry ledger journal posting" aria-label="Qdrant arama sorgusu" />
+          <button id="btn-erp-kb" type="button">Qdrant'ta Ara &amp; ERP Durumu</button>
+        </section>
+
+        <section class="card">
+          <h3>🧬 Çapraz Disiplin Sistem Sentezleyici</h3>
+          <p>Kimya + SCADA + ERP, Elektronik + ATM + TIG veya AI Lakehouse + VANA1 sistemlerini sentezleyip doğrular.</p>
+          <select id="syn-archetype">
+            <option value="syn_01_chem_scada_erp_plant">Kimya Reaktörü + SCADA + ERP</option>
+            <option value="syn_02_elec_atm_tig_field_dispatch">Elektronik + ATM + TIG Saha</option>
+            <option value="syn_03_ai_lakehouse_mlops_vana1_saas">AI Lakehouse + MLOps + VANA1</option>
+          </select>
+          <button id="btn-synthesis" type="button">Sentez Durumu / Sentezle</button>
+        </section>
+
+        <section class="card">
+          <h3>⚙️ SystemCore v2 Seri Port &amp; Çevrimdışı EXE</h3>
+          <p>USB/COM seri port, Windows EventLog, Unsloth QLoRA→GGUF ve Inno Setup çevrimdışı ajan paketi.</p>
+          <select id="sc-mode">
+            <option value="status">Yalnızca durum ve 22 maddelik kontrol listesi</option>
+            <option value="synthesize">Paketi sentezle (onay gerekir)</option>
+          </select>
+          <button id="btn-systemcore" type="button">SystemCore v2 Çalıştır</button>
+        </section>
       </div>
 
       <section class="card">
-        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki 10 mühendislik stüdyosundan birini çalıştırın.</div>
+        <div id="hub-status" style="margin-bottom:10px;color:#38bdf8;font-weight:600;">Hazır — yukarıdaki 14 mühendislik stüdyosundan birini çalıştırın.</div>
         <div id="chart-stage"></div>
         <pre id="hub-output">{}</pre>
       </section>
     </div>
 
-    <script src="/i18n.js?v=2.1.1" defer></script>
-    <script src="/engineering-hub.js"></script>
+    <script src="/i18n.js?v=2.1.5" defer></script>
+    <script src="/engineering-hub.js?v=2.1.5"></script>
   </body>
 </html>

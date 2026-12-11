@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-RESEARCHED_ON = "2026-11-07"
+RESEARCHED_ON = "2026-12-11"
 
 
 @dataclass(frozen=True)
@@ -258,5 +258,37 @@ TOOLS = (
         prerequisites="Yerleşik privacy_dlp eklentisi; hiçbir kişisel veriyi dış ağa göndermez.",
         permissions="Tarama ve maskeleme bellekte çalışır; maskelenmiş denetim kaydı dışa aktarımı approved=true ister.",
         source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin="privacy_dlp", page="tools",
+    ),
+    ToolEntry(
+        id='deeppanda-native-brain', name='Sovereign Native Beyin (506M + 22.72M)', category='Yerel yapay zekâ',
+        summary='Sıfırdan eğitilmiş 506M ana çekirdek, 22.72M Rüya Alt-Beyni, 9-Dal Doktora/11-Alan Kurumsal sınavlar, Otonom ERP, Çapraz Disiplin Sentez ve SystemCore v2.',
+        capabilities=('System-One 0-token karar kapısı', 'Gömülü Qdrant 768-D mühendislik araması', 'ERP / çapraz disiplin / SystemCore v2 sentezi'),
+        prerequisites='Projedeki .venv-native-brain (CUDA) veya CPU; isteğe bağlı Intel iGPU OpenVINO.',
+        permissions='Eğitim, sentez ve konum değiştirme eylemleri açık onay (approved=true) ister.',
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin='deeppanda_native_brain', page="tools",
+    ),
+    ToolEntry(
+        id='agent-harness', name='Agent Harness (Tracing · Guardrails · HITL · A2A)', category='Yerel ajanlar',
+        summary='Ajan çağrılarını iz, yörünge değerlendirme, çalışma zamanı korkulukları, HITL kontrol noktaları ve A2A ile yönetir.',
+        capabilities=('Span / trace kaydı', 'Yörünge puanlama', 'HITL onay kuyruğu'),
+        prerequisites='Ek kurulum gerekmez.',
+        permissions='A2A eş kaydı ve HITL çözümü yönetici onayı ister.',
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin='agent_harness', page="tools",
+    ),
+    ToolEntry(
+        id='poc-lab', name='PoC Lab (A/B Deney & Property Fuzz)', category='Analiz',
+        summary='Yaklaşımları izole sandbox içinde A/B kıyaslar ve Hypothesis ile özellik tabanlı fuzz testi yapar.',
+        capabilities=('A/B yaklaşım kıyası', 'Hypothesis fuzz', 'Öğrenme kararı kaydı'),
+        prerequisites='Ek kurulum gerekmez.',
+        permissions='Kod çalıştıran eylemler onay ister.',
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin='poc_lab', page="tools",
+    ),
+    ToolEntry(
+        id='lora-studio', name='LoRA Studio', category='Yerel yapay zekâ',
+        summary='LoRA/QLoRA veri hazırlama, dinamiklik analizi ve dinamik operasyon taraması.',
+        capabilities=('Veri seti hazırlama', 'Dinamiklik analizi', 'Eğitim planı'),
+        prerequisites='GPU eğitimleri için CUDA ortamı.',
+        permissions='Yönetici eklentisi; eylemler onay ister.',
+        source="https://github.com/deeppandaa/DeepPanda-AI-Next", plugin='lora_studio', page="tools",
     ),
 )

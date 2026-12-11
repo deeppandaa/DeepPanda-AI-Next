@@ -1712,7 +1712,7 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
     ),
     (
         "yeteneklerin neler",
-        "70 yerel eklenti ve 533 eylemi yönetiyorum: DP-PureCode standardında kendi kendini _dp_selftest() ile kanıtlayan Python ve tek dosya Masaüstü .exe üretimi, endüstriyel SCADA/PLC + PID Dijital İkiz, CycloneDX SBOM & AB CRA/KVKK DLP, OpenAPI 3.1 SDK Forge, SRE Kaos/SLO ve Biçimsel Doğrulama yapabilirim.",
+        "70 yerel eklenti ve 559 eylemi yönetiyorum: DP-PureCode standardında kendi kendini _dp_selftest() ile kanıtlayan Python ve tek dosya Masaüstü .exe üretimi, 9-Dal Doktora çözücüleri, Otonom Çift-Kayıt ERP + Gömülü 768-D Qdrant Hafıza, Çapraz Disiplin Sistem Sentezleyici, SystemCore v2 Seri Port/EXE, endüstriyel SCADA/PLC + PID Dijital İkiz ve CycloneDX SBOM & AB CRA/KVKK DLP yapabilirim.",
     ),
     (
         "özelliklerin neler",
@@ -1877,7 +1877,7 @@ _CONCEPTUAL_CHAT_QUESTION_RE = re.compile(
     re.IGNORECASE,
 )
 _IMPERATIVE_CODE_VERB_RE = re.compile(
-    r"(?:\byaz\b|\büret\b|\boluştur\b|\bolustur\b|\bgeliştir\b|\bgelistir\b|\bderle\b|"
+    r"(?:\byaz\b|\büret\b|\boluştur\b|\bolustur\b|\bgeliştir\b|\bgelistir\b|\bderle\b|\bsentezle\w*\b|"
     r"\bhesapla\w*\b|\bdönüştür\w*\b|\bdonustur\w*\b|\banaliz\s+eden\b|\bdenetle\w*\b)",
     re.IGNORECASE,
 )
@@ -1916,6 +1916,7 @@ _CODE_INTENT_RE = re.compile(
     r"\bgeliştir\w*\b|\bderle\w*\b|\blru\b|\bönbellek\w*\b|\bonbellek\w*\b|\bttl\b|\bcircuit\b|\bbreaker\b|"
     r"\bhata\s+kesici\b|\bhmac\b|\btoken\b|\bmarkdown\b|\bmaskele\w*\b|\bipv4\b|\bdijkstra\b|\bmerkle\b|"
     r"\bjaccard\b|\bpubsub\b|\botobüsü\b|\botobusu\b|\bzip\b|\byöneticisi\b|\byoneticisi\b|"
+    r"\berp\b|\bsentezle\w*\b|\bsystemcore\b|\bqdrant\b|"
     r"\bdef\s+\w+|\bimport\s+\w+|\.exe\b)",
     re.IGNORECASE,
 )
@@ -1999,9 +2000,36 @@ def ground_sovereign_tool_exec(input_text: str, raw_tool_exec: str) -> str:
     plugin = parsed["plugin"]
     action = parsed["action"]
     args: dict[str, Any] = dict(parsed["args"]) if isinstance(parsed.get("args"), dict) else {}
+    args.pop("approved", None)
     prompt = re.sub(r"^\s*istek\s*=\s*", "", str(input_text or "")).strip()
     if not prompt:
         return raw_tool_exec
+
+    legacy_action_aliases: dict[tuple[str, str], tuple[str, str]] = {
+        ("venture_factory", "status"): ("venture_factory", "list_ventures"),
+        ("scada_studio", "status"): ("scada_studio", "board_profiles"),
+        ("scada_studio", "boards"): ("scada_studio", "board_profiles"),
+        ("scada_studio", "presets"): ("scada_studio", "board_profiles"),
+        ("scada_studio", "simulate_modbus_frame"): ("scada_studio", "modbus_frame"),
+        ("binary_analysis", "status"): ("binary_analysis", "list_yara_rules"),
+        ("ollama", "status"): ("ollama", "models"),
+        ("database", "list"): ("database", "overview"),
+        ("database", "schema"): ("database", "tables"),
+        ("database", "integrity"): ("database", "check"),
+        ("codegraph", "summary"): ("graphify", "summary"),
+    }
+    if (plugin, action) in legacy_action_aliases:
+        plugin, action = legacy_action_aliases[(plugin, action)]
+
+    if plugin == "deeppanda_native_brain":
+        if action == "system_one_decide" and not args.get("state"):
+            args["state"] = prompt[:360]
+        elif action == "search_qdrant_engineering_kb":
+            if not str(args.get("query") or "").strip():
+                args["query"] = prompt[:200]
+            args.setdefault("limit", 5)
+        elif action == "analyze_job_or_interview" and not str(args.get("text") or "").strip():
+            args["text"] = prompt[:1200]
 
     if plugin == "scada_studio":
         if action in {"generate_firmware", "validate_io_map", "stage_project"}:
@@ -2306,9 +2334,9 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
         )
     if any(k in low for k in ("yetenek", "özellik", "ozellik", "yapabilir", "neler")):
         return (
-            "506M parametreli Sovereign Cortex ana çekirdeğimle 70 yerel eklenti ve 533 eylemi yönetiyorum: "
-            "DP-PureCode Python ve Masaüstü .exe üretimi, SCADA/PID Dijital İkiz, CycloneDX SBOM & KVKK DLP, "
-            "OpenAPI 3.1 SDK Forge, SRE Kaos/SLO, Biçimsel Doğrulama ve ayrı Rüya Alt-Beyni denetimi yapabilirim."
+            "506M parametreli Sovereign Cortex ana çekirdeğimle 70 yerel eklenti ve 559 eylemi yönetiyorum: "
+            "DP-PureCode Python ve Masaüstü .exe üretimi, 9-Dal Doktora çözücüleri, Otonom Çift-Kayıt ERP + 768-D Qdrant, "
+            "Çapraz Disiplin Sistem Sentezleyici, SystemCore v2 Seri Port/EXE, SCADA/PID Dijital İkiz ve CycloneDX SBOM & KVKK DLP yapabilirim."
         )
     return (
         "Selam! Ben DeepPanda Sovereign Cortex; 506M parametreli ana sinir ağım ve 70 yerel mühendislik eklentim "
@@ -2480,20 +2508,25 @@ _MANDATORY_FILE_SAVE_RE = re.compile(
 SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("system", "hardware"), ("system", "readiness"), ("system", "model_assets"), ("system", "runtime_profiles"),
-        ("database", "overview"), ("database", "list"), ("database", "tables"), ("database", "schema"),
-        ("database", "check"), ("database", "integrity"), ("database", "list_backups"),
-        ("ollama", "models"), ("ollama", "status"),
+        ("system", "heterogeneous_gpu_plan"), ("system", "xtu_tuning_advisor"),
+        ("database", "overview"), ("database", "tables"), ("database", "query"),
+        ("database", "check"), ("database", "list_backups"), ("database", "audit_joins"),
+        ("database", "analytics_query"), ("database", "validate_list"),
+        ("ollama", "models"),
         ("jobs", "list"), ("jobs", "queue_status"),
         ("diagnostics", "scan"),
-        ("codegraph", "summary"), ("codegraph", "search"), ("codegraph", "path"),
+        ("codegraph", "search"), ("codegraph", "path"), ("codegraph", "ast_search"), ("codegraph", "ast_security_scan"),
         ("graphify", "status"), ("graphify", "summary"), ("graphify", "query"), ("graphify", "neighbors"),
         ("memory", "search"), ("memory", "timeline"), ("memory", "taxonomy"), ("memory", "list_decision_cards"),
         ("documents", "list"), ("documents", "search"),
         ("workspace", "list"), ("workspace", "read"), ("workspace", "preview_write"),
         ("cleanup", "scan"),
-        ("scada_studio", "boards"), ("scada_studio", "presets"), ("scada_studio", "generate_firmware"),
-        ("scada_studio", "simulate_modbus_frame"), ("scada_studio", "live_modbus_roundtrip"),
+        ("scada_studio", "board_profiles"), ("scada_studio", "validate_io_map"), ("scada_studio", "generate_firmware"),
+        ("scada_studio", "simulate_scan_cycle"), ("scada_studio", "modbus_frame"), ("scada_studio", "live_modbus_roundtrip"),
+        ("scada_studio", "list_projects"), ("scada_studio", "simulate_live_telemetry"),
+        ("scada_studio", "generate_engineering_report"), ("scada_studio", "generate_renode_emulation"),
         ("windows_watchdog", "status"), ("windows_watchdog", "incidents"),
+        ("windows_host", "status"),
         ("binary_analysis", "list_yara_rules"),
         ("repair_capsules", "status"), ("repair_capsules", "list_capsules"),
         ("redteam_eval", "status"), ("redteam_eval", "list_eval_artifacts"),
@@ -2503,7 +2536,7 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("multi_agent", "roles"), ("multi_agent", "rosters"), ("multi_agent", "hybrid_status"),
         ("venture_factory", "list_ventures"),
         ("self_evolution", "list_synthesized"),
-        ("cloud_providers", "catalog"), ("ocr", "status"), ("speech", "status"),
+        ("cloud_providers", "catalog"), ("ocr", "status"), ("speech", "status"), ("reports", "status"),
         ("evaluation", "suites"), ("skills", "list"), ("workflows", "catalog"),
         ("deeppanda_native_brain", "status"), ("deeppanda_native_brain", "dataset_stats"),
         ("deeppanda_native_brain", "dream_subcortex_status"), ("deeppanda_native_brain", "idle_evolve_status"),
@@ -2511,8 +2544,15 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("deeppanda_native_brain", "disk_curiosity_status"), ("deeppanda_native_brain", "scan_ai_radar"),
         ("deeppanda_native_brain", "curiosity_feed"), ("deeppanda_native_brain", "self_reflection"),
         ("deeppanda_native_brain", "predict_next"), ("deeppanda_native_brain", "engineer_status"),
-        ("scada_studio", "simulate_live_telemetry"),
-        ("updater", "onboarding_status"),
+        ("deeppanda_native_brain", "intel_igpu_status"), ("deeppanda_native_brain", "system_one_decide"),
+        ("deeppanda_native_brain", "neural_expert_atlas"), ("deeppanda_native_brain", "phd_engineering_status"),
+        ("deeppanda_native_brain", "enterprise_curriculum_status"),
+        ("deeppanda_native_brain", "autonomous_erp_kb_status"),
+        ("deeppanda_native_brain", "search_qdrant_engineering_kb"),
+        ("deeppanda_native_brain", "analyze_job_or_interview"),
+        ("deeppanda_native_brain", "synthesis_engine_status"),
+        ("deeppanda_native_brain", "systemcore_hardware_status"),
+        ("updater", "status"), ("updater", "onboarding_status"),
         ("sbom_compliance", "status"), ("sbom_compliance", "generate_sbom"), ("sbom_compliance", "cra_kvkk_assessment"),
         ("api_forge", "status"),
         ("digital_twin_sim", "status"), ("digital_twin_sim", "tune_pid_controller"), ("digital_twin_sim", "estimate_rul"),
@@ -2549,6 +2589,8 @@ def has_mandatory_save_or_tool_intent(
     if _MANDATORY_FILE_SAVE_RE.search(clean):
         return True
     if detect_sovereign_readonly_tool(clean) is not None:
+        return True
+    if detect_sovereign_synthesis_proposal(clean) is not None:
         return True
     if is_open_ended_action_approval(clean) and prior_messages:
         joined_prior = "\n".join(str(m.get("content") or "") for m in prior_messages[-4:]).lower()
@@ -2608,17 +2650,114 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
     (("deadlock var mı", "deadlock var mi", "kilitlenme deadlock", "livelock var"), "formal_verifier", "detect_deadlocks_and_livelocks", {}),
     (("durum makinesi doğrula", "biçimsel doğrula", "formal verify", "güvenlik değişmezi"), "formal_verifier", "verify_state_machine", {}),
     (("gguf vram", "kuantizasyon vram", "edge vram", "hangi gguf sığar", "ekran kartına sığar mı"), "edge_export", "plan_quantization_vram", {}),
+    (("doktora müfredat durum", "phd sınav durum", "doktora sınav rapor", "9 mühendislik durum"), "deeppanda_native_brain", "phd_engineering_status", {}),
+    (("kurumsal müfredat durum", "11 alan sınav durum", "polymath durum"), "deeppanda_native_brain", "enterprise_curriculum_status", {}),
+    (("erp bilgi tabanı durum", "otonom erp durum", "qdrant erp durum"), "deeppanda_native_brain", "autonomous_erp_kb_status", {}),
+    (("çapraz disiplin durum", "sentez motoru durum", "sentezleyici durum"), "deeppanda_native_brain", "synthesis_engine_status", {}),
+    (("systemcore durum", "seri port ajan durum", "donanım telemetri ajan durum"), "deeppanda_native_brain", "systemcore_hardware_status", {}),
+    (("intel igpu durum", "openvino igpu durum", "çift gpu durum", "dual gpu durum"), "deeppanda_native_brain", "intel_igpu_status", {}),
+    (("uzman atlası", "expert atlas", "sinir ağı uzman"), "deeppanda_native_brain", "neural_expert_atlas", {}),
 )
 
 
 def detect_sovereign_readonly_tool(message: str) -> tuple[str, str, dict[str, Any]] | None:
     """Detect explicit read-only system/DB/model inspection queries for autonomous Sovereign execution."""
-    low = message.lower()
+    clean = str(message or "").strip()
+    low = clean.lower()
     if any(v in low for v in ("kodu yaz", "fonksiyon yaz", "algoritması yaz", "algoritmasi yaz", "modülü yaz")):
         return None
+    if detect_sovereign_synthesis_proposal(clean) is not None:
+        return None
+    if any(
+        k in low
+        for k in (
+            "qdrant'ta ara",
+            "qdrant ara",
+            "qdrant mühendislik",
+            "qdrant muhendislik",
+            "vektör hafızada ara",
+            "vektor hafizada ara",
+            "mühendislik bilgi tabanında ara",
+            "muhendislik bilgi tabaninda ara",
+        )
+    ):
+        return "deeppanda_native_brain", "search_qdrant_engineering_kb", {"query": clean[:200], "limit": 5}
+    if any(k in low for k in ("system-one karar", "system one karar", "sıfır token karar", "sifir token karar", "olasılıksal karar kapısı")):
+        return "deeppanda_native_brain", "system_one_decide", {"state": clean[:360]}
+    if any(k in low for k in ("iş ilanını analiz", "is ilanini analiz", "mülakat sorusunu analiz", "mulakat sorusunu analiz")):
+        return "deeppanda_native_brain", "analyze_job_or_interview", {"text": clean[:1200]}
     for triggers, plugin_id, action, args in _SAFE_READONLY_AUTO_TOOLS:
         if any(t in low for t in triggers):
             return plugin_id, action, dict(args)
+    return None
+
+
+def detect_sovereign_synthesis_proposal(message: str) -> dict[str, Any] | None:
+    """Detect natural-language requests for approval-gated Sovereign v2.1.5 synthesis actions.
+
+    Returns a structured proposal dict (`plugin`, `action`, `args`, `preview_plugin`, `preview_action`,
+    `preview_args`, `title_tr`) without ever setting `approved=True`, so the backend can show a live
+    read-only preview alongside a deterministic approval payload.
+    """
+    clean = str(message or "").strip()
+    if not clean or is_generic_coding_capability_question(clean):
+        return None
+    low = clean.lower()
+    synth_verb = any(
+        v in low
+        for v in ("sentezle", "oluştur", "olustur", "üret", "uret", "kur", "inşa et", "insa et", "hazırla", "hazirla", "paketle")
+    )
+    if not synth_verb:
+        return None
+
+    if any(k in low for k in ("systemcore", "seri port exe", "pyserial", "çevrimdışı exe paketi", "cevrimdisi exe paketi", "unsloth")):
+        return {
+            "plugin": "deeppanda_native_brain",
+            "action": "synthesize_systemcore_v2_bundle",
+            "args": {},
+            "preview_plugin": "deeppanda_native_brain",
+            "preview_action": "systemcore_hardware_status",
+            "preview_args": {},
+            "title_tr": "SystemCore v2 USB/COM Seri Port, EventLog, Unsloth QLoRA->GGUF & Çevrimdışı EXE Paketi",
+        }
+    if any(
+        k in low
+        for k in ("çapraz alan", "capraz alan", "çapraz disiplin", "capraz disiplin", "cross-domain", "cross domain")
+    ) or ("reaktör" in low and "erp" in low) or ("atm" in low and "tig" in low) or ("lakehouse" in low and "vana1" in low):
+        preset = "syn_01_chem_scada_erp_plant"
+        if "atm" in low or "tig" in low:
+            preset = "syn_02_elec_atm_tig_field_dispatch"
+        elif "lakehouse" in low or "vana1" in low or "mlops" in low:
+            preset = "syn_03_ai_lakehouse_mlops_vana1_saas"
+        return {
+            "plugin": "deeppanda_native_brain",
+            "action": "synthesize_cross_domain_system",
+            "args": {"project_name": preset, "archetype_id": preset, "brief": clean[:600]},
+            "preview_plugin": "deeppanda_native_brain",
+            "preview_action": "synthesis_engine_status",
+            "preview_args": {},
+            "title_tr": f"Evrensel Çapraz Disiplin Sistem Sentezi (`{preset}`)",
+        }
+    if "erp" in low or "çift kayıt muhasebe" in low or "cift kayit muhasebe" in low or "defter-i kebir" in low:
+        return {
+            "plugin": "deeppanda_native_brain",
+            "action": "synthesize_autonomous_erp",
+            "args": {"project_name": "kurumsal_otonom_erp", "business_brief": clean[:600]},
+            "preview_plugin": "deeppanda_native_brain",
+            "preview_action": "autonomous_erp_kb_status",
+            "preview_args": {},
+            "title_tr": "Otonom Çift-Kayıt Muhasebe, Stok/Cari & FastAPI+SQLite ERP Sentezi",
+        }
+    if "qdrant" in low and any(v in low for v in ("indeksle", "hasat", "doküman yükle", "dokuman yukle", "vektörleştir")):
+        return {
+            "plugin": "deeppanda_native_brain",
+            "action": "ingest_docs_to_qdrant_and_training",
+            "args": {"fetch_live_web": False},
+            "preview_plugin": "deeppanda_native_brain",
+            "preview_action": "autonomous_erp_kb_status",
+            "preview_args": {},
+            "title_tr": "Gömülü Qdrant 768-D Mühendislik Doküman İndeksleme & Eğitim Hasadı",
+        }
     return None
 
 
