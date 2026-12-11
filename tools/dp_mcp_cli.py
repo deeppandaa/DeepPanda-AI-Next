@@ -153,10 +153,22 @@ def _py_or_pyc_exists(path: Path) -> bool:
     return path.is_file() or path.with_suffix(".pyc").is_file()
 
 
+def _chrome_devtools_cli_script() -> Path:
+    pkg_dir = ROOT_DIR / "tools" / "node_modules" / "chrome-devtools-mcp"
+    for rel in (
+        Path("out") / "Default" / "gen" / "src" / "bin" / "chrome-devtools.js",
+        Path("build") / "src" / "bin" / "chrome-devtools.js",
+    ):
+        candidate = pkg_dir / rel
+        if candidate.is_file():
+            return candidate
+    return pkg_dir / "out" / "Default" / "gen" / "src" / "bin" / "chrome-devtools.js"
+
+
 def _cli_catalog() -> list[dict[str, Any]]:
     node = _node_exe()
     rea_js = ROOT_DIR / "tools" / "node_modules" / "rea-agents" / "scripts" / "rea.mjs"
-    cdt_js = ROOT_DIR / "tools" / "node_modules" / "chrome-devtools-mcp" / "build" / "src" / "bin" / "chrome-devtools.js"
+    cdt_js = _chrome_devtools_cli_script()
     pw_exe = ROOT_DIR / ".venv" / "Scripts" / "playwright.exe"
     kaggle_exe = ROOT_DIR / ".venv" / "Scripts" / "kaggle.exe"
     gh_exe = shutil.which("gh")
@@ -1170,9 +1182,7 @@ def main(argv: list[str] | None = None) -> int:
         return _run_passthrough([node, script, *tail], env=env)
 
     if head in {"chrome-devtools", "cdt"}:
-        script = str(
-            ROOT_DIR / "tools" / "node_modules" / "chrome-devtools-mcp" / "build" / "src" / "bin" / "chrome-devtools.js"
-        )
+        script = str(_chrome_devtools_cli_script())
         return _run_passthrough([node, script, *tail], env=env)
 
     if head == "graphify":

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,9 +8,24 @@ export const SERVERS = [
   { name: 'filesystem', package: '@modelcontextprotocol/server-filesystem', script: 'dist/index.js' },
   { name: 'sequential-thinking', package: '@modelcontextprotocol/server-sequential-thinking', script: 'dist/index.js' },
   { name: 'playwright', package: '@playwright/mcp', script: 'cli.js' },
-  { name: 'chrome-devtools', package: 'chrome-devtools-mcp', script: 'build/src/bin/chrome-devtools-mcp.js' },
+  {
+    name: 'chrome-devtools',
+    package: 'chrome-devtools-mcp',
+    script: 'out/Default/gen/src/bin/chrome-devtools-mcp.js',
+    fallbackScripts: ['build/src/bin/chrome-devtools-mcp.js'],
+  },
   { name: 'rea', package: 'rea-agents', script: 'scripts/rea.mjs' },
 ];
+
+export function resolveServerScript(root, server) {
+  const candidates = [server.script, ...(server.fallbackScripts || [])];
+  for (const rel of candidates) {
+    if (existsSync(path.join(root, 'tools', 'node_modules', server.package, rel))) {
+      return rel;
+    }
+  }
+  return server.script;
+}
 
 export function readManifest(root = ROOT) {
   return JSON.parse(readFileSync(path.join(root, 'tools', 'package.json'), 'utf8'));
@@ -64,7 +79,7 @@ export function buildConfig(root, manifest) {
     servers: Object.fromEntries(SERVERS.map(server => [server.name, {
       type: 'stdio',
       command: path.join(runtime, 'node.exe'),
-      args: [path.join(root, 'tools', 'node_modules', server.package, server.script), ...extraArgs[server.name]],
+      args: [path.join(root, 'tools', 'node_modules', server.package, resolveServerScript(root, server)), ...extraArgs[server.name]],
       cwd: root,
       env,
     }])),
