@@ -178,7 +178,7 @@ bandit.exe -r backend/app desktop tools graphify -x "backend/tests,desktop/tests
 pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_audit_venv.json
 pip-audit.exe -r backend\requirements.txt --format json -o security_reports/pip_audit_requirements.json
 
-# Beklenen v2.1.5 sonucu: 934 passed, 2 skipped (1.631 alt test)
+# Beklenen v2.1.5 sonucu: 942 passed, 2 skipped (1.631 alt test)
 
 # Canlı Playwright tarayıcı E2E regresyon paketi (Web Studio + Engineering Hub + PE Lab + SaaS Portal):
 $env:DEEPPANDA_REQUIRE_LIVE_E2E = "1"

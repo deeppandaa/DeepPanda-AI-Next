@@ -93,7 +93,7 @@ DeepPanda AI Next (v2.1.5)
 │  ├─ Docker named volume'larındaki veritabanları ve Ollama modelleri
 │  └─ models/, runtimes/ ve kullanıcı projects/ içerikleri
 └─ Test ve doğrulama
-   ├─ backend/tests/ + desktop/tests/  (pytest: 934 geçti, 2 atlandı, 1.631 alt test)
+   ├─ backend/tests/ + desktop/tests/  (pytest: 942 geçti, 2 atlandı, 1.631 alt test)
    ├─ projects/<örnek>/test_*.py  Her örnek kendi çalışma dizininde çalıştırılır
    ├─ Docker Compose profil/sağlık kontrolleri (7/7 startup health)
    └─ packaging/windows/ + packaging/microsoft-store/ kurulum, MSIX, hash ve payload kontrolleri
