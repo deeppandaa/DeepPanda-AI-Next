@@ -17,7 +17,14 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
-from app.data_paths import resolve_ai_data_dir
+from app.data_paths import (
+    _is_linux_container,
+    describe_models_location,
+    reset_models_location_settings,
+    resolve_ai_data_dir,
+    resolve_ollama_models_dir,
+    save_models_location_settings,
+)
 from app.intel_igpu_coprocessor import (
     plan_heterogeneous_workload,
     probe_heterogeneous_gpus,
@@ -158,6 +165,9 @@ class SystemPlugin:
             "heterogeneous_gpu_plan",
             "xtu_tuning_advisor",
             "model_assets",
+            "get_models_location",
+            "set_models_location",
+            "reset_models_location",
             "readiness",
             "runtime_profiles",
             "select_runtime_profile",
@@ -192,6 +202,12 @@ class SystemPlugin:
             return await run_thread(partial(probe_intel_xtu_and_silicon, payload), logger)
         if action == "model_assets":
             return await run_thread(partial(self.model_assets), logger)
+        if action == "get_models_location":
+            return await run_thread(partial(self.get_models_location), logger)
+        if action == "set_models_location":
+            return await run_thread(partial(self.set_models_location, payload), logger)
+        if action == "reset_models_location":
+            return await run_thread(partial(self.reset_models_location, payload), logger)
         if action == "readiness":
             return await self.readiness()
         if action == "runtime_profiles":
@@ -311,9 +327,11 @@ class SystemPlugin:
                 if len(entries) >= self.max_catalog_entries:
                     break
                 entries.append({"kind": "huggingface", "name": config.parent.name, "path": str(config.parent)})
-        ollama_store = runtimes_root / "OllamaModels" / "manifests"
-        ollama_manifests = []
-        if ollama_store.is_dir():
+        ollama_manifests: list[str] = []
+        seen_manifests: set[str] = set()
+        for ollama_store in (resolve_ollama_models_dir() / "manifests", runtimes_root / "OllamaModels" / "manifests"):
+            if not ollama_store.is_dir():
+                continue
             for manifest in sorted(ollama_store.rglob("*")):
                 if manifest.is_file() and len(ollama_manifests) < self.max_catalog_entries:
                     relative = manifest.relative_to(ollama_store).parts
@@ -321,9 +339,18 @@ class SystemPlugin:
                         model = relative[-2]
                         namespace = relative[-3] if len(relative) >= 3 else ""
                         prefix = "" if namespace in {"", "library"} else f"{namespace}/"
-                        ollama_manifests.append(f"{prefix}{model}:{relative[-1]}")
+                        tag = f"{prefix}{model}:{relative[-1]}"
+                        if tag not in seen_manifests:
+                            seen_manifests.add(tag)
+                            ollama_manifests.append(tag)
+        loc_info = describe_models_location()
         return {
             "models_dir": {"path": str(models_root), "present": models_root.is_dir()},
+            "ollama_models_dir": {
+                "path": loc_info["active_ollama_models_dir"],
+                "present": Path(loc_info["active_ollama_models_dir"]).is_dir(),
+            },
+            "selected_model_file": loc_info["selected_model_file"],
             "runtimes_dir": {"path": str(runtimes_root), "present": runtimes_root.is_dir()},
             "specialized": {
                 "piper_voice": {"path": str(piper_model_path()), "present": piper_model_path().is_file()},
@@ -333,6 +360,65 @@ class SystemPlugin:
             "assets": entries,
             "ollama_store_models": ollama_manifests,
         }
+
+    def get_models_location(self) -> dict[str, Any]:
+        """Return active local models & Ollama storage location and asset summary."""
+        loc = describe_models_location()
+        assets = self.model_assets()
+        return {
+            **loc,
+            "assets_count": len(assets.get("assets", [])),
+            "ollama_store_models": assets.get("ollama_store_models", []),
+        }
+
+    def set_models_location(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist user-chosen models root, optional Ollama dir, and optional selected model file."""
+        if payload.get("approved") is not True:
+            raise SystemApprovalRequired("Changing the local models directory requires approved=true.")
+        raw_models_dir = str(payload.get("models_dir") or "").strip()
+        raw_ollama_dir = str(payload.get("ollama_models_dir") or "").strip() or None
+        raw_model_file = str(payload.get("selected_model_file") or "").strip() or None
+        saved = save_models_location_settings(
+            raw_models_dir,
+            ollama_models_dir=raw_ollama_dir,
+            selected_model_file=raw_model_file,
+        )
+        resolved_ollama = saved["custom_ollama_models_dir"] or str(Path(saved["custom_models_dir"]) / "ollama")
+        if not os.getenv("PYTEST_CURRENT_TEST"):
+            if not _is_linux_container():
+                os.environ.pop("DEEPPANDA_MODELS_DIR", None)
+                os.environ.pop("MODELS_DIR", None)
+            os.environ["OLLAMA_MODELS"] = resolved_ollama
+            if bool(payload.get("sync_user_env")) and os.name == "nt":
+                self._sync_windows_user_models_env(saved["custom_models_dir"], resolved_ollama)
+        info = self.get_models_location()
+        return {**info, "status": "models_location_updated"}
+
+    def reset_models_location(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Reset custom models override back to the default models directory."""
+        if payload.get("approved") is not True:
+            raise SystemApprovalRequired("Resetting the local models directory requires approved=true.")
+        res = reset_models_location_settings()
+        if not os.getenv("PYTEST_CURRENT_TEST") and not _is_linux_container():
+            os.environ.pop("DEEPPANDA_MODELS_DIR", None)
+            os.environ.pop("MODELS_DIR", None)
+        info = self.get_models_location()
+        return {
+            **info,
+            "status": "models_location_reset_to_default",
+            "had_custom_override": res["had_custom_override"],
+        }
+
+    @staticmethod
+    def _sync_windows_user_models_env(models_root: str, ollama_root: str) -> None:
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment", 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "DEEPPANDA_MODELS_DIR", 0, winreg.REG_SZ, models_root)
+                winreg.SetValueEx(key, "OLLAMA_MODELS", 0, winreg.REG_SZ, ollama_root)
+        except OSError:
+            logger.warning("Could not persist user-level model environment variables.", exc_info=True)
 
     @staticmethod
     def _container_path(path: Path) -> str:

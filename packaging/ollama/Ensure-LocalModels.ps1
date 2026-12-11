@@ -112,6 +112,19 @@ try {
 
         if (-not (Test-OllamaApi $ollamaUrl)) {
             Write-BootstrapStatus 'starting_ollama' 'Yerel Ollama dil servisi baslatiliyor...' 'ollama' 30
+            if (-not $env:OLLAMA_MODELS) {
+                $mCfgFile = Join-Path $(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $env:USERPROFILE 'AppData\Local' }) 'DeepPanda\models_location.json'
+                if (Test-Path -LiteralPath $mCfgFile -PathType Leaf) {
+                    try {
+                        $mCfg = Get-Content -LiteralPath $mCfgFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                        $candOllama = if ($mCfg.custom_ollama_models_dir) { [string]$mCfg.custom_ollama_models_dir } elseif ($mCfg.custom_models_dir) { Join-Path ([string]$mCfg.custom_models_dir) 'ollama' } else { '' }
+                        if ($candOllama) {
+                            $mRoot = [IO.Path]::GetPathRoot($candOllama)
+                            if (-not $mRoot -or (Test-Path -LiteralPath $mRoot)) { $env:OLLAMA_MODELS = $candOllama }
+                        }
+                    } catch {}
+                }
+            }
             $env:OLLAMA_HOST = '127.0.0.1:11434'
             $env:OLLAMA_FLASH_ATTENTION = '1'
             $null = Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WindowStyle Hidden

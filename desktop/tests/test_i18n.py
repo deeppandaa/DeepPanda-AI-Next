@@ -101,6 +101,10 @@ def test_model_installer_catalog_500m_to_500b_and_bilingual_dialog() -> None:
     assert "sovereign_500m_pack" in ids
     assert "qwen2.5-coder:1.5b" in ids
     assert "qwen2.5-coder:7b" in ids
+    assert "nomic-embed-text:latest" in ids
+    assert "qwen2.5vl:3b" in ids
+    assert "deepseek-coder:6.7b" in ids
+    assert "gemma:7b" in ids
     assert "qwen3-coder:480b-cloud" in ids
     assert "deepseek-v3.1:671b-cloud" in ids
 

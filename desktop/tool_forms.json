@@ -4784,6 +4784,49 @@
         "fields": []
       },
       {
+        "title": "Aktif modeller klasörü ve seçili model dosyası konumu",
+        "plugin": "system",
+        "action": "get_models_location",
+        "fields": []
+      },
+      {
+        "title": "Modeller klasörü ve model dosyası konumunu değiştir (Kullanıcıya özel)",
+        "plugin": "system",
+        "action": "set_models_location",
+        "approval": "Yerel modeller ve Ollama klasörü seçilen yola bağlansın mı?",
+        "fields": [
+          {
+            "name": "models_dir",
+            "label": "Modeller klasörü yolu",
+            "required": true,
+            "maxLength": 320
+          },
+          {
+            "name": "ollama_models_dir",
+            "label": "İsteğe bağlı Ollama model klasörü (OLLAMA_MODELS)",
+            "maxLength": 320
+          },
+          {
+            "name": "selected_model_file",
+            "label": "İsteğe bağlı doğrudan model ağırlık dosyası (.gguf/.safetensors)",
+            "maxLength": 360
+          },
+          {
+            "name": "sync_user_env",
+            "label": "Kullanıcı ortam değişkenlerini güncelle (DEEPPANDA_MODELS_DIR / OLLAMA_MODELS)",
+            "type": "checkbox",
+            "checked": true
+          }
+        ]
+      },
+      {
+        "title": "Modeller klasörünü varsayılan alana döndür",
+        "plugin": "system",
+        "action": "reset_models_location",
+        "approval": "Özel model klasörü kaldırılıp varsayılan models alanına dönülsün mü?",
+        "fields": []
+      },
+      {
         "title": "Ollama modeli indir",
         "plugin": "ollama",
         "action": "pull",

@@ -72,24 +72,39 @@ def default_fixed_native_brain_dir() -> Path:
     return (resolve_ai_data_dir() / "native_brain").resolve()
 
 
-def native_brain_location_config_path() -> Path:
-    """Return path to the per-user JSON file storing custom brain/learning location settings."""
-    override = os.getenv("DEEPPANDA_BRAIN_LOCATION_CONFIG", "").strip()
+def _per_user_config_path(filename: str, env_override: str) -> Path:
+    """Return path to a per-user JSON settings file in `%LOCALAPPDATA%\\DeepPanda` or AI data dir."""
+    override = os.getenv(env_override, "").strip()
     if override:
         return Path(override).expanduser().resolve()
     if os.name == "nt":
         local_app = os.getenv("LOCALAPPDATA", "").strip()
         if local_app:
-            return (Path(local_app) / "DeepPanda" / "native_brain_location.json").resolve()
-        return (Path.home() / "AppData" / "Local" / "DeepPanda" / "native_brain_location.json").resolve()
-    return (resolve_ai_data_dir() / "native_brain_location.json").resolve()
+            return (Path(local_app) / "DeepPanda" / filename).resolve()
+        return (Path.home() / "AppData" / "Local" / "DeepPanda" / filename).resolve()
+    return (resolve_ai_data_dir() / filename).resolve()
 
 
-def validate_custom_brain_dir(raw_path: str | Path) -> Path:
-    """Validate a user-chosen brain/learning directory for safety before saving or using it."""
+def native_brain_location_config_path() -> Path:
+    """Return path to the per-user JSON file storing custom brain/learning location settings."""
+    return _per_user_config_path("native_brain_location.json", "DEEPPANDA_BRAIN_LOCATION_CONFIG")
+
+
+def models_location_config_path() -> Path:
+    """Return path to the per-user JSON file storing custom local models & Ollama path settings."""
+    return _per_user_config_path("models_location.json", "DEEPPANDA_MODELS_LOCATION_CONFIG")
+
+
+def _validate_user_storage_dir(
+    raw_path: str | Path,
+    *,
+    empty_msg: str,
+    sys_msg: str,
+) -> Path:
+    """Validate a user-chosen storage folder path against traversal and protected system roots."""
     text = str(raw_path or "").strip().strip('"').strip("'")
     if not text:
-        raise ValueError("Beyin / öğrenme klasörü yolu boş olamaz.")
+        raise ValueError(empty_msg)
     if ".." in Path(text).parts:
         raise ValueError("Güvenlik nedeniyle göreli üst dizin ('..') içeren yollar kabul edilmez.")
     resolved = Path(text).expanduser().resolve()
@@ -105,8 +120,45 @@ def validate_custom_brain_dir(raw_path: str | Path) -> Path:
         prog_x86 = os.getenv("ProgramFiles(x86)", r"C:\Program Files (x86)").strip().lower()
         for sys_prefix in (win_dir, prog_files, prog_x86):
             if sys_prefix and (lowered == sys_prefix or lowered.startswith(sys_prefix + "\\")):
-                raise ValueError("Windows sistem veya Program Files dizinleri öğrenme konumu olamaz.")
+                raise ValueError(sys_msg)
     return resolved
+
+
+def validate_custom_brain_dir(raw_path: str | Path) -> Path:
+    """Validate a user-chosen brain/learning directory for safety before saving or using it."""
+    return _validate_user_storage_dir(
+        raw_path,
+        empty_msg="Beyin / öğrenme klasörü yolu boş olamaz.",
+        sys_msg="Windows sistem veya Program Files dizinleri öğrenme konumu olamaz.",
+    )
+
+
+def validate_custom_models_dir(raw_path: str | Path) -> Path:
+    """Validate a user-chosen models or Ollama directory for safety before saving or using it."""
+    return _validate_user_storage_dir(
+        raw_path,
+        empty_msg="Modeller klasörü yolu boş olamaz.",
+        sys_msg="Windows sistem veya Program Files dizinleri model klasörü olamaz.",
+    )
+
+
+_ALLOWED_MODEL_FILE_EXTS = frozenset({".gguf", ".safetensors", ".bin", ".onnx", ".pt"})
+
+
+def validate_custom_model_file(raw_path: str | Path | None) -> Path | None:
+    """Validate an optional selected local model weight file (`.gguf`, `.safetensors`, etc.)."""
+    text = str(raw_path or "").strip().strip('"').strip("'")
+    if not text:
+        return None
+    if ".." in Path(text).parts:
+        raise ValueError("Geçersiz model dosya yolu ('..' içeremez).")
+    cand = Path(text).expanduser().resolve()
+    if not cand.is_file():
+        raise ValueError(f"Seçilen model dosyası bulunamadı: {cand}")
+    if cand.suffix.lower() not in _ALLOWED_MODEL_FILE_EXTS:
+        allowed = ", ".join(sorted(_ALLOWED_MODEL_FILE_EXTS))
+        raise ValueError(f"Desteklenmeyen model dosya uzantısı ({cand.suffix}); desteklenenler: {allowed}")
+    return cand
 
 
 def validate_custom_gpu_python(raw_path: str | Path | None) -> Path | None:
@@ -124,15 +176,10 @@ def validate_custom_gpu_python(raw_path: str | Path | None) -> Path | None:
     return cand
 
 
-def load_native_brain_location_settings() -> dict[str, Any]:
-    """Load per-user custom brain location settings safely.
-
-    During automated pytest runs without an explicit `DEEPPANDA_BRAIN_LOCATION_CONFIG`,
-    host user overrides are ignored so unit tests never mutate a developer's live brain.
-    """
-    if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("DEEPPANDA_BRAIN_LOCATION_CONFIG", "").strip():
+def _load_per_user_json(cfg_path: Path, test_env_override: str) -> dict[str, Any]:
+    """Load a per-user JSON settings file, ignoring host state in isolated pytest runs."""
+    if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv(test_env_override, "").strip():
         return {}
-    cfg_path = native_brain_location_config_path()
     if not cfg_path.is_file():
         return {}
     try:
@@ -140,6 +187,31 @@ def load_native_brain_location_settings() -> dict[str, Any]:
         return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def _write_per_user_json(cfg_path: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """Atomically persist a per-user JSON settings file."""
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = cfg_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp_path.replace(cfg_path)
+    return payload
+
+
+def _clear_per_user_json(cfg_path: Path) -> bool:
+    """Remove or clear a per-user JSON override file and return whether it existed."""
+    existed = cfg_path.is_file()
+    if existed:
+        try:
+            cfg_path.unlink()
+        except OSError:
+            cfg_path.write_text("{}", encoding="utf-8")
+    return existed
+
+
+def load_native_brain_location_settings() -> dict[str, Any]:
+    """Load per-user custom brain location settings safely."""
+    return _load_per_user_json(native_brain_location_config_path(), "DEEPPANDA_BRAIN_LOCATION_CONFIG")
 
 
 def save_native_brain_location_settings(
@@ -150,28 +222,18 @@ def save_native_brain_location_settings(
     valid_dir = validate_custom_brain_dir(brain_dir)
     valid_py = validate_custom_gpu_python(gpu_python)
     valid_dir.mkdir(parents=True, exist_ok=True)
-    cfg_path = native_brain_location_config_path()
-    cfg_path.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {
         "custom_brain_dir": str(valid_dir),
         "custom_gpu_python": str(valid_py) if valid_py else "",
         "updated_at": datetime.now(UTC).isoformat(),
     }
-    tmp_path = cfg_path.with_suffix(".json.tmp")
-    tmp_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    tmp_path.replace(cfg_path)
-    return payload
+    return _write_per_user_json(native_brain_location_config_path(), payload)
 
 
 def reset_native_brain_location_settings() -> dict[str, Any]:
     """Clear user custom override so Native Brain uses the fixed per-user default location."""
     cfg_path = native_brain_location_config_path()
-    existed = cfg_path.is_file()
-    if existed:
-        try:
-            cfg_path.unlink()
-        except OSError:
-            cfg_path.write_text("{}", encoding="utf-8")
+    existed = _clear_per_user_json(cfg_path)
     default_dir = default_fixed_native_brain_dir()
     default_dir.mkdir(parents=True, exist_ok=True)
     return {
@@ -283,16 +345,165 @@ def resolve_native_brain_python(active_brain_dir: Path | None = None) -> Path | 
     return None
 
 
-def resolve_models_dir(explicit: str | Path | None = None) -> Path:
-    """Return the active local model weights directory (`/models` in Docker, `<repo>/models` on host)."""
-    if explicit is not None and str(explicit).strip():
-        return Path(explicit).expanduser().resolve()
-    env_val = os.getenv("DEEPPANDA_MODELS_DIR", "").strip() or os.getenv("MODELS_DIR", "").strip()
-    if env_val:
-        return Path(env_val).expanduser().resolve()
+def default_fixed_models_dir() -> Path:
+    """Return the standard default local models directory (`/models` in Docker, `<repo>/models` on host)."""
     if _is_linux_container() or (os.name != "nt" and Path("/models").is_dir()):
         return Path("/models").resolve()
     return (REPO_ROOT / "models").resolve()
+
+
+def load_models_location_settings() -> dict[str, Any]:
+    """Load per-user custom local models & Ollama directory settings safely."""
+    return _load_per_user_json(models_location_config_path(), "DEEPPANDA_MODELS_LOCATION_CONFIG")
+
+
+def save_models_location_settings(
+    models_dir: str | Path,
+    ollama_models_dir: str | Path | None = None,
+    selected_model_file: str | Path | None = None,
+) -> dict[str, Any]:
+    """Persist user-selected local models root, Ollama models folder, and optional model file."""
+    valid_models = validate_custom_models_dir(models_dir)
+    valid_models.mkdir(parents=True, exist_ok=True)
+    raw_ollama = str(ollama_models_dir or "").strip()
+    valid_ollama = validate_custom_models_dir(raw_ollama) if raw_ollama else None
+    if valid_ollama is not None:
+        valid_ollama.mkdir(parents=True, exist_ok=True)
+    valid_file = validate_custom_model_file(selected_model_file)
+    payload: dict[str, Any] = {
+        "custom_models_dir": str(valid_models),
+        "custom_ollama_models_dir": str(valid_ollama) if valid_ollama else "",
+        "selected_model_file": str(valid_file) if valid_file else "",
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    return _write_per_user_json(models_location_config_path(), payload)
+
+
+def reset_models_location_settings() -> dict[str, Any]:
+    """Clear user custom models override so DeepPanda uses the default models location."""
+    cfg_path = models_location_config_path()
+    existed = _clear_per_user_json(cfg_path)
+    default_dir = default_fixed_models_dir()
+    return {
+        "reset": True,
+        "had_custom_override": existed,
+        "active_models_dir": str(default_dir),
+        "config_file": str(cfg_path),
+    }
+
+
+def resolve_ollama_models_dir(
+    explicit: str | Path | None = None,
+    *,
+    active_models_dir: Path | None = None,
+) -> Path:
+    """Return active Ollama models root (user setting -> OLLAMA_MODELS env -> `<models_dir>/ollama`)."""
+    if explicit is not None and str(explicit).strip():
+        return Path(explicit).expanduser().resolve()
+    settings = load_models_location_settings()
+    custom_ollama = str(settings.get("custom_ollama_models_dir") or "").strip()
+    if custom_ollama and _is_drive_accessible(custom_ollama, raw_hint=custom_ollama):
+        try:
+            return validate_custom_models_dir(custom_ollama)
+        except ValueError:
+            pass
+    env_val = os.getenv("OLLAMA_MODELS", "").strip()
+    if env_val and _is_drive_accessible(env_val, raw_hint=env_val):
+        return Path(env_val).expanduser().resolve()
+    base = active_models_dir if active_models_dir is not None else resolve_models_dir()
+    return (base / "ollama").resolve()
+
+
+def describe_models_location(explicit: str | Path | None = None) -> dict[str, Any]:
+    """Return structured resolution and inventory details for the Models location card."""
+    fixed_default = default_fixed_models_dir()
+    cfg_file = models_location_config_path()
+    settings = load_models_location_settings()
+    custom_dir_raw = str(settings.get("custom_models_dir") or "").strip()
+    custom_ollama_raw = str(settings.get("custom_ollama_models_dir") or "").strip()
+    selected_file_raw = str(settings.get("selected_model_file") or "").strip()
+    env_dir_raw = os.getenv("DEEPPANDA_MODELS_DIR", "").strip() or os.getenv("MODELS_DIR", "").strip()
+
+    if explicit is not None and str(explicit).strip():
+        active = Path(explicit).expanduser().resolve()
+        source = "explicit"
+        label_tr = "Doğrudan Parametre"
+    elif env_dir_raw and _is_drive_accessible(env_dir_raw, raw_hint=env_dir_raw):
+        active = Path(env_dir_raw).expanduser().resolve()
+        source = "env_override"
+        label_tr = "Ortam Değişkeni (DEEPPANDA_MODELS_DIR)"
+    elif custom_dir_raw:
+        try:
+            if _is_drive_accessible(custom_dir_raw, raw_hint=custom_dir_raw):
+                active = validate_custom_models_dir(custom_dir_raw)
+                source = "user_settings"
+                label_tr = "Kullanıcı Özel Konumu (Ayarlar)"
+            else:
+                active = fixed_default
+                source = "fixed_default_unplugged_fallback"
+                label_tr = "Varsayılan Alan (Harici Sürücü Takılı Değil)"
+        except ValueError:
+            active = fixed_default
+            source = "fixed_default"
+            label_tr = "Varsayılan Alan"
+    else:
+        active = fixed_default
+        source = "fixed_default"
+        label_tr = "Varsayılan Alan"
+
+    active_ollama = resolve_ollama_models_dir(active_models_dir=active)
+    gguf_count = 0
+    ollama_manifest_count = 0
+    if active.is_dir():
+        try:
+            gguf_count = sum(1 for _ in active.rglob("*.gguf"))
+        except OSError:
+            gguf_count = 0
+    manifests_dir = active_ollama / "manifests"
+    if manifests_dir.is_dir():
+        try:
+            ollama_manifest_count = sum(1 for p in manifests_dir.rglob("*") if p.is_file())
+        except OSError:
+            ollama_manifest_count = 0
+
+    selected_exists = bool(
+        selected_file_raw
+        and _is_drive_accessible(selected_file_raw, raw_hint=selected_file_raw)
+        and Path(selected_file_raw).is_file()
+    )
+    return {
+        "active_models_dir": str(active),
+        "default_fixed_dir": str(fixed_default),
+        "custom_models_dir": custom_dir_raw,
+        "active_ollama_models_dir": str(active_ollama),
+        "custom_ollama_models_dir": custom_ollama_raw,
+        "selected_model_file": selected_file_raw,
+        "selected_model_file_exists": selected_exists,
+        "gguf_count": gguf_count,
+        "ollama_manifest_count": ollama_manifest_count,
+        "source": source,
+        "source_label_tr": label_tr,
+        "is_custom": source in {"user_settings", "env_override"},
+        "config_file": str(cfg_file),
+        "updated_at": str(settings.get("updated_at") or ""),
+    }
+
+
+def resolve_models_dir(explicit: str | Path | None = None) -> Path:
+    """Return the active local model weights directory (`/models` in Docker, user setting or `<repo>/models` on host)."""
+    if explicit is not None and str(explicit).strip():
+        return Path(explicit).expanduser().resolve()
+    env_val = os.getenv("DEEPPANDA_MODELS_DIR", "").strip() or os.getenv("MODELS_DIR", "").strip()
+    if env_val and _is_drive_accessible(env_val, raw_hint=env_val):
+        return Path(env_val).expanduser().resolve()
+    settings = load_models_location_settings()
+    custom_raw = str(settings.get("custom_models_dir") or "").strip()
+    if custom_raw and _is_drive_accessible(custom_raw, raw_hint=custom_raw):
+        try:
+            return validate_custom_models_dir(custom_raw)
+        except ValueError:
+            pass
+    return default_fixed_models_dir()
 
 
 def resolve_runtimes_dir(explicit: str | Path | None = None) -> Path:

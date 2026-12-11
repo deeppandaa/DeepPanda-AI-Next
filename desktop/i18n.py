@@ -207,6 +207,40 @@ QT_TR_TO_EN: dict[str, str] = {
     "SystemCore v2 USB/COM, EventLog ve çevrimdışı EXE paketini sentezle":
         "Synthesize SystemCore v2 USB/COM, EventLog & offline EXE bundle",
     "Onayla ve çalıştır": "Approve & Run",
+
+    # Settings - Models Location & File Picker
+    "YEREL MODEL KLASÖRÜ VE MODEL DOSYASI (OLLAMA / GGUF / HF)":
+        "LOCAL MODELS FOLDER & MODEL FILE (OLLAMA / GGUF / HF)",
+    "İndirilen GGUF, HuggingFace ve Ollama dil modellerinin bulunduğu klasörü veya doğrudan bir model ağırlık dosyasını (.gguf / .safetensors / .onnx) seçin. Seçilen konum uygulama ve Ollama için kalıcı kaydedilir.":
+        "Select the folder containing downloaded GGUF, HuggingFace, and Ollama models or pick a model weight file (.gguf / .safetensors / .onnx) directly. Saved permanently for DeepPanda and Ollama.",
+    "Henüz sorgulanmadı — sekme açılışında veya 'Model konumunu sorgula' ile güncellenir.":
+        "Not queried yet — updates when opening this tab or clicking 'Query model location'.",
+    "Varsayılan models klasörü (örn. F:\\DeepPanda Agentic Al\\models)":
+        "Default models folder (e.g. F:\\DeepPanda Agentic Al\\models)",
+    "İsteğe bağlı Ollama model deposu (varsayılan: <Modeller Klasörü>\\ollama)":
+        "Optional Ollama model store (default: <Models Folder>\\ollama)",
+    "İsteğe bağlı doğrudan model dosyası (.gguf / .safetensors / .onnx)":
+        "Optional direct model file (.gguf / .safetensors / .onnx)",
+    "Model deposu": "Model store",
+    "Modeller klasörü": "Models folder",
+    "Ollama klasörü": "Ollama folder",
+    "Model dosyası": "Model file",
+    "Klasör Seç…": "Select Folder…",
+    "Ollama Seç…": "Select Ollama…",
+    "Dosya Seç…": "Select File…",
+    "Windows kullanıcı ortam değişkenlerini de güncelle (DEEPPANDA_MODELS_DIR / OLLAMA_MODELS)":
+        "Also update Windows user environment variables (DEEPPANDA_MODELS_DIR / OLLAMA_MODELS)",
+    "Model konumunu kaydet ve uygula": "Save & apply model location",
+    "Varsayılan alana dön": "Restore default folder",
+    "Model konumunu sorgula": "Query model location",
+    "Modeller klasörünü aç": "Open models folder",
+    "Yerel model klasörü ve dosya seçimi hazır.": "Local models folder and file picker ready.",
+    "Aktif modeller klasörü ve seçili model dosyası konumu":
+        "Active models folder & selected model file location",
+    "Modeller klasörü ve model dosyası konumunu değiştir (Kullanıcıya özel)":
+        "Change models folder & model file location (Per-user)",
+    "Modeller klasörünü varsayılan alana döndür":
+        "Reset models folder to default",
 }
 
 

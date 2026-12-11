@@ -93,6 +93,46 @@ MODEL_CATALOG: tuple[dict[str, Any], ...] = (
         "desc_en": "~4.7 GB · Recommended primary engineering model for 14+ GB RAM & 6–8 GB VRAM GPUs",
     },
     {
+        "id": "nomic-embed-text:latest",
+        "kind": "ollama",
+        "size_gb": 0.3,
+        "min_ram_gb": 2.0,
+        "title_tr": "🔎 Nomic Embed Text (Qdrant RAG & Anlamsal Hafıza Vektör Modeli)",
+        "title_en": "🔎 Nomic Embed Text (Qdrant RAG & Semantic Memory Embedding Model)",
+        "desc_tr": "~274 MB · Yerel doküman indeksleme, Qdrant 768-D vektör arama ve konuşma hafızası için önerilen temel model",
+        "desc_en": "~274 MB · Core embedding model for local document indexing, Qdrant 768-D vector search, and long-term memory",
+    },
+    {
+        "id": "qwen2.5vl:3b",
+        "kind": "ollama",
+        "size_gb": 3.2,
+        "min_ram_gb": 6.0,
+        "title_tr": "👁️ Qwen 2.5 VL 3B (Görsel Analiz, Ekran Okuma & Ürün Listeleme)",
+        "title_en": "👁️ Qwen 2.5 VL 3B (Vision, Screenshot Analysis & Product Listing)",
+        "desc_tr": "~3.2 GB · Ekran görüntüsü, UI tasarımı, teknik şema ve ürün fotoğrafı okuma için yerel görsel dil modeli",
+        "desc_en": "~3.2 GB · Local vision-language model for screenshots, UI designs, schematics, and product images",
+    },
+    {
+        "id": "deepseek-coder:6.7b",
+        "kind": "ollama",
+        "size_gb": 3.8,
+        "min_ram_gb": 12.0,
+        "title_tr": "🔍 DeepSeek Coder 6.7B (Bağımsız Kod Denetçisi & İkinci Görüş)",
+        "title_en": "🔍 DeepSeek Coder 6.7B (Independent Code Auditor & Second Opinion)",
+        "desc_tr": "~3.8 GB · Program inceleme, kod yaması doğrulama ve otonom ikinci denetçi turu için yüksek skorlu kod modeli",
+        "desc_en": "~3.8 GB · High-scoring code model for independent patch auditing and autonomous second-opinion review",
+    },
+    {
+        "id": "gemma:7b",
+        "kind": "ollama",
+        "size_gb": 5.0,
+        "min_ram_gb": 14.0,
+        "title_tr": "🧭 Gemma 7B (Planlama, Kaynak Odaklı İnceleme & Danışman)",
+        "title_en": "🧭 Gemma 7B (Planning, Source-Grounded Audit & Consult Reviewer)",
+        "desc_tr": "~5.0 GB · Planlama ve kaynak doğrulama testlerinde tam puanlı alternatif yerel danışman model",
+        "desc_en": "~5.0 GB · Alternative local reviewer model with strong planning and source-grounded verification scores",
+    },
+    {
         "id": "deepseek-r1:8b",
         "kind": "ollama",
         "size_gb": 4.9,
@@ -164,6 +204,17 @@ def _resolve_brain_dir() -> Path:
     except Exception:  # noqa: BLE001
         base = Path(os.getenv("LOCALAPPDATA") or Path.home())
         return base / "DeepPanda" / "ai_data" / "native_brain"
+
+
+def _resolve_ollama_models_dir() -> Path | None:
+    try:
+        ensure_backend_importable()
+        from app.data_paths import resolve_ollama_models_dir
+
+        return resolve_ollama_models_dir()
+    except Exception:  # noqa: BLE001
+        env_val = os.getenv("OLLAMA_MODELS", "").strip()
+        return Path(env_val).expanduser().resolve() if env_val else None
 
 
 def _find_ollama_exe() -> Path | None:
@@ -573,6 +624,10 @@ class ModelInstallerDialog(QDialog):
         env = os.environ.copy()
         env["OLLAMA_HOST"] = "127.0.0.1:11434"
         env["OLLAMA_FLASH_ATTENTION"] = "1"
+        ollama_dir = _resolve_ollama_models_dir()
+        if ollama_dir is not None and not env.get("OLLAMA_MODELS"):
+            ollama_dir.mkdir(parents=True, exist_ok=True)
+            env["OLLAMA_MODELS"] = str(ollama_dir)
         subprocess.Popen(
             [str(ollama_exe), "serve"],
             env=env,

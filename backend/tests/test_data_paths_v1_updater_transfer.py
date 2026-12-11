@@ -245,3 +245,77 @@ def test_unplugged_windows_drive_falls_back_cleanly(monkeypatch: pytest.MonkeyPa
         assert info["source"] != "env_override"
         assert not info["active_brain_dir"].upper().startswith("Q:\\")
 
+
+def test_models_location_settings_per_user_file_picker_and_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.plugins.system import SystemApprovalRequired, SystemPlugin
+
+    cfg_file = tmp_path / "user_profile" / "models_location.json"
+    monkeypatch.setenv("DEEPPANDA_MODELS_LOCATION_CONFIG", str(cfg_file))
+    monkeypatch.delenv("DEEPPANDA_MODELS_DIR", raising=False)
+    monkeypatch.delenv("MODELS_DIR", raising=False)
+    monkeypatch.delenv("OLLAMA_MODELS", raising=False)
+
+    plugin = SystemPlugin(PluginGateway(), data_dir=tmp_path / "ai_data")
+
+    async def _run() -> None:
+        initial = await plugin.invoke("get_models_location", {})
+        assert initial["source"] == "fixed_default"
+        assert initial["is_custom"] is False
+
+        custom_models = tmp_path / "F_Models_Hub"
+        custom_ollama = custom_models / "ollama_custom"
+        custom_ollama.mkdir(parents=True, exist_ok=True)
+        gguf_file = custom_models / "sample-model.gguf"
+        gguf_file.write_bytes(b"GGUF")
+
+        with pytest.raises(SystemApprovalRequired):
+            await plugin.invoke("set_models_location", {"models_dir": str(custom_models)})
+
+        updated = await plugin.invoke(
+            "set_models_location",
+            {
+                "approved": True,
+                "models_dir": str(custom_models),
+                "ollama_models_dir": str(custom_ollama),
+                "selected_model_file": str(gguf_file),
+            },
+        )
+        assert updated["status"] == "models_location_updated"
+        assert updated["source"] == "user_settings"
+        assert updated["is_custom"] is True
+        assert Path(updated["active_models_dir"]) == custom_models.resolve()
+        assert Path(updated["active_ollama_models_dir"]) == custom_ollama.resolve()
+        assert Path(updated["selected_model_file"]) == gguf_file.resolve()
+        assert updated["selected_model_file_exists"] is True
+        assert updated["gguf_count"] == 1
+
+        # Reject invalid extension and drive-root/unsafe paths
+        bad_file = custom_models / "not_a_model.txt"
+        bad_file.write_text("hi", encoding="utf-8")
+        with pytest.raises(ValueError):
+            await plugin.invoke(
+                "set_models_location",
+                {
+                    "approved": True,
+                    "models_dir": str(custom_models),
+                    "selected_model_file": str(bad_file),
+                },
+            )
+        with pytest.raises(ValueError):
+            await plugin.invoke(
+                "set_models_location",
+                {"approved": True, "models_dir": str(tmp_path / "DeepPanda-License-Admin")},
+            )
+
+        with pytest.raises(SystemApprovalRequired):
+            await plugin.invoke("reset_models_location", {})
+
+        reset_res = await plugin.invoke("reset_models_location", {"approved": True})
+        assert reset_res["status"] == "models_location_reset_to_default"
+        assert reset_res["had_custom_override"] is True
+
+    asyncio.run(_run())
+
+

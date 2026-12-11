@@ -715,6 +715,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("jobs", "fail"),
         ("deeppanda_native_brain", "set_brain_location"),
         ("deeppanda_native_brain", "reset_brain_location"),
+        ("system", "set_models_location"),
+        ("system", "reset_models_location"),
         ("deeppanda_native_brain", "harvest_github_datasets"),
         ("deeppanda_native_brain", "harvest_huggingface_datasets"),
         ("deeppanda_native_brain", "audit_and_curate_dataset"),

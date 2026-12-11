@@ -196,6 +196,12 @@
     'Durdur': 'Stop',
     'Onayla ve çalıştır': 'Approve & Run',
     'Çalıştır': 'Run',
+    'Aktif modeller klasörü ve seçili model dosyası konumu':
+      'Active models folder & selected model file location',
+    'Modeller klasörü ve model dosyası konumunu değiştir (Kullanıcıya özel)':
+      'Change models folder & model file location (Per-user)',
+    'Modeller klasörünü varsayılan alana döndür':
+      'Reset models folder to default',
 
     // Portal & License (portal.html)
     'Canlı API & Altyapı Sağlığı': 'Live API & Infrastructure Health',

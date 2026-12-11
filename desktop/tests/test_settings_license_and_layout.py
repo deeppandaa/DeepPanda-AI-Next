@@ -152,6 +152,73 @@ class SettingsLicenseAndLayoutTests(unittest.TestCase):
                 )
             self.assertIn("Sabit Varsayılan Alan", self.page.brain_loc_summary.text())
 
+    def test_models_location_card_save_reset_and_open_folder(self) -> None:
+        self.page.models_dir_edit.clear()
+        self.page.save_models_location()
+        self.ctx.call_action.assert_not_called()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target_dir = Path(tmp) / "custom_models"
+            ollama_dir = target_dir / "ollama"
+            ollama_dir.mkdir(parents=True, exist_ok=True)
+            model_file = target_dir / "demo.gguf"
+            model_file.write_bytes(b"GGUF")
+
+            self.page.models_dir_edit.setText(str(target_dir))
+            self.page.ollama_dir_edit.setText(str(ollama_dir))
+            self.page.model_file_edit.setText(str(model_file))
+            self.page.models_sync_env.setChecked(True)
+
+            with patch("desktop.page_settings.confirm", return_value=True):
+                self.page.save_models_location()
+                save_call = self.ctx.call_action.call_args
+                self.assertEqual(save_call.args[1:3], ("system", "set_models_location"))
+                self.assertEqual(
+                    save_call.args[3],
+                    {
+                        "approved": True,
+                        "models_dir": str(target_dir),
+                        "ollama_models_dir": str(ollama_dir),
+                        "selected_model_file": str(model_file),
+                        "sync_user_env": True,
+                    },
+                )
+                save_call.kwargs["on_done"](
+                    {
+                        "active_models_dir": str(target_dir),
+                        "active_ollama_models_dir": str(ollama_dir),
+                        "selected_model_file": str(model_file),
+                        "source_label_tr": "Kullanıcı Özel Konumu (Ayarlar)",
+                        "gguf_count": 1,
+                        "ollama_manifest_count": 11,
+                    }
+                )
+            self.assertIn("Ollama model: 11", self.page.models_loc_summary.text())
+            self.assertIn("GGUF: 1", self.page.models_loc_summary.text())
+            self.assertIn("demo.gguf", self.page.models_loc_summary.text())
+
+            self.page.open_models_folder()
+            self.ctx.open_url.assert_called_once()
+
+            self.ctx.call_action.reset_mock()
+            with patch("desktop.page_settings.confirm", return_value=True):
+                self.page.reset_models_location()
+                rst_call = self.ctx.call_action.call_args
+                self.assertEqual(rst_call.args[1:3], ("system", "reset_models_location"))
+                self.assertEqual(rst_call.args[3], {"approved": True})
+                rst_call.kwargs["on_done"](
+                    {
+                        "active_models_dir": str(target_dir),
+                        "active_ollama_models_dir": str(ollama_dir),
+                        "selected_model_file": "",
+                        "source_label_tr": "Varsayılan Alan",
+                        "gguf_count": 0,
+                        "ollama_manifest_count": 0,
+                    }
+                )
+            self.assertIn("Varsayılan Alan", self.page.models_loc_summary.text())
+            self.assertEqual(self.page.model_file_edit.text(), "")
+
     def test_api_key_show_hide_toggles_preserve_password_default(self) -> None:
         self.assertEqual(self.page.cloud_key.echoMode(), QLineEdit.EchoMode.Password)
         self.assertEqual(self.page.nvidia_key.echoMode(), QLineEdit.EchoMode.Password)

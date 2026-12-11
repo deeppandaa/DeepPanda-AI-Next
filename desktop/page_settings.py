@@ -263,6 +263,99 @@ class SettingsPage(QWidget):
         brain_layout.addWidget(self.brain_loc_status)
         layout.addWidget(brain_card)
 
+        # Local AI Models & File Picker Card
+        models_card = QFrame()
+        models_card.setObjectName("card")
+        models_layout = QVBoxLayout(models_card)
+        models_layout.setContentsMargins(16, 14, 16, 14)
+        models_layout.setSpacing(10)
+        models_heading = QLabel("YEREL MODEL KLASÖRÜ VE MODEL DOSYASI (OLLAMA / GGUF / HF)")
+        models_heading.setObjectName("groupLabel")
+        models_heading.setWordWrap(True)
+        models_layout.addWidget(models_heading)
+        models_hint = QLabel(
+            "İndirilen GGUF, HuggingFace ve Ollama dil modellerinin bulunduğu klasörü veya doğrudan bir model "
+            "ağırlık dosyasını (.gguf / .safetensors / .onnx) seçin. Seçilen konum uygulama ve Ollama için kalıcı kaydedilir."
+        )
+        models_hint.setObjectName("hint")
+        models_hint.setWordWrap(True)
+        models_layout.addWidget(models_hint)
+
+        models_form = QFormLayout()
+        models_form.setVerticalSpacing(9)
+        models_form.setHorizontalSpacing(16)
+
+        self.models_loc_summary = QLabel("Henüz sorgulanmadı — sekme açılışında veya 'Model konumunu sorgula' ile güncellenir.")
+        self.models_loc_summary.setWordWrap(True)
+        self.models_loc_summary.setObjectName("hint")
+
+        models_dir_wrap = QWidget()
+        models_dir_row = QHBoxLayout(models_dir_wrap)
+        models_dir_row.setContentsMargins(0, 0, 0, 0)
+        models_dir_row.setSpacing(6)
+        self.models_dir_edit = QLineEdit()
+        self.models_dir_edit.setFont(mono_font())
+        self.models_dir_edit.setPlaceholderText("Varsayılan models klasörü (örn. F:\\DeepPanda Agentic Al\\models)")
+        self.browse_models_dir_btn = QPushButton("Klasör Seç…")
+        self.browse_models_dir_btn.clicked.connect(self.browse_models_directory)
+        models_dir_row.addWidget(self.models_dir_edit, 1)
+        models_dir_row.addWidget(self.browse_models_dir_btn)
+
+        ollama_dir_wrap = QWidget()
+        ollama_dir_row = QHBoxLayout(ollama_dir_wrap)
+        ollama_dir_row.setContentsMargins(0, 0, 0, 0)
+        ollama_dir_row.setSpacing(6)
+        self.ollama_dir_edit = QLineEdit()
+        self.ollama_dir_edit.setFont(mono_font())
+        self.ollama_dir_edit.setPlaceholderText("İsteğe bağlı Ollama model deposu (varsayılan: <Modeller Klasörü>\\ollama)")
+        self.browse_ollama_dir_btn = QPushButton("Ollama Seç…")
+        self.browse_ollama_dir_btn.clicked.connect(self.browse_ollama_directory)
+        ollama_dir_row.addWidget(self.ollama_dir_edit, 1)
+        ollama_dir_row.addWidget(self.browse_ollama_dir_btn)
+
+        model_file_wrap = QWidget()
+        model_file_row = QHBoxLayout(model_file_wrap)
+        model_file_row.setContentsMargins(0, 0, 0, 0)
+        model_file_row.setSpacing(6)
+        self.model_file_edit = QLineEdit()
+        self.model_file_edit.setFont(mono_font())
+        self.model_file_edit.setPlaceholderText("İsteğe bağlı doğrudan model dosyası (.gguf / .safetensors / .onnx)")
+        self.browse_model_file_btn = QPushButton("Dosya Seç…")
+        self.browse_model_file_btn.clicked.connect(self.browse_model_file)
+        model_file_row.addWidget(self.model_file_edit, 1)
+        model_file_row.addWidget(self.browse_model_file_btn)
+
+        models_form.addRow("Model deposu", self.models_loc_summary)
+        models_form.addRow("Modeller klasörü", models_dir_wrap)
+        models_form.addRow("Ollama klasörü", ollama_dir_wrap)
+        models_form.addRow("Model dosyası", model_file_wrap)
+        models_layout.addLayout(models_form)
+
+        self.models_sync_env = QCheckBox("Windows kullanıcı ortam değişkenlerini de güncelle (DEEPPANDA_MODELS_DIR / OLLAMA_MODELS)")
+        self.models_sync_env.setChecked(True)
+        models_layout.addWidget(self.models_sync_env)
+
+        self._models_loc_busy = False
+        self._models_loc_buttons: list[QPushButton] = []
+        models_grid = QGridLayout()
+        models_grid.setSpacing(8)
+        for idx, (label, callback) in enumerate((
+            ("Model konumunu kaydet ve uygula", self.save_models_location),
+            ("Varsayılan alana dön", self.reset_models_location),
+            ("Model konumunu sorgula", lambda: self.refresh_models_location(quiet=False)),
+            ("Modeller klasörünü aç", self.open_models_folder),
+        )):
+            mbtn = QPushButton(label)
+            if label == "Model konumunu kaydet ve uygula":
+                mbtn.setObjectName("primary")
+            mbtn.clicked.connect(callback)
+            self._models_loc_buttons.append(mbtn)
+            models_grid.addWidget(mbtn, idx // 2, idx % 2)
+        models_layout.addLayout(models_grid)
+        self.models_loc_status = StatusLabel("Yerel model klasörü ve dosya seçimi hazır.")
+        models_layout.addWidget(self.models_loc_status)
+        layout.addWidget(models_card)
+
         general_card = QFrame()
         general_card.setObjectName("card")
         general_layout = QVBoxLayout(general_card)
@@ -468,16 +561,27 @@ class SettingsPage(QWidget):
     def activate(self) -> None:
         self.refresh_license_status(quiet=True)
         self.refresh_brain_location(quiet=True)
+        self.refresh_models_location(quiet=True)
+
+    def _pick_directory_into(self, target_edit: QLineEdit, title: str) -> None:
+        start_dir = target_edit.text().strip() or self.project_dir.text().strip()
+        chosen = QFileDialog.getExistingDirectory(self, title, start_dir)
+        if chosen:
+            target_edit.setText(str(Path(chosen)))
+
+    def _open_folder_from(self, target_edit: QLineEdit, status_label: StatusLabel, empty_msg: str) -> None:
+        raw = target_edit.text().strip()
+        if not raw:
+            status_label.set(empty_msg, "warn")
+            return
+        target = Path(raw)
+        if not target.exists():
+            status_label.set(f"Klasör henüz mevcut değil: {target}", "warn")
+            return
+        self.ctx.open_url(QUrl.fromLocalFile(str(target)).toString())
 
     def browse_brain_directory(self) -> None:
-        start_dir = self.brain_dir_edit.text().strip() or self.project_dir.text().strip()
-        chosen = QFileDialog.getExistingDirectory(
-            self,
-            "Öğrenme ve Yönetici Beyin Klasörünü Seç",
-            start_dir,
-        )
-        if chosen:
-            self.brain_dir_edit.setText(str(Path(chosen)))
+        self._pick_directory_into(self.brain_dir_edit, "Öğrenme ve Yönetici Beyin Klasörünü Seç")
 
     def browse_brain_python(self) -> None:
         start_dir = self.brain_python_edit.text().strip() or self.project_dir.text().strip()
@@ -491,15 +595,175 @@ class SettingsPage(QWidget):
             self.brain_python_edit.setText(str(Path(chosen)))
 
     def open_brain_folder(self) -> None:
-        raw = self.brain_dir_edit.text().strip()
-        if not raw:
-            self.brain_loc_status.set("Önce 'Beyin konumunu sorgula' ile aktif klasörü alın.", "warn")
+        self._open_folder_from(
+            self.brain_dir_edit,
+            self.brain_loc_status,
+            "Önce 'Beyin konumunu sorgula' ile aktif klasörü alın.",
+        )
+
+    def browse_models_directory(self) -> None:
+        self._pick_directory_into(self.models_dir_edit, "Yerel Modeller Klasörünü Seç")
+
+    def browse_ollama_directory(self) -> None:
+        self._pick_directory_into(self.ollama_dir_edit, "Ollama Modeller Klasörünü Seç")
+
+    def browse_model_file(self) -> None:
+        start_dir = (
+            self.model_file_edit.text().strip()
+            or self.models_dir_edit.text().strip()
+            or self.project_dir.text().strip()
+        )
+        chosen, _flt = QFileDialog.getOpenFileName(
+            self,
+            "Yerel Model Ağırlık Dosyasını Seç (.gguf / .safetensors)",
+            start_dir,
+            "Model Dosyaları (*.gguf *.safetensors *.bin *.onnx *.pt);;Tüm Dosyalar (*.*)",
+        )
+        if chosen:
+            chosen_path = Path(chosen)
+            self.model_file_edit.setText(str(chosen_path))
+            if not self.models_dir_edit.text().strip():
+                self.models_dir_edit.setText(str(chosen_path.parent))
+
+    def open_models_folder(self) -> None:
+        self._open_folder_from(
+            self.models_dir_edit,
+            self.models_loc_status,
+            "Önce 'Model konumunu sorgula' ile aktif klasörü alın.",
+        )
+
+    def _apply_models_location_view(self, data: dict[str, Any]) -> None:
+        active_dir = str(data.get("active_models_dir") or "").strip()
+        if active_dir:
+            self.models_dir_edit.setText(active_dir)
+        ollama_dir = str(data.get("custom_ollama_models_dir") or data.get("active_ollama_models_dir") or "").strip()
+        if ollama_dir:
+            self.ollama_dir_edit.setText(ollama_dir)
+        selected_file = str(data.get("selected_model_file") or "").strip()
+        if selected_file:
+            self.model_file_edit.setText(selected_file)
+        else:
+            self.model_file_edit.clear()
+        src_label = str(data.get("source_label_tr") or "Varsayılan Alan")
+        gguf_n = data.get("gguf_count", 0)
+        ollama_n = data.get("ollama_manifest_count", 0)
+        file_part = Path(selected_file).name if selected_file else "Yok"
+        self.models_loc_summary.setText(
+            f"Mod: {src_label}  ·  Ollama model: {ollama_n}  ·  GGUF: {gguf_n}  ·  Seçili dosya: {file_part}"
+        )
+
+    def _models_loc_call(self, action: str, payload: dict[str, Any], on_done: Callable[[Any], None]) -> None:
+        widgets = [
+            *self._models_loc_buttons,
+            self.models_dir_edit,
+            self.browse_models_dir_btn,
+            self.ollama_dir_edit,
+            self.browse_ollama_dir_btn,
+            self.model_file_edit,
+            self.browse_model_file_btn,
+            self.models_sync_env,
+        ]
+
+        def finish() -> None:
+            self._models_loc_busy = False
+            for w in widgets:
+                w.setEnabled(True)
+
+        def done(result: Any) -> None:
+            finish()
+            on_done(result)
+
+        def failed(error: Exception) -> None:
+            finish()
+            self.models_loc_status.set(error_text(error), "error")
+
+        self._models_loc_busy = True
+        for w in widgets:
+            w.setEnabled(False)
+        self.models_loc_status.set("Model konumu işlemi yürütülüyor…", "busy")
+        self.ctx.call_action(self, "system", action, payload, on_done=done, on_error=failed)
+
+    def refresh_models_location(self, quiet: bool = False) -> None:
+        if self._models_loc_busy:
             return
-        target = Path(raw)
-        if not target.exists():
-            self.brain_loc_status.set(f"Klasör henüz mevcut değil: {target}", "warn")
+        api_url = self.current().api_url
+
+        def fetch() -> dict[str, Any]:
+            client = ApiClient(api_url, 8)
+            return client.action("system", "get_models_location", {})
+
+        def done(res: dict[str, Any]) -> None:
+            self._apply_models_location_view(res)
+            active_dir = str(res.get("active_models_dir") or "")
+            self.models_loc_status.set(f"Aktif model klasörü: {active_dir}", "ok")
+
+        def failed(error: Exception) -> None:
+            if not quiet:
+                self.models_loc_status.set(error_text(error), "error")
+
+        if not quiet:
+            self.models_loc_status.set("Yerel model klasörü ve dosyaları sorgulanıyor…", "busy")
+        run_background(fetch, done, failed)
+
+    def save_models_location(self) -> None:
+        if self._models_loc_busy:
             return
-        self.ctx.open_url(QUrl.fromLocalFile(str(target)).toString())
+        target_dir = self.models_dir_edit.text().strip()
+        if not target_dir:
+            self.models_loc_status.set("Kaydetmek için geçerli bir modeller klasörü girin veya seçin.", "warn")
+            return
+        ollama_dir = self.ollama_dir_edit.text().strip()
+        model_file = self.model_file_edit.text().strip()
+        sync_env = self.models_sync_env.isChecked()
+        if not confirm(
+            self,
+            "Yerel modeller ve Ollama klasörü bu kullanıcı için güncellensin mi?",
+            details=(
+                f"Modeller klasörü: {target_dir}\n"
+                f"Ollama deposu: {ollama_dir or (str(Path(target_dir) / 'ollama'))}\n"
+                f"Seçili model dosyası: {model_file or 'Yok'}\n"
+                f"Kullanıcı ortam değişkenlerini güncelle: {'Evet' if sync_env else 'Hayır'}"
+            ),
+        ):
+            return
+
+        def saved(res: dict[str, Any]) -> None:
+            self._apply_models_location_view(res)
+            self.models_loc_status.set(
+                f"Model konumu kaydedildi: {res.get('active_models_dir')}",
+                "ok",
+            )
+
+        self._models_loc_call(
+            "set_models_location",
+            {
+                "approved": True,
+                "models_dir": target_dir,
+                "ollama_models_dir": ollama_dir,
+                "selected_model_file": model_file,
+                "sync_user_env": sync_env,
+            },
+            saved,
+        )
+
+    def reset_models_location(self) -> None:
+        if self._models_loc_busy:
+            return
+        if not confirm(
+            self,
+            "Özel model klasörü kaldırılıp varsayılan models alanına dönülsün mü?",
+            details="Diskteki model dosyalarınız silinmez; yalnızca DeepPanda varsayılan models klasörüne döner.",
+        ):
+            return
+
+        def reset_done(res: dict[str, Any]) -> None:
+            self._apply_models_location_view(res)
+            self.models_loc_status.set(
+                f"Varsayılan models alanına dönüldü: {res.get('active_models_dir')}",
+                "info",
+            )
+
+        self._models_loc_call("reset_models_location", {"approved": True}, reset_done)
 
     def _apply_brain_location_view(self, data: dict[str, Any]) -> None:
         active_dir = str(data.get("active_brain_dir") or "").strip()
