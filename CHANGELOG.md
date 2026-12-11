@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Sovereign code delegation uses the live code ranking, retries a refusing model, and never wraps a refusal in a Python block.
 - "Fix your own code" requests run a real read-only `diagnostics.scan` instead of refusing; greetings / capability questions no longer trigger raw tool JSON dumps.
 - Removed the irrelevant "Tahmin Edilen Sonraki Adımınız" footer from chat and tool answers.
+- **Dependencies (all 9 Dependabot updates verified & applied)**: upgraded `duckdb>=2.0.1,<3` (`2.0.1`), `reportlab>=5.1.3,<6` (`5.1.3`), `langgraph>=1.2.25,<2` (`1.3.2`), `ast-grep-py>=0.51.3,<1` (`0.51.3`), `PySide6>=6.12.1,<7` (`6.12.1`), `diffusers>=0.43.0,<1`, `@modelcontextprotocol/server-sequential-thinking@2.2.0`, `chrome-devtools-mcp@1.15.0`, and `rea-agents@7.0.0` (`274` MCP tools); updated `tools/local-mcp.mjs` and `tools/dp_mcp_cli.py` to resolve `chrome-devtools-mcp` `out/Default/gen/src/bin/` entrypoints. `pip-audit` reports `0` known vulnerabilities.
 
 ---
 

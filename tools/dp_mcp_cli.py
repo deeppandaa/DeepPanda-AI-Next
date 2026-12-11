@@ -182,7 +182,7 @@ def _cli_catalog() -> list[dict[str, Any]]:
             "cli_command": "rea",
             "mode": "Native CLI (Node 24)",
             "ready": node.is_file() and rea_js.is_file(),
-            "summary": "229 tersine mühendislik & ikili analiz komutu (rea <komut>)",
+            "summary": "274 tersine mühendislik & ikili analiz komutu (rea <komut>)",
         },
         {
             "mcp_server": "chrome-devtools",

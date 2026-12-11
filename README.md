@@ -897,15 +897,15 @@ Bağlantı ve yanıt zaman aşımı ayrı mesajlarla gösterilir. İstemcinin za
 
 | Sunucu | Paket sürümü | Doğrulanan araç sayısı |
 |---|---|---|
-| Filesystem | `@modelcontextprotocol/server-filesystem@2.2.0` | 10, tamamı salt okunur |
-| Sequential Thinking | `@modelcontextprotocol/server-sequential-thinking@2.1.1` | 1 |
-| Playwright | `@playwright/mcp@0.0.84` | 25 |
-| Chrome DevTools | `chrome-devtools-mcp@1.12.0` | 32 |
-| REA | `rea-agents@6.8.0` (ölçüm anı; `tools/package.json` artık `6.10.1` sabitler) | 229 |
+| Filesystem | `@modelcontextprotocol/server-filesystem@2.4.1` | 10, tamamı salt okunur |
+| Sequential Thinking | `@modelcontextprotocol/server-sequential-thinking@2.2.0` | 1 |
+| Playwright | `@playwright/mcp@0.0.86` | 25 |
+| Chrome DevTools | `chrome-devtools-mcp@1.15.0` | 33 |
+| REA | `rea-agents@7.0.0` | 274 |
 
-Toplam **297 araç**, MCP `2025-11-25` protokolüyle gerçek `initialize` ve `tools/list` çağrılarına cevap verdi. Bu test tarayıcı açılması, native analiz motorlarının hazır olması veya Qt'nin Python MCP bağlantısının çalışması anlamına gelmez.
+Toplam **343 araç**, MCP `2025-11-25` protokolüyle gerçek `initialize` ve `tools/list` çağrılarına cevap verdi. Bu test tarayıcı açılması, native analiz motorlarının hazır olması veya Qt'nin Python MCP bağlantısının çalışması anlamına gelmez.
 
-**Güncel durum:** Bir tekrar-kurulum denemesi sandbox `EPERM` hatasıyla yarım kalmıştı. Sandbox politikası güncellendikten sonra `.\setup-tools.ps1` 192 paketi kurdu ve beş sunucu yeniden 297 araç gösterdi. `.tools/mcp-servers.json` yayımlandı. `.\setup-tools.ps1 -VerifyOnly` 0 koduyla çıktı ve `.tools/mcp-verification.json`, `installation_valid: true` gösteriyor. Mevcut model/veritabanları ve ortak `mcp-servers.json` değiştirilmedi.
+**Güncel durum:** `.\setup-tools.ps1` güncel kilitli sürümlerle kurulum yaptıktan sonra beş sunucunun tamamı protokol el sıkışmasını geçti (343 araç). `.tools/mcp-servers.json` yayımlandı ve `.\setup-tools.ps1 -VerifyOnly` 0 koduyla çıktı. Mevcut model/veritabanları ve ortak `mcp-servers.json` değiştirilmedi.
 
 Kurulum betiği artık tekrar çalıştırmada tüm bağımlılık ağacını silen `npm ci` yerine kilit dosyasını kullanan `npm install` çalıştırır. Yapılandırma ancak protokol testi başarılı olduktan sonra yayımlanır; hata halinde host kaydı yayımlanmaz. VS Code ajan sandbox'ı açıksa proje kökü `readwritePaths` içinde olmalıdır. `settings.json` içinde Windows yollarındaki her `\` iki kez yazılmalıdır, örneğin `"C:\\Projects\\DeepPanda"`.
 
