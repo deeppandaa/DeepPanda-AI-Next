@@ -2684,6 +2684,9 @@ def detect_sovereign_readonly_tool(message: str) -> tuple[str, str, dict[str, An
         return "deeppanda_native_brain", "search_qdrant_engineering_kb", {"query": clean[:200], "limit": 5}
     if any(k in low for k in ("system-one karar", "system one karar", "sıfır token karar", "sifir token karar", "olasılıksal karar kapısı")):
         return "deeppanda_native_brain", "system_one_decide", {"state": clean[:360]}
+    if re.search(r"\bkendi\s+kod\w*", low) and re.search(r"(?:düzelt|duzelt|düzlet|kontrol|onar|tara|iyileştir|hata)", low):
+        # Self-repair requests start with a safe read-only static scan; edits stay approval-gated.
+        return "diagnostics", "scan", {}
     if any(k in low for k in ("iş ilanını analiz", "is ilanini analiz", "mülakat sorusunu analiz", "mulakat sorusunu analiz")):
         return "deeppanda_native_brain", "analyze_job_or_interview", {"text": clean[:1200]}
     for triggers, plugin_id, action, args in _SAFE_READONLY_AUTO_TOOLS:

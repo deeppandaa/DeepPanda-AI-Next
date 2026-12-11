@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import base64
 import csv
 import hmac
@@ -31,6 +32,7 @@ from app.chat_streaming import (
     emit,
     progress,
     stream_chat,
+    stream_sink_active,
 )
 from app.chat_tools import complete_with_read_only_tools
 from app.data_paths import resolve_ai_data_dir
@@ -176,6 +178,20 @@ from app.plugins.intent_router import (
     IntentRouterPlugin,
     IntentRouterProviderError,
     heuristic_route_intent,
+)
+from app.live_model_arena import (
+    choose_model_for_question,
+    evaluate_models,
+    get_live_arena,
+    live_routing_enabled,
+)
+from app.persona import (
+    build_live_facts,
+    build_persona_prompt,
+    grade_answer,
+    is_incoherent_text,
+    is_live_facts_question,
+    persona_enabled,
 )
 from app.plugins.jobs import JobApprovalRequired, JobNotFoundError, JobsPlugin
 from app.plugins.knowledge import (
@@ -374,6 +390,12 @@ class ChatRequest(ChatContextRequest):
     model: str | None = Field(default=None, max_length=200)
     workflow: str = Field(default="standard", max_length=40)
     session_id: str | None = Field(default=None, max_length=80)
+
+
+class LiveEvaluateRequest(BaseModel):
+    approved: bool = False
+    models: list[str] | None = Field(default=None, max_length=16)
+    domains: list[str] | None = Field(default=None, max_length=8)
 
 
 class PluginActionRequest(BaseModel):
@@ -1882,6 +1904,50 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except (TypeError, ValueError, SelfEvolutionValidationError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @application.get("/api/models/live-scores")
+    async def live_model_scores() -> Any:
+        try:
+            catalog = await plugin_gateway.invoke("ollama", "models", {})
+        except (PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError):
+            catalog = None
+        installed = model_routing._installed_chat_models(catalog)
+        arena = get_live_arena()
+        fits = {m: model_routing._fits_vram_budget(m, catalog) for m in installed}
+        rankings = {}
+        for domain, area in (
+            ("chat", "answer"), ("code", "code_change"), ("planning", "planning"),
+            ("research", "source_grounded"), ("math", "answer"),
+        ):
+            try:
+                prior = model_routing._area_priorities(area, model_routing.report())
+            except Exception:  # noqa: BLE001
+                prior = []
+            rankings[domain] = arena.rank(domain, installed, list(prior), fits)
+        return {
+            "enabled": live_routing_enabled(),
+            "installed_models": installed,
+            "rankings": rankings,
+            "scoreboard": arena.snapshot(),
+        }
+
+    @application.post("/api/models/live-evaluate")
+    async def live_model_evaluate(request: LiveEvaluateRequest) -> Any:
+        if not request.approved:
+            raise HTTPException(
+                status_code=403,
+                detail="Tüm yerel modelleri canlı ölçmek GPU kullanır; approved=true gereklidir.",
+            )
+        try:
+            return await evaluate_models(
+                plugin_gateway,
+                model_routing,
+                models=request.models,
+                domains=request.domains,
+                persona_prompt=build_persona_prompt("selam"),
+            )
+        except (PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError) as exc:
+            raise HTTPException(status_code=503, detail="Yerel model servisine ulaşılamıyor.") from exc
+
     @application.post("/api/chat/stream")
     async def chat_stream(request: ChatRequest) -> StreamingResponse:
         return StreamingResponse(
@@ -2090,8 +2156,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
                 )
                 synth_proposal = None if explicit_python_code_request else detect_sovereign_synthesis_proposal(effective_msg)
+                conversational_only = bool(
+                    (_CAPABILITY_QUESTION.search(effective_msg) or re.search(
+                        r"^\s*(?:selam|merhaba|hey|naber|günaydın|iyi\s+akşamlar|ya\s+usta|usta)\b", effective_msg, re.IGNORECASE
+                    ))
+                    and detect_sovereign_readonly_tool(effective_msg) is None
+                )
                 selected_auto_tool: tuple[str, str, dict[str, Any]] | None = None
-                if request.mode == "agent" and synth_proposal is None and not is_generic_coding_capability_question(effective_msg):
+                if (
+                    request.mode == "agent"
+                    and synth_proposal is None
+                    and not conversational_only
+                    and not is_generic_coding_capability_question(effective_msg)
+                ):
                     try:
                         norm_tc_in = f"istek={normalize_tool_prompt(effective_msg)[:360]}"
                         for tc_attempt in (1, 2):
@@ -2187,8 +2264,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         f"### ⚡ DeepPanda Sovereign Cortex (`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)){rag_badge}\n\n"
                         f"İstediğiniz işlem `<CHAT_DIRECT>` sohbet hattına bırakılmadan doğrudan "
                         f"`{executed_auto_tool_name}` aracı çalıştırılarak doğrulandı:"
-                        f"{auto_tool_summary}\n\n"
-                        f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                        f"{auto_tool_summary}"
                     )
                 elif sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
@@ -2223,11 +2299,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     explicit_rag_query = any(
                         kw in clean_msg.lower() for kw in ("hafıza", "hafiza", "notlar", "kayıtlı", "kayitli", "dosyada")
                     )
+                    native_chat_ok = verify_native_chat_relevance(effective_msg, raw_chat) and not is_incoherent_text(raw_chat)
                     subcortex_reply = (
                         None
-                        if (verify_native_chat_relevance(effective_msg, raw_chat) or auto_tool_summary or force_tool_or_save)
+                        if (native_chat_ok or auto_tool_summary or force_tool_or_save)
                         else await asyncio.to_thread(DreamSubcortexManager().query_chat_if_trusted, effective_msg)
                     )
+                    if isinstance(subcortex_reply, str) and is_incoherent_text(subcortex_reply):
+                        subcortex_reply = None
                     if auto_tool_summary:
                         # Mandatory Tool Mode Precedence: NEVER mask an executed tool under `<CHAT_DIRECT>`!
                         route_badge = f"`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)"
@@ -2237,7 +2316,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         )
                     elif (
                         not force_tool_or_save
-                        and verify_native_chat_relevance(effective_msg, raw_chat)
+                        and native_chat_ok
                         and not (rag_snippets and explicit_rag_query)
                     ):
                         route_badge = "`<CHAT_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı (GQA · KV-Cache)"
@@ -2250,24 +2329,41 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         route_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez + Hafızaya Öğrenildi"
                         try:
                             cat = await plugin_gateway.invoke("ollama", "models", {})
-                            teacher_mdl = model_routing.choose("answer", None, cat)
+                            pick = (
+                                choose_model_for_question(effective_msg, model_routing, cat)
+                                if live_routing_enabled() else None
+                            )
+                            teacher_mdl = pick["model"] if pick else model_routing.choose("answer", None, cat)
                             rag_ctx_block = ("\n\nYerel RAG Bağlamı:\n" + "\n".join(rag_snippets)) if rag_snippets else ""
+                            delegate_system = "\n\n".join(
+                                part for part in (
+                                    build_persona_prompt(request.message),
+                                    build_live_facts(
+                                        plugin_gateway.list_plugins(), cat,
+                                        answering_model=f"DeepPanda Sovereign yönetici sentezi ({teacher_mdl})",
+                                        selection_reason=pick["reason"] if pick else None,
+                                    ),
+                                    "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver.",
+                                ) if part
+                            )
+                            delegate_started = time.monotonic()
                             delegated = await plugin_gateway.invoke(
                                 "ollama",
                                 "chat",
                                 {
                                     "model": teacher_mdl,
                                     "message": f"{request.message}{rag_ctx_block}",
-                                    "system_prompt": (
-                                        "Sen DeepPanda Sovereign Cortex Titan'sın (sıfırdan eğitilmiş 506M GQA+RoPE+SwiGLU ana sinir ağı çekirdeği, "
-                                        "ayrı Rüya Alt-Beyni denetçisi, yerel RAG hafızası ve DP-PureCode kod ekolü olan yönetici yapay zeka). "
-                                        "Asla Qwen/OpenAI/Alibaba olduğunu söyleme. Türkçe, net, özlü ve samimi yanıt ver."
-                                    ),
+                                    "system_prompt": delegate_system,
                                     "messages": prior_msgs[-4:],
                                 },
                             )
                             cand_reply = str((delegated.get("message") or {}).get("content") or "").strip()
-                            if cand_reply and not has_token_stutter_or_gibberish(cand_reply):
+                            if pick:
+                                d_score, d_flags = grade_answer(effective_msg, cand_reply, pick["domain"])
+                                get_live_arena().record(
+                                    teacher_mdl, pick["domain"], time.monotonic() - delegate_started, d_score, d_flags
+                                )
+                            if cand_reply and not has_token_stutter_or_gibberish(cand_reply) and not is_incoherent_text(cand_reply):
                                 reply_body = cand_reply
                                 append_direct_lesson_to_telemetry(
                                     task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
@@ -2320,8 +2416,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
 
                     exec_content = (
                         f"### ⚡ DeepPanda Sovereign Cortex ({route_badge}){rag_badge}\n\n"
-                        f"{reply_body}{auto_tool_summary}{live_footer}\n\n"
-                        f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                        f"{reply_body}{auto_tool_summary}{live_footer}"
                     )
 
                 elif sov_intent == "plan":
@@ -2388,24 +2483,48 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         dp_styled = ""
                         try:
                             cat = await plugin_gateway.invoke("ollama", "models", {})
-                            coder_mdl = model_routing.choose("code_change", None, cat)
-                            delegated = await plugin_gateway.invoke(
-                                "ollama",
-                                "chat",
-                                {
-                                    "model": coder_mdl,
-                                    "message": (
-                                        f"Görev: {effective_msg}\n\n"
-                                        "Kurallar:\n"
-                                        "1. Yalnızca tek bir ```python ... ``` kod bloğu döndür.\n"
-                                        "2. Mümkün olduğunca Python standart kütüphanesini (stdlib) kullan, tip dönüşlerini belirt, çıplak `except:` kullanma.\n"
-                                        "3. Dosyanın sonuna gerçek bir test çalıştıran `def _dp_selftest() -> int:` ekle."
-                                    ),
-                                    "system_prompt": "Sen DeepPanda Sovereign Cortex kod sentez motorusun. Temiz, deterministik, hatasız Python üret.",
-                                    "messages": prior_msgs[-4:],
-                                },
+                            code_pick = (
+                                choose_model_for_question(effective_msg, model_routing, cat)
+                                if live_routing_enabled() else None
                             )
-                            teacher_reply = str((delegated.get("message") or {}).get("content") or "")
+                            coder_candidates = [r["model"] for r in (code_pick or {}).get("ranking", [])][:2] or [
+                                model_routing.choose("code_change", None, cat)
+                            ]
+                            teacher_reply = ""
+                            for coder_mdl in coder_candidates:
+                                coder_started = time.monotonic()
+                                delegated = await plugin_gateway.invoke(
+                                    "ollama",
+                                    "chat",
+                                    {
+                                        "model": coder_mdl,
+                                        "message": (
+                                            f"Görev: {effective_msg}\n\n"
+                                            "Kurallar:\n"
+                                            "1. Yalnızca tek bir ```python ... ``` kod bloğu döndür.\n"
+                                            "2. Mümkün olduğunca Python standart kütüphanesini (stdlib) kullan, tip dönüşlerini belirt, çıplak `except:` kullanma.\n"
+                                            "3. Dosyanın sonuna gerçek bir test çalıştıran `def _dp_selftest() -> int:` ekle."
+                                        ),
+                                        "system_prompt": "\n\n".join(part for part in (
+                                            build_persona_prompt(effective_msg),
+                                            "Sen DeepPanda Sovereign Cortex kod sentez motorusun. Temiz, deterministik, hatasız Python üret. "
+                                            "Görevi reddetme; yalnızca kod döndür.",
+                                        ) if part),
+                                        "messages": prior_msgs[-4:],
+                                    },
+                                )
+                                teacher_reply = str((delegated.get("message") or {}).get("content") or "")
+                                c_score, c_flags = grade_answer(effective_msg, teacher_reply, "code")
+                                if code_pick:
+                                    get_live_arena().record(
+                                        coder_mdl, "code", time.monotonic() - coder_started, c_score, c_flags
+                                    )
+                                if c_score >= 0.6:
+                                    break
+                            if "false_refusal" in grade_answer(effective_msg, teacher_reply, "code")[1] or (
+                                "```" not in teacher_reply and "def " not in teacher_reply
+                            ):
+                                teacher_reply = ""
                             converted = canonicalize_to_dp_purecode(teacher_reply, task_hint=effective_msg[:80])
                             if converted:
                                 dp_styled = converted
@@ -2728,12 +2847,39 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 None if use_cloud or requested_freellmapi_model is not None
                 else model_routing.choose(completion_area, local_requested_model, model_catalog)
             )
+            # Live per-question model selection: classify the question and rank installed models by live
+            # quality/latency scores blended with the measured benchmark priority.
+            model_selection: dict[str, Any] | None = None
+            if (
+                not use_cloud
+                and requested_freellmapi_model is None
+                and local_requested_model is None
+                and not model_routing.brain_model
+                and not (request.mode == "agent" and request.tool_results)
+                and live_routing_enabled()
+            ):
+                try:
+                    model_selection = choose_model_for_question(request.message, model_routing, model_catalog)
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Live model selection skipped: %s", exc)
+                    model_selection = None
+                if model_selection and model_selection.get("model"):
+                    completion_model = model_selection["model"]
             # Requests predating explicit modes retain the legacy bounded read-only loop.
             automatic_tools_allowed = request.mode == "agent" or "mode" not in request.model_fields_set
             requires_local_tools = (
                 intent_route.get("requires_local_tools") is True
                 and not has_supplied_context and automatic_tools_allowed
             )
+            if (
+                requires_local_tools
+                and is_live_facts_question(request.message)
+                and persona_enabled()
+                and live_routing_enabled()
+            ):
+                # Counts / installed models / version are already measured into LIVE SYSTEM FACTS.
+                requires_local_tools = False
+                intent_route["answered_from_live_facts"] = True
             if (
                 requires_local_tools
                 and local_requested_model is None
@@ -2751,6 +2897,20 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     f"{system_prompt}\n\n"
                     f"{capabilities_prompt(completion_model, [entry['name'] for entry in configured_cloud])}"
                 )
+            persona_block = build_persona_prompt(request.message)
+            if persona_block:
+                try:
+                    facts_block = build_live_facts(
+                        plugin_gateway.list_plugins(),
+                        model_catalog,
+                        answering_model=completion_model,
+                        selection_reason=(model_selection or {}).get("reason"),
+                        cloud_configured=[str(entry.get("name") or entry.get("id")) for entry in configured_cloud],
+                    )
+                except Exception:  # noqa: BLE001
+                    facts_block = ""
+                system_prompt = "\n\n".join(part for part in (persona_block, facts_block, system_prompt) if part)
+            completion_started = time.monotonic()
             intent_route["completion_area"] = completion_area
             intent_route["completion_model"] = completion_model
             intent_route["completion_provider"] = (
@@ -2882,6 +3042,44 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             assistant_message = response_message.get("content") if isinstance(response_message, dict) else None
             if not isinstance(assistant_message, str) or not assistant_message.strip():
                 raise HTTPException(status_code=502, detail="Model provider returned no chat content.")
+            if model_selection is not None and not tools_used and not use_cloud and not use_freellmapi:
+                sel_domain = str(model_selection.get("domain") or "chat")
+                first_latency = time.monotonic() - completion_started
+                quality, quality_flags = grade_answer(request.message, assistant_message, sel_domain)
+                arena = get_live_arena()
+                arena.record(str(completion_model), sel_domain, first_latency, quality, quality_flags)
+                model_selection.update(quality=round(quality, 3), flags=quality_flags, latency_s=round(first_latency, 2))
+                alternatives = [
+                    r["model"] for r in model_selection.get("ranking", []) if r.get("model") != completion_model
+                ]
+                if quality < 0.6 and alternatives and not stream_sink_active():
+                    alt_model = alternatives[0]
+                    await progress("provider", f"Answer quality low; retrying with {alt_model}.")
+                    retry_started = time.monotonic()
+                    try:
+                        with completion_scope():
+                            alt_response = await plugin_gateway.invoke(
+                                "ollama", "chat", {**chat_payload, "model": alt_model}
+                            )
+                        alt_msg = alt_response.get("message") if isinstance(alt_response, dict) else None
+                        alt_text = alt_msg.get("content") if isinstance(alt_msg, dict) else None
+                    except (OllamaProviderError, httpx.HTTPError, TypeError, ValueError) as exc:
+                        logger.info("Live retry model %s failed: %s", alt_model, type(exc).__name__)
+                        alt_text = None
+                    if isinstance(alt_text, str) and alt_text.strip():
+                        alt_quality, alt_flags = grade_answer(request.message, alt_text, sel_domain)
+                        arena.record(alt_model, sel_domain, time.monotonic() - retry_started, alt_quality, alt_flags)
+                        model_selection["retry"] = {
+                            "model": alt_model, "quality": round(alt_quality, 3), "flags": alt_flags,
+                        }
+                        if alt_quality > quality:
+                            response = alt_response
+                            response_message = alt_msg
+                            assistant_message = alt_text
+                            completion_model = alt_model
+                            intent_route["completion_model"] = alt_model
+                            model_selection["model"] = alt_model
+                intent_route["model_selection"] = model_selection
             if (
                 not request.tool_results
                 and intent_route.get("intent") == "action_request"

@@ -497,10 +497,14 @@ function renderIntentRoute(route, sourceMessage) {
   if (route.completion_model && route.completion_model !== route.model) {
     modelDetails.push(`yanıt ${route.completion_model}`);
   }
+  const sel = route.model_selection;
+  const selectionNote = sel && sel.reason
+    ? `Canlı model seçimi: ${sel.model} — ${sel.reason}${typeof sel.quality === 'number' ? ` · yanıt kalitesi ${(sel.quality * 100).toFixed(0)}%` : ''}${sel.retry ? ` · yeniden denendi: ${sel.retry.model}` : ''}`
+    : '';
   intentConfidence.textContent = route.routing_status === 'ready'
     ? `Güven ${(route.confidence * 100).toFixed(0)}%${modelDetails.length ? ` · ${modelDetails.join(' → ')}` : ''}`
-    : 'Yönlendirme kullanılamadı';
-  intentRationale.textContent = route.rationale || '';
+    : (selectionNote ? 'Sezgisel yönlendirme' : 'Yönlendirme kullanılamadı');
+  intentRationale.textContent = [route.rationale || '', selectionNote].filter(Boolean).join('\n');
   intentNextStep.textContent = route.next_step || '';
   intentStatus.textContent = route.routing_status === 'ready'
     ? (route.confidence < 0.6 ? 'Düşük güvenli öneri; eylem başlatılmadı.' : 'Öneri; hiçbir eylem başlatılmadı.')

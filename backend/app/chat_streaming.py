@@ -32,6 +32,11 @@ def completion_streaming() -> bool:
     return _sink.get() is not None and _completion.get()
 
 
+def stream_sink_active() -> bool:
+    """True when the current request streams tokens to the client (no silent re-generation allowed)."""
+    return _sink.get() is not None
+
+
 class ChatProgressGateway(PluginGateway):
     def __init__(self, gateway: PluginGateway) -> None:
         self.gateway = gateway

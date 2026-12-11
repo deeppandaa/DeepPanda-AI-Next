@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.live_model_arena import LiveModelArena, choose_model_for_question, classify_question_domain, evaluate_models
+from app.model_routing import ModelRoutingPreferences
+from app.persona import build_live_facts, build_persona_prompt, grade_answer, is_incoherent_text
+
+
+class PersonaAndGradingTests(unittest.TestCase):
+    def test_persona_is_turkish_for_turkish_messages_and_can_be_disabled(self) -> None:
+        self.assertIn("DeepPanda", build_persona_prompt("selam usta nasılsın"))
+        self.assertIn("You are DeepPanda", build_persona_prompt("hello, what can you do"))
+        with patch.dict("os.environ", {"DEEPPANDA_PERSONA": "off"}):
+            self.assertEqual(build_persona_prompt("selam"), "")
+
+    def test_live_facts_are_measured_from_inputs(self) -> None:
+        facts = build_live_facts(
+            [{"id": "a", "actions": ["x", "y"]}, {"id": "b", "actions": ["z"]}],
+            {"models": [{"name": "qwen2.5-coder:7b"}, {"name": "gemma:7b"}]},
+            answering_model="gemma:7b",
+            selection_reason="sohbet sorusu",
+        )
+        self.assertIn("2 eklenti, 3 eylem", facts)
+        self.assertIn("qwen2.5-coder:7b, gemma:7b", facts)
+        self.assertIn("Bu yanıtı üreten model: gemma:7b", facts)
+
+    def test_grading_flags_real_bad_answers_from_chat_history(self) -> None:
+        score, flags = grade_answer(
+            "neler yapabiliyorsun",
+            "Öğrenci olduğum için herhangi bir işlem gerçekleştiremiyorum.",
+            "chat",
+        )
+        self.assertLess(score, 0.45)
+        self.assertIn("wrong_identity", flags)
+        score, flags = grade_answer(
+            "yılan oyunu yaz",
+            "Üzgünüm ama benim yeteneğim sadece metin tabanlı dil modeliyim ve dosya sistemi ile etkileşim kuramam.",
+            "code",
+        )
+        self.assertIn("false_refusal", flags)
+        good, good_flags = grade_answer("selam nasılsın", "Selam! Gayet iyiyim, sistemler hazır. Bugün ne yapıyoruz?", "chat")
+        self.assertGreater(good, 0.9)
+        self.assertEqual(good_flags, [])
+
+    def test_incoherent_token_salad_is_detected_but_normal_text_is_not(self) -> None:
+        bad = (
+            "Selam ile toplayıp ise h eklentisi:1 GQA+GPUloklamadansıtırması, artırması, veri görüntlerişlemezin "
+            "Fiktaryna hatas_nancealants ve kendi kendini test eden Python kodunu üretebilirsinizınsası üretir."
+        )
+        self.assertTrue(is_incoherent_text(bad))
+        self.assertFalse(is_incoherent_text(
+            "Tedarik zinciri için `sbom_compliance` eklentisiyle CycloneDX 1.5 SBOM üretebilir ve AB CRA "
+            "uyumluluk puanını hesaplayabiliriz; sonra raporu `F:\\DeepPanda\\reports` klasörüne kaydederiz."
+        ))
+
+
+class LiveArenaTests(unittest.TestCase):
+    def test_domain_classification(self) -> None:
+        self.assertEqual(classify_question_domain("python ile csv okuyan kod yaz"), "code")
+        self.assertEqual(classify_question_domain("17*23 kaç eder"), "math")
+        self.assertEqual(classify_question_domain("erp için yol haritası çıkar"), "planning")
+        self.assertEqual(classify_question_domain("selam usta"), "chat")
+
+    def test_live_scores_override_static_priority_for_that_domain_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            arena = LiveModelArena(Path(tmp) / "scores.json")
+            for _ in range(4):
+                arena.record("fast:7b", "chat", 2.0, 0.1, ["wrong_identity"])
+                arena.record("gemma:7b", "chat", 3.0, 0.95)
+            chat = arena.rank("chat", ["fast:7b", "gemma:7b"], ["fast:7b", "gemma:7b"])
+            self.assertEqual(chat[0]["model"], "gemma:7b")
+            code = arena.rank("code", ["fast:7b", "gemma:7b"], ["fast:7b", "gemma:7b"])
+            self.assertEqual(code[0]["model"], "fast:7b")
+            self.assertEqual(arena.snapshot()["models"]["fast:7b"]["chat"]["issues"]["wrong_identity"], 4)
+
+    def test_choose_model_skips_vision_and_embedding_models_for_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            routing = ModelRoutingPreferences(Path(tmp) / "prefs.json")
+            catalog = {"models": [
+                {"name": "qwen2.5vl:3b", "size": 3_000_000_000},
+                {"name": "nomic-embed-text:latest", "size": 200_000_000},
+                {"name": "qwen2.5-coder:7b", "size": 4_600_000_000},
+            ]}
+            with patch("app.live_model_arena.get_live_arena", return_value=LiveModelArena(Path(tmp) / "s.json")):
+                pick = choose_model_for_question("python kodu yaz", routing, catalog)
+                self.assertEqual(pick["model"], "qwen2.5-coder:7b")
+                self.assertEqual(pick["domain"], "code")
+                vision = choose_model_for_question("bu resimde ne var", routing, catalog, has_images=True)
+                self.assertEqual(vision["model"], "qwen2.5vl:3b")
+
+    def test_evaluate_models_scores_correct_and_wrong_answers(self) -> None:
+        class FakeGateway:
+            async def invoke(self, plugin: str, action: str, payload: dict) -> dict:
+                if action == "models":
+                    return {"models": [{"name": "good:7b"}, {"name": "bad:7b"}]}
+                answer = "391" if payload["model"] == "good:7b" else "Öğrenci olduğum için hesaplayamam."
+                return {"message": {"content": answer}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            routing = ModelRoutingPreferences(Path(tmp) / "prefs.json")
+            arena = LiveModelArena(Path(tmp) / "s.json")
+            with patch("app.live_model_arena.get_live_arena", return_value=arena):
+                report = asyncio.run(evaluate_models(FakeGateway(), routing, domains=["math"]))
+            self.assertEqual(report["best_by_domain"]["math"]["model"], "good:7b")
+            by_model = {r["model"]: r for r in report["results"]}
+            self.assertEqual(by_model["good:7b"]["correct"], 1.0)
+            self.assertEqual(by_model["bad:7b"]["correct"], 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

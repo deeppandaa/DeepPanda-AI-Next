@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [Unreleased] — 2026-12-11 · Live model arena, DeepPanda persona & grounded answers
+
+### Added
+- **Live Model Arena (`backend/app/live_model_arena.py`)**: every question is classified (chat / code / planning / research / math / tool) and installed local models are ranked by *live* answer quality (EWMA) + live latency + measured benchmark priority, with an 8 GB-VRAM spill-over penalty. Vision models are used only for image attachments; embedding models are excluded. Scores persist in `data/model-live-scores.json`.
+- **Automatic second opinion**: answers are graded without an extra model call (incoherent text, wrong identity, false refusal, language mismatch, missing code). Answers scoring < 0.6 are regenerated once with the next-ranked model (disabled while token-streaming so the UI never shows two answers); both outcomes feed the scoreboard.
+- **`GET /api/models/live-scores`** (per-domain rankings + scoreboard) and **`POST /api/models/live-evaluate`** (`approved=true`; warm-up + 5 deterministic Turkish probes per model: chat, math, code AST, plan, source-grounded fact).
+- **DeepPanda persona (`backend/app/persona.py`)**: one consistent warm, direct engineer-teammate identity (TR/EN) for local Ollama, cloud and Sovereign delegate paths; never claims to be a student / Qwen / Alibaba / OpenAI, no cold "I have no feelings", no false "I can't touch files" refusals. Toggle with `DEEPPANDA_PERSONA=off` or `data/persona.json` (`enabled`, `extra_instructions`).
+- **Live system facts** measured on every request (plugin/action counts, installed models, cloud sessions, answering model + selection reason) are injected into the system prompt; count/model/version questions are answered from these facts instead of a fragile tool loop.
+- Web Studio intent panel shows the live model choice, its reason, answer quality and any retry.
+
+### Fixed
+- Sovereign `<CHAT_DIRECT>` / Dream Subcortex / delegate paths now reject garbled token-salad output (`is_incoherent_text`; 0 false positives on 89 stored replies).
+- Sovereign code delegation uses the live code ranking, retries a refusing model, and never wraps a refusal in a Python block.
+- "Fix your own code" requests run a real read-only `diagnostics.scan` instead of refusing; greetings / capability questions no longer trigger raw tool JSON dumps.
+- Removed the irrelevant "Tahmin Edilen Sonraki Adımınız" footer from chat and tool answers.
+
+---
+
 ## [2.1.5] — 2026-12-10
 
 ### Added
