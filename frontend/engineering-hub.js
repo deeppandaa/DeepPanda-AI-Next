@@ -299,13 +299,10 @@
       statusEl.textContent = 'Mezuniyet sınavı ve müfredat raporu okunuyor…';
       const action = kind === 'enterprise' ? 'enterprise_curriculum_status' : 'phd_engineering_status';
       const out = await callPlugin('deeppanda_native_brain', action, {});
-      const exam = out.last_exam || out.exam_report || out.qualifying_exam || {};
-      const passed = exam.passed_probes ?? '—';
-      const total = exam.total_probes ?? '—';
-      showOutput(
-        `${kind === 'enterprise' ? '11-Alan Kurumsal Polymath' : '9-Dal Doktora'} Raporu · Sınav: ${passed}/${total}`,
-        out
-      );
+      const summary = kind === 'enterprise'
+        ? `11-Alan Kurumsal Müfredat · ${out.domains_defined ?? '—'} alan · ${out.corpus_samples ?? '—'} doğrulanmış kayıt`
+        : `9-Dal Doktora Müfredatı · ${(out.disciplines_covered || []).length} dal · ${out.corpus_samples ?? '—'} örnek · ${out.thesis_units_defined ?? '—'} tez çözücüsü`;
+      showOutput(summary, out);
     } catch (err) {
       statusEl.textContent = `Hata: ${err.message}`;
     }

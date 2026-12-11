@@ -390,7 +390,7 @@ class DeepPandaDoctor:
                     optional=True,
                 )
         native_core = self.root / "data" / "native_brain" / "deeppanda_brain_core.pt"
-        dream_ir = self.root / "data" / "native_brain" / "dream_subcortex" / "openvino_igpu_fp16" / "dream_subcortex_fp16.xml"
+        dream_ir = self.root / "data" / "native_brain" / "dream_subcortex" / "dream_subcortex_prefill_fp16.xml"
         if native_core.is_file():
             igpu_tag = " + 22.72M Intel iGPU OpenVINO FP16 IR" if dream_ir.is_file() else ""
             self._record(

@@ -170,7 +170,7 @@
       'DARE LQR, Newmark-Beta, Newton-Raphson AC power flow, Erlang-C solvers & 80/80 graduation exam reports.',
     '9-Dal Doktora Müfredatı (26/26)': '9-Discipline PhD Curriculum (26/26)',
     '11-Alan Kurumsal Polymath (22/22)': '11-Domain Enterprise Polymath (22/22)',
-    'Sınav Durumunu Göster': 'Show Exam Status',
+    'Müfredat Durumunu Göster': 'Show Curriculum Status',
     '🏢 Otonom ERP & Qdrant 768-D Hafıza': '🏢 Autonomous ERP & Qdrant 768-D Memory',
     'Çift-kayıt muhasebe, stok/cari ve gömülü Qdrant mühendislik bilgi tabanında anlamsal arama.':
       'Double-entry accounting, inventory/accounts & semantic search over the embedded Qdrant engineering KB.',
