@@ -167,6 +167,11 @@ QT_TR_TO_EN: dict[str, str] = {
     "Kapat": "Close",
     "DeepPanda v2.1.5 — İlk Kurulum & İmzalı Güncelleme Sihirbazı":
         "DeepPanda v2.1.5 — First-Run Setup & Signed Update Wizard",
+    "DeepPanda v2.1.6 — İlk Kurulum & İmzalı Güncelleme Sihirbazı":
+        "DeepPanda v2.1.6 — First-Run Setup & Signed Update Wizard",
+    "Güncellemeleri kontrol et": "Check for Updates",
+    "Güncellemeleri Denetle": "Check Updates",
+    "İndirme Sayfasını Aç": "Open Download Page",
 
     # v2.1.5 Command Center quick actions
     "Otonom Mühendis Durumu": "Autonomous Engineer Status",

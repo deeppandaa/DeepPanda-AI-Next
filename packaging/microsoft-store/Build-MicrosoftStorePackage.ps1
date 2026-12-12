@@ -19,7 +19,7 @@ param(
     [string]$Version = '2.1.6.0',
     [string]$OutputName = 'DeepPanda-Store.msix',
     [string]$SignThumbprint = '',
-    [string]$ReleaseDownloadUrl = 'https://github.com/deeppandaa/DeepPanda-AI-Next/releases/download/v2.1.6/DeepPanda-Setup.exe',
+    [string]$ReleaseDownloadUrl = 'https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/download/v2.1.6/DeepPanda-Setup.exe',
     [switch]$SkipSetupRebuild
 )
 

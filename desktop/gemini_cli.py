@@ -379,7 +379,7 @@ class GeminiCliClient:
                 "initialize",
                 {
                     "protocolVersion": 1,
-                    "clientInfo": {"name": "deeppanda-qt", "version": "2.1.5"},
+                    "clientInfo": {"name": "deeppanda-qt", "version": "2.1.6"},
                     "clientCapabilities": {
                         "fs": {"readTextFile": False, "writeTextFile": False},
                         "terminal": False,

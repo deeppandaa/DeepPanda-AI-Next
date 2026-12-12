@@ -12,20 +12,24 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from fastapi.testclient import TestClient
 import httpx
-from PIL import Image, ImageDraw
 import pytest
-
 from app.autonomous_engineer import AutonomousSoftwareEngineer
 from app.main import create_app
-from app.plugins.updater import APP_VERSION, UPDATE_MANIFEST_FORMAT, UpdaterPlugin, UpdaterValidationError
+from app.plugins.updater import (
+    APP_VERSION,
+    UPDATE_MANIFEST_FORMAT,
+    UpdaterPlugin,
+    UpdaterValidationError,
+)
 from app.vision_ui_studio import run_vision_to_ui_pipeline
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from fastapi.testclient import TestClient
+from PIL import Image, ImageDraw
 
 
 def _b64url(raw: bytes) -> str:
@@ -224,3 +228,63 @@ def test_human_field_engineer_scada_fault_cascade_and_tampered_update_rejection(
             )
         )
     assert list((tmp_path / "upd" / "staged-updates").glob("*.part")) == []
+
+
+def test_updater_check_public_release_github_yandex_fallback_and_offline(tmp_path: Path) -> None:
+    def _gh_handler(req: httpx.Request) -> httpx.Response:
+        if "releases/latest" in str(req.url):
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "v2.2.0",
+                    "html_url": "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/tag/v2.2.0",
+                    "published_at": "2026-12-20T10:00:00Z",
+                    "body": "Major v2.2.0 update",
+                    "assets": [
+                        {
+                            "name": "DeepPanda-Trial-Setup.exe",
+                            "browser_download_url": "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/download/v2.2.0/DeepPanda-Trial-Setup.exe",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    upd_gh = UpdaterPlugin(config_path=tmp_path / "u1" / "cfg.json", current_version="2.1.6", transport=httpx.MockTransport(_gh_handler))
+    res_gh = asyncio.run(upd_gh.invoke("check_public_release", {}))
+    assert res_gh["checked"] is True
+    assert res_gh["source"] == "github_release"
+    assert res_gh["update_available"] is True
+    assert res_gh["latest_version"] == "2.2.0"
+    assert res_gh["download_url"].endswith("DeepPanda-Trial-Setup.exe")
+
+    def _yd_fallback(req: httpx.Request) -> httpx.Response:
+        if "api.github.com" in str(req.url):
+            return httpx.Response(503)
+        if "cloud-api.yandex.net" in str(req.url):
+            return httpx.Response(
+                200,
+                json={
+                    "_embedded": {
+                        "items": [
+                            {"name": "dp-live-state--v2.1.6--exams-80of80--core-506M.json", "modified": "2026-12-12T21:00:00Z"}
+                        ]
+                    }
+                },
+            )
+        return httpx.Response(404)
+
+    upd_yd = UpdaterPlugin(config_path=tmp_path / "u2" / "cfg.json", current_version="2.1.6", transport=httpx.MockTransport(_yd_fallback))
+    res_yd = asyncio.run(upd_yd.invoke("check_public_release", {}))
+    assert res_yd["checked"] is True
+    assert res_yd["source"] == "yandex_disk"
+    assert res_yd["update_available"] is False
+    assert res_yd["latest_version"] == "2.1.6"
+
+    def _offline(_req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("offline")
+
+    upd_off = UpdaterPlugin(config_path=tmp_path / "u3" / "cfg.json", current_version="2.1.6", transport=httpx.MockTransport(_offline))
+    res_off = asyncio.run(upd_off.invoke("check_public_release", {}))
+    assert res_off["checked"] is False
+    assert res_off["update_available"] is False

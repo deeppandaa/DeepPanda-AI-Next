@@ -288,6 +288,12 @@ class MainWindow(QMainWindow):
         self.alerts_label.setToolTip("Okunmamış uyarılar ve onay bekleyen otonom eylemler için tıklayın.")
         self.alerts_label.clicked.connect(self.show_alerts_summary)
         self.statusBar().addPermanentWidget(self.alerts_label)
+        self.update_label = QPushButton("v2.1.6")
+        self.update_label.setObjectName("ghost")
+        self.update_label.setFlat(True)
+        self.update_label.setToolTip("GitHub ve Yandex Disk üzerinden sürüm güncellemelerini denetleyin.")
+        self.update_label.clicked.connect(self._open_update_center)
+        self.statusBar().addPermanentWidget(self.update_label)
         self._startup_health_reported = False
         self._judge_report: dict[str, Any] = {}
         self._shopify_status: dict[str, Any] = {}
@@ -308,8 +314,39 @@ class MainWindow(QMainWindow):
             first_page.activate()
         QTimer.singleShot(200, self.check_health)
         QTimer.singleShot(950, self._maybe_show_first_run_model_wizard)
+        QTimer.singleShot(2500, self._check_updates_silently)
         self._restore_ui_state()
         self.set_language(self.ctx.settings.ui_language, persist=False)
+
+    def _open_update_center(self) -> None:
+        from desktop.wizard_onboarding import OnboardingAndUpdateDialog
+
+        dlg = OnboardingAndUpdateDialog(self.ctx, self)
+        dlg.exec()
+
+    def _check_updates_silently(self) -> None:
+        import os as _os
+
+        if "pytest" in sys.modules or _os.getenv("PYTEST_CURRENT_TEST"):
+            return
+
+        def work() -> dict[str, Any]:
+            return self.ctx.api.action("updater", "check_public_release", {})
+
+        def done(res: dict[str, Any]) -> None:
+            if not isinstance(res, dict) or not res.get("checked", True):
+                return
+            latest = str(res.get("latest_version") or "2.1.6")
+            if res.get("update_available"):
+                self.update_label.setText(f"🆕 v{latest}")
+                self.update_label.setStyleSheet("color: #fbbf24; font-weight: 700; padding-right: 8px;")
+                self.update_label.setToolTip(f"Yeni DeepPanda AI v{latest} mevcut! İndirmek için tıklayın.")
+                self.notify(f"Yeni DeepPanda AI sürümü mevcut: v{latest}", "warn")
+            else:
+                self.update_label.setText(f"v{res.get('current_version', '2.1.6')} ✓")
+                self.update_label.setStyleSheet("color: #4ade80; padding-right: 8px;")
+
+        run_background(work, done, lambda _err: None)
 
     def _on_models_installed(self) -> None:
         chat_page = self.pages.get("chat")

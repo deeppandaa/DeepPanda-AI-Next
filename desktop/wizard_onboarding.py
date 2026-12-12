@@ -22,12 +22,13 @@ from desktop.widgets import StatusLabel
 
 
 class OnboardingAndUpdateDialog(QDialog):
-    """Qt First-Run Onboarding Checklist & Ed25519 Signed Update Checker/Stager (`v2.1.5`)."""
+    """Qt First-Run Onboarding Checklist, Public Release & Ed25519 Signed Update Checker (`v2.1.6`)."""
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.setWindowTitle("DeepPanda v2.1.5 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
+        self._latest_release_url = "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/latest"
+        self.setWindowTitle("DeepPanda v2.1.6 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
         self.resize(740, 520)
 
         root = QVBoxLayout(self)
@@ -55,11 +56,17 @@ class OnboardingAndUpdateDialog(QDialog):
         self.url_input.setPlaceholderText("HTTPS İmzalı Manifest URL (isteğe bağlı, ör. https://.../update-manifest.json)")
         self.check_btn = QPushButton("Hazırlığı Yenile")
         self.check_btn.clicked.connect(self.refresh_status)
+        self.pub_check_btn = QPushButton("Güncellemeleri Denetle")
+        self.pub_check_btn.clicked.connect(self.check_public_updates)
+        self.open_rel_btn = QPushButton("İndirme Sayfasını Aç")
+        self.open_rel_btn.clicked.connect(lambda: self.ctx.open_url(self._latest_release_url))
         self.stage_btn = QPushButton("İmzalı Güncellemeyi İndir & Hazırla")
         self.stage_btn.setObjectName("primary")
         self.stage_btn.clicked.connect(self.download_signed_update)
         url_lay.addWidget(self.url_input, 1)
         url_lay.addWidget(self.check_btn)
+        url_lay.addWidget(self.pub_check_btn)
+        url_lay.addWidget(self.open_rel_btn)
         url_lay.addWidget(self.stage_btn)
         root.addWidget(url_card)
 
@@ -106,7 +113,7 @@ class OnboardingAndUpdateDialog(QDialog):
             onb = data.get("onboarding", {})
             lic = data.get("license", {})
             lines = [
-                f"Sürüm: v{onb.get('current_version', '2.1.5')}  |  Önerilen Profil: {onb.get('recommended_profile', '-')}",
+                f"Sürüm: v{onb.get('current_version', '2.1.6')}  |  Önerilen Profil: {onb.get('recommended_profile', '-')}",
                 f"Lisans / Deneme: {lic.get('status', '-')} (Aktif: {lic.get('active')}, Kalan Gün: {lic.get('remaining_days', '-')})",
                 "",
                 "=== BILEŞEN HAZIRLIK KONTROL LİSTESİ ===",
@@ -121,6 +128,44 @@ class OnboardingAndUpdateDialog(QDialog):
             self.status.set(
                 f"Hazırlık tamamlandı ({onb.get('ready_count', 0)}/{onb.get('total_steps', 3)} bileşen hazır).",
                 "ok",
+            )
+
+        run_background(work, done, lambda err: self.status.set(error_text(err), "error"))
+
+    def check_public_updates(self) -> None:
+        self.status.set("GitHub ve Yandex Disk üzerinden son sürüm denetleniyor…", "busy")
+
+        def work() -> dict[str, Any]:
+            return self.ctx.api.action("updater", "check_public_release", {})
+
+        def done(res: dict[str, Any]) -> None:
+            if not res.get("checked", True):
+                self.status.set(f"Güncelleme denetlenemedi: {res.get('error', 'çevrimdışı')}", "warn")
+                self.report_box.setPlainText(json.dumps(res, ensure_ascii=False, indent=2))
+                return
+            latest = str(res.get("latest_version") or "-")
+            current = str(res.get("current_version") or "-")
+            avail = bool(res.get("update_available"))
+            rel_url = str(res.get("download_url") or res.get("release_url") or "").strip()
+            if rel_url.startswith("https://"):
+                self._latest_release_url = rel_url
+            lines = [
+                f"Mevcut Sürüm: v{current}",
+                f"Son Yayınlanan Sürüm: v{latest} (Kaynak: {res.get('source', '-')})",
+                f"Durum: {'YENİ SÜRÜM MEVCUT!' if avail else 'Güncel ✓'}",
+                f"Yayın Sayfası: {res.get('release_url', '-')}",
+                f"Doğrudan Kurucu: {res.get('download_url', '-')}",
+                f"Benchmark Portalı: {res.get('portal_url', '-')}",
+            ]
+            notes = str(res.get("release_notes") or "").strip()
+            if notes:
+                lines.extend(["", "=== SÜRÜM NOTLARI ===", notes[:2000]])
+            self.report_box.setPlainText("\n".join(lines))
+            self.status.set(
+                f"Yeni sürüm bulundu: v{latest}! 'İndirme Sayfasını Aç' ile alabilirsiniz."
+                if avail
+                else f"Sürümünüz güncel (v{current}).",
+                "warn" if avail else "ok",
             )
 
         run_background(work, done, lambda err: self.status.set(error_text(err), "error"))

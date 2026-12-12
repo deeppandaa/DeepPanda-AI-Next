@@ -10,33 +10,50 @@ Ported and hardened from legacy DeepPanda `UpdateService`:
 from __future__ import annotations
 
 import base64
-from functools import partial
 import hashlib
 import ipaddress
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import socket
 import sys
 import tempfile
 import urllib.parse
+from functools import partial
+from pathlib import Path
 from typing import Any, ClassVar
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import httpx
-
 from app.data_paths import resolve_ai_data_dir
 from app.native_brain_core import native_brain_data_dir, resolve_gpu_worker_python
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "2.1.5"
+APP_VERSION = "2.1.6"
 UPDATE_MANIFEST_FORMAT = 1
+
+PUBLIC_GITHUB_RELEASE_API = (
+    "https://api.github.com/repos/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/latest"
+)
+PUBLIC_YANDEX_API_URL = (
+    "https://cloud-api.yandex.net/v1/disk/public/resources"
+    "?public_key=https%3A%2F%2Fdisk.yandex.com.tr%2Fd%2Fsq0NBiS1dJ-ctg&limit=25"
+)
+PUBLIC_PORTAL_BENCHMARKS_URL = (
+    "https://deeppandaa.github.io/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/benchmarks.json"
+)
+PUBLIC_RELEASE_PAGE_URL = (
+    "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/latest"
+)
+PUBLIC_PORTAL_URL = (
+    "https://deeppandaa.github.io/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/"
+    "?ydisk=https%3A%2F%2Fdisk.yandex.com.tr%2Fd%2Fsq0NBiS1dJ-ctg"
+)
 
 
 class UpdaterApprovalRequired(Exception):
@@ -89,6 +106,7 @@ class UpdaterPlugin:
             "status",
             "verify_manifest",
             "check_remote",
+            "check_public_release",
             "verify_installer_file",
             "configure",
             "onboarding_status",
@@ -305,6 +323,9 @@ class UpdaterPlugin:
             pub_override = payload.get("public_key_b64") if isinstance(payload.get("public_key_b64"), str) else None
             return self.verify_manifest_document(doc, pub_override)
 
+        if action == "check_public_release":
+            return await self._check_public_release(payload)
+
         if action == "onboarding_status":
             return await run_thread(self._onboarding_status_sync, logger)
 
@@ -314,6 +335,122 @@ class UpdaterPlugin:
             return await self._download_and_stage_update(payload)
 
         raise ValueError(f"Unsupported updater action: {action}")
+
+    async def _fetch_public_json(self, client: httpx.AsyncClient, raw_url: str) -> dict[str, Any]:
+        if self.transport is None:
+            checked = await run_thread(partial(_validate_https_public_url, raw_url), logger)
+        else:
+            if not raw_url.lower().startswith("https://"):
+                raise UpdaterValidationError("Public update endpoint must use https://.")
+            checked = raw_url
+        resp = await client.get(checked, headers={"Accept": "application/json", "User-Agent": "DeepPanda-Updater/2.1.6"})
+        resp.raise_for_status()
+        if len(resp.content) > self.MAX_MANIFEST_BYTES:
+            raise UpdaterValidationError("Public release metadata exceeds 1 MiB limit.")
+        data = resp.json()
+        if not isinstance(data, dict):
+            raise UpdaterValidationError("Public release metadata must be a JSON object.")
+        return data
+
+    async def _check_public_release(self, payload: dict[str, Any]) -> dict[str, Any]:
+        gh_api = str(payload.get("github_api_url") or PUBLIC_GITHUB_RELEASE_API).strip()
+        yd_api = str(payload.get("yandex_api_url") or PUBLIC_YANDEX_API_URL).strip()
+        pages_api = str(payload.get("portal_benchmarks_url") or PUBLIC_PORTAL_BENCHMARKS_URL).strip()
+        errors: list[str] = []
+
+        async with httpx.AsyncClient(
+            transport=self.transport,
+            timeout=6.0,
+            follow_redirects=False,
+        ) as client:
+            # 1) Primary: Public GitHub Releases API
+            try:
+                rel = await self._fetch_public_json(client, gh_api)
+                tag = str(rel.get("tag_name") or "").strip().lstrip("vV")
+                if tag:
+                    latest_ver = tag
+                    update_avail = parse_semver_tuple(latest_ver) > parse_semver_tuple(self.current_version)
+                    assets = rel.get("assets") if isinstance(rel.get("assets"), list) else []
+                    dl_url = ""
+                    for cand_name in ("DeepPanda-Trial-Setup.exe", "DeepPanda-Setup.exe"):
+                        hit = next((a for a in assets if isinstance(a, dict) and a.get("name") == cand_name), None)
+                        if hit and isinstance(hit.get("browser_download_url"), str):
+                            u = hit["browser_download_url"].strip()
+                            if u.startswith("https://"):
+                                dl_url = u
+                                break
+                    rel_html = str(rel.get("html_url") or PUBLIC_RELEASE_PAGE_URL).strip()
+                    if not rel_html.startswith("https://"):
+                        rel_html = PUBLIC_RELEASE_PAGE_URL
+                    return {
+                        "checked": True,
+                        "source": "github_release",
+                        "current_version": self.current_version,
+                        "latest_version": latest_ver,
+                        "update_available": update_avail,
+                        "release_url": rel_html,
+                        "download_url": dl_url or rel_html,
+                        "portal_url": PUBLIC_PORTAL_URL,
+                        "published_at": str(rel.get("published_at") or ""),
+                        "release_notes": str(rel.get("body") or "").strip(),
+                    }
+            except (httpx.HTTPError, ValueError, UpdaterValidationError) as exc:
+                errors.append(f"github:{exc}")
+
+            # 2) Fallback: Yandex Disk Cloud Public API sidecar & GitHub Pages benchmarks.json
+            try:
+                ymeta = await self._fetch_public_json(client, yd_api)
+                items = (ymeta.get("_embedded") or {}).get("items") or []
+                for it in items:
+                    name = str((it or {}).get("name") or "")
+                    m = re.match(r"dp-live-state--v([0-9.]+)--", name)
+                    if m:
+                        latest_ver = m.group(1)
+                        update_avail = parse_semver_tuple(latest_ver) > parse_semver_tuple(self.current_version)
+                        return {
+                            "checked": True,
+                            "source": "yandex_disk",
+                            "current_version": self.current_version,
+                            "latest_version": latest_ver,
+                            "update_available": update_avail,
+                            "release_url": PUBLIC_RELEASE_PAGE_URL,
+                            "download_url": PUBLIC_PORTAL_URL,
+                            "portal_url": PUBLIC_PORTAL_URL,
+                            "published_at": str((it or {}).get("modified") or ""),
+                            "release_notes": "Detected via Yandex Disk live manifest.",
+                        }
+            except (httpx.HTTPError, ValueError, UpdaterValidationError) as exc:
+                errors.append(f"yandex:{exc}")
+
+            try:
+                bm = await self._fetch_public_json(client, pages_api)
+                latest_ver = str(bm.get("version") or "").strip().lstrip("vV")
+                if latest_ver:
+                    update_avail = parse_semver_tuple(latest_ver) > parse_semver_tuple(self.current_version)
+                    return {
+                        "checked": True,
+                        "source": "github_pages",
+                        "current_version": self.current_version,
+                        "latest_version": latest_ver,
+                        "update_available": update_avail,
+                        "release_url": PUBLIC_RELEASE_PAGE_URL,
+                        "download_url": PUBLIC_PORTAL_URL,
+                        "portal_url": PUBLIC_PORTAL_URL,
+                        "published_at": str(bm.get("updated_utc") or ""),
+                        "release_notes": "Detected via GitHub Pages benchmarks manifest.",
+                    }
+            except (httpx.HTTPError, ValueError, UpdaterValidationError) as exc:
+                errors.append(f"pages:{exc}")
+
+        return {
+            "checked": False,
+            "current_version": self.current_version,
+            "latest_version": self.current_version,
+            "update_available": False,
+            "release_url": PUBLIC_RELEASE_PAGE_URL,
+            "portal_url": PUBLIC_PORTAL_URL,
+            "error": "; ".join(errors) if errors else "Offline",
+        }
 
     def _onboarding_status_sync(self) -> dict[str, Any]:
         data_root = self.config_path.parent

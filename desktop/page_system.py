@@ -29,7 +29,7 @@ from desktop.tasks import run_background
 from desktop.widgets import StatusLabel, mono_font
 
 ensure_backend_importable()
-from app.cleanup_engine import (  # noqa: E402
+from app.cleanup_engine import (
     CLEANUP_CATEGORIES,
     run_selective_cleanup,
     scan_cleanup_categories,
@@ -127,6 +127,7 @@ class SystemPage(QWidget):
                 ("Tanılama taraması", self.diagnostics),
                 ("Hata koçu", self.error_bot),
                 ("İlk kurulum sihirbazı", self.open_onboarding_wizard),
+                ("Güncellemeleri kontrol et", self.check_updates),
             ]),
         ]
         actions_card = QFrame()
@@ -547,3 +548,28 @@ class SystemPage(QWidget):
 
         dlg = OnboardingAndUpdateDialog(self.ctx, self)
         dlg.exec()
+
+    def check_updates(self) -> None:
+        self.status.set("GitHub ve Yandex Disk üzerinden güncellemeler denetleniyor…", "busy")
+
+        def work() -> dict[str, Any]:
+            return self.ctx.api.action("updater", "check_public_release", {})
+
+        def done(res: dict[str, Any]) -> None:
+            self.log.appendPlainText(json.dumps(res, ensure_ascii=False, indent=2))
+            if not res.get("checked", True):
+                self.status.set(f"Güncelleme kontrolü çevrimdışı: {res.get('error', '')}", "warn")
+                return
+            latest = res.get("latest_version", "-")
+            current = res.get("current_version", "-")
+            if res.get("update_available"):
+                self.status.set(f"Yeni sürüm mevcut: v{latest} (mevcut: v{current})", "warn")
+                if confirm(
+                    self,
+                    f"DeepPanda AI v{latest} yayınlandı (mevcut: v{current}).\nİndirme / Güncelleme Merkezi açılsın mı?",
+                ):
+                    self.open_onboarding_wizard()
+            else:
+                self.status.set(f"DeepPanda AI güncel (v{current} / son: v{latest}).", "ok")
+
+        run_background(work, done, lambda error: self.status.set(error_text(error), "error"))

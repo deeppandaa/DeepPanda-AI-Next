@@ -15,7 +15,7 @@ from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
 
-APP_VERSION = "2.1.5"
+APP_VERSION = "2.1.6"
 
 _TR_HINT_RE = re.compile(r"[çğıöşüÇĞİÖŞÜ]|\b(?:ve|bir|bu|ne|nasıl|nasil|neler|selam|merhaba|mısın|misin|musun|yap)\b", re.IGNORECASE)
 
