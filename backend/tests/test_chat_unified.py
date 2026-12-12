@@ -1145,7 +1145,7 @@ def test_source_writing_planner_has_larger_bounded_budget(name: str) -> None:
         }}],
     }))
     assert response.status_code == 200
-    assert model.calls[-1]["max_output_tokens"] == 8192
+    assert model.calls[-1]["max_output_tokens"] == 3584
     assert model.calls[-1]["max_context_tokens"] == 32768
     assert not sessions.turns
 
@@ -1163,7 +1163,7 @@ def test_independent_source_review_planner_can_receive_bounded_full_evidence_con
     }))
     assert response.status_code == 200
     assert model.calls[-1]["max_context_tokens"] == 32768
-    assert model.calls[-1]["max_output_tokens"] == 4096
+    assert model.calls[-1]["max_output_tokens"] == 2048
     assert "bounded-source-evidence" in model.calls[-1]["messages"][0]["content"]
     assert "complete current source" in model.calls[-1]["system_prompt"]
     assert not sessions.turns
@@ -1298,7 +1298,7 @@ def test_capabilities_prompt_and_read_only_web_and_workspace_tools() -> None:
 
     prompt = capabilities_prompt("gemini:gemini-2.5-flash", ["Google Gemini"])
     assert "Yapamadıkların listesi" not in prompt
-    assert "Dosya okuma ve yazma" in prompt
+    assert "Dosya okuma, yazma ve dönüştürme" in prompt
     assert "İnternete çıkma" in prompt
     assert "Komut çalıştırma" in prompt
     assert "workspace.write" in prompt

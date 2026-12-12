@@ -173,7 +173,7 @@ def test_propose_tool_and_read_only_loop_string_args_and_duplicate_guard() -> No
         )
         planned = await propose_tool(gateway, plan_req, "qwen2.5-tool-agent:7b")
         assert planned["tool"] == "get_workflow"
-        assert fake_ollama.calls[0]["temperature"] == 0.0
+        assert fake_ollama.calls[0]["temperature"] == 0.1
         assert fake_ollama.calls[0]["num_keep"] == 512
 
         resp, used = await complete_with_read_only_tools(

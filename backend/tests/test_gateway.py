@@ -32,7 +32,7 @@ class PluginGatewayTests(unittest.TestCase):
             "shopify",
             "shopify_cj",
             "skills", "speech", "system", "task_assistant", "tasks", "updater", "venture_factory",
-            "windows_host", "windows_watchdog", "workflows", "workspace",
+            "windows_host", "windows_watchdog", "worker_bridge", "workflows", "workspace",
         })
         self.assertTrue(all(actions for actions in plugin_actions.values()))
         self.assertTrue(all(len(actions) == len(set(actions)) for actions in plugin_actions.values()))
