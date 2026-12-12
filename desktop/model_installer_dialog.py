@@ -173,24 +173,56 @@ MODEL_CATALOG: tuple[dict[str, Any], ...] = (
         "desc_en": "~42.0 GB · Full local 70-billion-parameter model for 64+ GB RAM workstations",
     },
     {
-        "id": "qwen3-coder:480b-cloud",
+        "id": "deepseek-v4.1-flash:cloud",
         "kind": "ollama",
         "size_gb": 0.01,
         "min_ram_gb": 4.0,
-        "title_tr": "🌌 Qwen3-Coder 480B (500B Sınıfı Dev Kodlama · Ollama Cloud Köprüsü)",
-        "title_en": "🌌 Qwen3-Coder 480B (500B-Class Frontier Coding · Ollama Cloud Bridge)",
-        "desc_tr": "~0 MB Yerel Disk · 480 Milyar parametreli dev model (Ollama bulut oturumu üzerinden çalışır)",
-        "desc_en": "~0 MB Local Disk · 480-Billion-parameter frontier coder via Ollama cloud bridge",
+        "title_tr": "🌌 DeepSeek-V4.1-Flash Cloud (500B+ Frontier · Doğrulanan Canlı Köprü)",
+        "title_en": "🌌 DeepSeek-V4.1-Flash Cloud (500B+ Frontier · Live Verified Bridge)",
+        "desc_tr": "~0 MB Yerel Disk · Doğrudan Ollama Cloud üzerinden canlı doğrulanan dev MoE akıl yürütme modeli",
+        "desc_en": "~0 MB Local Disk · Live-verified frontier MoE reasoning via Ollama Cloud bridge",
+    },
+    {
+        "id": "glm-5.4:cloud",
+        "kind": "ollama",
+        "size_gb": 0.01,
+        "min_ram_gb": 4.0,
+        "title_tr": "🌌 GLM-5.4 Cloud (Kurumsal Kodlama & Analiz · Doğrulanan Canlı Köprü)",
+        "title_en": "🌌 GLM-5.4 Cloud (Frontier Coding & Analysis · Live Verified Bridge)",
+        "desc_tr": "~0 MB Yerel Disk · Doğrudan Ollama Cloud üzerinden canlı doğrulanan yüksek kapasiteli model",
+        "desc_en": "~0 MB Local Disk · Live-verified frontier coding & agentic model via Ollama Cloud",
+    },
+    {
+        "id": "nemotron-3-super:cloud",
+        "kind": "ollama",
+        "size_gb": 0.01,
+        "min_ram_gb": 4.0,
+        "title_tr": "🌌 NVIDIA Nemotron-3 Super 120B Cloud (Doğrulanan Canlı Köprü)",
+        "title_en": "🌌 NVIDIA Nemotron-3 Super 120B Cloud (Live Verified Bridge)",
+        "desc_tr": "~0 MB Yerel Disk · NVIDIA 120B-A12B ajan ve mühendislik modeli (Ollama Cloud)",
+        "desc_en": "~0 MB Local Disk · NVIDIA 120B-A12B agentic & engineering model via Ollama Cloud",
+    },
+    {
+        "id": "qwen3-coder:480b-cloud",
+        "kind": "ollama",
+        "fallback_id": "glm-5.4:cloud",
+        "size_gb": 0.01,
+        "min_ram_gb": 4.0,
+        "title_tr": "🌌 Qwen3-Coder 480B (Uyumluluk Etiketi · Otomatik GLM-5.4 Yedekli)",
+        "title_en": "🌌 Qwen3-Coder 480B (Compat Alias · Auto-Fallback to GLM-5.4 Cloud)",
+        "desc_tr": "~0 MB Yerel Disk · Eski 480B etiketi; kayıt defteri eksikse otomatik canlı GLM-5.4 Cloud'a geçer",
+        "desc_en": "~0 MB Local Disk · Legacy 480B alias; automatically falls back to live GLM-5.4 Cloud if unavailable",
     },
     {
         "id": "deepseek-v3.1:671b-cloud",
         "kind": "ollama",
+        "fallback_id": "deepseek-v4.1-flash:cloud",
         "size_gb": 0.01,
         "min_ram_gb": 4.0,
-        "title_tr": "🌌 DeepSeek-V3.1 671B (500B+ Frontier Muhakeme · Ollama Cloud Köprüsü)",
-        "title_en": "🌌 DeepSeek-V3.1 671B (500B+ Frontier Reasoning · Ollama Cloud Bridge)",
-        "desc_tr": "~0 MB Yerel Disk · 671 Milyar parametreli dev MoE model (Ollama bulut oturumu üzerinden)",
-        "desc_en": "~0 MB Local Disk · 671-Billion-parameter frontier MoE via Ollama cloud bridge",
+        "title_tr": "🌌 DeepSeek-V3.1 671B (Uyumluluk Etiketi · Otomatik V4.1-Flash Yedekli)",
+        "title_en": "🌌 DeepSeek-V3.1 671B (Compat Alias · Auto-Fallback to V4.1-Flash Cloud)",
+        "desc_tr": "~0 MB Yerel Disk · Eski 671B etiketi; kayıt defteri eksikse otomatik DeepSeek-V4.1-Flash Cloud'a geçer",
+        "desc_en": "~0 MB Local Disk · Legacy 671B alias; automatically falls back to live DeepSeek-V4.1-Flash Cloud",
     },
 )
 
@@ -398,10 +430,10 @@ class ModelInstallerDialog(QDialog):
         btn_rec.clicked.connect(
             lambda: self._apply_preset({"sovereign_500m_pack", "qwen2.5-coder:1.5b", "qwen2.5-coder:7b"})
         )
-        btn_500b = QPushButton("🌌 Add 500B+ Frontier (480B && 671B)" if en else "🌌 500B+ Dev Modelleri Ekle (480B && 671B)")
+        btn_500b = QPushButton("🌌 Add 500B+ Frontier (Cloud Verified)" if en else "🌌 500B+ Canlı Cloud Modelleri Ekle")
         btn_500b.clicked.connect(
             lambda: self._apply_preset(
-                self._selected_ids() | {"qwen3-coder:480b-cloud", "deepseek-v3.1:671b-cloud"}
+                self._selected_ids() | {"deepseek-v4.1-flash:cloud", "glm-5.4:cloud", "nemotron-3-super:cloud"}
             )
         )
         btn_clear = QPushButton("Clear All" if en else "Tümünü Temizle")
@@ -698,13 +730,11 @@ class ModelInstallerDialog(QDialog):
         tmp_zip.unlink(missing_ok=True)
         self.log_signal.emit("✓ DeepPanda Sovereign Cortex 506M + 22.72M hazır!")
 
-    def _pull_ollama_model(self, ollama_url: str, entry: dict[str, Any], step_prefix: str) -> None:
-        mid = entry["id"]
-        self.log_signal.emit(f"{step_prefix} Ollama pull: {mid}...")
+    def _stream_ollama_pull(self, ollama_url: str, model_id: str, step_prefix: str) -> None:
         with httpx.stream(
             "POST",
             f"{ollama_url}/api/pull",
-            json={"name": mid, "stream": True},
+            json={"name": model_id, "stream": True},
             timeout=None,
         ) as r:
             r.raise_for_status()
@@ -715,7 +745,7 @@ class ModelInstallerDialog(QDialog):
                     continue
                 evt = json.loads(raw_line)
                 if evt.get("error"):
-                    raise RuntimeError(f"{mid}: {evt['error']}")
+                    raise RuntimeError(f"{model_id}: {evt['error']}")
                 status = str(evt.get("status") or "")
                 total = int(evt.get("total") or 0)
                 completed = int(evt.get("completed") or 0)
@@ -723,10 +753,26 @@ class ModelInstallerDialog(QDialog):
                     pct = int(completed * 100 / total)
                     self.progress_signal.emit(
                         pct,
-                        f"{step_prefix} {mid} — {status}: {completed / (1024**2):.0f} / {total / (1024**2):.0f} MB (%{pct})",
+                        f"{step_prefix} {model_id} — {status}: {completed / (1024**2):.0f} / {total / (1024**2):.0f} MB (%{pct})",
                     )
                 elif status:
-                    self.progress_signal.emit(50, f"{step_prefix} {mid} — {status}")
+                    self.progress_signal.emit(50, f"{step_prefix} {model_id} — {status}")
+
+    def _pull_ollama_model(self, ollama_url: str, entry: dict[str, Any], step_prefix: str) -> None:
+        mid = entry["id"]
+        fallback_mid = str(entry.get("fallback_id") or "").strip()
+        self.log_signal.emit(f"{step_prefix} Ollama pull: {mid}...")
+        try:
+            self._stream_ollama_pull(ollama_url, mid, step_prefix)
+        except RuntimeError as pull_err:
+            if fallback_mid and "file does not exist" in str(pull_err).lower():
+                self.log_signal.emit(
+                    f"⚠️ {mid} manifest not found in Ollama registry; switching automatically to verified {fallback_mid}..."
+                )
+                mid = fallback_mid
+                self._stream_ollama_pull(ollama_url, mid, step_prefix)
+            else:
+                raise
 
         if entry.get("register_profiles"):
             profile_script = PROJECT_ROOT / "packaging" / "ollama" / "Register-OllamaProfiles.ps1"
