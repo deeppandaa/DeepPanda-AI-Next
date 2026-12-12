@@ -67,6 +67,7 @@ from app.parallel_orchestrator import resolve_workspace_out_dir, safe_trace_outp
 from app.persona import (
     build_live_facts,
     build_persona_prompt,
+    detect_language,
     grade_answer,
     is_incoherent_text,
     is_live_facts_question,
@@ -456,7 +457,25 @@ def parse_cloud_selection(model: str | None, message: str) -> tuple[str | None, 
     return None, None
 
 
-def capabilities_prompt(model_label: str, configured_cloud: list[str]) -> str:
+def capabilities_prompt(model_label: str, configured_cloud: list[str], *, language: str = "tr") -> str:
+    if language == "en":
+        cloud_en = ", ".join(configured_cloud) if configured_cloud else "none signed in yet"
+        return (
+            "DeepPanda capabilities (rely ONLY on this when asked what you can or cannot do; "
+            "do not invent context window sizes or parameter counts):\n"
+            f"- Model generating this response: {model_label}.\n"
+            "- Chat, engineering analysis, coding, code review/refactoring, and debugging.\n"
+            "- File read, write, and conversion: workspace (`workspace.list`, `workspace.read`, `workspace.preview_write`, `workspace.write`, `workspace.rollback`), "
+            "standalone `worker_bridge.execute` (`DeepPandaWorker.exe`: JSON/CSV/TSV/MD/HTML/Base64/ZIP conversions + SHA-256 verified read/write & receipts), "
+            "and Windows paths/Desktop (`windows_host.directory_list`, `directory_create`, `file_read`, `file_write`, `file_delete`, `project_create/update/package`) "
+            "(writes, deletes, and rollbacks require user approval and automatic backup).\n"
+            "- Web access & research: `research.search`, `research.fetch_url`, `research.start` / `start_github` / `analyze_github_code`, and `browser.inspect`.\n"
+            "- Command execution & tests: `workspace.run`, `windows_host` (`python_run`, `project_environment`, `project_test`, `project_package`), and `desktop_system` after user approval.\n"
+            "- Read-only web search (`web_search`), workspace listing/reading, code graph, Qdrant 768-D engineering memory, and local models are accessible automatically in chat.\n"
+            f"- Cloud AI providers (Gemini, Kimi, GPT, Claude, Groq, OpenRouter, DeepSeek): available when selected; signed in: {cloud_en}.\n"
+            "- STRICT RULE: NEVER tell the user 'I cannot read/write files', 'I cannot access the internet', or 'I cannot run commands', and NEVER output a fake refusal list! "
+            "Clarify only that plain text chat alone does not alter the host without approval-gated Agent mode / Tools calls."
+        )
     cloud = ", ".join(configured_cloud) if configured_cloud else "henüz oturum açılmış sağlayıcı yok"
     return (
         "DeepPanda yetenek bilgisi (kullanıcı ne yapabildiğini veya neleri yapıp yapamadığını sorarsa YALNIZCA buna dayan; "
@@ -2191,6 +2210,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 effective_msg = clean_msg
                 if prev_user_topic and (open_approval or any(cue in clean_msg.lower() for cue in followup_cues)):
                     effective_msg = f"{prev_user_topic} — {clean_msg}"
+                sov_lang = detect_language(clean_msg)
 
                 force_tool_or_save = bool(
                     request.mode == "agent" and has_mandatory_save_or_tool_intent(clean_msg, prior_msgs)
@@ -2491,33 +2511,34 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 elif sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
                     raw_chat = ""
-                    for chat_attempt in (1, 2):
-                        chat_res = await plugin_gateway.invoke(
-                            "deeppanda_native_brain",
-                            "infer",
-                            {
-                                "task": "CHAT",
-                                "input": f"mesaj={norm_chat_in[:160]}",
-                                "max_new_tokens": 200,
-                                "temperature": 0.0 if chat_attempt == 1 else 0.38,
-                                "repetition_penalty": 1.15 if chat_attempt == 1 else 1.24,
-                            },
-                        )
-                        raw_chat = str(chat_res.get("output") or "").strip()
-                        if verify_native_chat_relevance(effective_msg, raw_chat):
-                            break
-                    if not verify_native_chat_relevance(effective_msg, raw_chat) and is_generic_coding_capability_question(effective_msg):
-                        cap_res = await plugin_gateway.invoke(
-                            "deeppanda_native_brain",
-                            "infer",
-                            {
-                                "task": "CHAT",
-                                "input": "mesaj=program yazabilir misin",
-                                "max_new_tokens": 180,
-                                "repetition_penalty": 1.15,
-                            },
-                        )
-                        raw_chat = str(cap_res.get("output") or raw_chat).strip()
+                    if sov_lang != "en":
+                        for chat_attempt in (1, 2):
+                            chat_res = await plugin_gateway.invoke(
+                                "deeppanda_native_brain",
+                                "infer",
+                                {
+                                    "task": "CHAT",
+                                    "input": f"mesaj={norm_chat_in[:160]}",
+                                    "max_new_tokens": 200,
+                                    "temperature": 0.0 if chat_attempt == 1 else 0.38,
+                                    "repetition_penalty": 1.15 if chat_attempt == 1 else 1.24,
+                                },
+                            )
+                            raw_chat = str(chat_res.get("output") or "").strip()
+                            if verify_native_chat_relevance(effective_msg, raw_chat):
+                                break
+                        if not verify_native_chat_relevance(effective_msg, raw_chat) and is_generic_coding_capability_question(effective_msg):
+                            cap_res = await plugin_gateway.invoke(
+                                "deeppanda_native_brain",
+                                "infer",
+                                {
+                                    "task": "CHAT",
+                                    "input": "mesaj=program yazabilir misin",
+                                    "max_new_tokens": 180,
+                                    "repetition_penalty": 1.15,
+                                },
+                            )
+                            raw_chat = str(cap_res.get("output") or raw_chat).strip()
                     explicit_rag_query = qdrant_strong_hit or any(
                         kw in clean_msg.lower() for kw in ("hafıza", "hafiza", "notlar", "kayıtlı", "kayitli", "dosyada")
                     )
@@ -2527,7 +2548,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         if (native_chat_ok or auto_tool_summary or force_tool_or_save)
                         else await asyncio.to_thread(DreamSubcortexManager().query_chat_if_trusted, effective_msg)
                     )
-                    if isinstance(subcortex_reply, str) and is_incoherent_text(subcortex_reply):
+                    if isinstance(subcortex_reply, str) and (
+                        is_incoherent_text(subcortex_reply)
+                        or (sov_lang == "en" and detect_language(subcortex_reply) == "tr")
+                    ):
                         subcortex_reply = None
                     if auto_tool_summary:
                         # Mandatory Tool Mode Precedence: NEVER mask an executed tool under `<CHAT_DIRECT>`!
@@ -2548,7 +2572,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         reply_body = subcortex_reply
                     else:
                         # Executive Delegation for novel/RAG-grounded questions + instant self-learning
-                        route_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez + Hafızaya Öğrenildi"
+                        route_badge = (
+                            "`<DELEGATE_AND_HARVEST>` · Executive Synthesis"
+                            if sov_lang == "en"
+                            else "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez + Hafızaya Öğrenildi"
+                        )
                         try:
                             cat = await plugin_gateway.invoke("ollama", "models", {})
                             pick = (
@@ -2556,16 +2584,23 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 if live_routing_enabled() else None
                             )
                             teacher_mdl = pick["model"] if pick else model_routing.choose("answer", None, cat)
-                            rag_ctx_block = ("\n\nYerel RAG Bağlamı:\n" + "\n".join(rag_snippets)) if rag_snippets else ""
+                            rag_label = "Local RAG Context:\n" if sov_lang == "en" else "Yerel RAG Bağlamı:\n"
+                            rag_ctx_block = (f"\n\n{rag_label}" + "\n".join(rag_snippets)) if rag_snippets else ""
+                            synth_role = (
+                                "You are the executive synthesis layer of DeepPanda Sovereign Cortex; reply only in natural, concise, friendly English."
+                                if sov_lang == "en"
+                                else "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver."
+                            )
                             delegate_system = "\n\n".join(
                                 part for part in (
                                     build_persona_prompt(request.message),
                                     build_live_facts(
                                         plugin_gateway.list_plugins(), cat,
-                                        answering_model=f"DeepPanda Sovereign yönetici sentezi ({teacher_mdl})",
+                                        answering_model=f"DeepPanda Sovereign ({teacher_mdl})",
                                         selection_reason=pick["reason"] if pick else None,
+                                        language=sov_lang,
                                     ),
-                                    "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver.",
+                                    synth_role,
                                 ) if part
                             )
                             delegate_started = time.monotonic()
@@ -2580,23 +2615,36 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 },
                             )
                             cand_reply = str((delegated.get("message") or {}).get("content") or "").strip()
+                            d_flags: list[str] = []
                             if pick:
                                 d_score, d_flags = grade_answer(effective_msg, cand_reply, pick["domain"])
                                 get_live_arena().record(
                                     teacher_mdl, pick["domain"], time.monotonic() - delegate_started, d_score, d_flags
                                 )
-                            if cand_reply and not has_token_stutter_or_gibberish(cand_reply) and not is_incoherent_text(cand_reply):
+                            lang_ok = not (
+                                (sov_lang == "en" and detect_language(cand_reply) == "tr")
+                                or "language_mismatch" in d_flags
+                            )
+                            if cand_reply and lang_ok and not has_token_stutter_or_gibberish(cand_reply) and not is_incoherent_text(cand_reply):
                                 reply_body = cand_reply
                                 append_direct_lesson_to_telemetry(
                                     task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
                                 )
                                 sov_tools.append({"name": "sovereign.delegate_and_learn", "status": "completed"})
                             else:
-                                route_badge = "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
+                                route_badge = (
+                                    "`<SOVEREIGN_OFFLINE_GUARD>` · Zero-Hallucination Core Guard"
+                                    if sov_lang == "en"
+                                    else "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
+                                )
                                 reply_body = build_sovereign_offline_chat_fallback(effective_msg)
                         except Exception:  # noqa: BLE001
                             # NEVER leak unverified `raw_chat` when Ollama is offline!
-                            route_badge = "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
+                            route_badge = (
+                                "`<SOVEREIGN_OFFLINE_GUARD>` · Zero-Hallucination Core Guard"
+                                if sov_lang == "en"
+                                else "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
+                            )
                             reply_body = build_sovereign_offline_chat_fallback(effective_msg)
 
                     # Attach live self-awareness telemetry when user asks about learning/identity/status
@@ -2605,7 +2653,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         "beyin", "selam", "parametre", "github", "huggingface", "veri seti", "tensor", "hızlandırıcı", "hizlandirici", "rüya", "ruya",
                     )
                     live_footer = ""
-                    if any(t in clean_msg.lower() for t in status_triggers):
+                    if sov_lang != "en" and any(t in clean_msg.lower() for t in status_triggers):
                         try:
                             nb_st = await plugin_gateway.invoke("deeppanda_native_brain", "status", {})
                             ds_st = await plugin_gateway.invoke("deeppanda_native_brain", "dataset_stats", {})
@@ -2878,13 +2926,22 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
 
                 if auto_sovereign_fallback:
-                    exec_content += (
-                        "\n\n---\n"
-                        "💡 **Dil Modeli Kurulum İpucu:** Şu an bilgisayarınızda henüz bir Ollama modeli veya Bulut API anahtarı "
-                        "bulunmadığı için yanıt doğrudan yerleşik **Sovereign Cortex** çevrimdışı hattından üretildi. "
-                        "Üst çubuktaki **`📥 Modeller`** düğmesine tıklayarak **`506M` Sovereign Cortex**, **`Qwen 2.5 Coder (1.5B–32B)`**, "
-                        "**`Llama 3.3 70B`** veya **`480B–671B (500B+)`** dil modellerini tek tıkla otomatik kurabilirsiniz!"
-                    )
+                    if sov_lang == "en":
+                        exec_content += (
+                            "\n\n---\n"
+                            "💡 **Model Setup Tip:** No local Ollama model or Cloud API key was detected yet, so this reply came "
+                            "from the built-in **Sovereign Cortex** offline path. Click **`📥 Models`** in the top bar to install "
+                            "**`506M` Sovereign Cortex**, **`Qwen 2.5 Coder (1.5B–32B)`**, **`Llama 3.3 70B`**, or "
+                            "**`480B–671B (500B+)`** models with one click."
+                        )
+                    else:
+                        exec_content += (
+                            "\n\n---\n"
+                            "💡 **Dil Modeli Kurulum İpucu:** Şu an bilgisayarınızda henüz bir Ollama modeli veya Bulut API anahtarı "
+                            "bulunmadığı için yanıt doğrudan yerleşik **Sovereign Cortex** çevrimdışı hattından üretildi. "
+                            "Üst çubuktaki **`📥 Modeller`** düğmesine tıklayarak **`506M` Sovereign Cortex**, **`Qwen 2.5 Coder (1.5B–32B)`**, "
+                            "**`Llama 3.3 70B`** veya **`480B–671B (500B+)`** dil modellerini tek tıkla otomatik kurabilirsiniz!"
+                        )
 
                 # Stream live progressive token chunks over `/api/chat/stream`
                 for chunk_start in range(0, len(exec_content), 96):
@@ -2945,7 +3002,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     message=request.message,
                     prior_messages=prior_msgs,
                     supplied_tools=list(request.tool_results or []),
-                    capabilities_text=capabilities_prompt(MUTANT_MODEL_ID, cloud_names) + supplied_context(request),
+                    capabilities_text=capabilities_prompt(MUTANT_MODEL_ID, cloud_names, language=detect_language(request.message)) + supplied_context(request),
                     progress=progress,
                 )
                 mutant_content = mutant_out["content"]
@@ -3125,7 +3182,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "The client already provided tool outcomes. Report the relevant completed results and clearly "
                     "identify failures; do not repeat actions or claim that a failed action succeeded."
                 )
-            system_prompt = workflow["instructions"]
+            user_lang = detect_language(request.message)
+            system_prompt = workflow.get("instructions_en") if user_lang == "en" and workflow.get("instructions_en") else workflow["instructions"]
             if intent_instructions:
                 system_prompt = f"{system_prompt}\n\nIntent suggestion: {intent_instructions}"
             completion_area = "planning" if request.mode == "plan" else {
@@ -3189,7 +3247,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             if _CAPABILITY_QUESTION.search(request.message):
                 system_prompt = (
                     f"{system_prompt}\n\n"
-                    f"{capabilities_prompt(completion_model, [entry['name'] for entry in configured_cloud])}"
+                    f"{capabilities_prompt(completion_model, [entry['name'] for entry in configured_cloud], language=user_lang)}"
                 )
             persona_block = build_persona_prompt(request.message)
             if persona_block:
@@ -3200,6 +3258,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         answering_model=completion_model,
                         selection_reason=(model_selection or {}).get("reason"),
                         cloud_configured=[str(entry.get("name") or entry.get("id")) for entry in configured_cloud],
+                        language=user_lang,
                     )
                 except Exception:  # noqa: BLE001
                     facts_block = ""

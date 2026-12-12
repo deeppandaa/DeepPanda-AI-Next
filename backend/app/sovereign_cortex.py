@@ -2324,8 +2324,32 @@ def has_token_stutter_or_gibberish(text: str) -> bool:
 
 
 def build_sovereign_offline_chat_fallback(user_message: str) -> str:
-    """Guaranteed zero-gibberish Turkish response when Ollama is offline and prompt is novel."""
+    """Guaranteed zero-gibberish bilingual EN/TR response when Ollama is offline and prompt is novel."""
+    from app.persona import detect_language
+
     low = normalize_chat_prompt_key(user_message).lower()
+    if detect_language(user_message) == "en":
+        if any(k in low for k in ("program", "code", "app", "exe", "script", "build", "write")):
+            return (
+                "Sure! Describe the program, solver, or desktop `.exe` tool you need, and I will generate a type-safe, "
+                "self-tested (`_dp_selftest()`) Python module or build it through approval-gated Agent tools right away."
+            )
+        if any(k in low for k in ("hi", "hello", "hey", "how are you", "morning", "evening", "what's up")):
+            return (
+                "Hi! I'm DeepPanda Sovereign Cortex — running locally on your workstation with zero cloud leakage. "
+                "What would you like to work on today: coding, local RAG/ERP, engineering solvers, or automation?"
+            )
+        if any(k in low for k in ("capability", "capabilities", "feature", "features", "what can you do")):
+            return (
+                "With my 506M Sovereign Master Core, 22.72M Intel iGPU DreamSubcortex, and 70 local plugins, I can help with "
+                "Python/Desktop `.exe` builds, 9-discipline PhD engineering solvers, autonomous double-entry SQLite ERP + Qdrant RAG, "
+                "SCADA/PID digital twins, and CycloneDX SBOM / offline security audits."
+            )
+        return (
+            "Hi! DeepPanda Sovereign Cortex is active locally with your workstation tools ready. "
+            "Which coding task, engineering analysis, or automation workflow would you like to run?"
+        )
+
     if any(k in low for k in ("program", "kod", "uygulama", "exe", "yazabilir", "yazar")):
         return (
             "Elbette yazarım! İstediğiniz programı, algoritmayı veya masaüstü .exe aracını doğrudan tarif edin; "
@@ -2365,9 +2389,16 @@ _TASK_BLEED_OR_NOISE_MARKERS: tuple[str, ...] = (
 
 
 def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
-    """Verify that a `<TASK=CHAT>` completion is coherent Turkish prose and fits the prompt."""
+    """Verify that a `<TASK=CHAT>` completion is coherent prose matching the user's language."""
+    from app.persona import detect_language
+
     reply = str(reply_text or "").strip()
     if len(reply) < 28:
+        return False
+    if detect_language(user_message) == "en" and (
+        detect_language(reply) == "tr"
+        or any(tr_tok in reply.lower() for tr_tok in ("selam", "merhaba", "günaydın", "iyiyim", "yapabilirim", "eklenti", "çekirdek"))
+    ):
         return False
     if has_token_stutter_or_gibberish(reply):
         return False

@@ -210,16 +210,20 @@ class WorkflowsPluginTests(unittest.TestCase):
         gateway.register(FakeSessions())
         app = create_app(gateway)
 
-        async def send_request() -> httpx.Response:
+        async def send_request(msg: str) -> httpx.Response:
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                return await client.post("/api/chat", json={"message": "fix this", "workflow": "debug"})
+                return await client.post("/api/chat", json={"message": msg, "workflow": "debug"})
 
-        response = asyncio.run(send_request())
+        response = asyncio.run(send_request("fix this"))
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["session_id"], "test-session")
         self.assertEqual(response.json()["intent_route"]["routing_status"], "unavailable")
+        self.assertIn("reproduction steps", str(model.received["system_prompt"]).lower())
+
+        tr_response = asyncio.run(send_request("bunu düzelt"))
+        self.assertEqual(tr_response.status_code, 200)
         self.assertIn("tekrar üretim", str(model.received["system_prompt"]).lower())
 
     def test_catalog_lists_original_local_workflows(self) -> None:

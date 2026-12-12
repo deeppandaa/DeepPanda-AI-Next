@@ -6,9 +6,24 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app.live_model_arena import LiveModelArena, choose_model_for_question, classify_question_domain, evaluate_models
+from app.live_model_arena import (
+    LiveModelArena,
+    choose_model_for_question,
+    classify_question_domain,
+    evaluate_models,
+)
 from app.model_routing import ModelRoutingPreferences
-from app.persona import build_live_facts, build_persona_prompt, grade_answer, is_incoherent_text
+from app.persona import (
+    build_live_facts,
+    build_persona_prompt,
+    detect_language,
+    grade_answer,
+    is_incoherent_text,
+)
+from app.sovereign_cortex import (
+    build_sovereign_offline_chat_fallback,
+    verify_native_chat_relevance,
+)
 
 
 class PersonaAndGradingTests(unittest.TestCase):
@@ -57,6 +72,43 @@ class PersonaAndGradingTests(unittest.TestCase):
             "Tedarik zinciri için `sbom_compliance` eklentisiyle CycloneDX 1.5 SBOM üretebilir ve AB CRA "
             "uyumluluk puanını hesaplayabiliriz; sonra raporu `F:\\DeepPanda\\reports` klasörüne kaydederiz."
         ))
+
+    def test_english_greetings_including_dotted_i_stay_english(self) -> None:
+        self.assertEqual(detect_language("HI"), "en")
+        self.assertEqual(detect_language("Hİ"), "en")
+        self.assertEqual(detect_language("Hİ!"), "en")
+        self.assertEqual(detect_language("Hello there, what can you do?"), "en")
+        self.assertEqual(detect_language("İyi günler"), "tr")
+        self.assertEqual(detect_language("selam usta"), "tr")
+        self.assertIn("CRITICAL LANGUAGE RULE", build_persona_prompt("Hİ"))
+
+    def test_live_facts_and_sovereign_fallback_respect_english(self) -> None:
+        facts = build_live_facts(
+            [{"id": "a", "actions": ["x"]}],
+            {"models": [{"name": "qwen2.5-coder:7b"}]},
+            answering_model="qwen2.5-coder:7b",
+            selection_reason="chat query",
+            language="en",
+        )
+        self.assertIn("LIVE SYSTEM FACTS (measured for this request):", facts)
+        self.assertIn("Model generating this response: qwen2.5-coder:7b", facts)
+        self.assertNotIn("CANLI SİSTEM BİLGİLERİ", facts)
+        self.assertNotIn("Bu yanıtı üreten model", facts)
+
+        hi_fallback = build_sovereign_offline_chat_fallback("Hİ")
+        self.assertIn("DeepPanda Sovereign Cortex", hi_fallback)
+        self.assertNotIn("Selam!", hi_fallback)
+        self.assertIn("Selam!", build_sovereign_offline_chat_fallback("selam"))
+        self.assertFalse(verify_native_chat_relevance("Hİ", "Çok iyiyim! RTX 4060 üzerinde çekirdek ağırlıklarım yüklü."))
+
+    def test_grading_penalizes_turkish_reply_to_english_greeting(self) -> None:
+        bad_score, bad_flags = grade_answer("Hİ", "Merhaba! Bugün size nasıl yardımcı olabilirim?", "chat")
+        self.assertIn("language_mismatch", bad_flags)
+        self.assertLess(bad_score, 0.6)
+
+        good_score, good_flags = grade_answer("Hİ", "Hello! I am DeepPanda. How can I help you today?", "chat")
+        self.assertGreater(good_score, 0.9)
+        self.assertEqual(good_flags, [])
 
 
 class LiveArenaTests(unittest.TestCase):

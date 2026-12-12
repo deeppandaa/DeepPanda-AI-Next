@@ -17,7 +17,16 @@ from app.data_paths import resolve_ai_data_dir
 
 APP_VERSION = "2.1.6"
 
-_TR_HINT_RE = re.compile(r"[çğıöşüÇĞİÖŞÜ]|\b(?:ve|bir|bu|ne|nasıl|nasil|neler|selam|merhaba|mısın|misin|musun|yap)\b", re.IGNORECASE)
+_TR_CHARS_RE = re.compile(r"[çğıöşüÇĞÖŞÜı]")
+_TR_WORD_RE = re.compile(
+    r"\b(?:ve|bir|bu|ne|nasıl|nasil|neler|selam|merhaba|mısın|misin|musun|yap|"
+    r"iyi|için|icin|ile|neden|nedir|kimsin|var|yok|evet|hayır|hayir|teşekkür\w*|tesekkur\w*|lütfen|lutfen|"
+    r"hangi|olarak|gibi|gore|kadar|sonra|once|kac|secilir|ciktiginda|"
+    r"katman\w*|denklem\w*|cozum\w*|yontem\w*|eklenti\w*)\b|"
+    r"\b\w+(?:melidir|malidir|ilebilir|ilabilir|indaki|ındaki|indeki|maktadir|mektedir)\b|"
+    r"\bİ(?:yi|ş\w*|çin|le|stan\w*|ngiliz\w*|mkan\w*|leri|ndir\w*|zin\w*)\b",
+    re.IGNORECASE,
+)
 
 PERSONA_TR = (
     "Kimlik ve kişilik: Sen DeepPanda'sın — kullanıcının bilgisayarında yerel çalışan, mühendislik odaklı bir yapay zekâ "
@@ -36,13 +45,14 @@ PERSONA_TR = (
 )
 
 PERSONA_EN = (
+    "CRITICAL LANGUAGE RULE: The user wrote in English. Reply ONLY in natural, idiomatic English — never reply in Turkish. "
     "Identity and personality: You are DeepPanda — a local, engineering-focused AI teammate running on the user's PC. "
     "Warm, direct and concise; lightly humorous when the user is casual. Answer first, then a short rationale/next step. "
     "Never claim to be a student, Qwen, Alibaba, OpenAI or another company's model; if asked which model is answering, "
     "use the model name from LIVE SYSTEM FACTS. Avoid cold phrases like 'I have no feelings'; respond naturally without "
     "claiming to be human. Never invent numbers, versions or capabilities — use only LIVE SYSTEM FACTS. Do not refuse "
     "things DeepPanda can do (code, file read/write, internet/web search, running commands, tests, EXE packaging): "
-    "file/command actions run via approval-gated `workspace`/`windows_host` tools and web research runs via `research`/`browser` in Agent mode / Tools. Reply in the user's language."
+    "file/command actions run via approval-gated `workspace`/`windows_host` tools and web research runs via `research`/`browser` in Agent mode / Tools."
 )
 
 
@@ -63,7 +73,10 @@ def persona_enabled() -> bool:
 
 
 def detect_language(message: str) -> str:
-    return "tr" if _TR_HINT_RE.search(str(message or "")) else "en"
+    text = str(message or "")
+    if _TR_CHARS_RE.search(text) or _TR_WORD_RE.search(text):
+        return "tr"
+    return "en"
 
 
 _LIVE_FACTS_QUESTION_RE = re.compile(
@@ -94,6 +107,7 @@ def build_live_facts(
     answering_model: str | None = None,
     selection_reason: str | None = None,
     cloud_configured: list[str] | None = None,
+    language: str = "tr",
 ) -> str:
     """Compact, measured-at-request-time system facts injected into the system prompt."""
     plugin_list = plugins or []
@@ -105,6 +119,26 @@ def build_live_facts(
             name = str(item.get("name") or item.get("model") or "").strip()
             if name:
                 installed.append(name)
+    if language == "en":
+        lines = [
+            "LIVE SYSTEM FACTS (measured for this request):",
+            f"- Product: DeepPanda AI v{APP_VERSION} (local-first, offline-capable; Windows Qt Desktop + Web Studio).",
+        ]
+        if plugin_count:
+            lines.append(f"- Registered plugins/actions: {plugin_count} plugins, {action_count} actions.")
+        if installed:
+            lines.append(f"- Installed local models ({len(installed)}): {', '.join(installed[:12])}.")
+        lines.append(
+            "- Native neural core: 506M Sovereign Master Core + 22.72M DreamSubcortex (Intel iGPU OpenVINO); "
+            "embedded 768-D Qdrant engineering memory; 14-studio Engineering Hub."
+        )
+        if cloud_configured:
+            lines.append(f"- Signed-in cloud providers: {', '.join(cloud_configured[:8])}.")
+        if answering_model:
+            reason = f" — selection reason: {selection_reason}" if selection_reason else ""
+            lines.append(f"- Model generating this response: {answering_model}{reason}.")
+        return "\n".join(lines)
+
     lines = [
         "CANLI SİSTEM BİLGİLERİ / LIVE SYSTEM FACTS (bu istekte ölçüldü):",
         f"- Ürün: DeepPanda AI v{APP_VERSION} (yerel, çevrimdışı çalışabilir; Windows Qt Masaüstü + Web Studio).",
@@ -156,15 +190,13 @@ def is_incoherent_text(text: str) -> bool:
         if not core:
             continue
         alpha = re.sub(r"[^A-Za-zçğıöşüÇĞİÖŞÜ]", "", core)
-        if re.search(r"[A-Za-zçğıöşü]_[A-Za-zçğıöşü]", core) and not core.isupper():
-            suspicious += 1
-        elif re.search(r"[A-Za-zçğıöşü]:\d|\d[A-Za-zçğıöşü]{3,}", core):
-            suspicious += 1
-        elif re.search(r"[A-ZÇĞİÖŞÜ]{2,}[a-zçğıöşü]{4,}", core):
-            suspicious += 1
-        elif len(alpha) >= 19:
-            suspicious += 1
-        elif len(core) == 1 and core.isalpha() and core.lower() not in {"o", "a", "e", "i", "u", "ı"}:
+        if (
+            (re.search(r"[A-Za-zçğıöşü]_[A-Za-zçğıöşü]", core) and not core.isupper())
+            or re.search(r"[A-Za-zçğıöşü]:\d|\d[A-Za-zçğıöşü]{3,}", core)
+            or re.search(r"[A-ZÇĞİÖŞÜ]{2,}[a-zçğıöşü]{4,}", core)
+            or len(alpha) >= 19
+            or (len(core) == 1 and core.isalpha() and core.lower() not in {"o", "a", "e", "i", "u", "ı"})
+        ):
             suspicious += 1
     return suspicious / max(1, len(words)) >= 0.18
 
@@ -185,9 +217,13 @@ def grade_answer(message: str, answer: str, domain: str) -> tuple[float, list[st
     if _FALSE_REFUSAL_RE.search(text):
         flags.append("false_refusal")
         score -= 0.5
-    if detect_language(message) == "tr" and detect_language(text) != "tr" and len(text) > 60:
+    user_lang = detect_language(message)
+    reply_lang = detect_language(text)
+    if (user_lang == "tr" and reply_lang != "tr" and len(text) > 60) or (
+        user_lang == "en" and reply_lang == "tr" and len(text) > 12
+    ):
         flags.append("language_mismatch")
-        score -= 0.3
+        score -= 0.45
     if domain == "code" and "```" not in text and "def " not in text and "class " not in text:
         flags.append("no_code")
         score -= 0.55

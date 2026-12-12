@@ -14,6 +14,7 @@ from app.model_routing import ModelRoutingPreferences
 from app.mutant_engine import (
     MUTANT_MODEL_ID,
     classify_mutant_task,
+    run_mutant_turn,
     select_mutant_specialists,
     strip_thinking_blocks,
 )
@@ -303,6 +304,42 @@ class MutantEngineTests(unittest.TestCase):
         self.assertFalse(result["audit"]["needs_web_search"])
         self.assertEqual(gw.chat_payloads[0]["messages"], [])
         self.assertIn(r"C:\Users\demo\Desktop\snake_game_5.exe", result["content"])
+
+    def test_mutant_turn_uses_english_instructions_for_hi_prompt(self) -> None:
+        class _EnglishChatGateway:
+            def __init__(self) -> None:
+                self.prompts: list[dict[str, Any]] = []
+
+            def list_plugins(self) -> list[dict[str, Any]]:
+                return [{"id": "workspace", "actions": ["read", "write"]}]
+
+            async def invoke(self, plugin_id: str, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+                if plugin_id == "ollama" and action == "models":
+                    return {"models": [{"name": "qwen2.5-coder:7b"}]}
+                if plugin_id == "ollama" and action == "chat":
+                    self.prompts.append(payload)
+                    return {"message": {"content": "Hello! I am DeepPanda, ready to help."}}
+                raise ValueError(f"Unexpected call {plugin_id}.{action}")
+
+        gw = _EnglishChatGateway()
+        result = asyncio.run(
+            run_mutant_turn(
+                gw,
+                ModelRoutingPreferences(),
+                message="Hİ",
+                prior_messages=[],
+                supplied_tools=[],
+                capabilities_text="Test capabilities",
+            )
+        )
+        self.assertIn("Hello!", result["content"])
+        self.assertIn("Mutant Hybrid", result["content"])
+        self.assertIn("Hallucination Gate", result["content"])
+        self.assertNotIn("Mutant Hibrit", result["content"])
+        self.assertTrue(gw.prompts)
+        draft_system = str(gw.prompts[0].get("system_prompt") or "")
+        self.assertIn("100% in fluent English", draft_system)
+        self.assertNotIn("Türkçe", draft_system)
 
 
 if __name__ == "__main__":

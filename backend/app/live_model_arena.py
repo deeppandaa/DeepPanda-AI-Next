@@ -309,7 +309,7 @@ async def evaluate_models(
         try:
             await gateway.invoke(
                 "ollama", "chat",
-                {"model": model, "message": "ok", "messages": [], "system_prompt": "Tek kelime yaz.", "max_output_tokens": 4},
+                {"model": model, "message": "ok", "messages": [], "system_prompt": "Reply with one word.", "max_output_tokens": 4},
             )
         except Exception as exc:  # noqa: BLE001
             logger.debug("Model warm-up skipped for %s: %s", model, exc)

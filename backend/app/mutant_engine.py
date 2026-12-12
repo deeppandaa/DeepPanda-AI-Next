@@ -23,6 +23,7 @@ from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableEr
 from app.persona import (
     build_live_facts,
     build_persona_prompt,
+    detect_language,
     grade_answer,
 )
 from app.plugins.gateway import (
@@ -36,14 +37,14 @@ from app.plugins.research import ResearchProviderError
 MUTANT_MODEL_ID = "deeppanda-mutant"
 
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
-_MUTANT_TRACE_PREFIX_RE = re.compile(r"^\*🧬\s*Mutant Hibrit[^\n]*\*\s*\n*", re.IGNORECASE)
+_MUTANT_TRACE_PREFIX_RE = re.compile(r"^\*🧬\s*Mutant (?:Hibrit|Hybrid)[^\n]*\*\s*\n*", re.IGNORECASE)
 _PURE_GREETING_RE = re.compile(
-    r"^\s*(?:selam\w*|merhaba\w*|günaydın|iyi\s+(?:günler|akşamlar)|hey+|hi+|hello+|naber|nasılsın\w*)\s*[!?:dD\)]*\s*$",
+    r"^\s*(?:selam\w*|merhaba\w*|günaydın|iyi\s+(?:günler|akşamlar)|hey+|h[iİı]+|hello+|naber|nasılsın\w*)\s*[!?:dD\)]*\s*$",
     re.IGNORECASE,
 )
 _CAPABILITY_OR_GREETING_RE = re.compile(
     r"(?:\b(?:neler\s+yapabil\w*|ne\s+yapabil\w*|kimsin|nesin|yetene[kğ]\w*|hangi\s+model\w*|what\s+can\s+you\s+do|who\s+are\s+you)\b|"
-    r"^\s*(?:selam\w*|merhaba\w*|günaydın|naber|nasılsın\w*|hi+|hello+)\s*[!?:dD\)]*\s*$)",
+    r"^\s*(?:selam\w*|merhaba\w*|günaydın|naber|nasılsın\w*|h[iİı]+|hello+)\s*[!?:dD\)]*\s*$)",
     re.IGNORECASE,
 )
 _NON_ANSWER_GREETING_RE = re.compile(
@@ -114,7 +115,7 @@ def classify_mutant_task(message: str) -> str:
         return "code"
     if _RESEARCH_HINT_RE.search(clean):
         return "research"
-    if len(clean) > 160 or re.search(r"\b(?:neden|nasıl|karşılaştır|analiz|mimari|kanıt|matematik)\b", clean, re.I):
+    if len(clean) > 160 or re.search(r"\b(?:neden|nasıl|karşılaştır|analiz|mimari|kanıt|matematik)\b", clean, re.IGNORECASE):
         return "reasoning"
     return "chat"
 
@@ -325,8 +326,9 @@ def _deterministic_hallucination_check(
     clean_draft = " ".join(draft.split()).casefold()
     is_pure_greeting = bool(_PURE_GREETING_RE.match(message))
     non_answer_echo = False
-    if not is_pure_greeting:
-        if _NON_ANSWER_GREETING_RE.match(draft) or (
+    if not is_pure_greeting and (
+        _NON_ANSWER_GREETING_RE.match(draft)
+        or (
             prior_messages
             and any(
                 m.get("role") == "assistant"
@@ -334,8 +336,9 @@ def _deterministic_hallucination_check(
                 and clean_draft == " ".join(str(m.get("content") or "").split()).casefold()
                 for m in prior_messages[-4:]
             )
-        ):
-            non_answer_echo = True
+        )
+    ):
+        non_answer_echo = True
 
     has_file_evidence = bool(supplied_tools) or any("Çalışma Alanı" in b for b in evidence_blocks)
     has_web_evidence = any("Web Araması" in b for b in evidence_blocks)
@@ -402,8 +405,10 @@ def _deterministic_hallucination_check(
         reasons.append("taslak soruyu yanıtlamadı / önceki mesajı tekrarladı")
     if uncertain:
         reasons.append("belirsizlik/ret ifadesi tespit edildi")
+    from app.persona import detect_language
+    user_lang = detect_language(message)
     if has_cjk_leak:
-        reasons.append("taslakta Türkçe dışı/CJK karakter sızıntısı tespit edildi")
+        reasons.append("non-Latin/CJK character leak detected in draft" if user_lang == "en" else "taslakta Türkçe dışı/CJK karakter sızıntısı tespit edildi")
     if missed_delivery:
         reasons.append("taslak üretilen dosya/EXE yolunu belirtmedi")
     if future_tutorial:
@@ -585,6 +590,7 @@ async def run_mutant_turn(
             await progress(stage, text)
 
     await _step("mutant", "Mutant Hibrit: kurulu uzmanlar ve hafıza kanıtları hazırlanıyor.")
+    user_lang = detect_language(message)
     catalog = await gateway.invoke("ollama", "models", {})
     task = classify_mutant_task(message)
     specialists = select_mutant_specialists(catalog, task, routing)
@@ -605,8 +611,13 @@ async def run_mutant_turn(
                 build_live_facts(
                     plugins_list,
                     catalog,
-                    answering_model=f"DeepPanda Mutant Hibrit ({draft_model} + {critic_model})",
-                    selection_reason=f"Görev={task} · özdüşünümlü çoklu model sentezi",
+                    answering_model=f"DeepPanda Mutant Hybrid ({draft_model} + {critic_model})"
+                    if user_lang == "en"
+                    else f"DeepPanda Mutant Hibrit ({draft_model} + {critic_model})",
+                    selection_reason=f"Task={task} · self-reflective multi-model synthesis"
+                    if user_lang == "en"
+                    else f"Görev={task} · özdüşünümlü çoklu model sentezi",
+                    language=user_lang,
                 ),
                 capabilities_text,
                 stage_note,
@@ -616,20 +627,29 @@ async def run_mutant_turn(
 
     cleaned_prior = [] if supplied_tools else _clean_prior_messages(prior_messages)
     draft_prompt = (
-        f"{message}\n\nEk Bağlam/Kanıtlar:\n" + "\n\n".join(evidence_blocks)
+        f"{message}\n\n{'Additional Context/Evidence' if user_lang == 'en' else 'Ek Bağlam/Kanıtlar'}:\n" + "\n\n".join(evidence_blocks)
         if evidence_blocks
         else message
     )
     await _step("draft", f"Hızlı taslak üretiliyor ({draft_model}).")
     t0 = time.monotonic()
-    draft_instruction = (
-        "Sen DeepPanda Mutant Hibrit'in Taslak Uzmanısın. İstemciden gelen `supplied_tools` / güncel araç sonuçları "
-        "zaten yürütüldü; sıfırdan uydurma örnek kod yazmak yerine gerçek araç sonuçlarını (yazılan proje/dosya yolları, "
-        "test durumu, EXE teslim durumu ve varsa kalan adımlar) net ve doğru Türkçe ile raporla."
-        if supplied_tools
-        else "Sen DeepPanda Mutant Hibrit'in Taslak Uzmanısın. Önceki mesajları ASLA tekrarlama; "
-        "doğrudan kullanıcının son sorusunu kanıta dayalı, net ve Türkçe yanıtla."
-    )
+    if user_lang == "en":
+        draft_instruction = (
+            "You are the Draft Specialist of DeepPanda Mutant Hybrid. Tool results in `supplied_tools` were already executed; "
+            "report the real outcomes (paths, test results, EXE delivery status, remaining steps) clearly in 100% fluent English."
+            if supplied_tools
+            else "You are the Draft Specialist of DeepPanda Mutant Hybrid. NEVER repeat prior messages; "
+            "answer the user's latest prompt directly, accurately, and 100% in fluent English. Never reply in Turkish."
+        )
+    else:
+        draft_instruction = (
+            "Sen DeepPanda Mutant Hibrit'in Taslak Uzmanısın. İstemciden gelen `supplied_tools` / güncel araç sonuçları "
+            "zaten yürütüldü; sıfırdan uydurma örnek kod yazmak yerine gerçek araç sonuçlarını (yazılan proje/dosya yolları, "
+            "test durumu, EXE teslim durumu ve varsa kalan adımlar) net ve doğru Türkçe ile raporla."
+            if supplied_tools
+            else "Sen DeepPanda Mutant Hibrit'in Taslak Uzmanısın. Önceki mesajları ASLA tekrarlama; "
+            "doğrudan kullanıcının son sorusunu kanıta dayalı, net ve Türkçe yanıtla."
+        )
     draft_res = await gateway.invoke(
         "ollama",
         "chat",
@@ -662,6 +682,31 @@ async def run_mutant_turn(
         fresh_evidence = "\n\n".join(evidence_blocks) if evidence_blocks else "Ek harici kanıt gerekmedi; yukarıdaki canlı sistem bilgilerini ve yetenekleri kullan."
         await _step("synthesize", f"Doğrulanmış sentez üretiliyor ({critic_model}).")
         t1 = time.monotonic()
+        if user_lang == "en":
+            synth_instruction = (
+                "You are the Self-Regulating Synthesis Layer of DeepPanda Mutant Hybrid. Remove repetition, ambiguity, "
+                "Turkish/foreign-language leaks, and false refusals from the draft; answer the user's question directly in 100% fluent English "
+                "using verified evidence and approved plugin capabilities. If web search evidence is present, cite at least 1-2 [Title](URL) links. "
+                + (
+                    "CRITICAL RULE: If tools failed, NEVER claim completion or invent SHA-256 hashes or file paths; report exact real tool results honestly."
+                    if supplied_tools
+                    else ""
+                )
+            )
+        else:
+            synth_instruction = (
+                "Sen DeepPanda Mutant Hibrit'in Öz-Düzenleyici Sentez Katmanısın. İlk taslaktaki tekrarları, belirsizliği, "
+                "Çince/yabancı karakter sızıntılarını ve sahte retleri temizle; doğrudan kullanıcının sorusunu doğrulanmış "
+                "kanıt ve onaylı eklenti yetenekleriyle %100 akıcı Türkçe yanıtla. Web araması kanıtları varsa en az 1–2 "
+                "kaynağı [Başlık](URL) biçiminde ekle. "
+                + (
+                    "KRİTİK KURAL: Eğer araçlar başarısız olduysa (`failed`) ASLA tamamlandı deme ve SHA-256 veya dosya yolu uydurma; "
+                    "yalnızca gerçek araç sonucunu ve hata nedenini dürüstçe raporla. "
+                    "Ayrıca kanıtlarda workspace.run/python_run/project_test yoksa kodu çalıştırdığını veya canlı çıktı aldığını iddia etme."
+                    if supplied_tools
+                    else ""
+                )
+            )
         synth_res = await gateway.invoke(
             "ollama",
             "chat",
@@ -675,20 +720,7 @@ async def run_mutant_turn(
                 ),
                 "max_context_tokens": 16384,
                 "max_output_tokens": 1800,
-                "system_prompt": _system_for(
-                    "Sen DeepPanda Mutant Hibrit'in Öz-Düzenleyici Sentez Katmanısın. İlk taslaktaki tekrarları, belirsizliği, "
-                    "Çince/yabancı karakter sızıntılarını ve sahte retleri temizle; doğrudan kullanıcının sorusunu doğrulanmış "
-                    "kanıt ve onaylı eklenti yetenekleriyle %100 akıcı Türkçe yanıtla. Web araması kanıtları varsa en az 1–2 "
-                    "kaynağı [Başlık](URL) biçiminde ekle. "
-                    + (
-                        "KRİTİK KURAL: Eğer araçlar başarısız olduysa (`failed`) ASLA tamamlandı deme ve SHA-256 veya dosya yolu uydurma; "
-                        "yalnızca gerçek araç sonucunu ve hata nedenini dürüstçe raporla. "
-                        "Ayrıca kanıtlarda workspace.run/python_run/project_test yoksa kodu çalıştırdığını veya canlı çıktı aldığını iddia etme."
-                        if supplied_tools
-                        else ""
-                    ),
-                    critic_model,
-                ),
+                "system_prompt": _system_for(synth_instruction, critic_model),
                 "messages": [],
             },
         )
@@ -705,17 +737,29 @@ async def run_mutant_turn(
         delivered_paths = _summarize_supplied_tools(supplied_tools)["delivered_paths"]
         missing_paths = [p for p in delivered_paths if p.casefold() not in final_text.casefold()]
         if missing_paths:
-            final_text = (final_text + "\n\n**Doğrulanmış Teslimat:** " + ", ".join(f"`{p}`" for p in missing_paths)).strip()
+            delivery_lbl = "Verified Delivery" if user_lang == "en" else "Doğrulanmış Teslimat"
+            final_text = (final_text + f"\n\n**{delivery_lbl}:** " + ", ".join(f"`{p}`" for p in missing_paths)).strip()
 
-    mode_label = (
-        f"Geri Dönüşlü Araştırma & Revizyon (`{audit['reason'] or 'kanıt doğrulandı'}`)"
-        if backtracked
-        else "Doğrudan Onaylandı"
-    )
-    badge = (
-        f"*🧬 Mutant Hibrit · Taslak:* `{draft_model}` · *Denetçi:* `{critic_model}` · "
-        f"*Halüsinasyon Kapısı:* {mode_label}"
-    )
+    if user_lang == "en":
+        mode_label = (
+            f"Backtracked Research & Revision (`{audit['reason'] or 'evidence verified'}`)"
+            if backtracked
+            else "Verified"
+        )
+        badge = (
+            f"*🧬 Mutant Hybrid · Draft:* `{draft_model}` · *Critic:* `{critic_model}` · "
+            f"*Hallucination Gate:* {mode_label}"
+        )
+    else:
+        mode_label = (
+            f"Geri Dönüşlü Araştırma & Revizyon (`{audit['reason'] or 'kanıt doğrulandı'}`)"
+            if backtracked
+            else "Doğrudan Onaylandı"
+        )
+        badge = (
+            f"*🧬 Mutant Hibrit · Taslak:* `{draft_model}` · *Denetçi:* `{critic_model}` · "
+            f"*Halüsinasyon Kapısı:* {mode_label}"
+        )
     content = f"{badge}\n\n{final_text}" if final_text else badge
     return {
         "content": content,
