@@ -34,7 +34,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "2.1.6"
+APP_VERSION = "2.1.7"
 UPDATE_MANIFEST_FORMAT = 1
 
 PUBLIC_GITHUB_RELEASE_API = (
@@ -343,7 +343,7 @@ class UpdaterPlugin:
             if not raw_url.lower().startswith("https://"):
                 raise UpdaterValidationError("Public update endpoint must use https://.")
             checked = raw_url
-        resp = await client.get(checked, headers={"Accept": "application/json", "User-Agent": "DeepPanda-Updater/2.1.6"})
+        resp = await client.get(checked, headers={"Accept": "application/json", "User-Agent": "DeepPanda-Updater/2.1.7"})
         resp.raise_for_status()
         if len(resp.content) > self.MAX_MANIFEST_BYTES:
             raise UpdaterValidationError("Public release metadata exceeds 1 MiB limit.")

@@ -310,7 +310,7 @@ class ClineClient:
             for reader in readers:
                 reader.start()
             initialized = self._request("initialize", {
-                "protocolVersion": 1, "clientInfo": {"name": "deeppanda-qt", "version": "2.1.6"},
+                "protocolVersion": 1, "clientInfo": {"name": "deeppanda-qt", "version": "2.1.7"},
                 "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
             })
             if initialized.get("protocolVersion") != 1:

@@ -15,7 +15,7 @@ from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
 
-APP_VERSION = "2.1.6"
+APP_VERSION = "2.1.7"
 
 _TR_CHARS_RE = re.compile(r"[çğıöşüÇĞÖŞÜı]")
 _TR_WORD_RE = re.compile(

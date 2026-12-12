@@ -288,7 +288,7 @@ class MainWindow(QMainWindow):
         self.alerts_label.setToolTip("Okunmamış uyarılar ve onay bekleyen otonom eylemler için tıklayın.")
         self.alerts_label.clicked.connect(self.show_alerts_summary)
         self.statusBar().addPermanentWidget(self.alerts_label)
-        self.update_label = QPushButton("v2.1.6")
+        self.update_label = QPushButton("v2.1.7")
         self.update_label.setObjectName("ghost")
         self.update_label.setFlat(True)
         self.update_label.setToolTip("GitHub ve Yandex Disk üzerinden sürüm güncellemelerini denetleyin.")
@@ -336,14 +336,14 @@ class MainWindow(QMainWindow):
         def done(res: dict[str, Any]) -> None:
             if not isinstance(res, dict) or not res.get("checked", True):
                 return
-            latest = str(res.get("latest_version") or "2.1.6")
+            latest = str(res.get("latest_version") or "2.1.7")
             if res.get("update_available"):
                 self.update_label.setText(f"🆕 v{latest}")
                 self.update_label.setStyleSheet("color: #fbbf24; font-weight: 700; padding-right: 8px;")
                 self.update_label.setToolTip(f"Yeni DeepPanda AI v{latest} mevcut! İndirmek için tıklayın.")
                 self.notify(f"Yeni DeepPanda AI sürümü mevcut: v{latest}", "warn")
             else:
-                self.update_label.setText(f"v{res.get('current_version', '2.1.6')} ✓")
+                self.update_label.setText(f"v{res.get('current_version', '2.1.7')} ✓")
                 self.update_label.setStyleSheet("color: #4ade80; padding-right: 8px;")
 
         run_background(work, done, lambda _err: None)
