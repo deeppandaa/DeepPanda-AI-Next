@@ -6,7 +6,9 @@ import hashlib
 import io
 import json
 import sqlite3
+import tempfile
 import zipfile
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -1285,3 +1287,73 @@ def test_benign_ambiguous_run_request_lists_missing_target_and_permissions_inste
     assert "Eksik Hedef Bilgisi" in answer
     assert "Konum Kontrolü İzni" in answer
     assert "Çalıştırma / Test İzni" in answer
+
+
+def test_capabilities_prompt_and_read_only_web_and_workspace_tools() -> None:
+    from app.chat_tools import execute_read_only_chat_tool
+    from app.main import capabilities_prompt
+    from app.plugins.intent_router import heuristic_route_intent
+    from app.plugins.research import ResearchPlugin
+    from app.plugins.workspace import WorkspacePlugin
+
+    prompt = capabilities_prompt("gemini:gemini-2.5-flash", ["Google Gemini"])
+    assert "Yapamadıkların listesi" not in prompt
+    assert "Dosya okuma ve yazma" in prompt
+    assert "İnternete çıkma" in prompt
+    assert "Komut çalıştırma" in prompt
+    assert "workspace.write" in prompt
+    assert "research.fetch_url" in prompt
+
+    assert heuristic_route_intent("internette son python haberlerini ara")["requires_local_tools"] is True
+    assert heuristic_route_intent("README.md dosyasını oku")["requires_local_tools"] is True
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ws_root = Path(tmp) / "ws"
+        ws_root.mkdir()
+        (ws_root / "README.md").write_text("# Test Repo\nMerhabalar", encoding="utf-8")
+        backup_root = Path(tmp) / "backups"
+
+        class FakeSearchResp:
+            status_code = 200
+            headers = {"content-type": "text/html; charset=utf-8"}
+
+            async def __aenter__(self) -> FakeSearchResp:
+                return self
+
+            async def __aexit__(self, *_: object) -> None:
+                return None
+
+            def raise_for_status(self) -> None:
+                return None
+
+            async def aiter_bytes(self):
+                yield b'<a class="result__a" href="https://example.org/py">Python Release</a>'
+
+        class FakeSearchClient:
+            def __init__(self, **_: object) -> None:
+                pass
+
+            async def __aenter__(self) -> FakeSearchClient:
+                return self
+
+            async def __aexit__(self, *_: object) -> None:
+                return None
+
+            def stream(self, method: str, url: str, **_: Any) -> FakeSearchResp:
+                return FakeSearchResp()
+
+        gw = PluginGateway()
+        gw.register(WorkspacePlugin(ws_root, backup_root))
+        gw.register(ResearchPlugin(gw, client_factory=FakeSearchClient, yandex_api_key="", yandex_folder_id=""))
+
+        async def exercise() -> tuple[Any, Any, Any]:
+            ls_res, ls_err = await execute_read_only_chat_tool(gw, "list_workspace_files", {})
+            rd_res, rd_err = await execute_read_only_chat_tool(gw, "read_workspace_file", {"path": "README.md"})
+            ws_res, ws_err = await execute_read_only_chat_tool(gw, "web_search", {"query": "python"})
+            assert not ls_err and not rd_err and not ws_err
+            return ls_res, rd_res, ws_res
+
+        ls_res, rd_res, ws_res = asyncio.run(exercise())
+        assert "README.md" in str(ls_res)
+        assert "Test Repo" in rd_res["content"]
+        assert ws_res["results"][0]["url"] == "https://example.org/py"

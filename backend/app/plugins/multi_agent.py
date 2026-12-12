@@ -21,6 +21,10 @@ from app.agency_nexus import (
 )
 from app.data_paths import resolve_ai_data_dir
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
+from app.parallel_orchestrator import (
+    build_multi_agent_isolation_audit,
+    run_parallel_orchestration,
+)
 from app.plugins.cloud_providers import CloudProviderAuthRequired, CloudProviderError
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
@@ -56,7 +60,17 @@ class MultiAgentPlugin:
             "Yerel Qwen/Ollama veya Claude + GPT + Gemini + Yerel Ortak Hibrit Konsey ile "
             "mimari, planlama, kod üretimi, çapraz denetim ve Türkçe sentez aşamalarını yürütür."
         ),
-        actions=("roles", "run", "hybrid_status", "hybrid_run", "rosters", "nexus_run", "reality_check"),
+        actions=(
+            "roles",
+            "run",
+            "hybrid_status",
+            "hybrid_run",
+            "rosters",
+            "nexus_run",
+            "reality_check",
+            "parallel_orchestrate",
+            "audit_multi_agent_isolation",
+        ),
     )
     max_request_chars = 6_000
     max_stage_chars = 6_000
@@ -146,6 +160,20 @@ class MultiAgentPlugin:
             return self._reality_check_action(payload)
         if action == "nexus_run":
             return await self._nexus_run(payload)
+        if action == "audit_multi_agent_isolation":
+            return build_multi_agent_isolation_audit()
+        if action == "parallel_orchestrate":
+            if payload.get("approved") is not True:
+                raise MultiAgentApprovalRequired("Paralel dosya üreten çoklu ajan akışı için approved=true gereklidir.")
+            return await run_parallel_orchestration(
+                self.gateway,
+                self.model_routing,
+                request_text=str(payload["request"]),
+                data_dir=resolve_ai_data_dir(),
+                requested_model=payload.get("model"),
+                timeout_s=float(payload.get("timeout_seconds", 90)),
+                curate_memory=bool(payload.get("curate_memory", True)),
+            )
         if action != "run":
             raise ValueError(f"Unsupported multi-agent action: {action}")
         return await self._run(payload)

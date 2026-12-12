@@ -68,6 +68,7 @@ from desktop.widgets import StatusLabel
 
 EMBEDDING_HINTS = ("embed", "bge", "minilm", "nomic")
 SOVEREIGN_BRAIN = "deeppanda-sovereign"
+MUTANT_BRAIN = "deeppanda-mutant"
 
 
 @dataclass
@@ -309,6 +310,111 @@ def _message_card_html(
         f"{badge}</span>{meta_html}</p>"
         f"{body_html}"
         f"</td></tr></table>"
+    )
+
+
+def format_approval_preview(title: str, arguments: Any) -> str:
+    """Render tool approval arguments as a clear Turkish summary plus readable previews."""
+    args = arguments if isinstance(arguments, dict) else {"value": arguments}
+    lines: list[str] = [f"İşlem: {title}"]
+    if args.get("action"):
+        lines.append(f"Eylem: {args['action']}")
+    raw_target = args.get("target")
+    target_dict = raw_target if isinstance(raw_target, dict) else {}
+    target = args.get("path") or args.get("output_path") or (raw_target if isinstance(raw_target, str) else "")
+    if target:
+        lines.append(f"Hedef Yol: {target}")
+    if args.get("project_path"):
+        lines.append(f"Proje Klasörü: {args['project_path']}")
+    if args.get("input_path"):
+        lines.append(f"Kaynak Yol: {args['input_path']}")
+    if args.get("source_format") or args.get("target_format"):
+        lines.append(f"Dönüşüm: {args.get('source_format') or '?'} -> {args.get('target_format') or '?'}")
+    proj_name = args.get("project") or target_dict.get("project")
+    if proj_name:
+        lines.append(f"Proje: {proj_name}")
+    ep = args.get("entrypoint") or target_dict.get("entrypoint")
+    if ep:
+        onefile_val = args["onefile"] if "onefile" in args else target_dict.get("onefile")
+        win_val = args["windowed"] if "windowed" in args else target_dict.get("windowed")
+        desk_val = args.get("deliver_to_desktop") or target_dict.get("deliver_to_desktop")
+        deliv_p = args.get("deliver_path") or target_dict.get("deliver_path")
+        pkg_flags = [f"tek-dosya={bool(onefile_val)}", f"pencere-modu={bool(win_val)}"]
+        if desk_val:
+            pkg_flags.append("Masaüstüne Teslim=Evet")
+        if deliv_p:
+            pkg_flags.append(f"Teslim Yolu={deliv_p}")
+        lines.append(f"Paketleme: {ep} ({', '.join(pkg_flags)})")
+    pkgs = args.get("packages") or target_dict.get("packages")
+    if isinstance(pkgs, list) and pkgs:
+        lines.append("Kurulacak Paketler: " + ", ".join(str(p) for p in pkgs))
+    if isinstance(args.get("warnings"), list) and args["warnings"]:
+        lines.append("\nUyarılar:")
+        for w in args["warnings"][:5]:
+            lines.append(f"  • {w}")
+    if isinstance(args.get("files"), list) and args["files"]:
+        lines.append("\nYazılacak / Güncellenecek Dosyalar:")
+        for f_item in args["files"][:6]:
+            if isinstance(f_item, dict):
+                fp = str(f_item.get("path") or "?")
+                body = str(f_item.get("content") or f_item.get("diff") or "")
+                body_lines = body.splitlines()
+                lines.append(f"\n  [{fp}] ({len(body_lines)} satır):")
+                for preview_ln in body_lines[:22]:
+                    lines.append(f"    {preview_ln}")
+                if len(body_lines) > 22:
+                    lines.append(f"    ... (+{len(body_lines) - 22} satır daha)")
+    if isinstance(args.get("diff"), str) and args["diff"].strip():
+        lines.append("\nDeğişiklik Özeti (Diff):")
+        for d_ln in args["diff"].splitlines()[:30]:
+            lines.append(f"  {d_ln}")
+    if isinstance(args.get("content"), str) and args["content"].strip():
+        c_lines = args["content"].splitlines()
+        lines.append(f"\nYazılacak İçerik ({len(c_lines)} satır):")
+        for c_ln in c_lines[:25]:
+            lines.append(f"  {c_ln}")
+        if len(c_lines) > 25:
+            lines.append(f"  ... (+{len(c_lines) - 25} satır daha)")
+    compact_args = {
+        k: v for k, v in args.items() if k not in {"files", "diff", "content", "before"}
+    }
+    lines.append("\n--- Teknik Özet (JSON) ---")
+    lines.append(json.dumps(compact_args, ensure_ascii=False, indent=2))
+    return "\n".join(lines)
+
+
+def format_tool_result_html(name: str, status: str, result: Any) -> str:
+    """Format completed or failed tool execution output with clear Turkish highlights above raw JSON."""
+    res = result if isinstance(result, dict) else {"output": result}
+    highlights: list[str] = []
+    label_map = (
+        ("project", "Proje"),
+        ("summary", "Özet"),
+        ("path", "Yol"),
+        ("input_path", "Kaynak"),
+        ("output_path", "Çıktı"),
+        ("desktop_executable", "Masaüstü EXE"),
+        ("delivered_executable", "Teslim Edilen EXE"),
+        ("sha256", "SHA-256"),
+        ("bytes_written", "Yazılan Bayt"),
+        ("passed", "Test Geçti"),
+        ("packaged", "EXE Paketlendi"),
+        ("error", "Hata"),
+    )
+    for key, label in label_map:
+        val = res.get(key)
+        if val is not None and val != "":
+            highlights.append(f"<b>{html.escape(label)}:</b> <code>{html.escape(str(val)[:260])}</code>")
+    written = res.get("written_files")
+    if isinstance(written, list) and written:
+        highlights.append("<b>Dosyalar:</b> <code>" + html.escape(", ".join(str(x) for x in written[:8])) + "</code>")
+    smoke = res.get("smoke_test")
+    if isinstance(smoke, dict) and "smoke_exit_code" in smoke:
+        highlights.append(f"<b>EXE Açılış Testi:</b> <code>exit={smoke['smoke_exit_code']}</code>")
+    summary_block = ("<br>".join(highlights) + "\n\n") if highlights else ""
+    return (
+        f"**{html.escape(name)}** · {html.escape(status)}\n\n"
+        f"{summary_block}<pre>{html.escape(json.dumps(result, ensure_ascii=False, indent=2))}</pre>"
     )
 
 
@@ -1118,20 +1224,18 @@ class ChatPage(QWidget):
     def _show_tool_result(self, item: dict[str, Any]) -> None:
         name, status = str(item["name"]), str(item["status"])
         self.messages.append({
-            "role": "tool", "content": f"**{html.escape(name)}** · {status}\n\n"
-            f"<pre>{html.escape(json.dumps(item['result'], ensure_ascii=False, indent=2))}</pre>", "meta": "",
+            "role": "tool",
+            "content": format_tool_result_html(name, status, item["result"]),
+            "meta": "",
         })
         self._render(pending=self.busy)
         self._record_tool_summary(name, status)
 
     def _filter_sessions(self, text: str) -> None:
-        query = text.strip()
+        query = text.strip().casefold()
         for index in range(self.session_list.count()):
             item = self.session_list.item(index)
-            is_selected = self._history_selected and item.data(Qt.ItemDataRole.UserRole) == self.session_id
-            item.setHidden(not query and not is_selected)
-            if query:
-                item.setHidden(query.casefold() not in item.text().casefold())
+            item.setHidden(bool(query) and query not in item.text().casefold())
 
     def _model_details(self) -> None:
         name = self.model_box.currentData()
@@ -1147,6 +1251,11 @@ class ChatPage(QWidget):
             self.model_details.setText(
                 "⚡ DeepPanda Sovereign Cortex 500M (506.0M · 28 Katman 5:1 GQA 20Q/4KV · 2048 Bağlam · Kahan-BF16): "
                 "70 eklenti + 559 eylem öz-farkındalığı, donanım/8GB VRAM yönetimi, canlı _dp_selftest() sandbox, RAG ve OpenAI /v1 IDE köprüsü."
+            )
+        elif name == MUTANT_BRAIN:
+            self.model_details.setText(
+                "🧬 DeepPanda Mutant Hibrit (Özdüşünümlü Çoklu Uzman): Taslak (hız) → Halüsinasyon & Kanıt Kapısı "
+                "→ Geri Dönüşlü Araştırma (Qdrant + workspace + Web) → Doğrulanmış Sentez. Ajan modunda dosya/internet/komut tam yetkili."
             )
         elif name == CLINE:
             self.model_details.setText(
@@ -1360,7 +1469,7 @@ class ChatPage(QWidget):
         label = QLabel(request.title)
         label.setWordWrap(True)
         layout.addWidget(label)
-        preview = QPlainTextEdit(json.dumps(request.arguments, ensure_ascii=False, indent=2))
+        preview = QPlainTextEdit(format_approval_preview(request.title, request.arguments))
         preview.setReadOnly(True)
         layout.addWidget(preview, 1)
         buttons = QDialogButtonBox()
@@ -1426,6 +1535,7 @@ class ChatPage(QWidget):
         self.model_box.clear()
         self.model_box.addItem("Otomatik (en uygun yerel model)", None)
         self.model_box.addItem("⚡ Sovereign Cortex (Sıfırdan Kendi Beyni · GPU)", SOVEREIGN_BRAIN)
+        self.model_box.addItem("🧬 Mutant Hibrit (Özdüşünümlü · Halüsinasyon Kalkanlı)", MUTANT_BRAIN)
 
         def load() -> dict[str, Any]:
             out: dict[str, Any] = {"ollama": [], "default": None, "cloud": [], "errors": [], "profiles": {}, "routing": {}}
@@ -2170,7 +2280,13 @@ class ChatPage(QWidget):
             self.input.setPlainText(retry_text)
             self.send()
 
-        self.ctx.call_action(self, "cloud_providers", "save_key", {"provider": provider, "api_key": key.strip()}, on_done=saved)
+        def failed(error: Exception) -> None:
+            self.status.set(f"{name} anahtarı kaydedilemedi: {error_text(error)}", "error")
+
+        self.ctx.call_action(
+            self, "cloud_providers", "save_key", {"provider": provider, "api_key": key.strip()},
+            on_done=saved, on_error=failed,
+        )
 
     def ask_other_ai(self) -> None:
         if not self.suggested or not self.last_question:

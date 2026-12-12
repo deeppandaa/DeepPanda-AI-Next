@@ -434,7 +434,7 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "path", "label": "Proje içi göreli yol; Windows masaüstü yolu değil", "required": True},
             {"name": "content", "label": "İçerik", "type": "textarea", "required": True},
             {"name": "expected_sha256", "label": "Beklenen SHA-256 (önizlemeden)"}]},
-        {"title": "Komut çalıştır", "plugin": "workspace", "action": "run", "approval": "Komut çalışma alanında çalıştırılsın mı?",
+        {"title": "Çalışma alanında izinli komut çalıştır (örn: python dosya.py, pytest, ruff)", "plugin": "workspace", "action": "run", "approval": "Komut çalışma alanında çalıştırılsın mı?",
          "fields": [
             {"name": "command", "label": "Komut", "required": True},
             {"name": "timeout_seconds", "label": "Zaman aşımı (sn)", "type": "number", "value": "120", "min": 1, "max": 900}]},
@@ -452,6 +452,9 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
         {"title": "Web'de ara", "plugin": "research", "action": "search", "fields": [
             {"name": "query", "label": "Arama", "required": True},
             {"name": "limit", "label": "Sınır", "type": "number", "value": "5", "min": 1, "max": 10}]},
+        {"title": "Web sayfası / URL içeriğini oku", "plugin": "research", "action": "fetch_url",
+         "approval": "Verilen açık web adresi indirilip metni okunsun mu?", "fields": [
+            {"name": "url", "label": "Açık HTTP/HTTPS adresi", "type": "url", "required": True}]},
         {"title": "Kaynaklı araştırma başlat", "plugin": "research", "action": "start",
          "approval": "Verilen adresler indirilip yerel modelle araştırma yapılsın mı?", "fields": [
             {"name": "question", "label": "Soru", "type": "textarea", "required": True},
@@ -893,6 +896,27 @@ EXTRA_GROUPS: list[dict[str, Any]] = [
             {"name": "target", "label": "Fuzz hedefi", "type": "select", "options": [
                 "scada_4_20ma_and_crc16", "sql_join_list_guard", "pricing_decimal_margin", "custom"]},
             {"name": "max_examples", "label": "Üretilecek rastgele uç örnek sayısı", "type": "number", "value": "100", "min": 10, "max": 500}]},
+    ]},
+    {"id": "worker_bridge", "label": "DeepPanda Worker EXE Köprüsü (Okuma/Yazma/Dönüştürme)", "forms": [
+        {"title": "DeepPandaWorker.exe durumu ve desteklenen dönüşümler", "plugin": "worker_bridge",
+         "action": "status", "fields": []},
+        {"title": "DeepPandaWorker.exe ile dosya oku / yaz / dönüştür / incele", "plugin": "worker_bridge",
+         "action": "execute",
+         "approval": "DeepPandaWorker.exe belirtilen dosya okuma/yazma/dönüştürme görevini çalıştırsın mı?",
+         "fields": [
+             {"name": "action", "label": "İşlem (read, write, convert, inspect, status)", "type": "select",
+              "required": True, "options": ["convert", "read", "write", "inspect", "status"]},
+             {"name": "input_path", "label": "Kaynak dosya yolu (read / convert için)", "maxLength": 500},
+             {"name": "output_path", "label": "Hedef dosya yolu (write / convert için)", "maxLength": 500},
+             {"name": "path", "label": "Hedef yol (inspect veya tek yol)", "maxLength": 500},
+             {"name": "source_format", "label": "Kaynak biçim (json, csv, tsv, md, txt, base64)", "maxLength": 24},
+             {"name": "target_format", "label": "Hedef biçim (csv, tsv, md, html, json, txt, base64, zip)", "maxLength": 24},
+             {"name": "content", "label": "Doğrudan yazılacak/dönüştürülecek metin içeriği", "type": "textarea",
+              "preserveWhitespace": True, "maxLength": 100000},
+             {"name": "title", "label": "HTML/Markdown başlığı (opsiyonel)", "maxLength": 200}]},
+        {"title": "DeepPandaWorker.exe son geri bildirim fişlerini listele", "plugin": "worker_bridge",
+         "action": "receipts", "fields": [
+             {"name": "limit", "label": "En fazla kayıt", "type": "number", "value": "10", "min": 1, "max": 50}]},
     ]},
 ]
 

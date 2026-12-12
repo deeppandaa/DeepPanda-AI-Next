@@ -37,6 +37,16 @@ class KTransformersUnavailableError(Exception):
 
 
 MOE_CATALOG: dict[str, dict[str, Any]] = {
+    "qwen3.5-35b-a3b": {
+        "title": "Qwen3.5-35B-A3B MoE (Q4_K_M GGUF Local)",
+        "total_params_b": 35.0,
+        "active_params_b": 3.0,
+        "total_weights_gb": 20.5,
+        "gpu_attention_kv_gb": 4.8,
+        "ram_experts_gb": 15.7,
+        "context_window": 32768,
+        "hf_repo": "Qwen/Qwen3.5-35B-A3B",
+    },
     "qwen3-30b-a3b": {
         "title": "Qwen3-30B-A3B-Instruct (Q4_K_M + FP8 Attention)",
         "total_params_b": 30.5,

@@ -86,3 +86,34 @@ Bu denetim günlüğü; önceki otomatik betik olayının (`fix_bandit_issues.py
 | **`v1.7.1` — İzole Rüya Alt-Beyni (`13.77M`) & Kilitler** | Boşta rüya evrimi (`IdleDreamEvolver`) `DreamSubcortexManager` (`13.77M` Hipokampus) karantinasına alındı; `506.01M` Ana Çekirdek 5 görevlik sınav (`>= %80`) ve otomatik öğretmenlik (`mentor_subcortex`) uygular; `save_brain_bundle()` içine **Anti-Downgrade** + **Anti-Regression** kilitleri eklendi | `5/5` (`%100`) alt-beyin sorgu geçeri; `/api/health/startup` `7/7` (`ok`) |
 | **`v1.7.2`–`v1.7.4` — 256-Grup Ajan & İlk Tekte `.exe` Teslimatı** | `ChatAgent` grup sınırı sayfalama ile `64` → `256` gruba çıkarıldı; `"sen yap"` açık onay taşıması, zorunlu `<TOOL_CALL_DIRECT>` / `<TOOL_EXEC_VERIFIED>` kapısı, özel `deliver_path` klasör/dosya `.exe` teslimatı ve `project_create` AST ön-korumaları eklendi | Canlı uçtan uca tek geçişte `project_create` → `project_environment` (`pygame==2.6.1`) → `project_test` → `project_package` (`--self-test` çıkış `0`, SHA-256 doğrulandı) |
 | **Microsoft Store (`.msix`) & WinGet Hattı** | `packaging/microsoft-store/Build-MicrosoftStorePackage.ps1` ile özel anahtar sızıntı denetimli `DeepPanda-Store-PartnerCenter.msix` ve `winget-pkgs` `1.6.0` manifestleri üretildi | Microsoft Partner Center (`Store ID: 9ND83RZ2W84R`) sertifikasyon sürecinde |
+
+---
+
+## 6. 12 Aralık 2026 — `F:` Model Envanteri, Performans/RAG Optimizasyonu ve Tam Denetim Kaydı
+
+### 6.1 `F:` Diskindeki Model İncelemesi, Kullanılabilirlik ve Temizlik
+- **Ollama Deposu (`50.27 GB`, `13` manifest, `48` blob, `0` yetim blob):** Tüm `13` model (`nomic-embed-text:latest` `768-D`, `qwen2.5-coder:1.5b/3b/7b/14b/32b`, `qwen2.5-fast:7b`, `qwen2.5-rag-coder:7b`, `qwen2.5-tool-agent:7b`, `deepseek-coder:6.7b`, `gemma:7b`, `deepseek-r1:8b`, `qwen2.5vl:3b`) canlı `/api/generate` ve `/api/embeddings` ile test edildi ve `HTTP 200` döndü.
+- **Yerel GGUF & Özel Modeller (`F:\DeepPanda Agentic Al\models\`):**
+  - `Qwen3.5-35B-A3B-Q4_K_M.gguf` (`20.5 GB`): `llama-cli` ile `10.9 t/s` üretim hızıyla çalışır durumda doğrulandı; eksik olduğu `ktransformers_bridge.py` (`MOE_CATALOG`) içine `"qwen3.5-35b-a3b"` profili olarak eklendi.
+  - `piper-voices` (`0.06 GB`), `tiny-sd` (`0.99 GB`), `text-to-video-ms-1.7b` (`3.42 GB`): `local_models.py` varlıkları korundu (`media.status` şu an `.venv` içinde `diffusers_installed=false` bildirmektedir).
+- **Kaldırılan Eski/Gereksiz Artıklar ve Liste Eşitlemesi:**
+  - `data/native_brain/backups/pre_autonomous_erp_qdrant` (`1.08 GB` eski eğitim yedeği) ve `_tmp/temp` eski geçici klasörleri silindi.
+  - `model-area-priorities.json` hem kök dizinde hem `data/model-area-priorities.json` yolunda eşitlendi; diskte olmayan hayalet `qwen3.8:latest` / `qwen3.6:latest` kayıtları çıkarılıp kurulu çalışan tüm modeller (`14b`, `32b`, `deepseek-r1:8b`, `1.5b`, `3b`, `qwen2.5vl:3b` dahil) eklendi.
+- **Sovereign Cortex + Qdrant Eğitim ve İndeks Güncellemesi:**
+  - Masaüstündeki 3 PDF (`Elevate_Learning_Architecture_Summary_EN.pdf`, `Store_Locator_Project_Email_EN.pdf`, `Phishing_Awareness_Quick_Training_EN.pdf`) Markdown'a dönüştürülüp Intel iGPU ONNX uzayında Qdrant'a (`170` vektör / `25` doküman), Sovereign korpusuna (`41` kayıt) ve LoRA SFT'ye (`20` kayıt) işlendi; `506M` (`val_loss=0.009279`) ve `DreamSubcortex` (`val_loss=0.001482`, `12/12` sınav geçeri) GPU'da eğitilip masaüstündeki kopyalar silindi.
+
+### 6.2 Yapay Zekâ Karar, RAG, Watchdog ve Sohbet Akışı İyileştirmeleri
+1. **Kalıcı GPU İşçi Daemon (`native_brain_core.py` + `deeppanda_native_brain.py`):** `.venv` içinden her `infer` çağrısında `1.03 GB` checkpoint'i yeniden CUDA'ya yükleyen soğuk alt süreç (`15.21s`/çağrı) yerine kalıcı `--worker-action daemon` köprüsü eklendi. İkinci ve sonraki çağrılar **`0.43s`** seviyesine indi (`35x` hızlanma); tam `pytest` süresi `302.82s` → **`224.98s`**'e düştü.
+2. **Sovereign RAG + Qdrant Bağlantısı ve Hatalı Araç Gaspı Düzeltmesi (`main.py`):**
+   - `/api/chat` Sovereign RAG katmanına `search_qdrant_engineering_kb` bağlandı (`170` vektörlük KB canlı sohbete açıldı) ve `data/code_graph.json` (`codegraph.build`) derlendi.
+   - Bilgi/mimari sorularının spekülatif `TOOL_CALL` (`iac_shield.status`) tarafından gasp edilmesi engellendi.
+3. **Ollama Akış & Düşünme İlerlemesi (`ollama.py`):** `deepseek-r1:8b` gibi düşünme zincirli modellerde yanıt öncesi uzun sessiz beklemeyi gidermek için 1.5s hız sınırlı `progress("thinking", ...)` olayı eklendi.
+4. **Doğrulama Sonucu (`2026-12-12`):** `ruff check` **0 hata** · `git_guard.py --check-repo` **`504` dosya OK** · `pytest backend\tests desktop\tests` **`944 passed, 2 skipped, 1640 subtests passed` (`224.98s`)** · Canlı `/api/chat`, `/api/chat/stream` (`2.14s`), `windows_watchdog`, `workspace`, `memory`, `documents` ve `qdrant_kb` doğrulandı.
+
+### 6.3 Sonraki Yapılacaklar Listesi (TODO)
+- [ ] **Git Commit / Push ve Dağıtım:** Yapılan performans, RAG ve model katalog iyileştirmelerini (`backend/app/native_brain_core.py`, `backend/app/plugins/deeppanda_native_brain.py`, `backend/app/main.py`, `backend/app/plugins/ollama.py`, `backend/app/plugins/ktransformers_bridge.py`, `model-area-priorities.json`, `PROJECT_AUDIT_LOG.md`) gözden geçirip GitHub `main` dalına push'lamak ve istenirse yeni sürüm `.exe`/Store paketini derlemek.
+- [ ] **Yerel Görsel/Video/STT Bağımlılıkları (İsteğe Bağlı):** `tiny-sd` (`0.99 GB`), `text-to-video-ms-1.7b` (`3.42 GB`) ve `piper-voices` modellerini aktif kullanmak için `requirements-local-ai.txt` (`diffusers`, `piper-tts`, `faster-whisper`) kurulumunu yapmak (kullanılmayacaksa ~`4.4 GB` disk alanı için `tiny-sd` + `text-to-video-ms-1.7b` kaldırılabilir).
+- [ ] **Canlı Model Puanlaması (`live_model_arena` / `model_eval`):** `qwen2.5-coder:14b`, `32b` ve `deepseek-r1:8b` modelleri için `data/model-live-scores.json` kıyaslamasını yenilemek.
+- [ ] **`Ollama` & `llama.cpp` Çakışma Uyarısını Kaldırmak (İsteğe Bağlı):** Ollama günlüğünde görülen WinGet `ggml.llamacpp\ggml-base.dll` PATH uyarısını temizlemek için ortam sırası veya izole yol düzenlemek; istenirse `Qwen3.5-35B-A3B` için KTransformers/llama-server hızlı başlatma profili bağlamak.
+- [ ] **`rag_badge` Önizleme Biçimi & `memory.db` Tohumlama:** `main.py` içinde `rag_badge` kısa başlık kırpmasını düzeltmek ve temel karar kartlarını yerel `memory.db` içine indekslemek.
+- [ ] **`/compact` Hatırlatması:** Konuşma geçmişini küçültmek için sohbet girişine `/compact` komutunu uygulamak.

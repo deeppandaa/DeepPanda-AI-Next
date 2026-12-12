@@ -139,13 +139,30 @@ _PROVIDER_FALLBACK_MODELS: dict[str, str] = {
 _RETIRED_PROVIDER_MODELS: dict[str, frozenset[str]] = {
     "gemini": frozenset({
         "gemini-1.5-flash",
+        "gemini-1.5-pro",
         "gemini-2.0-flash",
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "models/gemini-2.5-flash",
-        "models/gemini-2.5-flash-lite",
+        "models/gemini-1.5-flash",
+        "models/gemini-2.0-flash",
     }),
 }
+
+
+def _sanitize_api_key(raw: Any) -> str:
+    """Clean pasted API keys (strip whitespace, quotes, Bearer prefix, or ENV_VAR= assignment)."""
+    if not isinstance(raw, str):
+        return ""
+    cleaned = raw.replace("\u200b", "").replace("\u00a0", " ").strip()
+    if "=" in cleaned:
+        left, _, right = cleaned.partition("=")
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{2,40}", left.strip()):
+            cleaned = right.strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {"'", '"', "`"}:
+        cleaned = cleaned[1:-1].strip()
+    if cleaned.casefold().startswith("bearer "):
+        cleaned = cleaned[7:].strip()
+    if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in {"'", '"', "`"}:
+        cleaned = cleaned[1:-1].strip()
+    return cleaned
 
 
 def auth_prompt(provider: CloudProvider) -> dict[str, Any]:
@@ -191,6 +208,7 @@ class CloudProvidersPlugin:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         data_dir = resolve_ai_data_dir()
+        self._default_store = store_path is None
         self.store_path = store_path or data_dir / "cloud-providers.json"
         self.transport = transport
         self._lock = asyncio.Lock()
@@ -233,17 +251,19 @@ class CloudProvidersPlugin:
 
     @staticmethod
     def _fallback_model(provider: CloudProvider, attempted_model: str) -> str | None:
-        fallback = _PROVIDER_FALLBACK_MODELS.get(provider.provider_id)
-        if not fallback:
-            return None
         bare = attempted_model.removeprefix("models/")
-        if attempted_model == fallback or bare == fallback:
+        if provider.provider_id == "gemini":
+            if bare == "gemini-3.5-flash":
+                return "gemini-2.5-flash"
+            return "gemini-3.5-flash"
+        fallback = _PROVIDER_FALLBACK_MODELS.get(provider.provider_id)
+        if not fallback or attempted_model == fallback or bare == fallback:
             return None
         return fallback
 
     def _credentials(self, provider: CloudProvider) -> tuple[str, str]:
         stored = self._read_store().get(provider.provider_id, {})
-        key = os.getenv(f"{provider.env_prefix}_API_KEY") or stored.get("api_key", "")
+        key = stored.get("api_key", "") or os.getenv(f"{provider.env_prefix}_API_KEY") or ""
         raw_model = stored.get("model") or os.getenv(f"{provider.env_prefix}_MODEL")
         model = self._normalize_configured_model(provider, raw_model)
         return key, model
@@ -259,13 +279,14 @@ class CloudProvidersPlugin:
 
     def _catalog_entry(self, provider: CloudProvider, store: dict[str, dict[str, str]]) -> dict[str, Any]:
         stored = store.get(provider.provider_id, {})
+        ui_key = bool(stored.get("api_key"))
         env_key = bool(os.getenv(f"{provider.env_prefix}_API_KEY"))
         raw_model = stored.get("model") or os.getenv(f"{provider.env_prefix}_MODEL")
         return {
             "id": provider.provider_id,
             "name": provider.name,
-            "configured": env_key or bool(stored.get("api_key")),
-            "key_source": "env" if env_key else ("ui" if stored.get("api_key") else None),
+            "configured": ui_key or env_key,
+            "key_source": "ui" if ui_key else ("env" if env_key else None),
             "model": self._normalize_configured_model(provider, raw_model),
             "free_tier": provider.free_tier,
             "key_url": provider.key_url,
@@ -285,8 +306,13 @@ class CloudProvidersPlugin:
             provider = self._provider(payload.get("provider"))
             async with self._lock:
                 store = self._read_store()
-                removed = store.pop(provider.provider_id, None) is not None
+                removed_entry = store.pop(provider.provider_id, None)
+                removed = removed_entry is not None
                 self._write_store(store)
+                if self._default_store and isinstance(removed_entry, dict):
+                    env_name = f"{provider.env_prefix}_API_KEY"
+                    if os.environ.get(env_name) == removed_entry.get("api_key"):
+                        os.environ.pop(env_name, None)
             return {"provider": provider.provider_id, "removed": removed}
         if action == "models":
             return await self._models(self._provider(payload.get("provider")))
@@ -298,19 +324,27 @@ class CloudProvidersPlugin:
 
     async def _save_key(self, payload: dict[str, Any]) -> dict[str, Any]:
         provider = self._provider(payload.get("provider"))
-        api_key = payload.get("api_key")
-        if not isinstance(api_key, str) or not _KEY_PATTERN.fullmatch(api_key.strip()):
-            raise ValueError("API anahtarı geçersiz görünüyor.")
+        clean_key = _sanitize_api_key(payload.get("api_key"))
+        if not clean_key or not _KEY_PATTERN.fullmatch(clean_key):
+            raise ValueError(
+                "API anahtarı biçimi geçersiz görünüyor (boşluk/tırnak olmadan 16–512 karakter olmalıdır)."
+            )
         model = payload.get("model")
-        if model is not None and (not isinstance(model, str) or not _MODEL_PATTERN.fullmatch(model)):
+        if isinstance(model, str):
+            model = model.strip()
+        if model and (not isinstance(model, str) or not _MODEL_PATTERN.fullmatch(model)):
+            raise ValueError("Model adı geçersiz.")
+        if model is not None and not isinstance(model, str):
             raise ValueError("Model adı geçersiz.")
         async with self._lock:
             store = self._read_store()
-            entry = {"api_key": api_key.strip()}
+            entry = {"api_key": clean_key}
             if model:
                 entry["model"] = model
             store[provider.provider_id] = entry
             self._write_store(store)
+            if self._default_store:
+                os.environ[f"{provider.env_prefix}_API_KEY"] = clean_key
         return self._catalog_entry(provider, self._read_store())
 
     def _client(self, provider: CloudProvider, timeout: float = 120.0) -> httpx.AsyncClient:
@@ -326,13 +360,31 @@ class CloudProvidersPlugin:
             return self.auth_prompt(provider)
         async with self._client(provider, 30.0) as client:
             response = await client.get("/models", headers=self._headers(provider, key))
-        if response.status_code in {401, 403}:
-            raise CloudProviderError(f"{provider.name} API anahtarı reddedildi.")
+            if provider.provider_id == "gemini" and response.status_code == 404:
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(30.0, connect=10.0), transport=self.transport
+                ) as fb_client:
+                    response = await fb_client.get(
+                        "https://generativelanguage.googleapis.com/v1beta/models",
+                        headers={"x-goog-api-key": key},
+                    )
+        if response.status_code in {400, 401, 403}:
+            self._check_response_status(provider, model, response.status_code, response.text)
         response.raise_for_status()
         data = response.json()
-        items = data.get("data") if isinstance(data, dict) else data
+        items = (
+            data.get("data") or data.get("models")
+            if isinstance(data, dict)
+            else data
+        )
         names = sorted(
-            {item["id"] for item in items or [] if isinstance(item, dict) and isinstance(item.get("id"), str)}
+            {
+                str(raw_id).removeprefix("models/")
+                for item in items or []
+                if isinstance(item, dict)
+                for raw_id in (item.get("id") or item.get("name"),)
+                if isinstance(raw_id, str) and raw_id.strip()
+            }
         )
         return {"provider": provider.provider_id, "default_model": model, "models": names[:500]}
 
@@ -396,9 +448,17 @@ class CloudProvidersPlugin:
                         )
         return self._parse_json_chat_response(provider, model, response)
 
-    def _check_response_status(self, provider: CloudProvider, model: str, status_code: int) -> None:
-        if status_code in {401, 403}:
-            raise CloudProviderError(f"{provider.name} API anahtarı reddedildi; oturumu yenileyin.")
+    def _check_response_status(
+        self, provider: CloudProvider, model: str, status_code: int, body_text: str = ""
+    ) -> None:
+        low_body = (body_text or "").casefold()
+        if status_code in {401, 403} or (
+            status_code == 400
+            and any(cue in low_body for cue in ("api key not valid", "valid api key", "api_key_invalid", "invalid key"))
+        ):
+            raise CloudProviderError(
+                f"{provider.name} API anahtarı geçersiz veya reddedildi; lütfen Google AI Studio/sağlayıcı anahtarını kontrol edin."
+            )
         if status_code == 429:
             raise CloudProviderError(f"{provider.name} kota/limit aşıldı (429).")
         if status_code >= 400:
@@ -410,7 +470,7 @@ class CloudProvidersPlugin:
     def _parse_json_chat_response(
         self, provider: CloudProvider, model: str, response: httpx.Response
     ) -> dict[str, Any]:
-        self._check_response_status(provider, model, response.status_code)
+        self._check_response_status(provider, model, response.status_code, response.text)
         try:
             result = response.json()
         except ValueError as exc:
@@ -484,7 +544,9 @@ class CloudProvidersPlugin:
                     if response.status_code == 404 and idx + 1 < len(candidates):
                         await response.aread()
                         continue
-                    self._check_response_status(provider, candidate, response.status_code)
+                    if response.status_code >= 400:
+                        await response.aread()
+                        self._check_response_status(provider, candidate, response.status_code, response.text)
                     content_type = response.headers.get("content-type", "").lower()
                     if "text/event-stream" not in content_type:
                         await response.aread()

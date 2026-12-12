@@ -50,6 +50,17 @@ def _read_cloud_env_gemini_key(root: Path) -> str:
                 if cleaned:
                     return cleaned
     except OSError:
+        pass
+    try:
+        from app.data_paths import resolve_ai_data_dir
+
+        cp_file = resolve_ai_data_dir() / "cloud-providers.json"
+        if cp_file.is_file():
+            data = json.loads(cp_file.read_text(encoding="utf-8"))
+            gem = data.get("gemini") if isinstance(data, dict) else None
+            if isinstance(gem, dict) and isinstance(gem.get("api_key"), str) and gem["api_key"].strip():
+                return gem["api_key"].strip()
+    except (OSError, ValueError):
         return ""
     return ""
 

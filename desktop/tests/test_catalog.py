@@ -127,7 +127,7 @@ class CatalogTests(unittest.TestCase):
         self.addCleanup(tools.deleteLater)
         specs = tools.form_specs()
         from desktop.windows_host import HOST_FORMS
-        self.assertEqual(len(specs), 413 + len(HOST_FORMS))
+        self.assertEqual(len(specs), 414 + len(HOST_FORMS))
         for spec in specs:
             with self.subTest(plugin=spec["plugin"], action=spec["action"]):
                 widget = FormWidget(self.ctx, spec)

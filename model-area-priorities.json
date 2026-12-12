@@ -1,71 +1,74 @@
 {
   "version": 3,
-  "generated_at": "2026-11-07T19:33:07.121887+00:00",
+  "generated_at": "2026-12-11T23:55:02.491568+00:00",
   "models_tested": [
     "qwen2.5-fast:7b",
     "qwen2.5-rag-coder:7b",
     "qwen2.5-tool-agent:7b",
     "qwen2.5-coder:7b",
-    "nomic-embed-text:latest",
+    "qwen2.5-coder:14b",
+    "qwen2.5-coder:32b",
     "deepseek-coder:6.7b",
+    "deepseek-r1:8b",
     "gemma:7b",
-    "qwen3.8:latest",
-    "qwen3.6:latest"
+    "qwen2.5vl:3b",
+    "qwen2.5-coder:3b",
+    "qwen2.5-coder:1.5b",
+    "nomic-embed-text:latest"
   ],
   "area_priorities": {
     "intent": [
       "qwen2.5-fast:7b",
       "qwen2.5-tool-agent:7b",
       "qwen2.5-coder:7b",
+      "qwen2.5-coder:3b",
+      "qwen2.5-coder:1.5b",
       "deepseek-coder:6.7b",
-      "gemma:7b",
-      "qwen3.8:latest",
-      "qwen3.6:latest"
+      "gemma:7b"
     ],
     "answer": [
       "qwen2.5-fast:7b",
       "qwen2.5-coder:7b",
       "qwen2.5-tool-agent:7b",
+      "qwen2.5-coder:14b",
+      "deepseek-r1:8b",
       "deepseek-coder:6.7b",
       "gemma:7b",
-      "qwen3.8:latest",
-      "qwen3.6:latest"
+      "qwen2.5-coder:32b"
     ],
     "planning": [
       "qwen2.5-tool-agent:7b",
+      "qwen2.5-coder:14b",
       "qwen2.5-coder:7b",
       "qwen2.5-rag-coder:7b",
+      "deepseek-r1:8b",
       "deepseek-coder:6.7b",
       "gemma:7b",
-      "qwen3.8:latest",
-      "qwen3.6:latest"
+      "qwen2.5-coder:32b"
     ],
     "source_grounded": [
       "qwen2.5-rag-coder:7b",
+      "qwen2.5-coder:14b",
       "qwen2.5-coder:7b",
       "qwen2.5-tool-agent:7b",
       "deepseek-coder:6.7b",
-      "gemma:7b",
-      "qwen3.8:latest",
-      "qwen3.6:latest"
+      "gemma:7b"
     ],
     "learning": [
       "qwen2.5-coder:7b",
       "qwen2.5-fast:7b",
       "qwen2.5-tool-agent:7b",
       "deepseek-coder:6.7b",
-      "gemma:7b",
-      "qwen3.8:latest",
-      "qwen3.6:latest"
+      "gemma:7b"
     ],
     "code_change": [
       "qwen2.5-rag-coder:7b",
+      "qwen2.5-coder:14b",
       "qwen2.5-coder:7b",
+      "qwen2.5-coder:32b",
       "qwen2.5-tool-agent:7b",
       "deepseek-coder:6.7b",
-      "gemma:7b",
-      "qwen3.8:latest",
-      "qwen3.6:latest"
+      "gemma:7b"
     ]
   },
   "area_descriptions": {

@@ -135,6 +135,9 @@ async def propose_tool(gateway: PluginGateway, request: ToolPlanRequest, model: 
         "deliver_to_desktop=true when Desktop/Masaüstü is requested, plus finite smoke_arguments such as "
         "['--self-test'] so GUI apps exit 0 cleanly during verification) instead of choosing null or refusing. "
         "For a failed project_test, correct the actual error with project_update before testing again. "
+        "When the user asks to convert file formats (JSON/CSV/TSV/MD/HTML/Base64/ZIP) or explicitly invokes "
+        "worker_bridge / DeepPandaWorker, prefer api:worker_bridge / worker_bridge.execute. When the user mentions "
+        "'çalışma alanı' / 'workspace' with relative workspace paths, prefer api:workspace. "
         "Do not replace an explicit Windows target with a different project or Linux workspace target. "
         "Successful writing or environment setup is NOT evidence that tests passed. "
         + (
@@ -169,9 +172,10 @@ async def propose_tool(gateway: PluginGateway, request: ToolPlanRequest, model: 
         response = await gateway.invoke("ollama", "chat", {
             "model": model,
             "format": "json",
-            "temperature": 0.0,
+            "temperature": 0.1,
+            "repeat_penalty": 1.12,
             "num_keep": 512,
-            "max_output_tokens": 256 if no_arguments else (8192 if writes_source else 4096),
+            "max_output_tokens": 256 if no_arguments else (3584 if writes_source else 2048),
             "max_context_tokens": max_context_tokens,
             "think": False,
             "response_schema": {

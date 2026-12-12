@@ -598,6 +598,7 @@ function renderModelOptions() {
       '',
     ),
     new Option('⚡ Sovereign Cortex (Sıfırdan Kendi Beyni · GPU)', 'deeppanda-sovereign'),
+    new Option('🧬 Mutant Hibrit (Özdüşünümlü · Halüsinasyon Kalkanlı)', 'deeppanda-mutant'),
   );
 
   const matches = availableModels.filter((model) =>
@@ -648,6 +649,13 @@ function updateModelDetails() {
     modelSize.textContent = '985.2 MB (BF16)';
     modelStatus.textContent = '⚡ 506M Kendi Beyni · 61 Eklenti Otonom + Canlı Sandbox + RAG';
     if (privacySpan) privacySpan.textContent = 'Sovereign Cortex 500M · %100 Yerel Sinir Ağı';
+  } else if (selectedValue === 'deeppanda-mutant') {
+    modelFamily.textContent = 'Mutant Hibrit MoA (Taslak → Denetçi → Geri Dönüşlü Araştırma)';
+    modelParameters.textContent = 'Çoklu Yerel Uzman Harmanlama';
+    modelQuantization.textContent = 'Özdüşünümlü Halüsinasyon Kapısı + Qdrant + Web';
+    modelSize.textContent = 'Dinamik (Kurulu Modeller)';
+    modelStatus.textContent = '🧬 Halüsinasyon sezdiğinde durur, kendi araştırıp revize eder + Tam Eklenti İzni';
+    if (privacySpan) privacySpan.textContent = 'Mutant Hibrit · Çoklu Uzman + Öz-Denetim (%100 Yerel Veri)';
   } else if (modelName && modelName.startsWith('cloud:')) {
     modelStatus.textContent = 'Bulut API · soru seçili sağlayıcıya gönderilir';
     if (privacySpan) privacySpan.textContent = 'Bulut API · Seçili sağlayıcı üzerinden çalışır';

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import ast
-from datetime import UTC, datetime
-from functools import partial
 import hashlib
 import json
 import logging
-from pathlib import Path
 import re
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
 from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
@@ -104,6 +104,7 @@ class ApiForgePlugin:
             "generate_typed_sdk",
             "generate_contract_tests",
             "save_api_bundle",
+            "generate_service_scaffold",
         ),
     )
 
@@ -142,6 +143,9 @@ class ApiForgePlugin:
             if payload.get("approved") is not True:
                 raise ApiForgeApprovalRequired("OpenAPI + SDK + sözleşme testi paketini kaydetmek için approved=true gereklidir.")
             return await run_thread(partial(self._save_bundle_sync, payload), logger)
+
+        if action == "generate_service_scaffold":
+            return await run_thread(partial(self._generate_service_scaffold_sync, payload), logger)
 
         raise ValueError(f"Unsupported api_forge action: {action}")
 
@@ -383,16 +387,15 @@ class ApiForgePlugin:
         schemas = ((spec.get("components") or {}).get("schemas")) or {}
         if isinstance(schemas, dict):
             for s_name, s_body in schemas.items():
-                if isinstance(s_body, dict) and s_body.get("type") == "object":
-                    if s_body.get("additionalProperties") is not False:
-                        findings.append(
-                            {
-                                "rule": "OWASP-API3:2023",
-                                "severity": "medium",
-                                "location": f"components.schemas.{s_name}",
-                                "message": "`additionalProperties: false` tanımlanmamış (Mass-Assignment / fazladan alan sızıntısı riski).",
-                            }
-                        )
+                if isinstance(s_body, dict) and s_body.get("type") == "object" and s_body.get("additionalProperties") is not False:
+                    findings.append(
+                        {
+                            "rule": "OWASP-API3:2023",
+                            "severity": "medium",
+                            "location": f"components.schemas.{s_name}",
+                            "message": "`additionalProperties: false` tanımlanmamış (Mass-Assignment / fazladan alan sızıntısı riski).",
+                        }
+                    )
 
         crit = sum(1 for f in findings if f["severity"] == "critical")
         high = sum(1 for f in findings if f["severity"] == "high")
@@ -576,4 +579,86 @@ class ApiForgePlugin:
             "owasp_security_score": linted["security_score"],
             "spec_sha256": designed["spec_sha256"],
             "sdk_sha256": sdk["code_sha256"],
+        }
+
+    def _generate_service_scaffold_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Generate OAuth2/JWT + Rate-Limit + Idempotency service scaffold for Python, TS, Go, C#, or Java 21."""
+        stack = str(payload.get("stack") or "go_nethttp").strip().lower()
+        svc = _slugify(str(payload.get("service_name") or "order_service"))
+        scaffolds = {
+            "python_fastapi": (
+                f"{svc}_app.py",
+                (
+                    "from fastapi import FastAPI, Header, HTTPException\n"
+                    "app = FastAPI(title='OAuth2 + RateLimit + Idempotency Service')\n"
+                    "SEEN_KEYS: set[str] = set()\n\n"
+                    "@app.get('/health')\nasync def health() -> dict[str, str]:\n    return {'status': 'ok'}\n\n"
+                    "@app.post('/v1/orders')\nasync def create_order(idempotency_key: str = Header(...), authorization: str = Header(...)) -> dict[str, str]:\n"
+                    "    if not authorization.startswith('Bearer '):\n        raise HTTPException(status_code=401, detail='OIDC Bearer token required')\n"
+                    "    if idempotency_key in SEEN_KEYS:\n        return {'status': 'replayed', 'idempotency_key': idempotency_key}\n"
+                    "    SEEN_KEYS.add(idempotency_key)\n"
+                    "    return {'status': 'created', 'idempotency_key': idempotency_key}\n"
+                ),
+            ),
+            "typescript_node": (
+                f"{svc}.ts",
+                (
+                    "import http from 'node:http';\nconst seen = new Set<string>();\n"
+                    "export const server = http.createServer((req, res) => {\n"
+                    "  if (req.url === '/health') { res.writeHead(200); res.end(JSON.stringify({ status: 'ok' })); return; }\n"
+                    "  const key = String(req.headers['idempotency-key'] || '');\n"
+                    "  if (!String(req.headers.authorization || '').startsWith('Bearer ')) { res.writeHead(401); res.end('Unauthorized'); return; }\n"
+                    "  const replayed = key !== '' && seen.has(key); if (key) seen.add(key);\n"
+                    "  res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ status: replayed ? 'replayed' : 'created' }));\n});\n"
+                ),
+            ),
+            "go_nethttp": (
+                f"{svc}.go",
+                (
+                    "package main\n\nimport (\n\t\"net/http\"\n\t\"strings\"\n\t\"sync\"\n)\n\n"
+                    "var seen sync.Map\n\n"
+                    "func main() {\n"
+                    "\thttp.HandleFunc(\"/health\", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{\"status\":\"ok\"}`)) })\n"
+                    "\thttp.HandleFunc(\"/v1/orders\", func(w http.ResponseWriter, r *http.Request) {\n"
+                    "\t\tif !strings.HasPrefix(r.Header.Get(\"Authorization\"), \"Bearer \") { http.Error(w, \"unauthorized\", http.StatusUnauthorized); return }\n"
+                    "\t\tif key := r.Header.Get(\"Idempotency-Key\"); key != \"\" { seen.LoadOrStore(key, true) }\n"
+                    "\t\tw.Write([]byte(`{\"status\":\"ok\"}`))\n\t})\n\t_ = http.ListenAndServe(\":8080\", nil)\n}\n"
+                ),
+            ),
+            "csharp_aspnet": (
+                f"{_pascal_case(svc)}Program.cs",
+                (
+                    "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n"
+                    "app.MapGet(\"/health\", () => Results.Ok(new { status = \"ok\" }));\n"
+                    "app.MapPost(\"/v1/orders\", (HttpRequest req) =>\n"
+                    "    req.Headers.Authorization.ToString().StartsWith(\"Bearer \")\n"
+                    "        ? Results.Ok(new { status = \"created\" })\n"
+                    "        : Results.Unauthorized());\napp.Run();\n"
+                ),
+            ),
+            "java21_spring": (
+                f"{_pascal_case(svc)}Controller.java",
+                (
+                    "package com.deeppanda.service;\nimport org.springframework.web.bind.annotation.*;\n\n"
+                    "@RestController\npublic class ServiceController {\n"
+                    "  public record OrderAck(String status, String idempotencyKey) {}\n"
+                    "  @GetMapping(\"/health\") public String health() { return \"{\\\"status\\\":\\\"ok\\\"}\"; }\n"
+                    "  @PostMapping(\"/v1/orders\") public OrderAck create(@RequestHeader(\"Idempotency-Key\") String key) {\n"
+                    "    return new OrderAck(\"created\", key);\n  }\n}\n"
+                ),
+            ),
+        }
+        if stack not in scaffolds:
+            raise ApiForgeValidationError(
+                f"Desteklenmeyen stack '{stack}'. Seçenekler: {', '.join(sorted(scaffolds))}"
+            )
+        fname, code = scaffolds[stack]
+        if stack == "python_fastapi":
+            ast.parse(code)
+        return {
+            "stack": stack,
+            "filename": fname,
+            "security_features": ["OAuth2/OIDC Bearer Guard", "Idempotency-Key", "Health Probe"],
+            "code_sha256": hashlib.sha256(code.encode("utf-8")).hexdigest(),
+            "code": code,
         }

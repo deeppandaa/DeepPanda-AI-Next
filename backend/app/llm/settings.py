@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
 from typing import Literal
 
+from app.data_paths import resolve_ai_data_dir
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 _TRUE_VALUES = {"1", "true", "on", "yes"}
@@ -38,16 +40,31 @@ class DeepPandaLLMSettings(BaseModel):
             raise LLMSettingsError(
                 "ENABLE_JUDGE_MODE yalnız true/false, on/off, yes/no veya 1/0 olabilir."
             )
+        stored: dict[str, dict[str, str]] = {}
+        try:
+            store_file = resolve_ai_data_dir() / "cloud-providers.json"
+            if store_file.is_file():
+                raw_store = json.loads(store_file.read_text(encoding="utf-8"))
+                if isinstance(raw_store, dict):
+                    stored = raw_store
+        except (OSError, ValueError):
+            stored = {}
+
+        def _key_for(pid: str, env_name: str) -> str | None:
+            return os.getenv(env_name) or (stored.get(pid) or {}).get("api_key") or None
+
         try:
             return cls.model_validate({
                 "default_provider": os.getenv("DEFAULT_PROVIDER", "qwen").strip().casefold(),
                 "judge_provider": os.getenv("JUDGE_PROVIDER", "gemini").strip().casefold(),
                 "judge_enabled": judge_enabled,
-                "gemini_api_key": os.getenv("GEMINI_API_KEY") or None,
-                "openai_api_key": os.getenv("OPENAI_API_KEY") or None,
-                "anthropic_api_key": os.getenv("ANTHROPIC_API_KEY") or None,
+                "gemini_api_key": _key_for("gemini", "GEMINI_API_KEY"),
+                "openai_api_key": _key_for("openai", "OPENAI_API_KEY"),
+                "anthropic_api_key": _key_for("anthropic", "ANTHROPIC_API_KEY"),
                 "qwen_api_key": os.getenv("QWEN_API_KEY") or None,
-                "gemini_model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+                "gemini_model": (
+                    os.getenv("GEMINI_MODEL") or (stored.get("gemini") or {}).get("model") or "gemini-2.5-flash"
+                ).strip(),
                 "openai_model": os.getenv("OPENAI_MODEL", "gpt-4.1").strip(),
                 "anthropic_model": os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-6").strip(),
             })

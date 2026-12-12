@@ -79,24 +79,26 @@ DRAFT_ACTIONS: frozenset[str] = frozenset({
     "simulate_live_telemetry", "generate_engineering_report",
     "vision_to_ui", "voice_command_preview",
     "generate_sbom", "audit_licenses", "scan_supply_chain_risks", "cra_kvkk_assessment",
-    "design_openapi_spec", "lint_api_security", "generate_typed_sdk", "generate_contract_tests",
+    "design_openapi_spec", "lint_api_security", "generate_typed_sdk", "generate_contract_tests", "generate_service_scaffold",
     "tune_pid_controller", "simulate_plant_twin", "analyze_vibration_bearing", "estimate_rul",
     "estimate_roi_and_energy", "compress_prompt_context", "recommend_routing_budget",
     "simulate_circuit_breaker", "benchmark_retry_strategies", "calculate_slo_burn_rate",
+    "design_event_driven_topology", "generate_observability_bundle",
     "verify_state_machine", "detect_deadlocks_and_livelocks", "audit_python_contracts",
     "audit_dockerfile", "audit_compose_or_k8s", "audit_github_workflow", "generate_hardened_iac",
+    "audit_cloud_iac_and_serverless", "generate_cloud_iac_blueprint",
     "plan_quantization_vram", "hardware_fit_matrix", "generate_ollama_modelfile",
     "scan_pii_and_secrets", "redact_for_cloud_prompt", "evaluate_k_anonymity",
-    "rewrite_sql", "analytics_query", "generate_renode_emulation",
+    "rewrite_sql", "analytics_query", "audit_postgres_ddl_and_queries", "generate_renode_emulation",
     "ast_rewrite_preview",
-    "reality_check", "nexus_readiness",
+    "reality_check", "nexus_readiness", "audit_multi_agent_isolation",
 })
 
 PUBLIC_WEB_BLOCKED_PLUGINS: frozenset[str] = frozenset({
     "windows_host", "windows_watchdog", "self_evolution", "gemini_cli", "ktransformers",
     "repair_capsules", "poc_lab", "autonomous_runner", "venture_factory", "mcp",
     "workspace", "graphify", "cleanup", "database", "lora_studio", "redteam_eval",
-    "task_assistant", "docker_volume_manager",
+    "task_assistant", "docker_volume_manager", "worker_bridge",
 })
 
 PUBLIC_WEB_BLOCKED_WORKSPACE_ACTIONS: frozenset[str] = frozenset({

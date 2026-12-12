@@ -2213,6 +2213,10 @@ def classify_sovereign_intent(message: str, mode: str = "agent") -> str:
         return "plan"
     if is_generic_coding_capability_question(clean):
         return "chat"
+    if re.search(r"\b(?:kendinden|kimsin|tanıt\w*|tanit\w*|bahset)\b", clean, re.IGNORECASE) and not re.search(
+        r"\b(?:dosya\w*|proje|exe|script\s+oluştur|kod\s+yaz)\b", clean, re.IGNORECASE
+    ):
+        return "chat"
     if _CONCEPTUAL_CHAT_QUESTION_RE.search(clean) and not _IMPERATIVE_CODE_VERB_RE.search(clean):
         return "chat"
     if _CODE_INTENT_RE.search(clean):
@@ -2489,7 +2493,7 @@ TOOL_CALL_SEED_PAIRS: tuple[tuple[str, str], ...] = (
 )
 
 _OPEN_ENDED_APPROVAL_RE = re.compile(
-    r"(?:^\s*(?:tamam\s+)?sen\s+(?:yap\w*|hallet\w*|kaydet\w*|kayıt\s*et\w*|kayit\s*et\w*|oluştur\w*|olustur\w*|kur\w*|yaz\w*|belirle\s+ve\s+(?:yap\w*|yaz\w*))\b|"
+    r"(?:^\s*(?:tamam\s+)?sen\s+(?:yap\w*|hallet\w*|kaydet\w*|kayded\w*|kayıt\s*e[td]\w*|kayit\s*e[td]\w*|oluştur\w*|olustur\w*|kur\w*|yaz\w*|belirle\s+ve\s+(?:yap\w*|yaz\w*))\b|"
     r"\bsen\s+(?:yap\s+ve\s+kaydet\w*|yapıp\s+kaydet\w*|yapip\s+kaydet\w*|hallet\w*)\b|"
     r"^\s*(?:tamam\s+yap\w*|evet\s+yap\w*|hadi\s+yap\w*|yapalım|yapalim|uygula\w*|devam\s+et\w*|"
     r"onaylıyorum|onayliyorum|dediğin\s+gibi\s+yap\w*|dedigin\s+gibi\s+yap\w*|kayıt\s+işlemini\s+yap\w*|"
@@ -2498,7 +2502,7 @@ _OPEN_ENDED_APPROVAL_RE = re.compile(
 )
 
 _MANDATORY_FILE_SAVE_RE = re.compile(
-    r"(?:\bkaydet\w*\b|\bkayıt\s*et\w*\b|\bkayit\s*et\w*\b|\bdosyaya\s+yaz\w*\b|\bdiske\s+yaz\w*\b|"
+    r"(?:\bkaydet\w*\b|\bkayded\w*\b|\bkayıt\s*e[td]\w*\b|\bkayit\s*e[td]\w*\b|\bdosyaya\s+yaz\w*\b|\bdiske\s+yaz\w*\b|"
     r"\bdosya\s+oluştur\w*\b|\bdosya\s+olustur\w*\b|\bklasör\s+oluştur\w*\b|\bklasor\s+olustur\w*\b|"
     r"\bworkspace\b|\bagent_sandbox\b|(?<!\w)[\w-]+(?:\.py|\.json|\.md|\.csv|\.exe)\s+olarak\b|"
     r"(?<!\w)\.?exe(?:'[A-Za-zçğıöşüÇĞİÖŞÜ]+|\b)\s*(?:yap\w*|çevir\w*|cevir\w*|oluştur\w*|olustur\w*|üret\w*|uret\w*|çıkar\w*|cikar\w*|halinde|olarak))",
@@ -2534,6 +2538,7 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("arc_lan", "arc_primitives"),
         ("ktransformers", "status"), ("ktransformers", "hardware_plan"),
         ("multi_agent", "roles"), ("multi_agent", "rosters"), ("multi_agent", "hybrid_status"),
+        ("multi_agent", "audit_multi_agent_isolation"),
         ("venture_factory", "list_ventures"),
         ("self_evolution", "list_synthesized"),
         ("cloud_providers", "catalog"), ("ocr", "status"), ("speech", "status"), ("reports", "status"),
@@ -2554,12 +2559,13 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("deeppanda_native_brain", "systemcore_hardware_status"),
         ("updater", "status"), ("updater", "onboarding_status"),
         ("sbom_compliance", "status"), ("sbom_compliance", "generate_sbom"), ("sbom_compliance", "cra_kvkk_assessment"),
-        ("api_forge", "status"),
+        ("api_forge", "status"), ("api_forge", "generate_service_scaffold"),
         ("digital_twin_sim", "status"), ("digital_twin_sim", "tune_pid_controller"), ("digital_twin_sim", "estimate_rul"),
         ("finops_observatory", "status"), ("finops_observatory", "estimate_roi_and_energy"), ("finops_observatory", "cost_breakdown_report"),
         ("chaos_resilience", "status"), ("chaos_resilience", "simulate_circuit_breaker"), ("chaos_resilience", "calculate_slo_burn_rate"),
+        ("chaos_resilience", "design_event_driven_topology"), ("chaos_resilience", "generate_observability_bundle"),
         ("formal_verifier", "status"), ("formal_verifier", "verify_state_machine"), ("formal_verifier", "detect_deadlocks_and_livelocks"),
-        ("iac_shield", "status"),
+        ("iac_shield", "status"), ("iac_shield", "generate_cloud_iac_blueprint"),
         ("edge_export", "status"), ("edge_export", "plan_quantization_vram"), ("edge_export", "hardware_fit_matrix"),
         ("privacy_dlp", "status"),
     }
@@ -2647,6 +2653,10 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
     (("finops", "bulut roi", "elektrik roi", "bulut maliyet kıyas"), "finops_observatory", "estimate_roi_and_energy", {}),
     (("devre kesici", "circuit breaker", "kaos devre"), "chaos_resilience", "simulate_circuit_breaker", {}),
     (("slo hata bütçesi", "slo burn rate", "hata bütçesi yanma"), "chaos_resilience", "calculate_slo_burn_rate", {}),
+    (("olay güdümlü", "event driven", "outbox dlq", "kafka topoloji", "sqs eventbridge"), "chaos_resilience", "design_event_driven_topology", {}),
+    (("prometheus grafana", "opentelemetry kurulum", "observability paketi", "gözlemlenebilirlik paketi"), "chaos_resilience", "generate_observability_bundle", {}),
+    (("aws cdk taslağı", "serverless cdk", "terraform eks", "ansible kubernetes sertleştir"), "iac_shield", "generate_cloud_iac_blueprint", {}),
+    (("go servis şablonu", "java 21 spring", "oauth2 servis iskeleti", "cok dilli servis"), "api_forge", "generate_service_scaffold", {}),
     (("deadlock var mı", "deadlock var mi", "kilitlenme deadlock", "livelock var"), "formal_verifier", "detect_deadlocks_and_livelocks", {}),
     (("durum makinesi doğrula", "biçimsel doğrula", "formal verify", "güvenlik değişmezi"), "formal_verifier", "verify_state_machine", {}),
     (("gguf vram", "kuantizasyon vram", "edge vram", "hangi gguf sığar", "ekran kartına sığar mı"), "edge_export", "plan_quantization_vram", {}),

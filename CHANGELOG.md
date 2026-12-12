@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.6] — 2026-12-12 · Mutant Hybrid, DeepPandaWorker.exe & API Hardening
+
+### Added
+- **Experimental Mutant Hybrid (`deeppanda-mutant`, `backend/app/mutant_engine.py`)**: combines fast specialist drafting, `deepseek-r1:8b` / deterministic Hallucination & Evidence Gate, automatic Qdrant/workspace/web backtracking, CJK leak guard, and fake-completion/fake-SHA-256 detection.
+- **Standalone Worker EXE & Bridge (`DeepPandaWorker.exe`, `tools/DeepPandaWorkerLauncher.cs`, `tools/deeppanda_worker_exe.py`, `backend/app/plugins/worker_bridge.py`)**: atomic read/write/inspect and 16-pair format conversion (`JSON ↔ CSV/TSV/MD/HTML`, `MD/TXT → HTML/JSON`, `Base64 ↔ bytes`, `path → ZIP`) with `.bak` backup, SHA-256 receipts, approval gating, and Qt Tools forms.
+- **Readable Qt Approval & Tool Result Previews (`desktop/page_chat.py`)**: `format_approval_preview` and `format_tool_result_html` replace raw escaped JSON dumps with structured Turkish summaries, readable file/diff previews, and execution highlights.
+- **Parallel Agent Orchestrator (`backend/app/parallel_orchestrator.py`)** and LinkedIn Software Engineer stack compatibility tests (`backend/tests/test_linkedin_swe_tools.py`).
+
+### Fixed
+- **Drive-root `tempfile._mkstemp_inner` freeze**: `desktop/windows_host.py` and `tools/deeppanda_worker_exe.py` reject direct drive-root file paths and use a bounded atomic temp creator instead of `tempfile.NamedTemporaryFile` loops on Windows ACL errors.
+- **Program EXE build reliability (`desktop/chat_agent.py`, `backend/app/chat_planning.py`)**: capped Ollama JSON planner token budgets (`3584`/`2048`) with `repeat_penalty=1.12` and `temperature=0.1` to prevent 8192-token greedy hangs; rejected trivial `self.assertTrue(True)` tests, missing stdlib imports, and cross-file undefined test calls via AST pre-checks; auto-enabled `windowed=True` for GUI EXEs (`pygame`, `tkinter`, `PySide6`, etc.); normalized `workspace.run` string commands cleanly; fixed Gemini API key validation and Qt session history sidebar filtering.
+
+### Security
+- Added loopback `Host` header DNS-rebinding protection and response security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`) in `backend/app/main.py`.
+- Added `"worker_bridge"` to `ADMIN_ONLY_PLUGINS` (`gateway.py`) and `PUBLIC_WEB_BLOCKED_PLUGINS` (`agentic_core.py`), gated outside-workspace `read`/`inspect` paths behind explicit `approved=True`, blocked Windows system root reads, and disabled `/docs` & `/openapi.json` in `DEEPPANDA_PUBLIC_WEB_MODE` or unauthenticated `API_BEARER_TOKEN`/`DEEPPANDA_REQUIRE_JWT` deployments.
+
+---
+
 ## [Unreleased] — 2026-12-11 · Live model arena, DeepPanda persona & grounded answers
 
 ### Added

@@ -244,3 +244,53 @@ def test_action_request_desktop_prompt_skips_false_local_tool_502(tmp_path: Path
     resp = asyncio.run(call_chat())
     assert resp.status_code == 200
     assert "DeepPanda Qt" in resp.json()["message"]["content"]
+
+
+def test_dns_rebinding_security_headers_docs_gating_and_worker_rbac(tmp_path: Path) -> None:
+    from app.plugins.agentic_core import PUBLIC_WEB_BLOCKED_PLUGINS
+    from app.plugins.gateway import ADMIN_ONLY_PLUGINS
+
+    assert "worker_bridge" in ADMIN_ONLY_PLUGINS
+    assert "worker_bridge" in PUBLIC_WEB_BLOCKED_PLUGINS
+
+    with patch.dict(os.environ, {"AI_DATA_DIR": str(tmp_path)}):
+        gateway = PluginGateway()
+        gateway.register(WorkflowsPlugin())
+        gateway.register(SessionsPlugin(tmp_path / "sessions.db"))
+        app = create_app(gateway)
+
+        async def check_local_guards() -> None:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                rebind_get = await client.get(
+                    "/api/chat/sessions",
+                    headers={"Host": "evil-rebind.com:8787"},
+                )
+                assert rebind_get.status_code == 403
+                assert "DNS rebinding" in rebind_get.json()["detail"]
+
+                health = await client.get("/api/health")
+                assert health.status_code == 200
+                assert health.headers.get("X-Content-Type-Options") == "nosniff"
+                assert health.headers.get("X-Frame-Options") == "DENY"
+                assert health.headers.get("Referrer-Policy") == "no-referrer"
+
+                with patch.dict(
+                    os.environ,
+                    {"API_BEARER_TOKEN": "dp-docs-secret", "DEEPPANDA_REQUIRE_JWT": "off"},
+                ):
+                    unauth_docs = await client.get("/docs")
+                    assert unauth_docs.status_code == 401
+                    auth_docs = await client.get("/docs", headers={"Authorization": "Bearer dp-docs-secret"})
+                    assert auth_docs.status_code == 200
+
+        asyncio.run(check_local_guards())
+
+    with patch.dict(os.environ, {"AI_DATA_DIR": str(tmp_path), "DEEPPANDA_PUBLIC_WEB_MODE": "1"}):
+        pub_app = create_app(PluginGateway())
+
+        async def check_public_docs_disabled() -> None:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=pub_app), base_url="http://test") as client:
+                assert (await client.get("/docs")).status_code == 404
+                assert (await client.get("/openapi.json")).status_code == 404
+
+        asyncio.run(check_public_docs_disabled())

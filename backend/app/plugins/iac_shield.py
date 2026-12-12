@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from functools import partial
 import hashlib
 import logging
-from pathlib import Path
 import re
-from typing import Any
 import uuid
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Any
 
 import yaml
-
 from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 from app.plugins.worker_lifecycle import run_thread
@@ -47,6 +46,8 @@ class IacShieldPlugin:
             "audit_compose_or_k8s",
             "audit_github_workflow",
             "generate_hardened_iac",
+            "audit_cloud_iac_and_serverless",
+            "generate_cloud_iac_blueprint",
         ),
     )
 
@@ -74,6 +75,12 @@ class IacShieldPlugin:
             if bool(payload.get("save_bundle", False)) and payload.get("approved") is not True:
                 raise IacShieldApprovalRequired("Sıkılaştırılmış IaC paketini diske yazmak için approved=true gereklidir.")
             return await run_thread(partial(self._generate_hardened_sync, payload), logger)
+
+        if action == "audit_cloud_iac_and_serverless":
+            return await run_thread(partial(self._audit_cloud_iac_sync, payload), logger)
+
+        if action == "generate_cloud_iac_blueprint":
+            return await run_thread(partial(self._generate_cloud_iac_sync, payload), logger)
 
         raise ValueError(f"Unsupported iac_shield action: {action}")
 
@@ -382,4 +389,146 @@ class IacShieldPlugin:
             "docker_compose_yml": compose,
             "dockerfile_sha256": hashlib.sha256(dockerfile.encode("utf-8")).hexdigest(),
             "saved_bundle_dir": saved_dir,
+        }
+
+    def _audit_cloud_iac_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Audit Terraform/OpenTofu, AWS CDK/CloudFormation serverless, or Ansible IaC specs."""
+        kind = str(payload.get("kind") or "terraform").strip().lower()
+        content = str(payload.get("content") or payload.get("iac_content") or "")
+        if not content.strip() or len(content) > 120_000:
+            raise IacShieldValidationError("content alanı 1 ile 120000 karakter arasında olmalıdır.")
+
+        findings: list[dict[str, str]] = []
+        low = content.lower()
+
+        if re.search(r'(?:\\?["\'])\*(?:\\?["\'])', content) and any(
+            k in low for k in ("iam", "action", "resource", "policy")
+        ):
+            findings.append({
+                "rule": "CLOUD-IAM-01-WILDCARD",
+                "severity": "critical",
+                "detail": "IAM politikasında joker ('*') Action veya Resource bulundu; en az ayrıcalık ilkesiyle daraltın.",
+            })
+        if re.search(r"\bpublic-read(?:-write)?\b|0\.0\.0\.0/0", low) and "ingress" in low or "public-read" in low:
+            findings.append({
+                "rule": "CLOUD-NET-02-PUBLIC-EXPOSURE",
+                "severity": "high",
+                "detail": "S3 public-read ACL veya 0.0.0.0/0 genel erişim riski tespit edildi.",
+            })
+        if any(k in low for k in ("aws_s3_bucket", "aws_dynamodb_table", "aws_sqs_queue")) and not any(
+            enc in low for enc in ("kms", "server_side_encryption", "sse", "encrypted")
+        ):
+            findings.append({
+                "rule": "CLOUD-CRYPTO-03-ENCRYPTION",
+                "severity": "high",
+                "detail": "Depolama/kuyruk kaynağında (S3/DynamoDB/SQS) KMS veya SSE şifreleme yapılandırması eksik.",
+            })
+        if "aws_lambda" in low or "lambda.function" in low:
+            if "dead_letter" not in low and "dlq" not in low:
+                findings.append({
+                    "rule": "SERVERLESS-04-MISSING-DLQ",
+                    "severity": "medium",
+                    "detail": "AWS Lambda fonksiyonu için asenkron hata yakalama (DLQ / SQS) tanımlanmamış.",
+                })
+            if "timeout" not in low:
+                findings.append({
+                    "rule": "SERVERLESS-05-TIMEOUT-UNSET",
+                    "severity": "low",
+                    "detail": "Lambda timeout ve reserved concurrency sınırlarını açıkça belirleyin.",
+                })
+        if kind == "ansible":
+            if re.search(r"state:\s*latest", low):
+                findings.append({
+                    "rule": "ANSIBLE-06-UNPINNED-LATEST",
+                    "severity": "medium",
+                    "detail": "Ansible paketlerinde 'state: latest' sürüm kaymasına yol açar; sabit sürüm kullanın.",
+                })
+            if any(sec in low for sec in ("password:", "token:", "secret:")) and "no_log:" not in low:
+                findings.append({
+                    "rule": "ANSIBLE-07-MISSING-NOLOG",
+                    "severity": "high",
+                    "detail": "Hassas görevlerde 'no_log: true' eksik; parola/gizli anahtar konsola sızabilir.",
+                })
+        if re.search(r"(?:aws_secret_access_key|akia[0-9a-z]{16}|password\s*[:=]\s*['\"][^${\n]{4,})", content, re.IGNORECASE):
+            findings.append({
+                "rule": "CLOUD-SEC-08-HARDCODED-SECRET",
+                "severity": "critical",
+                "detail": "IaC tanımı içinde düz metin gizli anahtar/parola tespit edildi; Secrets Manager/SSM kullanın.",
+            })
+
+        weights = {"critical": 30, "high": 18, "medium": 10, "low": 4}
+        penalty = sum(weights.get(f["severity"], 5) for f in findings)
+        return {
+            "kind": kind,
+            "score": max(0, 100 - penalty),
+            "passed": not any(f["severity"] in {"critical", "high"} for f in findings),
+            "findings": findings,
+        }
+
+    def _generate_cloud_iac_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Generate hardened AWS Serverless CDK (TypeScript), Terraform EKS/PG, or Ansible K8s blueprints."""
+        target = str(payload.get("target") or "aws_serverless_cdk").strip().lower()
+        svc = re.sub(r"[^a-z0-9_-]+", "-", str(payload.get("service_name") or "deeppanda-svc").lower()).strip("-") or "deeppanda-svc"
+
+        if target == "aws_serverless_cdk":
+            code = (
+                "import * as cdk from 'aws-cdk-lib';\n"
+                "import * as apigw from 'aws-cdk-lib/aws-apigateway';\n"
+                "import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';\n"
+                "import * as lambda from 'aws-cdk-lib/aws-lambda';\n"
+                "import * as sqs from 'aws-cdk-lib/aws-sqs';\n\n"
+                f"// Hardened AWS Serverless Stack for {svc} (API Gateway + Lambda + SQS/DLQ + DynamoDB)\n"
+                "export class ServiceStack extends cdk.Stack {\n"
+                "  constructor(scope: cdk.App, id: string, props?: cdk.StackProps) {\n"
+                "    super(scope, id, props);\n"
+                "    const dlq = new sqs.Queue(this, 'DeadLetterQueue', { encryption: sqs.QueueEncryption.KMS_MANAGED, retentionPeriod: cdk.Duration.days(14) });\n"
+                "    const queue = new sqs.Queue(this, 'EventsQueue', { encryption: sqs.QueueEncryption.KMS_MANAGED, deadLetterQueue: { queue: dlq, maxReceiveCount: 3 } });\n"
+                "    const table = new dynamodb.Table(this, 'StateTable', { partitionKey: { name: 'pk', type: dynamodb.AttributeType.STRING }, billingMode: dynamodb.BillingMode.PAY_PER_REQUEST, pointInTimeRecovery: true, encryption: dynamodb.TableEncryption.AWS_MANAGED });\n"
+                "    const fn = new lambda.Function(this, 'ApiHandler', { runtime: lambda.Runtime.NODEJS_22_X, handler: 'index.handler', code: lambda.Code.fromAsset('dist'), timeout: cdk.Duration.seconds(15), reservedConcurrentExecutions: 50, environment: { TABLE_NAME: table.tableName, QUEUE_URL: queue.queueUrl } });\n"
+                "    table.grantReadWriteData(fn);\n"
+                "    queue.grantSendMessages(fn);\n"
+                "    new apigw.LambdaRestApi(this, 'HttpApi', { handler: fn, defaultCorsPreflightOptions: { allowOrigins: ['https://app.example.com'] } });\n"
+                "  }\n"
+                "}\n"
+            )
+            ext = "ts"
+        elif target == "ansible_k8s_hardening":
+            code = (
+                "---\n"
+                f"- name: Harden Kubernetes Linux Node ({svc})\n"
+                "  hosts: k8s_nodes\n"
+                "  become: true\n"
+                "  tasks:\n"
+                "    - name: Disable swap for kubelet determinism\n"
+                "      ansible.builtin.command: swapoff -a\n"
+                "      changed_when: false\n"
+                "    - name: Enforce strict kernel network and TLS posture\n"
+                "      ansible.posix.sysctl:\n"
+                "        name: '{{ item.key }}'\n"
+                "        value: '{{ item.value }}'\n"
+                "        sysctl_set: true\n"
+                "      loop:\n"
+                "        - { key: 'net.ipv4.ip_forward', value: '1' }\n"
+                "        - { key: 'net.ipv4.conf.all.rp_filter', value: '1' }\n"
+            )
+            ext = "yml"
+        elif target == "terraform_k8s_eks":
+            code = (
+                'terraform {\n  required_version = ">= 1.8.0"\n}\n\n'
+                f'resource "aws_s3_bucket" "{svc.replace("-", "_")}_artifacts" {{\n'
+                f'  bucket = "{svc}-artifacts"\n}}\n\n'
+                f'resource "aws_s3_bucket_server_side_encryption_configuration" "sse" {{\n'
+                f'  bucket = aws_s3_bucket.{svc.replace("-", "_")}_artifacts.id\n'
+                '  rule {\n    apply_server_side_encryption_by_default { sse_algorithm = "AES256" }\n  }\n}\n'
+            )
+            ext = "tf"
+        else:
+            raise IacShieldValidationError("target 'aws_serverless_cdk', 'terraform_k8s_eks' veya 'ansible_k8s_hardening' olmalıdır.")
+
+        return {
+            "target": target,
+            "service_name": svc,
+            "filename": f"{svc}_{target}.{ext}",
+            "content": code,
+            "sha256": hashlib.sha256(code.encode("utf-8")).hexdigest(),
         }

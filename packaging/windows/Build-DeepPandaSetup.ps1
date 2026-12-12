@@ -87,6 +87,14 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $cliLauncher -PathType Leaf)) {
         throw 'The CLI launcher could not be built; setup was not packaged.'
     }
+    $workerLauncher = Join-Path $launcherStage 'DeepPandaWorker.exe'
+    $workerCs = Join-Path $root 'tools\DeepPandaWorkerLauncher.cs'
+    if (Test-Path -LiteralPath $workerCs -PathType Leaf) {
+        & $compiler /nologo /optimize+ "/out:$workerLauncher" $workerCs
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $workerLauncher -PathType Leaf)) {
+            throw 'The DeepPandaWorker launcher could not be built; setup was not packaged.'
+        }
+    }
 
     $signScript = Join-Path $PSScriptRoot 'Manage-SigningAndStartup.ps1'
     if ((-not [string]::IsNullOrWhiteSpace($SignThumbprint) -or $SignWithDevCert) -and (Test-Path -LiteralPath $signScript -PathType Leaf)) {
@@ -141,6 +149,10 @@ try {
     Copy-Item -LiteralPath $webLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPanda-Web.exe')
     Copy-Item -LiteralPath $cliLauncher -Destination (Join-Path $payloadRoot 'DeepPanda-CLI.exe')
     Copy-Item -LiteralPath $cliLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPanda-CLI.exe')
+    if (Test-Path -LiteralPath $workerLauncher -PathType Leaf) {
+        Copy-Item -LiteralPath $workerLauncher -Destination (Join-Path $payloadRoot 'DeepPandaWorker.exe')
+        Copy-Item -LiteralPath $workerLauncher -Destination (Join-Path $payloadRoot 'dist\DeepPandaWorker.exe')
+    }
 
     if ($LockLicenseEnforcement) {
         $stagedMain = Join-Path $payloadRoot 'backend\app\main.py'
@@ -188,7 +200,7 @@ try {
             Remove-Item -Force
 
         $trialReadme = @"
-# DeepPanda AI Next (v2.1.5) — 30-Day Free Trial / 30 Günlük Ücretsiz Deneme Sürümü
+# DeepPanda AI Next (v2.1.6) — 30-Day Free Trial / 30 Günlük Ücretsiz Deneme Sürümü
 
 Kurulum tamamlandığında Başlat Menüsü veya Masaüstündeki **DeepPanda** kısayolundan uygulamayı başlatabilirsiniz.
 

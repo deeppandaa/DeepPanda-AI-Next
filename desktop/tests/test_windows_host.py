@@ -564,3 +564,221 @@ class IntegrationTests(unittest.TestCase):
                 ],
             )
             self.assertEqual(approve.call_count, 2)
+
+    def test_natural_exe_retries_preserve_step_limit_and_inject_selftest_for_package(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            api = Mock(spec=DesktopApiClient)
+            api.plugins.return_value = [
+                {"id": "windows_host", "name": "Windows Host", "description": "Host", "actions": [f["action"] for f in HOST_FORMS]},
+            ]
+            # 5 retries with placeholder pass tests, then valid project_create without --self-test,
+            # followed by project_environment, project_test, and project_package!
+            bad_create = {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "snake_app",
+                    "files": [
+                        {"path": "main.py", "content": "def move(x):\n    return x + 1\n"},
+                        {"path": "test_snake.py", "content": "import unittest\nclass T(unittest.TestCase):\n    def test_x(self):\n        pass\n"},
+                        {"path": "README.md", "content": "Snake"},
+                    ],
+                    "criteria": "- Snake game",
+                },
+            }
+            api.plan_tool.side_effect = [
+                bad_create, bad_create, bad_create, bad_create, bad_create, bad_create,
+                {"tool": "windows_host.project_environment", "arguments": {"project": "snake_app", "packages": ["pyinstaller==6.16.0"]}},
+                {"tool": "windows_host.project_test", "arguments": {"project": "snake_app"}},
+                {"tool": "windows_host.project_package", "arguments": {"project": "snake_app", "entrypoint": "main.py"}},
+            ]
+            agent = ChatAgent(api, Settings(include_vscode_mcp=False, project_dir=str(root)), Event(), lambda _: None, Mock(return_value=True))
+            with patch.object(
+                agent,
+                "_api_action",
+                side_effect=[
+                    {"project": "snake_app", "written_files": ["main.py", "test_snake.py", "README.md"]},
+                    {"environment_ready": True},
+                    {"passed": True, "tests": {"tests": 1}},
+                    {"packaged": True, "onefile": True, "desktop_executable": r"C:\Users\demo\Desktop\snake_app.exe"},
+                ],
+            ) as actions:
+                results = agent._tools(
+                    "exe şeklinde masa üstüne yazıp kayıt eder misin", "deeppanda-mutant", "", [], [],
+                )
+            self.assertEqual(
+                [item["name"] for item in results],
+                [
+                    "api:windows_host / windows_host.project_create",
+                    "api:windows_host / windows_host.project_environment",
+                    "api:windows_host / windows_host.project_test",
+                    "api:windows_host / windows_host.project_package",
+                ],
+            )
+            created_main = actions.call_args_list[0].args[2]["files"][0]["content"]
+            self.assertIn("--self-test", created_main)
+
+    def test_turkish_softened_kayit_eder_misin_triggers_save_continuity(self) -> None:
+        from desktop.chat_agent import (
+            _FOLLOWUP_EXECUTION_TRIGGER_RE,
+            _HOST_SAVE_VERB_RE,
+        )
+        phrase = "benim için kayıt eder misin masa üstüne :D"
+        self.assertTrue(_HOST_SAVE_VERB_RE.search(phrase))
+        self.assertTrue(_FOLLOWUP_EXECUTION_TRIGGER_RE.search(phrase))
+
+    def test_project_create_rejects_blocking_gameloop_call_inside_unit_test(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            api = Mock(spec=DesktopApiClient)
+            api.plugins.return_value = [
+                {"id": "windows_host", "name": "Windows Host", "description": "Host", "actions": [f["action"] for f in HOST_FORMS]},
+            ]
+            bad_create = {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "snake_bad_test",
+                    "files": [
+                        {"path": "main.py", "content": "def step(x):\n    return x + 1\ndef game_loop():\n    return input()\n"},
+                        {"path": "test_snake.py", "content": "import unittest\nfrom main import game_loop\nclass T(unittest.TestCase):\n    def test_loop(self):\n        game_loop()\n"},
+                        {"path": "README.md", "content": "Snake"},
+                    ],
+                    "criteria": "- Snake",
+                },
+            }
+            good_create = {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "snake_bad_test",
+                    "files": [
+                        {"path": "main.py", "content": "import sys\nif '--self-test' in sys.argv:\n    raise SystemExit(0)\ndef step(x):\n    return x + 1\n"},
+                        {"path": "test_snake.py", "content": "import unittest\nfrom main import step\nclass T(unittest.TestCase):\n    def test_step(self):\n        self.assertEqual(step(1), 2)\n"},
+                        {"path": "README.md", "content": "Snake"},
+                    ],
+                    "criteria": "- Snake",
+                },
+            }
+            api.plan_tool.side_effect = [
+                bad_create,
+                good_create,
+                {"tool": "windows_host.project_environment", "arguments": {"project": "snake_bad_test", "packages": ["pyinstaller==6.16.0"]}},
+                {"tool": "windows_host.project_test", "arguments": {"project": "snake_bad_test"}},
+                {"tool": "windows_host.project_package", "arguments": {"project": "snake_bad_test", "entrypoint": "main.py"}},
+            ]
+            agent = ChatAgent(api, Settings(include_vscode_mcp=False, project_dir=str(root)), Event(), lambda _: None, Mock(return_value=True))
+            with patch.object(
+                agent,
+                "_api_action",
+                side_effect=[
+                    {"project": "snake_bad_test", "written_files": ["main.py", "test_snake.py", "README.md"]},
+                    {"environment_ready": True},
+                    {"passed": True, "tests": {"tests": 1}},
+                    {"packaged": True, "onefile": True, "desktop_executable": r"C:\Users\demo\Desktop\snake_bad_test.exe"},
+                ],
+            ):
+                results = agent._tools("exe şeklinde masa üstüne yaz", "deeppanda-mutant", "", [], [])
+            self.assertEqual(len(results), 4)
+
+    def test_project_create_rejects_trivial_assert_true_and_autosets_windowed_for_gui(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            root = Path(tmp)
+            api = Mock(spec=DesktopApiClient)
+            api.plugins.return_value = [
+                {"id": "windows_host", "name": "Windows Host", "description": "Host", "actions": [f["action"] for f in HOST_FORMS]},
+            ]
+            bad_create = {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "snake_gui_trivial",
+                    "files": [
+                        {"path": "main.py", "content": "import pygame\ndef step(x):\n    return x + 20\n"},
+                        {
+                            "path": "test_snake.py",
+                            "content": "import unittest\nclass T(unittest.TestCase):\n    def test_game_loop(self):\n        self.assertTrue(True)\n",
+                        },
+                        {"path": "README.md", "content": "Snake"},
+                    ],
+                    "criteria": "- Snake GUI",
+                },
+            }
+            good_create = {
+                "tool": "windows_host.project_create",
+                "arguments": {
+                    "project": "snake_gui_trivial",
+                    "files": [
+                        {"path": "main.py", "content": "import sys\nimport pygame\nif '--self-test' in sys.argv:\n    raise SystemExit(0)\ndef step(x):\n    return x + 20\n"},
+                        {
+                            "path": "test_snake.py",
+                            "content": "import unittest\nfrom main import step\nclass T(unittest.TestCase):\n    def test_step(self):\n        self.assertEqual(step(0), 20)\n",
+                        },
+                        {"path": "README.md", "content": "Snake"},
+                    ],
+                    "criteria": "- Snake GUI",
+                },
+            }
+            api.plan_tool.side_effect = [
+                bad_create,
+                good_create,
+                {"tool": "windows_host.project_environment", "arguments": {"project": "snake_gui_trivial", "packages": ["pyinstaller==6.16.0"]}},
+                {"tool": "windows_host.project_test", "arguments": {"project": "snake_gui_trivial"}},
+                {"tool": "windows_host.project_package", "arguments": {"project": "snake_gui_trivial", "entrypoint": "main.py"}},
+            ]
+            agent = ChatAgent(api, Settings(include_vscode_mcp=False, project_dir=str(root)), Event(), lambda _: None, Mock(return_value=True))
+            with patch.object(
+                agent,
+                "_api_action",
+                side_effect=[
+                    {"project": "snake_gui_trivial", "written_files": ["main.py", "test_snake.py", "README.md"]},
+                    {"environment_ready": True},
+                    {"passed": True, "tests": {"tests": 1}},
+                    {"packaged": True, "onefile": True, "windowed": True, "desktop_executable": r"C:\Users\demo\Desktop\snake_gui_trivial.exe"},
+                ],
+            ) as actions:
+                results = agent._tools("grafikli yılan oyunu yapıp exe masaüstüne yaz", "deeppanda-mutant", "", [], [])
+            self.assertEqual(len(results), 4)
+            package_args = actions.call_args_list[-1].args[2]
+            self.assertTrue(package_args.get("windowed"))
+            self.assertEqual(results[-1]["name"], "api:windows_host / windows_host.project_package")
+
+    def test_drive_root_file_write_fails_fast_and_approval_preview_is_readable(self) -> None:
+        from desktop.page_chat import format_approval_preview, format_tool_result_html
+
+        host = WindowsHost()
+        with self.assertRaises(ValueError):
+            host.preview("file_write", {"path": r"C:\_root_write_blocked.py", "content": "print(1)"})
+
+        preview_text = format_approval_preview(
+            "Windows host / project_package",
+            {
+                "project": "snake_demo",
+                "entrypoint": "main.py",
+                "onefile": True,
+                "windowed": True,
+                "deliver_to_desktop": True,
+                "files": [{"path": "main.py", "content": "import pygame\nprint('ok')\n"}],
+            },
+        )
+        self.assertIn("Proje: snake_demo", preview_text)
+        self.assertIn("Masaüstüne Teslim=Evet", preview_text)
+        self.assertIn("import pygame", preview_text)
+        self.assertNotIn("import pygame\\n", preview_text)
+
+        result_html = format_tool_result_html(
+            "api:worker_bridge / worker_bridge.execute",
+            "completed",
+            {"output_path": r"C:\demo\out.md", "sha256": "abc123", "summary": "Dönüşüm tamam"},
+        )
+        self.assertIn("Çıktı:", result_html)
+        self.assertIn("SHA-256:", result_html)
+        self.assertIn("Dönüşüm tamam", result_html)
+
+    def test_workspace_run_normalizes_string_command_to_list(self) -> None:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as tmp:
+            api = Mock(spec=DesktopApiClient)
+            api.action.return_value = {"exit_code": 0, "stdout": "22\n", "stderr": ""}
+            agent = ChatAgent(api, Settings(include_vscode_mcp=False, project_dir=tmp), Event(), lambda _: None, Mock(return_value=True))
+            res = agent._api_action("workspace", "run", {"command": "python calc.py"}, [])
+            self.assertEqual(res["stdout"], "22\n")
+            sent = api.action.call_args.args[2]
+            self.assertEqual(sent["command"], ["python", "calc.py"])
+            self.assertTrue(sent["approved"])

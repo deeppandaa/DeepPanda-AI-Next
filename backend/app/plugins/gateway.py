@@ -31,6 +31,7 @@ ADMIN_ONLY_PLUGINS: frozenset[str] = frozenset({
     "venture_factory",
     "redteam_eval",
     "lora_studio",
+    "worker_bridge",
 })
 
 ADMIN_ONLY_ACTIONS: frozenset[tuple[str, str]] = frozenset({

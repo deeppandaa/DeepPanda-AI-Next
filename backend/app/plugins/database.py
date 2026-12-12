@@ -86,6 +86,7 @@ class DatabasePlugin:
             "rewrite_sql",
             "analytics_query",
             "list_parquet_exports",
+            "audit_postgres_ddl_and_queries",
         ),
     )
 
@@ -116,6 +117,7 @@ class DatabasePlugin:
             "rewrite_sql": self.rewrite_sql,
             "analytics_query": self.analytics_query,
             "list_parquet_exports": self.list_parquet_exports_action,
+            "audit_postgres_ddl_and_queries": self.audit_postgres_ddl_and_queries,
         }
         handler = handlers.get(action)
         if handler is None:
@@ -376,6 +378,88 @@ class DatabasePlugin:
 
     def list_parquet_exports_action(self, _payload: dict[str, Any] | None = None) -> dict[str, Any]:
         return list_parquet_exports(self.data_dir)
+
+    def audit_postgres_ddl_and_queries(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Audit PostgreSQL/SQL DDL & queries for missing FK indexes, locks, float money, and scan hazards."""
+        sql_text = str(payload.get("sql") or payload.get("ddl") or "").strip()
+        if not sql_text or len(sql_text) > 80_000:
+            raise ValueError("sql veya ddl alanı 1 ile 80000 karakter arasında olmalıdır.")
+
+        findings: list[dict[str, str]] = []
+        recommended_ddl: list[str] = []
+        lower = sql_text.lower()
+
+        if re.search(r"\bselect\s+\*\s+from\b", lower):
+            findings.append({
+                "rule": "PG-QUERY-01-SELECT-STAR",
+                "severity": "medium",
+                "detail": "SELECT * tüm sütunları çekerek I/O ve covering-index avantajını bozar; açık sütun listesi kullanın.",
+            })
+        if re.search(r"\bcreate\s+(?:unique\s+)?index\s+(?!concurrently\b)", lower):
+            findings.append({
+                "rule": "PG-LOCK-02-INDEX-CONCURRENTLY",
+                "severity": "high",
+                "detail": "Üretim PostgreSQL tablolarında yazma kilidini önlemek için CREATE INDEX CONCURRENTLY kullanın.",
+            })
+        if re.search(
+            r"\b(?:amount|price|balance|total|salary|fee|cost|tax|currency)[a-z0-9_]*\s+(?:float|double\s+precision|real)\b",
+            lower,
+        ):
+            findings.append({
+                "rule": "PG-PRECISION-03-FLOAT-MONEY",
+                "severity": "critical",
+                "detail": "Parasal sütunlarda FLOAT/DOUBLE/REAL yerine NUMERIC(18,4) veya BIGINT (kuruş) kullanın.",
+            })
+        if re.search(r"\boffset\s+(?:[1-9]\d{2,})\b", lower):
+            findings.append({
+                "rule": "PG-PAGINATION-04-DEEP-OFFSET",
+                "severity": "medium",
+                "detail": "Büyük OFFSET taraması yavaşlar; WHERE (created_at, id) < ($1, $2) ile keyset sayfalama uygulayın.",
+            })
+        if re.search(r"\b(?:like|ilike)\s+['\"]%", lower):
+            findings.append({
+                "rule": "PG-SCAN-05-LEADING-WILDCARD",
+                "severity": "medium",
+                "detail": "Baştan jokerli LIKE '%...' B-Tree indeksini kullanamaz; pg_trgm GIN indeksi veya FTS gerekir.",
+            })
+
+        # Detect foreign keys without matching CREATE INDEX on that column
+        for match in re.finditer(
+            r"create\s+table\s+(?:if\s+not\s+exists\s+)?([a-z0-9_.\"']+).*?\((.*?)\);",
+            sql_text,
+            flags=re.IGNORECASE | re.DOTALL,
+        ):
+            tbl = match.group(1).strip('"`\'').split(".")[-1].lower()
+            body = match.group(2)
+            for fk_m in re.finditer(
+                r"\b([a-z0-9_]+)\s+[a-z0-9_() ,]+?\breferences\b|\bforeign\s+key\s*\(\s*([a-z0-9_]+)\s*\)",
+                body,
+                flags=re.IGNORECASE,
+            ):
+                col = (fk_m.group(1) or fk_m.group(2) or "").lower()
+                if col and not re.search(
+                    rf"\bcreate\s+(?:unique\s+)?index\b[^;]*\bon\s+(?:[a-z0-9_]+\.)?{re.escape(tbl)}\s*\([^)]*\b{re.escape(col)}\b",
+                    lower,
+                ):
+                    findings.append({
+                        "rule": "PG-FK-06-MISSING-INDEX",
+                        "severity": "high",
+                        "detail": f"'{tbl}.{col}' yabancı anahtarında indeks yok; JOIN ve ON DELETE CASCADE kilitleme riski taşır.",
+                    })
+                    recommended_ddl.append(
+                        f"CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_{tbl}_{col} ON {tbl} ({col});"
+                    )
+
+        weights = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+        penalty = sum(weights.get(f["severity"], 5) for f in findings)
+        return {
+            "engine": "postgresql",
+            "score": max(0, 100 - penalty),
+            "findings_count": len(findings),
+            "findings": findings,
+            "recommended_ddl": recommended_ddl,
+            "migration_strategy": "expand_and_contract_online_ddl",
+        }
 
     def _database_path(self, name: Any) -> Path:
         if not isinstance(name, str) or not _DB_NAME.fullmatch(name):

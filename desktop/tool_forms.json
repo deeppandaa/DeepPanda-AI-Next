@@ -2118,6 +2118,20 @@
         ]
       },
       {
+        "title": "Web sayfası / URL içeriğini oku",
+        "plugin": "research",
+        "action": "fetch_url",
+        "approval": "Verilen açık web adresi indirilip metni okunsun mu?",
+        "fields": [
+          {
+            "name": "url",
+            "label": "Açık HTTP/HTTPS adresi",
+            "type": "url",
+            "required": true
+          }
+        ]
+      },
+      {
         "title": "Kaynaklı araştırma başlat",
         "plugin": "research",
         "action": "start",

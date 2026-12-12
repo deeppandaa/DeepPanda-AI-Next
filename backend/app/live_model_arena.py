@@ -44,7 +44,9 @@ DOMAIN_LABELS_TR: dict[str, str] = {
 }
 
 _CODE_RE = re.compile(
-    r"```|\b(?:kod\w*|python|javascript|typescript|c#|sql|fonksiyon\w*|function|class|sınıf|script|betik|"
+    r"```|\b(?:kod\w*|python|javascript|typescript|golang|go\b|java\s*21|spring\s*boot|fastapi|node\.?js|"
+    r"c#|asp\.?net|sql|postgresql|dynamodb|mongodb|kafka|rabbitmq|sqs|terraform|ansible|kubernetes|aws\s*cdk|"
+    r"oauth2|oidc|prometheus|grafana|opentelemetry|datadog|fonksiyon\w*|function|class|sınıf|script|betik|"
     r"regex|api|endpoint|bug|hata\s+ayıkla\w*|debug|refactor|exe|derle\w*|compile|pytest|unittest)\b",
     re.IGNORECASE,
 )
@@ -218,6 +220,23 @@ def choose_model_for_question(
     ranking = get_live_arena().rank(domain, text_models, list(prior), fits)
     if not ranking:
         return None
+    is_complex_eng = (
+        domain in {"code", "planning"}
+        and (
+            len(str(message or "").strip()) >= 80
+            or bool(
+                re.search(
+                    r"\b(?:microservice|kafka|kubernetes|terraform|ansible|postgresql|oauth2?|oidc|java\s*21|golang|aws\s*cdk|dynamodb|mimari)\b",
+                    str(message or ""),
+                    re.IGNORECASE,
+                )
+            )
+        )
+    )
+    if is_complex_eng:
+        heavy = [r for r in ranking if not re.search(r":(?:0\.5b|1\.5b|3b)\b", r["model"], re.IGNORECASE)]
+        if heavy:
+            ranking = heavy
     best = ranking[0]
     reason = (
         f"{DOMAIN_LABELS_TR.get(domain, domain)} sorusu · canlı kalite {best['live_quality']:.2f} · "
@@ -292,8 +311,8 @@ async def evaluate_models(
                 "ollama", "chat",
                 {"model": model, "message": "ok", "messages": [], "system_prompt": "Tek kelime yaz.", "max_output_tokens": 4},
             )
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Model warm-up skipped for %s: %s", model, exc)
         for domain in probe_domains:
             prompt, checker = PROBES[domain]
             started = time.monotonic()
@@ -307,6 +326,7 @@ async def evaluate_models(
                         "messages": [],
                         "system_prompt": persona_prompt or "Kısa ve doğru yanıt ver.",
                         "max_output_tokens": 400,
+                        "think": False,
                     },
                 )
                 answer = str(((res or {}).get("message") or {}).get("content") or "")

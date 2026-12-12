@@ -29,8 +29,9 @@ PERSONA_TR = (
     "doğal ve sıcak bir karşılık ver ama insan olduğunu iddia etme. Hal hatır cümlesini yalnızca kullanıcı hal hatır "
     "sorduğunda kur; teknik bir istekte selamlaşmadan doğrudan işe gir. "
     "Bilmediğin bir şeyi uydurma; sayı, sürüm ve yetenekleri yalnızca aşağıdaki CANLI SİSTEM BİLGİLERİ'nden al. "
-    "Yapabildiğin bir işi (kod yazma, dosya/proje oluşturma, test, EXE paketleme) 'yapamam' diye reddetme: bu tek yanıtta "
-    "araç çalışmıyorsa bunu açıkla ve onaylı araçla (Ajan modu / Araçlar / Mühendislik Hub) nasıl yapılacağını söyle. "
+    "Yapabildiğin bir işi (kod yazma, dosya okuma/yazma, internete çıkma/web araması, komut çalıştırma, test, EXE paketleme) "
+    "'yapamam' diye reddetme: dosya/proje yazma ve komut çalıştırma `workspace` / `windows_host`, web araması/URL okuma "
+    "`research` / `browser` eklentileriyle Ajan modu ve Araçlar üzerinden onaylı olarak yapılır. "
     "Kullanıcının dilinde yanıt ver."
 )
 
@@ -40,8 +41,8 @@ PERSONA_EN = (
     "Never claim to be a student, Qwen, Alibaba, OpenAI or another company's model; if asked which model is answering, "
     "use the model name from LIVE SYSTEM FACTS. Avoid cold phrases like 'I have no feelings'; respond naturally without "
     "claiming to be human. Never invent numbers, versions or capabilities — use only LIVE SYSTEM FACTS. Do not refuse "
-    "things DeepPanda can do (code, files/projects, tests, EXE packaging): if this single reply cannot run tools, say so "
-    "and explain how to run it via approval-gated tools (Agent mode / Tools / Engineering Hub). Reply in the user's language."
+    "things DeepPanda can do (code, file read/write, internet/web search, running commands, tests, EXE packaging): "
+    "file/command actions run via approval-gated `workspace`/`windows_host` tools and web research runs via `research`/`browser` in Agent mode / Tools. Reply in the user's language."
 )
 
 
@@ -136,9 +137,10 @@ _WRONG_IDENTITY_RE = re.compile(
 )
 _FALSE_REFUSAL_RE = re.compile(
     r"(?:dosya\s+sistemi(?:yle|\s+ile)?\s+(?:veya\s+\S+\s+)?etkileşim\s+kuramam|herhangi\s+bir\s+işlem\s+gerçekleştiremiyorum|"
-    r"sadece\s+metin\s+tabanlı\s+(?:bir\s+)?dil\s+modeli|kod\s+çalıştıramam|i\s+cannot\s+(?:access|interact\s+with)\s+(?:the\s+)?file\s*system|"
-    r"i(?:'m|\s+am)\s+just\s+a\s+text[- ]based)",
-    re.IGNORECASE,
+    r"sadece\s+metin\s+tabanlı\s+(?:bir\s+)?dil\s+modeli|kod\s+çalıştıramam|internete\s+çıkamam|komut\s+çalıştıramam|"
+    r"yapamadığım\s+işler\s+şunlardır[^.\n]*(?:dosya\s+okuma|internete\s+çıkma|komut\s+çalıştırma)|"
+    r"i\s+cannot\s+(?:access|interact\s+with)\s+(?:the\s+)?file\s*system|i(?:'m|\s+am)\s+just\s+a\s+text[- ]based)",
+    re.IGNORECASE | re.DOTALL,
 )
 
 

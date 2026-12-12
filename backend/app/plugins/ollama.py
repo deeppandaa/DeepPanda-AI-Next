@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from typing import Any
 
 import httpx
-from app.chat_streaming import completion_streaming, emit
+from app.chat_streaming import completion_streaming, emit, progress
 from app.dynamic_shapes import snap_ollama_ctx_bucket
 from app.plugins.contracts import PluginManifest
 
@@ -218,6 +219,7 @@ class OllamaPlugin:
                     content_parts: list[str] = []
                     tool_calls: list[dict[str, Any]] = []
                     total_chars = 0
+                    last_think_emit = 0.0
                     async with client.stream("POST", "/api/chat", json=request_body) as response:
                         response.raise_for_status()
                         async for line in response.aiter_lines():
@@ -236,6 +238,12 @@ class OllamaPlugin:
                             message_chunk = chunk.get("message", {})
                             if not isinstance(message_chunk, dict):
                                 raise OllamaProviderError("Ollama returned an invalid streamed message.")
+                            thinking_text = message_chunk.get("thinking", "")
+                            if isinstance(thinking_text, str) and thinking_text:
+                                now_m = time.monotonic()
+                                if now_m - last_think_emit >= 1.5:
+                                    last_think_emit = now_m
+                                    await progress("thinking", "Model düşünüyor / Reasoning...")
                             text = message_chunk.get("content", "")
                             if not isinstance(text, str):
                                 raise OllamaProviderError("Ollama returned invalid streamed content.")

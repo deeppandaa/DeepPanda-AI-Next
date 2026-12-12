@@ -315,6 +315,50 @@ class JointHybridCouncilTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attempted, ["gemini-2.5-flash", "gemini-3.5-flash"])
         self.assertEqual(res["message"]["content"], "FALLBACK_OK")
 
+    async def test_gemini_key_sanitization_2_5_flash_preservation_and_http_400_handling(self) -> None:
+        attempted_models: list[str] = []
+
+        def mock_google(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            attempted_models.append(body["model"])
+            if request.headers.get("Authorization") == "Bearer AIzaSyBadKey12345678901234":
+                return httpx.Response(
+                    400,
+                    json={"error": {"code": 400, "message": "API key not valid. Please pass a valid API key."}},
+                )
+            if body["model"] == "gemini-3.5-flash":
+                return httpx.Response(404, json={"error": {"code": 404, "message": "not found"}})
+            return httpx.Response(
+                200,
+                json={"model": body["model"], "choices": [{"message": {"content": "GEMINI_OK"}, "finish_reason": "stop"}]},
+            )
+
+        cloud = CloudProvidersPlugin(
+            self.temp_dir / "providers_gemini_fix.json",
+            transport=httpx.MockTransport(mock_google),
+        )
+        # Paste with GEMINI_API_KEY=... and quotes + spaces should save cleanly & preserve gemini-2.5-flash!
+        saved = await cloud.invoke(
+            "save_key",
+            {
+                "provider": "gemini",
+                "api_key": '  GEMINI_API_KEY="AIzaSyValidTestKey1234567890"  ',
+                "model": "gemini-2.5-flash",
+            },
+        )
+        self.assertTrue(saved["configured"])
+        self.assertEqual(saved["model"], "gemini-2.5-flash")
+
+        # Live fallback from gemini-3.5-flash 404 -> gemini-2.5-flash
+        res_ok = await cloud.invoke("chat", {"provider": "gemini", "model": "gemini-3.5-flash", "message": "Hi"})
+        self.assertEqual(attempted_models, ["gemini-3.5-flash", "gemini-2.5-flash"])
+        self.assertEqual(res_ok["message"]["content"], "GEMINI_OK")
+
+        # HTTP 400 invalid API key gives clear API key message (not bogus model-name error)
+        await cloud.invoke("save_key", {"provider": "gemini", "api_key": "AIzaSyBadKey12345678901234"})
+        with self.assertRaisesRegex(Exception, "API anahtarı geçersiz"):
+            await cloud.invoke("chat", {"provider": "gemini", "model": "gemini-2.5-flash", "message": "Hi"})
+
 
 if __name__ == "__main__":
     unittest.main()

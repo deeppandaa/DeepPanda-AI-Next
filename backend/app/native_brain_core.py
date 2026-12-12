@@ -2204,22 +2204,14 @@ def run_native_pipeline_inprocess(
 # =====================================================================
 # 8. CLI Worker Entrypoint (for `.venv-native-brain` GPU Subprocess Bridge)
 # =====================================================================
-def _worker_main() -> int:
-    if len(sys.argv) < 3 or sys.argv[1] != "--worker-action":
-        sys.stderr.write("Usage: python -m app.native_brain_core --worker-action <action>\n")
-        return 2
-    action = sys.argv[2]
-    raw_in = sys.stdin.read()
-    payload = json.loads(raw_in) if raw_in.strip() else {}
-    bdir_str = payload.pop("_base_dir", "")
-    bdir = Path(bdir_str).resolve() if bdir_str else native_brain_data_dir()
-
+def _handle_worker_request(action: str, payload: dict[str, Any], bdir: Path) -> dict[str, Any]:
+    """Execute one Native Brain GPU worker action against `bdir`."""
     if action == "status":
         import torch
 
         brain = _get_inprocess_brain(bdir)
         loaded = brain.ensure_loaded()
-        out = {
+        return {
             "torch_available": True,
             "torch_version": torch.__version__,
             "cuda_available": torch.cuda.is_available(),
@@ -2228,8 +2220,8 @@ def _worker_main() -> int:
             "scratch_core_loaded": loaded,
             "accelerators": configure_gpu_accelerators(),
         }
-    elif action == "train_scratch":
-        out = train_from_scratch_inprocess(
+    if action == "train_scratch":
+        return train_from_scratch_inprocess(
             base_dir=bdir,
             profile=str(payload.get("profile", "balanced")),
             epochs=int(payload.get("epochs", 14)),
@@ -2240,7 +2232,7 @@ def _worker_main() -> int:
             resume_weights=bool(payload.get("resume_weights", False)),
             allow_downgrade=bool(payload.get("allow_downgrade", False)),
         )
-    elif action == "infer":
+    if action == "infer":
         brain = _get_inprocess_brain(bdir)
         loaded = brain.ensure_loaded()
         task = str(payload.get("task", "CODE")).strip().upper()
@@ -2252,14 +2244,14 @@ def _worker_main() -> int:
         gen = brain.generate_text(
             task, inp, max_new_tokens=max_tok, temperature=temp, top_k=top_k, repetition_penalty=rep_pen
         )
-        out = {
+        return {
             "task": task,
             "input": inp,
             "output": gen,
             "model_loaded": loaded,
             "device": brain._device_str,
         }
-    elif action == "evaluate_step":
+    if action == "evaluate_step":
         brain = _get_inprocess_brain(bdir)
         loaded = brain.ensure_loaded()
         metrics = measure_cleanroom_metrics(payload)
@@ -2270,18 +2262,57 @@ def _worker_main() -> int:
             f"sender={sender} exit_code={exit_code} kl={metrics['kl_divergence']} shift={metrics['hidden_shift_score']}",
             max_new_tokens=24,
         )
-        out = {
+        return {
             "sender": sender,
             "exit_code": exit_code,
             "metrics": metrics,
             "decision_output": dec,
             "model_loaded": loaded,
         }
-    elif action == "run_pipeline":
-        out = run_native_pipeline_inprocess(payload, base_dir=bdir)
-    else:
-        out = {"error": f"Unsupported worker action: {action}"}
+    if action == "run_pipeline":
+        return run_native_pipeline_inprocess(payload, base_dir=bdir)
+    return {"error": f"Unsupported worker action: {action}"}
 
+
+def _worker_daemon_loop() -> int:
+    """Keep the GPU model warm in memory across sequential JSON-line requests from `.venv`."""
+    while True:
+        raw_line = sys.stdin.readline()
+        if not raw_line:
+            break
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            envelope = json.loads(line)
+            action = str(envelope.get("action") or "").strip()
+            payload = dict(envelope.get("payload") or {})
+            bdir_str = str(payload.pop("_base_dir", "") or "").strip()
+            bdir = Path(bdir_str).resolve() if bdir_str else native_brain_data_dir()
+            if action == "shutdown":
+                sys.stdout.write(json.dumps({"ok": True}) + "\n")
+                sys.stdout.flush()
+                break
+            out = _handle_worker_request(action, payload, bdir)
+        except Exception as exc:  # noqa: BLE001
+            out = {"_worker_error": str(exc)}
+        sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+def _worker_main() -> int:
+    if len(sys.argv) < 3 or sys.argv[1] != "--worker-action":
+        sys.stderr.write("Usage: python -m app.native_brain_core --worker-action <action>\n")
+        return 2
+    action = sys.argv[2]
+    if action == "daemon":
+        return _worker_daemon_loop()
+    raw_in = sys.stdin.read()
+    payload = json.loads(raw_in) if raw_in.strip() else {}
+    bdir_str = payload.pop("_base_dir", "")
+    bdir = Path(bdir_str).resolve() if bdir_str else native_brain_data_dir()
+    out = _handle_worker_request(action, payload, bdir)
     sys.stdout.write(json.dumps(out, ensure_ascii=False))
     return 0
 

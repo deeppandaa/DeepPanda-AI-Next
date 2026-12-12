@@ -11,11 +11,13 @@ executive command with:
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
 import os
 import shutil
 import subprocess  # nosec B404
+import threading
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -175,6 +177,9 @@ class DeepPandaNativeBrainPlugin:
         self._dream = get_idle_dream_evolver(self.base_dir)
         self._dream.bind_evolve_callback(self._dream_subcortex_evolve_sync)
         self._engineer = AutonomousSoftwareEngineer(base_dir=self.base_dir)
+        self._gpu_daemon_lock = threading.Lock()
+        self._gpu_daemon_proc: subprocess.Popen[str] | None = None
+        atexit.register(self._stop_gpu_daemon)
 
     def _rebind_base_dir(self, new_dir: Path) -> None:
         target = new_dir.resolve()
@@ -303,10 +308,98 @@ class DeepPandaNativeBrainPlugin:
             "intel_igpu_warmup_scheduled": True,
         }
 
+    def _stop_gpu_daemon(self) -> None:
+        with self._gpu_daemon_lock:
+            proc = self._gpu_daemon_proc
+            self._gpu_daemon_proc = None
+        if proc is None:
+            return
+        try:
+            if proc.poll() is None and proc.stdin is not None:
+                proc.stdin.write(json.dumps({"action": "shutdown", "payload": {}}) + "\n")
+                proc.stdin.flush()
+                proc.wait(timeout=2.0)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("GPU daemon graceful shutdown skipped: %s", exc)
+        if proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=2.0)
+            except Exception:  # noqa: BLE001
+                proc.kill()
+
     async def stop_daemon(self) -> None:
         self._sensor.stop_background_watcher()
         self._radar.stop_autonomous_daemon()
         self._dream.stop_daemon()
+        self._stop_gpu_daemon()
+
+    def _persistent_daemon_call(
+        self,
+        worker_py: Path,
+        env: dict[str, str],
+        action: str,
+        req_body: dict[str, Any],
+        timeout_s: float,
+        *,
+        low_prio: bool = False,
+    ) -> dict[str, Any] | None:
+        """Send `action` to a warm persistent GPU worker process; returns None if fallback needed."""
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        if os.name == "nt" and low_prio:
+            creationflags |= BELOW_NORMAL_PRIORITY_CLASS
+        with self._gpu_daemon_lock:
+            for _attempt in (1, 2):
+                proc = self._gpu_daemon_proc
+                if proc is None or proc.poll() is not None or proc.stdin is None or proc.stdout is None:
+                    proc = subprocess.Popen(  # nosec B603
+                        [str(worker_py), "-m", "app.native_brain_core", "--worker-action", "daemon"],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        encoding="utf-8",
+                        env=env,
+                        creationflags=creationflags,
+                    )
+                    self._gpu_daemon_proc = proc
+                try:
+                    assert proc.stdin is not None and proc.stdout is not None
+                    proc.stdin.write(json.dumps({"action": action, "payload": req_body}, ensure_ascii=False) + "\n")
+                    proc.stdin.flush()
+                    stdout_pipe = proc.stdout
+                    line_box: list[str] = []
+
+                    def _read_resp(pipe: Any = stdout_pipe, box: list[str] = line_box) -> None:
+                        box.append(pipe.readline())
+
+                    reader = threading.Thread(target=_read_resp, daemon=True)
+                    reader.start()
+                    reader.join(timeout=timeout_s)
+                    if reader.is_alive():
+                        proc.kill()
+                        self._gpu_daemon_proc = None
+                        raise IntegrationUnavailableError(
+                            f"Native Brain GPU işçisi zaman aşımına uğradı ({timeout_s:.0f}s)."
+                        )
+                    raw_line = line_box[0].strip() if line_box else ""
+                    if not raw_line:
+                        self._gpu_daemon_proc = None
+                        continue
+                    parsed = json.loads(raw_line)
+                    if isinstance(parsed, dict) and parsed.get("_worker_error"):
+                        raise IntegrationUnavailableError(
+                            f"Native Brain GPU işçisi hata döndürdü: {parsed['_worker_error']}"
+                        )
+                    if isinstance(parsed, dict):
+                        return parsed
+                except IntegrationUnavailableError:
+                    raise
+                except (OSError, ValueError):
+                    if proc.poll() is None:
+                        proc.kill()
+                    self._gpu_daemon_proc = None
+        return None
 
     def _dispatch_gpu_worker_sync(
         self, action: str, payload: dict[str, Any], timeout_s: float = 300.0
@@ -327,6 +420,12 @@ class DeepPandaNativeBrainPlugin:
         }
         req_body = {**payload, "_base_dir": str(self.base_dir)}
         low_prio = bool(req_body.pop("_low_priority", False))
+        if action in {"infer", "evaluate_step", "status"} and (self.base_dir / "deeppanda_brain_core.pt").is_file():
+            warm_res = self._persistent_daemon_call(
+                worker_py, env, action, req_body, timeout_s, low_prio=low_prio
+            )
+            if warm_res is not None:
+                return warm_res
         popen_kwargs: dict[str, Any] = {}
         if os.name == "nt" and low_prio:
             popen_kwargs["creationflags"] = BELOW_NORMAL_PRIORITY_CLASS

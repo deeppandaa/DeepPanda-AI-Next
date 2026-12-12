@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from functools import partial
 import hashlib
 import logging
 import math
-from pathlib import Path
 import random
-from typing import Any
 import uuid
+from datetime import UTC, datetime
+from functools import partial
+from pathlib import Path
+from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
@@ -76,6 +76,8 @@ class ChaosResiliencePlugin:
             "benchmark_retry_strategies",
             "calculate_slo_burn_rate",
             "export_resilience_report",
+            "design_event_driven_topology",
+            "generate_observability_bundle",
         ),
     )
 
@@ -109,6 +111,12 @@ class ChaosResiliencePlugin:
             if payload.get("approved") is not True:
                 raise ChaosResilienceApprovalRequired("SRE kaos ve SLO dayanıklılık raporunu kaydetmek için approved=true gereklidir.")
             return await run_thread(partial(self._export_report_sync, payload), logger)
+
+        if action == "design_event_driven_topology":
+            return await run_thread(partial(self._design_event_topology_sync, payload), logger)
+
+        if action == "generate_observability_bundle":
+            return await run_thread(partial(self._generate_observability_sync, payload), logger)
 
         raise ValueError(f"Unsupported chaos_resilience action: {action}")
 
@@ -326,4 +334,83 @@ class ChaosResiliencePlugin:
             "markdown_path": str(md_path),
             "svg_path": str(svg_path),
             "report_sha256": hashlib.sha256(md_bytes).hexdigest(),
+        }
+
+    def _design_event_topology_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Design Kafka/SQS/RabbitMQ event-driven topology with Outbox, Idempotency & DLQ guarantees."""
+        broker = str(payload.get("broker") or "kafka").strip().lower()
+        if broker not in {"kafka", "sqs_eventbridge", "rabbitmq"}:
+            raise ChaosResilienceValidationError("broker 'kafka', 'sqs_eventbridge' veya 'rabbitmq' olmalıdır.")
+        domain = str(payload.get("domain") or "orders").strip().lower()[:40] or "orders"
+        partitions = min(max(int(payload.get("partitions") or 12), 1), 256)
+        max_retries = min(max(int(payload.get("max_retries") or 5), 1), 20)
+
+        outbox_ddl = (
+            f"CREATE TABLE IF NOT EXISTS {domain}_outbox (\n"
+            "    event_id UUID PRIMARY KEY,\n"
+            "    aggregate_id TEXT NOT NULL,\n"
+            "    event_type TEXT NOT NULL,\n"
+            "    idempotency_key TEXT NOT NULL UNIQUE,\n"
+            "    payload JSONB NOT NULL,\n"
+            "    traceparent TEXT NOT NULL,\n"
+            "    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),\n"
+            "    published_at TIMESTAMPTZ\n"
+            ");"
+        )
+        return {
+            "broker": broker,
+            "domain": domain,
+            "partitions_or_shards": partitions,
+            "delivery_semantics": "at_least_once_with_idempotent_consumer",
+            "idempotency": {
+                "header": "Idempotency-Key",
+                "dedupe_store": "postgresql_unique_or_redis_ttl",
+                "ttl_hours": 24,
+            },
+            "retry_and_dlq": {
+                "strategy": "exponential_backoff_full_jitter",
+                "max_receive_count": max_retries,
+                "dlq_topic_or_queue": f"{domain}.events.dlq",
+                "consumer_lag_alarm_threshold": partitions * 250,
+            },
+            "trace_propagation": "W3C traceparent + OpenTelemetry span links",
+            "outbox_ddl": outbox_ddl,
+        }
+
+    def _generate_observability_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Generate Prometheus alert rules, Grafana dashboard JSON & OpenTelemetry logging config."""
+        svc = str(payload.get("service_name") or "deeppanda-backend").strip()[:60] or "deeppanda-backend"
+        p95_ms = min(max(int(payload.get("p95_budget_ms") or 300), 20), 30_000)
+
+        prom_rules = (
+            "groups:\n"
+            f"  - name: {svc}-sli-alerts\n"
+            "    rules:\n"
+            f"      - alert: HighP95Latency_{svc.replace('-', '_')}\n"
+            f'        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{{service="{svc}"}}[5m])) by (le)) > {p95_ms / 1000:.3f}\n'
+            "        for: 5m\n"
+            "        labels:\n          severity: page\n"
+            f"      - alert: High5xxBurnRate_{svc.replace('-', '_')}\n"
+            f'        expr: sum(rate(http_requests_total{{service="{svc}",status=~"5.."}}[5m])) / clamp_min(sum(rate(http_requests_total{{service="{svc}"}}[5m])), 1) > 0.01\n'
+            "        for: 5m\n"
+            "        labels:\n          severity: critical\n"
+        )
+        grafana_dashboard = {
+            "title": f"{svc} — Golden Signals (RED + Queue Lag)",
+            "panels": [
+                {"id": 1, "title": "RPS & 5xx Error Rate", "type": "timeseries"},
+                {"id": 2, "title": f"p95 Latency (Budget {p95_ms} ms)", "type": "timeseries"},
+                {"id": 3, "title": "Broker DLQ Depth & Consumer Lag", "type": "stat"},
+            ],
+        }
+        otel_logging = {
+            "service.name": svc,
+            "structured_json_fields": ["timestamp_utc", "level", "trace_id", "span_id", "request_id", "duration_ms", "status_code"],
+            "compatible_sinks": ["Prometheus/Grafana", "OpenTelemetry OTLP", "Datadog", "AWS CloudWatch", "New Relic"],
+        }
+        return {
+            "service_name": svc,
+            "prometheus_alert_rules_yaml": prom_rules,
+            "grafana_dashboard_json": grafana_dashboard,
+            "otel_structured_logging": otel_logging,
         }

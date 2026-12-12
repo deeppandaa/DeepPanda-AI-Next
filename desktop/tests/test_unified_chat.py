@@ -348,6 +348,18 @@ class AgentTests(unittest.TestCase):
                 self.assertFalse(Draft202012Validator(schema).is_valid({}))
                 self.assertNotIn((plugin, "resume_job"), READ_ONLY_ACTIONS)
 
+    def test_research_search_read_only_and_fetch_url_requires_approval(self) -> None:
+        self.assertIn(("research", "search"), READ_ONLY_ACTIONS)
+        self.assertNotIn(("research", "fetch_url"), READ_ONLY_ACTIONS)
+        definitions = {tool["name"]: tool for tool in api_tool_definitions({
+            "id": "research", "actions": ["search", "fetch_url", "start"],
+        })}
+        self.assertIn("research.search", definitions)
+        self.assertIn("research.fetch_url", definitions)
+        schema = definitions["research.fetch_url"]["parameters"]
+        self.assertTrue(Draft202012Validator(schema).is_valid({"url": "https://example.com"}))
+        self.assertFalse(Draft202012Validator(schema).is_valid({}))
+
     def test_explicit_model_download_requires_approval(self) -> None:
         with self.assertRaisesRegex(ApiError, "onaylanmadı"):
             self.agent._api_action("ollama", "pull", {"model": "qwen2.5-coder:7b"}, [])
@@ -1023,11 +1035,11 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.addCleanup(self.page.deleteLater)
 
     def test_unified_tools_panel_keeps_every_existing_form(self) -> None:
-        self.assertEqual(len(self.page.tools_page.form_specs()), 413 + len(HOST_FORMS))
+        self.assertEqual(len(self.page.tools_page.form_specs()), 417 + len(HOST_FORMS))
         self.assertEqual(self.page.tool_panel.count(), 2)
         self.assertEqual(self.page.agent_mode.currentData(), "agent")
 
-    def test_history_list_only_reveals_selected_session_and_clears_after_answer(self) -> None:
+    def test_history_list_shows_saved_sessions_and_clears_selection_after_answer(self) -> None:
         self.page.session_id = "current"
         selected = QListWidgetItem("Current")
         selected.setData(Qt.ItemDataRole.UserRole, "current")
@@ -1039,15 +1051,20 @@ class UnifiedChatUiTests(unittest.TestCase):
         self.page._history_selected = True
         self.page._filter_sessions("")
         self.assertFalse(selected.isHidden())
+        self.assertFalse(other.isHidden())
+
+        self.page._filter_sessions("curr")
+        self.assertFalse(selected.isHidden())
         self.assertTrue(other.isHidden())
 
+        self.page._filter_sessions("")
         with patch.object(self.page, "refresh_sessions"), patch.object(self.page.ctx, "judge_updated"):
             self.page._answer({"message": {"content": "answer"}})
 
         self.assertFalse(self.page._history_selected)
         self.assertEqual(self.page.session_list.selectedItems(), [])
-        self.assertTrue(selected.isHidden())
-        self.assertTrue(other.isHidden())
+        self.assertFalse(selected.isHidden())
+        self.assertFalse(other.isHidden())
 
     def test_tools_results_become_explicit_next_turn_context(self) -> None:
         self.page._capture_tool_result("workspace", "read", {"content": "actual"})

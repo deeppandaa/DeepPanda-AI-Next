@@ -4,12 +4,14 @@ import json
 import re
 from typing import Any
 
+import httpx
 from app.plugins.gateway import (
     PluginActionNotFoundError,
     PluginGateway,
     PluginNotFoundError,
 )
 from app.plugins.jobs import JobNotFoundError
+from app.plugins.research import ResearchProviderError
 from app.tool_envelope import ToolCallBudgetTracker, wrap_tool_result
 
 READ_ONLY_CHAT_TOOLS: list[dict[str, Any]] = [
@@ -121,6 +123,51 @@ READ_ONLY_CHAT_TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "Search the public internet (DuckDuckGo / Yandex Search) for live web results.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "minLength": 1, "maxLength": 300},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+                },
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_workspace_files",
+            "description": "List files and directories inside the project workspace (read-only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "minLength": 1, "maxLength": 300},
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_workspace_file",
+            "description": "Read a text/code file inside the project workspace using a relative forward-slash path (read-only).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "minLength": 1, "maxLength": 300},
+                },
+                "required": ["path"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 MAX_TOOL_CALLS = 3
@@ -184,6 +231,26 @@ async def execute_read_only_chat_tool(
                 "search_qdrant_engineering_kb",
                 {"query": query.strip(), "limit": limit},
             )
+        elif name == "web_search":
+            _validate_keys(arguments, {"query", "limit"}, required={"query"})
+            query, limit = arguments["query"], arguments.get("limit", 5)
+            if not isinstance(query, str) or not query.strip() or len(query) > 300:
+                raise ValueError("query must be non-empty text up to 300 characters.")
+            if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 10:
+                raise ValueError("limit must be an integer from 1 to 10.")
+            result = await gateway.invoke("research", "search", {"query": query.strip(), "limit": limit})
+        elif name == "list_workspace_files":
+            _validate_keys(arguments, {"path"})
+            rel_path = arguments.get("path", ".")
+            if not isinstance(rel_path, str) or not rel_path.strip() or len(rel_path) > 300:
+                raise ValueError("path must be a relative workspace directory up to 300 characters.")
+            result = await gateway.invoke("workspace", "list", {"path": rel_path.strip()})
+        elif name == "read_workspace_file":
+            _validate_keys(arguments, {"path"}, required={"path"})
+            rel_path = arguments["path"]
+            if not isinstance(rel_path, str) or not rel_path.strip() or len(rel_path) > 300:
+                raise ValueError("path must be a relative workspace file path up to 300 characters.")
+            result = await gateway.invoke("workspace", "read", {"path": rel_path.strip()})
         else:
             _validate_keys(arguments, {"source", "target"}, required={"source", "target"})
             if any(
@@ -192,7 +259,16 @@ async def execute_read_only_chat_tool(
             ):
                 raise ValueError("source and target must be non-empty text up to 300 characters.")
             result = await gateway.invoke("codegraph", "path", arguments)
-    except (PluginNotFoundError, PluginActionNotFoundError, JobNotFoundError, TypeError, ValueError) as exc:
+    except (
+        PluginNotFoundError,
+        PluginActionNotFoundError,
+        JobNotFoundError,
+        ResearchProviderError,
+        httpx.HTTPError,
+        OSError,
+        TypeError,
+        ValueError,
+    ) as exc:
         return {"error": str(exc)[:500]}, True
     return result, False
 

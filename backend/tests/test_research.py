@@ -550,6 +550,25 @@ class ResearchPluginTests(unittest.TestCase):
 
             asyncio.run(exercise())
 
+    def test_fetch_url_requires_approval_and_returns_bounded_public_page(self) -> None:
+        html = b"<html><head><title>Example Doc</title></head><body><h1>Hello World</h1><p>Public page body.</p></body></html>"
+        with tempfile.TemporaryDirectory() as directory:
+            gateway, _research, _calls = self.make_gateway(directory, response_body=html)
+
+            async def exercise() -> dict[str, Any]:
+                with self.assertRaises(JobApprovalRequired):
+                    await gateway.invoke("research", "fetch_url", {"url": "https://example.com/docs"})
+                return await gateway.invoke("research", "fetch_url", {
+                    "approved": True,
+                    "url": "https://example.com/docs",
+                })
+
+            result = asyncio.run(exercise())
+
+        self.assertEqual(result["status"], "fetched")
+        self.assertEqual(result["title"], "Example Doc")
+        self.assertIn("Hello World", result["excerpt"])
+
 
 if __name__ == "__main__":
     unittest.main()

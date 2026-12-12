@@ -64,7 +64,7 @@ class WorkspacePlugin:
             "packages", "vendor", "target", "data", "runtimes", "_tmp", "_arsiv",
         }
     )
-    allowed_commands: ClassVar[frozenset[str]] = frozenset({"python", "py", "pytest", "ruff", "git", "node", "npm", "ffmpeg"})
+    allowed_commands: ClassVar[frozenset[str]] = frozenset({"python", "py", "pytest", "ruff", "git", "node", "npm", "npx", "pip", "ffmpeg"})
     max_read_bytes = 1_000_000
     max_write_bytes = 1_000_000
     max_list_entries = 2_000

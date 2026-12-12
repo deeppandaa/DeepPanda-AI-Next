@@ -89,6 +89,14 @@ class MultiAgentNexusRunPayload(_StrictPayload):
     model: StrictStr | None = Field(default=None, max_length=200)
 
 
+class MultiAgentParallelOrchestratePayload(_StrictPayload):
+    approved: StrictBool = False
+    request: StrictStr = Field(min_length=1, max_length=12_000)
+    model: StrictStr | None = Field(default=None, max_length=200)
+    timeout_seconds: StrictInt = Field(default=90, ge=5, le=300)
+    curate_memory: StrictBool = True
+
+
 class TaskProposeChangePayload(_StrictPayload):
     approved: StrictBool = False
     task_id: StrictStr = Field(min_length=1, max_length=200)
@@ -238,6 +246,7 @@ ACTION_CONTRACTS: dict[tuple[str, str], type[BaseModel]] = {
     ("multi_agent", "run"): MultiAgentRunPayload,
     ("multi_agent", "hybrid_run"): MultiAgentHybridRunPayload,
     ("multi_agent", "nexus_run"): MultiAgentNexusRunPayload,
+    ("multi_agent", "parallel_orchestrate"): MultiAgentParallelOrchestratePayload,
     ("task_assistant", "propose_change"): TaskProposeChangePayload,
     ("ollama", "pull"): OllamaPullPayload,
     ("ollama", "embed"): OllamaEmbedPayload,

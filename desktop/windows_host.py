@@ -12,7 +12,6 @@ import platform
 import re
 import socket
 import subprocess
-import tempfile
 import threading
 import time
 import uuid
@@ -209,6 +208,8 @@ class WindowsHost:
                 resolved_root = Path(env_val).resolve()
                 if canonical.is_relative_to(resolved_root):
                     raise ValueError("Windows, program veya özel uygulama dizinlerine genel dosya erişimi verilmez.")
+        if canonical.parent == Path(canonical.anchor):
+            raise ValueError("Sürücü kök dizinine doğrudan dosya yazılamaz; masaüstü veya alt klasör seçin.")
         if canonical.name.casefold().endswith(".env") or canonical.name.casefold().startswith(".env.") or canonical.suffix.casefold() in BLOCKED_FILE_SUFFIXES:
             raise ValueError("Gizli veya kısayol/otomatik çalıştırma dosya hedefi dışlanmıştır.")
         return canonical
@@ -240,11 +241,23 @@ class WindowsHost:
 
     @staticmethod
     def _atomic(path: Path, raw: bytes) -> None:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-            temporary = Path(stream.name)
-            stream.write(raw)
-            stream.flush()
-            os.fsync(stream.fileno())
+        if path.parent == Path(path.anchor):
+            raise PermissionError("Sürücü kök dizinine doğrudan geçici dosya yazılamaz.")
+        temporary: Path | None = None
+        for _ in range(8):
+            candidate = path.parent / f".dp_tmp_{uuid.uuid4().hex[:10]}.tmp"
+            try:
+                fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                continue
+            temporary = candidate
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            break
+        if temporary is None:
+            raise OSError("Geçici atomik dosya oluşturulamadı.")
         try:
             os.replace(temporary, path)
         finally:

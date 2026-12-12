@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 from app.model_routing import ModelRoutingPreferences, ModelRoutingUnavailableError
+from app.mutant_engine import MUTANT_MODEL_ID, run_mutant_turn
 from app.plugins.gateway import (
     PluginActionNotFoundError,
     PluginGateway,
@@ -137,11 +138,17 @@ def build_openai_compat_router() -> APIRouter:
                 "created": now_ts,
                 "owned_by": "deeppanda-sovereign-titan",
             },
+            {
+                "id": MUTANT_MODEL_ID,
+                "object": "model",
+                "created": now_ts,
+                "owned_by": "deeppanda-mutant-hybrid",
+            },
         ]
         try:
             res = await gateway.invoke("ollama", "models", {})
             models = res.get("models", []) if isinstance(res, dict) else []
-            seen = {"deeppanda-auto", "deeppanda-sovereign"}
+            seen = {"deeppanda-auto", "deeppanda-sovereign", MUTANT_MODEL_ID}
             for item in models:
                 if not isinstance(item, dict):
                     continue
@@ -176,7 +183,18 @@ def build_openai_compat_router() -> APIRouter:
         last_user = convo[-1]["content"]
         history = convo[:-1]
 
-        if target_model in {"deeppanda-sovereign", "native-brain"}:
+        if target_model == MUTANT_MODEL_ID:
+            mutant_out = await run_mutant_turn(
+                gateway,
+                routing or ModelRoutingPreferences(),
+                message=last_user,
+                prior_messages=history,
+                supplied_tools=[],
+                capabilities_text="",
+            )
+            reply_text = mutant_out["content"]
+            resolved_model = MUTANT_MODEL_ID
+        elif target_model in {"deeppanda-sovereign", "native-brain"}:
             sov_intent = classify_sovereign_intent(last_user, "agent")
             max_new = min(int(body.max_tokens or 640), 1024)
             temp_val = float(body.temperature or 0.0)

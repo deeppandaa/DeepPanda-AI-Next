@@ -116,8 +116,8 @@ class ResearchPlugin:
     manifest = PluginManifest(
         plugin_id="research",
         display_name="Public URL Research",
-        description="Onaylı public URL kaynaklarını shared jobs üzerinden alır, GitHub depo kod/AST analizini yapar ve kaynaklı özetler.",
-        actions=("search", "start", "start_github", "analyze_github_code", "save_to_memory", "resume_job"),
+        description="Web araması yapar, onaylı public URL sayfalarını/GitHub depolarını okur ve kaynaklı özetler.",
+        actions=("search", "fetch_url", "start", "start_github", "analyze_github_code", "save_to_memory", "resume_job"),
     )
 
     max_urls = 5
@@ -157,6 +157,8 @@ class ResearchPlugin:
     async def invoke(self, action: str, payload: dict[str, Any]) -> dict[str, Any]:
         if action == "search":
             return await self._search(payload)
+        if action == "fetch_url":
+            return await self._fetch_url(payload)
         if action == "start_github":
             return await self._start_github(payload)
         if action == "analyze_github_code":
@@ -432,6 +434,23 @@ class ResearchPlugin:
             if len(results) >= limit:
                 break
         return {"query": query.strip(), "provider": "duckduckgo-html", "count": len(results), "results": results}
+
+    async def _fetch_url(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Fetch and return bounded plain text from one approved public HTTP/HTTPS URL."""
+        if payload.get("approved") is not True:
+            raise JobApprovalRequired("Reading an external public URL requires approved=true.")
+        url = payload.get("url")
+        if not isinstance(url, str) or not url.strip() or len(url) > self.max_url_chars:
+            raise ValueError(f"url must be a non-empty string up to {self.max_url_chars} characters.")
+        validated_url = await self._validate_public_url(url.strip())
+        async with self.client_factory(
+            timeout=httpx.Timeout(20.0, connect=5.0),
+            follow_redirects=False,
+            trust_env=False,
+            headers={"User-Agent": "DeepPandaAI-LocalResearch/1.0"},
+        ) as client:
+            source = await self._fetch_source(client, validated_url)
+        return {"status": "fetched", **source}
 
     async def _search_yandex(self, query: str, limit: int) -> list[dict[str, str]]:
         allowed_types = {
