@@ -737,6 +737,31 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 status_code=402,
                 content={"detail": "Geçerli lisans veya aktif deneme süresi gerekir.", "license_status": status.get("status")},
             )
+        req_path = request.url.path
+        is_metered_action = (
+            request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
+            and (
+                req_path in {"/api/chat", "/api/chat/stream", "/v1/chat/completions"}
+                or (
+                    "/actions/" in req_path
+                    and not req_path.startswith(("/api/plugins/sessions/", "/api/plugins/diagnostics/"))
+                    and not req_path.endswith(("/actions/status", "/actions/models", "/actions/list", "/actions/system_info"))
+                )
+            )
+        )
+        if is_metered_action:
+            quota_res = await plugin_gateway.invoke("licensing", "consume_quota", {"units": 1})
+            if not quota_res.get("allowed"):
+                reason = str(quota_res.get("reason") or "quota_exceeded")
+                http_code = 402 if reason in {"clock_rollback", "invalid_state", "tampered_state", "expired", "wrong_machine", "license_inactive"} else 429
+                return JSONResponse(
+                    status_code=http_code,
+                    content={
+                        "detail": "Çevrimdışı lisans veya kullanım kotası sınırı aşıldı.",
+                        "license_status": reason,
+                        "quota_status": quota_res,
+                    },
+                )
         return await call_next(request)
 
     jwt_exempt_paths = frozenset({

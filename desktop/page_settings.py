@@ -930,6 +930,10 @@ class SettingsPage(QWidget):
             "monthly": "Aylık Lisans",
             "quarterly": "3 Aylık Lisans",
             "annual": "Yıllık Lisans",
+            "biennial": "2 Yıllık Lisans",
+            "2year": "2 Yıllık Lisans",
+            "triennial": "3 Yıllık Pro Lisans",
+            "3year": "3 Yıllık Pro Lisans",
             "lifetime": "Ömür Boyu Lisans",
         }
         plan_code = str(status_data.get("plan") or "trial")
@@ -945,9 +949,14 @@ class SettingsPage(QWidget):
         if isinstance(quota_data, dict) and "monthly_limit" in quota_data:
             used = quota_data.get("used_requests", 0)
             limit = quota_data.get("monthly_limit", 0)
+            daily_u = quota_data.get("daily_used", 0)
+            daily_l = quota_data.get("daily_limit")
             devs = len(quota_data.get("devices") or [])
             max_devs = quota_data.get("max_devices", 1)
-            parts.append(f"Aylık kota: {used}/{limit} istek · Cihaz: {devs}/{max_devs}")
+            q_str = f"Aylık kota: {used}/{limit}"
+            if isinstance(daily_l, int):
+                q_str += f" · Günlük: {daily_u}/{daily_l}"
+            parts.append(f"{q_str} · Cihaz: {devs}/{max_devs}")
         self.license_plan_summary.setText("  ·  ".join(parts))
 
     def _license_call(self, action: str, payload: dict[str, Any], on_done: Callable[[Any], None]) -> None:

@@ -362,7 +362,7 @@ class ShopierPlugin:
         if raw_plan is not None and not isinstance(raw_plan, str):
             raise TypeError("plan metin (str) olmalıdır.")
         plan = (raw_plan or "annual").strip() or "annual"
-        if plan not in {"monthly", "quarterly", "annual", "lifetime"}:
+        if plan not in {"monthly", "quarterly", "annual", "biennial", "2year", "triennial", "3year", "lifetime"}:
             raise ValueError(f"Geçersiz lisans planı: {plan}")
 
         if issue_license is None or normalize_machine_id is None:

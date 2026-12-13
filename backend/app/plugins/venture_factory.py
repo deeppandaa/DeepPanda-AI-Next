@@ -224,6 +224,16 @@ import time
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 PUBLIC_KEY_B64 = "QxmwT3iyKal0VRlYPil0yVrizvSwm6EWVVd3YcOgSec="
+PLAN_MAX_SECONDS = {
+    "monthly": 30 * 86400,
+    "quarterly": 90 * 86400,
+    "annual": 365 * 86400,
+    "biennial": 730 * 86400,
+    "2year": 730 * 86400,
+    "triennial": 1095 * 86400,
+    "3year": 1095 * 86400,
+    "lifetime": 100 * 365 * 86400,
+}
 
 def verify_license(key_str: str, machine_id: str) -> bool:
     try:
@@ -236,10 +246,23 @@ def verify_license(key_str: str, machine_id: str) -> bool:
         sig_bytes = base64.urlsafe_b64decode(parts[2] + "=" * (-len(parts[2]) % 4))
         pub.verify(sig_bytes, payload_bytes)
         payload = json.loads(payload_bytes.decode("utf-8"))
-        if str(payload.get("machine_id", "")).upper() != machine_id.replace("-", "").strip().upper():
+        if not isinstance(payload, dict) or payload.get("version") not in {1, 2} or isinstance(payload.get("version"), bool):
             return False
+        target_mid = str(payload.get("machine_id", "")).replace("-", "").strip().upper()
+        norm_local = machine_id.replace("-", "").strip().upper()
+        if target_mid != ("0" * 64) and target_mid != norm_local:
+            return False
+        plan = str(payload.get("plan", ""))
+        if plan not in PLAN_MAX_SECONDS:
+            return False
+        issued_at = float(payload.get("issued_at", -1))
         expires_at = float(payload.get("expires_at", 0))
-        if not math.isfinite(expires_at) or expires_at < time.time():
+        now = time.time()
+        if not (math.isfinite(issued_at) and math.isfinite(expires_at) and issued_at >= 0):
+            return False
+        if expires_at <= issued_at or expires_at > issued_at + PLAN_MAX_SECONDS[plan] + 60:
+            return False
+        if now + 86400 < issued_at or expires_at < now:
             return False
         return True
     except Exception:

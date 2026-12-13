@@ -71,10 +71,12 @@ from tools.deeppanda_keygen import (  # noqa: E402
 LEDGER_PATH = DEFAULT_KEYS_DIR / "issued_licenses.json"
 
 PLAN_META: dict[str, dict[str, Any]] = {
-    "monthly": {"tr": "Aylık Lisans", "days": 30, "quota": 5_000, "devices": 2},
-    "quarterly": {"tr": "3 Aylık Lisans", "days": 90, "quota": 20_000, "devices": 3},
-    "annual": {"tr": "Yıllık Lisans", "days": 365, "quota": 100_000, "devices": 5},
-    "lifetime": {"tr": "Ömür Boyu Lisans", "days": 36_500, "quota": 1_000_000, "devices": 10},
+    "monthly": {"tr": "Aylık Lisans", "days": 30, "quota": 5_000, "daily": 500, "total": 5_000, "devices": 2},
+    "quarterly": {"tr": "3 Aylık Lisans", "days": 90, "quota": 20_000, "daily": 1_500, "total": 60_000, "devices": 3},
+    "annual": {"tr": "Yıllık Lisans", "days": 365, "quota": 100_000, "daily": 5_000, "total": 1_200_000, "devices": 5},
+    "2year": {"tr": "2 Yıllık Lisans (730 Gün)", "days": 730, "quota": 500_000, "daily": 25_000, "total": 12_000_000, "devices": 10},
+    "3year": {"tr": "3 Yıllık Pro Lisans (1095 Gün)", "days": 1095, "quota": 1_000_000, "daily": 50_000, "total": 36_000_000, "devices": 10},
+    "lifetime": {"tr": "Ömür Boyu Lisans", "days": 36_500, "quota": 1_000_000, "daily": 50_000, "total": None, "devices": 10},
 }
 
 
@@ -160,7 +162,12 @@ def _append_ledger_entry(entry: dict[str, Any]) -> None:
 
 
 def _delivery_certificate_text(entry: dict[str, Any]) -> str:
-    meta = PLAN_META.get(str(entry.get("plan", "")), {"tr": entry.get("plan"), "quota": "-", "devices": "-"})
+    meta = PLAN_META.get(str(entry.get("plan", "")), {"tr": entry.get("plan"), "quota": "-", "daily": "-", "total": None, "devices": "-"})
+    monthly_l = entry.get("monthly_limit", meta.get("quota", "-"))
+    daily_l = entry.get("daily_limit", meta.get("daily", "-"))
+    total_l = entry.get("total_limit", meta.get("total"))
+    devices_l = entry.get("max_devices", meta.get("devices", "-"))
+    total_txt = "Sınırsız (Ömür Boyu)" if total_l is None else f"{total_l} toplam istek"
     return (
         "====================================================================\n"
         "              DEEPPANDA AI NEXT — LİSANS TESLİM BELGESİ             \n"
@@ -170,7 +177,7 @@ def _delivery_certificate_text(entry: dict[str, Any]) -> str:
         f"Sipariş / Kanal     : {entry.get('channel', '-')} {entry.get('order_ref', '')}".rstrip()
         + "\n"
         f"Lisans Planı        : {meta['tr']} ({entry.get('plan')})\n"
-        f"Aylık Kota / Cihaz  : {meta['quota']} istek/ay · En fazla {meta['devices']} cihaz\n"
+        f"Çevrimdışı Takip    : {monthly_l} istek/ay · {daily_l} istek/gün · {total_txt} · Maks {devices_l} cihaz\n"
         f"Başlangıç Tarihi    : {_fmt_ts(entry.get('issued_at'))}\n"
         f"Bitiş Tarihi        : {_fmt_ts(entry.get('expires_at'))} ({entry.get('days')} gün)\n"
         f"Kurulum Kimliği     : {_format_hyphenated_id(str(entry.get('machine_id', '')))}\n"
@@ -348,6 +355,26 @@ class KeygenWindow(QMainWindow):
         self.days_spin.setSuffix(" gün")
         self.days_spin.valueChanged.connect(self._update_plan_preview)
 
+        limits_wrap = QWidget()
+        limits_row = QHBoxLayout(limits_wrap)
+        limits_row.setContentsMargins(0, 0, 0, 0)
+        limits_row.setSpacing(6)
+        self.monthly_limit_spin = QSpinBox()
+        self.monthly_limit_spin.setRange(10, 100_000_000)
+        self.monthly_limit_spin.setSuffix(" /ay")
+        self.daily_limit_spin = QSpinBox()
+        self.daily_limit_spin.setRange(5, 10_000_000)
+        self.daily_limit_spin.setSuffix(" /gün")
+        self.devices_spin = QSpinBox()
+        self.devices_spin.setRange(1, 500)
+        self.devices_spin.setSuffix(" cihaz")
+        self.monthly_limit_spin.valueChanged.connect(self._update_plan_preview)
+        self.daily_limit_spin.valueChanged.connect(self._update_plan_preview)
+        self.devices_spin.valueChanged.connect(self._update_plan_preview)
+        limits_row.addWidget(self.monthly_limit_spin, 1)
+        limits_row.addWidget(self.daily_limit_spin, 1)
+        limits_row.addWidget(self.devices_spin)
+
         self.notes_edit = QLineEdit()
         self.notes_edit.setPlaceholderText("Yönetici defteri notu (yalnızca yerel deftere kaydedilir)")
 
@@ -359,6 +386,7 @@ class KeygenWindow(QMainWindow):
         form.addRow("Lisans ID", lid_wrap)
         form.addRow("Lisans planı", self.plan_box)
         form.addRow("Geçerlilik süresi", self.days_spin)
+        form.addRow("İmzalı takip sınırı", limits_wrap)
         form.addRow("Yönetici notu", self.notes_edit)
         form_lay.addLayout(form)
 
@@ -667,21 +695,31 @@ class KeygenWindow(QMainWindow):
     def _on_plan_changed(self) -> None:
         plan = str(self.plan_box.currentData() or "annual")
         max_days = PLAN_DURATIONS[plan] // 86400
+        meta = PLAN_META[plan]
         self.days_spin.blockSignals(True)
         self.days_spin.setRange(1, max_days)
         self.days_spin.setValue(max_days)
         self.days_spin.blockSignals(False)
+        for spin, val in (
+            (self.monthly_limit_spin, int(meta["quota"])),
+            (self.daily_limit_spin, int(meta["daily"])),
+            (self.devices_spin, int(meta["devices"])),
+        ):
+            spin.blockSignals(True)
+            spin.setValue(val)
+            spin.blockSignals(False)
         self._update_plan_preview()
 
     def _update_plan_preview(self) -> None:
-        plan = str(self.plan_box.currentData() or "annual")
-        meta = PLAN_META[plan]
         days = self.days_spin.value()
+        m_lim = self.monthly_limit_spin.value()
+        d_lim = self.daily_limit_spin.value()
+        devs = self.devices_spin.value()
         now = time.time()
         exp = now + days * 86400
         self.plan_preview_box.setText(
             f"Başlangıç: {_fmt_ts(now)}  ·  Bitiş: {_fmt_ts(exp)} ({days} gün)  ·  "
-            f"Kota: {meta['quota']:,} istek/ay  ·  Cihaz sınırı: {meta['devices']}".replace(",", ".")
+            f"İmzalı Takip: {m_lim:,}/ay · {d_lim:,}/gün · {devs} cihaz".replace(",", ".")
         )
 
     def fetch_local_installation_id(self, silent: bool = False) -> None:
@@ -733,6 +771,9 @@ class KeygenWindow(QMainWindow):
                 issued_at=now,
                 license_id=lid,
                 custom_days=days,
+                monthly_limit=int(self.monthly_limit_spin.value()),
+                daily_limit=int(self.daily_limit_spin.value()),
+                max_devices=int(self.devices_spin.value()),
             )
             ver = verify_license_string(token, _active_public_key_b64())
         except Exception as exc:  # noqa: BLE001
@@ -751,6 +792,10 @@ class KeygenWindow(QMainWindow):
             "order_ref": order_ref,
             "notes": notes,
             "plan": plan,
+            "monthly_limit": payload.get("monthly_limit"),
+            "daily_limit": payload.get("daily_limit"),
+            "total_limit": payload.get("total_limit"),
+            "max_devices": payload.get("max_devices"),
             "machine_id": norm_id,
             "signature_valid": bool(ver.get("valid")),
             "license_key": token,
@@ -938,15 +983,25 @@ class KeygenWindow(QMainWindow):
             if is_universal
             else ("✓ EVET (Bu bilgisayara ait)" if same_pc else "Başka müşteri kurulumuna ait")
         )
-        meta = PLAN_META.get(str(pl.get("plan", "")), {"tr": pl.get("plan"), "quota": "-", "devices": "-"})
+        meta = PLAN_META.get(str(pl.get("plan", "")), {"tr": pl.get("plan"), "quota": "-", "daily": "-", "total": None, "devices": "-"})
+        m_lim = pl.get("monthly_limit", meta.get("quota", "-"))
+        d_lim = pl.get("daily_limit", meta.get("daily", "-"))
+        t_lim = pl.get("total_limit", meta.get("total"))
+        devs = pl.get("max_devices", meta.get("devices", "-"))
+        status_txt = (
+            "SÜRESİ DOLMUŞ"
+            if expired
+            else ("SAAT GERİ ALINMIŞ / GEÇERSİZ" if res.get("clock_rollback") or not res.get("valid") else f"AKTİF ({rem_days} gün kaldı)")
+        )
         report = [
             "✓ ED25519 KRİPTOGRAFİK İMZA DOĞRULANDI",
             "=" * 64,
-            f"Durum               : {'SÜRESİ DOLMUŞ' if expired else f'AKTİF ({rem_days} gün kaldı)'}",
+            f"Durum               : {status_txt}",
             f"Lisans ID           : {pl.get('license_id')}",
             f"Müşteri             : {pl.get('customer')}",
             f"Plan                : {meta['tr']} ({pl.get('plan')})",
-            f"Kota / Cihaz Hakkı  : {meta['quota']} istek/ay · {meta['devices']} cihaz",
+            f"Çevrimdışı Takip    : {m_lim} istek/ay · {d_lim} istek/gün · {t_lim if t_lim is not None else 'Sınırsız'} toplam · {devs} cihaz",
+            f"Transfer Sayacı     : {pl.get('transfer_count', 0)}/{devs}",
             f"Başlangıç Tarihi    : {_fmt_ts(pl.get('issued_at'))}",
             f"Bitiş Tarihi        : {_fmt_ts(exp)}",
             f"Hedef Kurulum Kiml. : {_format_hyphenated_id(pl_mid)}",

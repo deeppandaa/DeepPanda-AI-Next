@@ -11,6 +11,7 @@ import base64
 import csv
 from datetime import datetime, timezone
 import json
+import math
 import os
 import sys
 import time
@@ -39,6 +40,26 @@ PLAN_DURATIONS: dict[str, int] = {
     "triennial": 1095 * 24 * 60 * 60,
     "3year": 1095 * 24 * 60 * 60,
     "lifetime": 100 * 365 * 24 * 60 * 60,
+}
+PLAN_QUOTAS: dict[str, tuple[int, int]] = {
+    "monthly": (5_000, 2),
+    "quarterly": (20_000, 3),
+    "annual": (100_000, 5),
+    "biennial": (500_000, 10),
+    "2year": (500_000, 10),
+    "triennial": (1_000_000, 10),
+    "3year": (1_000_000, 10),
+    "lifetime": (1_000_000, 10),
+}
+PLAN_TRACKING_LIMITS: dict[str, tuple[int, int | None]] = {
+    "monthly": (500, 5_000),
+    "quarterly": (1_500, 60_000),
+    "annual": (5_000, 1_200_000),
+    "biennial": (25_000, 12_000_000),
+    "2year": (25_000, 12_000_000),
+    "triennial": (50_000, 36_000_000),
+    "3year": (50_000, 36_000_000),
+    "lifetime": (50_000, None),
 }
 
 DEFAULT_KEYS_DIR = Path(__file__).resolve().parent / "license_admin"
@@ -145,6 +166,10 @@ def issue_license(
     issued_at: float | None = None,
     license_id: str | None = None,
     custom_days: int | None = None,
+    monthly_limit: int | None = None,
+    daily_limit: int | None = None,
+    max_devices: int | None = None,
+    total_limit: int | None = None,
 ) -> str:
     if plan not in PLAN_DURATIONS:
         raise ValueError(f"Bilinmeyen plan: {plan}. Geçerli planlar: {list(PLAN_DURATIONS.keys())}")
@@ -163,6 +188,15 @@ def issue_license(
         duration = max_duration
     expires_at = now + duration
 
+    default_monthly, default_devices = PLAN_QUOTAS[plan]
+    default_daily, default_total = PLAN_TRACKING_LIMITS[plan]
+    eff_monthly = default_monthly if monthly_limit is None else int(monthly_limit)
+    eff_daily = default_daily if daily_limit is None else int(daily_limit)
+    eff_devices = default_devices if max_devices is None else int(max_devices)
+    eff_total = default_total if total_limit is None else int(total_limit)
+    if eff_monthly <= 0 or eff_daily <= 0 or eff_devices <= 0 or (eff_total is not None and eff_total <= 0):
+        raise ValueError("Takip kotaları (aylık/günlük/toplam/cihaz) pozitif tam sayı olmalıdır.")
+
     payload: dict[str, Any] = {
         "version": 1,
         "machine_id": norm_id,
@@ -171,7 +205,13 @@ def issue_license(
         "expires_at": round(expires_at, 2),
         "customer": str(customer).strip()[:200],
         "license_id": license_id or f"dp-{uuid.uuid4().hex[:12]}",
+        "monthly_limit": eff_monthly,
+        "daily_limit": eff_daily,
+        "max_devices": eff_devices,
+        "tracking_mode": "universal_per_install" if norm_id == UNIVERSAL_MACHINE_ID else "machine_locked",
     }
+    if eff_total is not None:
+        payload["total_limit"] = eff_total
 
     payload_json = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     signature = priv.sign(payload_json)
@@ -182,7 +222,7 @@ def issue_license(
     return f"{PREFIX}.{payload_part}.{sig_part}"
 
 
-def verify_license_string(license_key: str, public_key_b64: str) -> dict[str, Any]:
+def verify_license_string(license_key: str, public_key_b64: str, now: float | None = None) -> dict[str, Any]:
     try:
         raw_pub = base64.b64decode(public_key_b64, validate=True)
         public_key = Ed25519PublicKey.from_public_bytes(raw_pub)
@@ -201,13 +241,35 @@ def verify_license_string(license_key: str, public_key_b64: str) -> dict[str, An
     except Exception as exc:  # noqa: BLE001
         return {"valid": False, "signature_valid": False, "message": f"İmza doğrulanamadı: {exc}"}
 
-    if not isinstance(payload, dict) or payload.get("version") != 1:
+    raw_ver = payload.get("version") if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or isinstance(raw_ver, bool) or raw_ver not in {1, 2}:
         return {"valid": False, "signature_valid": False, "message": "Desteklenmeyen lisans şeması sürümü."}
+    plan = str(payload.get("plan", ""))
+    if plan not in PLAN_DURATIONS:
+        return {"valid": False, "signature_valid": True, "message": "Geçersiz lisans planı.", "payload": payload}
     try:
-        expires_at = float(payload.get("expires_at", 0))
-    except (TypeError, ValueError):
-        return {"valid": False, "signature_valid": False, "message": "Lisans bitiş zamanı geçersiz."}
-    expired = time.time() > expires_at
+        raw_iss = payload.get("issued_at")
+        raw_exp = payload.get("expires_at")
+        if raw_iss is None or raw_exp is None or isinstance(raw_iss, bool) or isinstance(raw_exp, bool):
+            raise ValueError("bool/missing timestamp")
+        issued_at = float(raw_iss)
+        expires_at = float(raw_exp)
+        if not (math.isfinite(issued_at) and math.isfinite(expires_at) and issued_at >= 0):
+            raise ValueError("non-finite")
+        if expires_at <= issued_at or expires_at > issued_at + PLAN_DURATIONS[plan] + 60:
+            raise ValueError("plan bounds mismatch")
+    except (TypeError, ValueError, OverflowError):
+        return {"valid": False, "signature_valid": True, "message": "Lisans tarihleri plan sınırlarıyla uyuşmuyor.", "payload": payload}
+    current = float(time.time() if now is None else now)
+    if current + 86400 < issued_at:
+        return {
+            "valid": False,
+            "signature_valid": True,
+            "clock_rollback": True,
+            "message": "Sistem saati lisans düzenlenme tarihinden geride.",
+            "payload": payload,
+        }
+    expired = current > expires_at
     if expired:
         return {
             "valid": False,
@@ -229,19 +291,19 @@ def transfer_license(
     audit_csv_path: Path | None = None,
     now: float | None = None,
 ) -> tuple[str, dict[str, Any], dict[str, Any]]:
-    """Issue a replacement VANA1 license bound to a new machine_id WITHOUT extending expiry."""
+    """Issue a replacement VANA1 license bound to a new machine_id WITHOUT extending expiry or exceeding max transfer seats."""
     priv = load_private_key(private_key_path)
     pub_raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     pub_b64 = base64.b64encode(pub_raw).decode("ascii")
 
-    verified = verify_license_string(existing_license_key, pub_b64)
+    current_ts = float(time.time() if now is None else now)
+    verified = verify_license_string(existing_license_key, pub_b64, now=current_ts)
     if not verified.get("signature_valid"):
         raise ValueError(verified.get("message") or "Eski lisans mevcut vendor anahtarıyla doğrulanamadı.")
     original = verified.get("payload")
     if not isinstance(original, dict):
         raise ValueError("Eski lisans gövdesi geçersiz.")
 
-    current_ts = float(time.time() if now is None else now)
     issued_at = int(original.get("issued_at", 0))
     expires_at = int(original.get("expires_at", 0))
     if expires_at <= current_ts:
@@ -252,6 +314,12 @@ def transfer_license(
         raise ValueError(f"Desteklenmeyen plan: {plan!r}")
     if expires_at <= issued_at or expires_at > issued_at + PLAN_DURATIONS[plan] + 120:
         raise ValueError("Eski lisansın geçerlilik süresi plan sınırlarıyla uyuşmuyor.")
+
+    default_max_devices = PLAN_QUOTAS[plan][1]
+    max_transfers = int(original.get("max_devices") or default_max_devices)
+    prev_transfers = int(original.get("transfer_count") or 0)
+    if prev_transfers >= max_transfers:
+        raise ValueError(f"Bu lisansın maksimum cihaz transfer hakkı doldu ({prev_transfers}/{max_transfers}).")
 
     old_mid = normalize_machine_id(str(original.get("machine_id") or ""))
     if expected_old_machine_id:
@@ -270,6 +338,8 @@ def transfer_license(
         "license_id": uuid.uuid4().hex,
         "machine_id": new_mid,
         "transferred_from_license_id": str(original.get("license_id") or ""),
+        "transfer_count": prev_transfers + 1,
+        "tracking_mode": "machine_locked",
     }
     raw_json = json.dumps(new_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     sig = priv.sign(raw_json)
@@ -325,6 +395,11 @@ def main() -> None:
     sub_issue.add_argument("--machine-id", required=True, help="Müşterinin Kurulum Kimliği (Installation ID / 64 Hex)")
     sub_issue.add_argument("--customer", required=True, help="Müşteri adı veya e-posta adresi")
     sub_issue.add_argument("--plan", choices=list(PLAN_DURATIONS.keys()), default="annual", help="Lisans süresi")
+    sub_issue.add_argument("--days", type=int, default=None, help="Opsiyonel özel geçerlilik günü")
+    sub_issue.add_argument("--monthly-limit", type=int, default=None, help="İmzalı aylık çevrimdışı istek kotası")
+    sub_issue.add_argument("--daily-limit", type=int, default=None, help="İmzalı günlük çevrimdışı hız/istek sınırı")
+    sub_issue.add_argument("--total-limit", type=int, default=None, help="İmzalı toplam ömür boyu istek sınırı")
+    sub_issue.add_argument("--max-devices", type=int, default=None, help="İmzalı maksimum cihaz/transfer hakkı")
     sub_issue.add_argument("--key-path", type=Path, default=None, help="Özel anahtar (PEM) dosya yolu")
 
     # verify
@@ -363,6 +438,11 @@ def main() -> None:
                 customer=args.customer,
                 plan=args.plan,
                 private_key_path=args.key_path,
+                custom_days=args.days,
+                monthly_limit=args.monthly_limit,
+                daily_limit=args.daily_limit,
+                max_devices=args.max_devices,
+                total_limit=args.total_limit,
             )
             print("\n=== LİSANS ANAHTARI BAŞARIYLA ÜRETİLDİ ===")
             print(f"Müşteri:   {args.customer}")
