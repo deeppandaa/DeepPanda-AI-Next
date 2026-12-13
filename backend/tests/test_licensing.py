@@ -216,6 +216,71 @@ class LicensingPluginTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             transfer_license(k2, "3" * 64, private_key_path=priv_pem, audit_csv_path=keys_dir / "t.csv")
 
+    def test_encrypted_dplic_file_stamps_used_and_enforces_device_limit(self) -> None:
+        from tools.deeppanda_keygen import issue_license_file, unwrap_dplic_container
+
+        # 1. Single-PC encrypted .dplic blocks copying after first activation
+        single_path = self.state_dir / "single_pc.dplic"
+        _, _tok, _ = issue_license_file(
+            single_path,
+            machine_id="universal",
+            customer="Single PC Buyer",
+            plan="annual",
+            private_key=self._private_key,
+            public_key_b64=self._public_b64,
+            max_devices=1,
+        )
+        # Notepad / raw read sees encrypted DPENC1 prefix, never plaintext VANA1/customer
+        raw_text = single_path.read_text(encoding="utf-8")
+        self.assertTrue(raw_text.startswith("DPENC1."))
+        self.assertNotIn("Single PC Buyer", raw_text)
+
+        pc1 = LicensingPlugin(state_dir=self.state_dir / "pc1", machine_id="1" * 64, public_key_b64=self._public_b64)
+        pc2 = LicensingPlugin(state_dir=self.state_dir / "pc2", machine_id="2" * 64, public_key_b64=self._public_b64)
+        act1 = pc1.activate_dplic_file({"approved": True, "license_file_path": str(single_path)})
+        self.assertTrue(act1["active"])
+        self.assertTrue(act1["dplic_used"])
+        self.assertEqual(act1["used_status"], "KULLANILDI")
+        self.assertTrue(act1["file_updated_in_place"])
+
+        # File on disk now contains KULLANILDI + PC1's machine_id encrypted inside DPENC1
+        decoded = unwrap_dplic_container(single_path.read_text(encoding="utf-8"), self._public_b64)
+        self.assertTrue(decoded["used"])
+        self.assertEqual(decoded["used_count"], 1)
+        self.assertEqual(decoded["bound_machines"], ["1" * 64])
+
+        # PC2 tries to reuse the stamped single-PC .dplic file -> rejected!
+        act2_fail = pc2.activate_dplic_file({"approved": True, "license_file_path": str(single_path)})
+        self.assertFalse(act2_fail["active"])
+
+        # Same PC re-activating an unactivated backup detects prior redemption cleanly
+        fresh_backup = self.state_dir / "team_2seat.dplic"
+        _, fresh_tok, _ = issue_license_file(
+            fresh_backup,
+            machine_id="universal",
+            customer="Two Seat Buyer",
+            plan="2year",
+            private_key=self._private_key,
+            public_key_b64=self._public_b64,
+            max_devices=2,
+        )
+        pc1_seat = pc1.activate_dplic_file({"approved": True, "license_file_path": str(fresh_backup)})
+        self.assertTrue(pc1_seat["active"])
+        self.assertEqual(pc1_seat["bound_devices_count"], 1)
+        pc2_seat = pc2.activate_dplic_file({"approved": True, "license_file_path": str(fresh_backup)})
+        self.assertTrue(pc2_seat["active"])
+        self.assertEqual(pc2_seat["bound_devices_count"], 2)
+        pc3 = LicensingPlugin(state_dir=self.state_dir / "pc3", machine_id="3" * 64, public_key_b64=self._public_b64)
+        pc3_fail = pc3.activate_dplic_file({"approved": True, "license_file_path": str(fresh_backup)})
+        self.assertFalse(pc3_fail["active"])
+        self.assertEqual(pc3_fail["status"], "device_limit_exceeded")
+
+        # Re-submitting untouched fresh backup on PC1 flags reused_local_backup
+        backup_copy = self.state_dir / "backup_copy.dplic"
+        backup_copy.write_text(fresh_tok, encoding="utf-8")
+        re_act = pc1.activate_dplic_file({"approved": True, "license_file_path": str(backup_copy)})
+        self.assertTrue(re_act["reused_local_backup"])
+
 
 if __name__ == "__main__":
     unittest.main()

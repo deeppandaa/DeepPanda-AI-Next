@@ -62,7 +62,9 @@ from tools.deeppanda_keygen import (  # noqa: E402
     load_private_key,
     normalize_machine_id,
     transfer_license,
+    unwrap_dplic_container,
     verify_license_string,
+    wrap_dplic_container,
 )
 from tools.deeppanda_keygen import (  # noqa: E402
     main as cli_main,
@@ -404,12 +406,15 @@ class KeygenWindow(QMainWindow):
         copy_btn.clicked.connect(self.copy_single_key)
         cert_btn = QPushButton("Teslim Belgesi Kaydet (.txt)")
         cert_btn.clicked.connect(self.export_delivery_certificate)
+        dplic_btn = QPushButton("📄 Şifreli .dplic Kaydet")
+        dplic_btn.clicked.connect(self.export_single_dplic)
         act_btn = QPushButton("Bu PC'de Etkinleştir")
         act_btn.clicked.connect(self.activate_on_local_api)
         btn_grid.addWidget(gen_btn, 0, 0)
         btn_grid.addWidget(copy_btn, 0, 1)
         btn_grid.addWidget(cert_btn, 1, 0)
-        btn_grid.addWidget(act_btn, 1, 1)
+        btn_grid.addWidget(dplic_btn, 1, 1)
+        btn_grid.addWidget(act_btn, 2, 0, 1, 2)
         form_lay.addLayout(btn_grid)
         form_lay.addStretch(1)
 
@@ -524,8 +529,11 @@ class KeygenWindow(QMainWindow):
         btn_paste.clicked.connect(
             lambda: (self.inspect_input.setPlainText(QApplication.clipboard().text().strip()), self.inspect_key_action())
         )
+        btn_load_dplic = QPushButton("📄 .dplic Dosyası Aç ve Çözümle")
+        btn_load_dplic.clicked.connect(self.inspect_dplic_file_action)
         row.addWidget(btn_verify)
         row.addWidget(btn_paste)
+        row.addWidget(btn_load_dplic)
         row.addStretch(1)
         lay.addLayout(row)
 
@@ -832,6 +840,24 @@ class KeygenWindow(QMainWindow):
             Path(path).write_text(_delivery_certificate_text(self._last_issued_entry), encoding="utf-8")
             self.footer_status.setText(f"Teslim belgesi kaydedildi: {path}")
 
+    def export_single_dplic(self) -> None:
+        tok = self.output_box.toPlainText().strip()
+        if not tok:
+            QMessageBox.information(self, "Şifreli .dplic", "Önce bir VANA1 lisans anahtarı üretin.")
+            return
+        lid = (self._last_issued_entry or {}).get("license_id") or "deeppanda"
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Şifreli DeepPanda Lisans Dosyası Kaydet", f"DeepPanda-Lisans-{lid}.dplic", "DeepPanda Şifreli Lisans (*.dplic)"
+        )
+        if not path:
+            return
+        try:
+            dplic_tok = wrap_dplic_container(tok, public_key_b64=_active_public_key_b64())
+            Path(path).write_text(dplic_tok, encoding="utf-8")
+            self.footer_status.setText(f"✓ Şifreli .dplic lisans dosyası kaydedildi: {path}")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, ".dplic Kaydetme Hatası", str(exc))
+
     def activate_on_local_api(self) -> None:
         token = self.output_box.toPlainText().strip()
         if not token:
@@ -957,12 +983,28 @@ class KeygenWindow(QMainWindow):
         self.footer_status.setText(f"Toplu CSV kaydedildi: {path}")
 
     # ---------- Inspector ----------
+    def inspect_dplic_file_action(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Şifreli .dplic Lisans Dosyası Seç", "", "DeepPanda Lisans (*.dplic);;Tüm Dosyalar (*)"
+        )
+        if path:
+            self.inspect_input.setPlainText(Path(path).read_text(encoding="utf-8").strip())
+            self.inspect_key_action()
+
     def inspect_key_action(self) -> None:
         tok = self.inspect_input.toPlainText().strip()
         if not tok:
-            self.inspect_output.setPlainText("Lütfen bir VANA1 lisans anahtarı girin.")
+            self.inspect_output.setPlainText("Lütfen bir VANA1 lisans anahtarı veya DPENC1 (.dplic) içeriği girin.")
             return
         pub_b64 = _active_public_key_b64()
+        dplic_meta: dict[str, Any] | None = None
+        if tok.startswith("DPENC1."):
+            try:
+                dplic_meta = unwrap_dplic_container(tok, pub_b64)
+                tok = str(dplic_meta.get("vana1_key") or "").strip()
+            except Exception as exc:  # noqa: BLE001
+                self.inspect_output.setPlainText(f"✗ ŞİFRELİ .dplic ÇÖZÜMLENEMEDİ\nNeden: {exc}")
+                return
         res = verify_license_string(tok, pub_b64)
         if not res.get("signature_valid", res.get("valid")):
             self.inspect_output.setPlainText(
@@ -1002,6 +1044,14 @@ class KeygenWindow(QMainWindow):
             f"Plan                : {meta['tr']} ({pl.get('plan')})",
             f"Çevrimdışı Takip    : {m_lim} istek/ay · {d_lim} istek/gün · {t_lim if t_lim is not None else 'Sınırsız'} toplam · {devs} cihaz",
             f"Transfer Sayacı     : {pl.get('transfer_count', 0)}/{devs}",
+            *(
+                [
+                    f".dplic Dosya Durumu : {dplic_meta.get('used_status', 'KULLANILDI' if dplic_meta.get('used') else 'BEKLEMEDE')} ({dplic_meta.get('used_count', 0)}/{dplic_meta.get('max_devices', devs)} cihaz)",
+                    f"Bağlı Kurulumlar    : {', '.join(dplic_meta.get('bound_machines') or []) or '-'}",
+                ]
+                if dplic_meta is not None
+                else []
+            ),
             f"Başlangıç Tarihi    : {_fmt_ts(pl.get('issued_at'))}",
             f"Bitiş Tarihi        : {_fmt_ts(exp)}",
             f"Hedef Kurulum Kiml. : {_format_hyphenated_id(pl_mid)}",

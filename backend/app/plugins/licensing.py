@@ -62,12 +62,13 @@ class LicensingPlugin:
     manifest = PluginManifest(
         plugin_id="licensing",
         display_name="Offline License",
-        description="VANA1 Ed25519 imzalı lisans anahtarlarını çevrimdışı doğrular; 30 günlük deneme, aylık kota/cihaz sınırı ve saat geri alma tespiti.",
-        actions=("status", "verify_only", "activate", "deactivate", "quota_status", "consume_quota"),
+        description="VANA1 Ed25519 ve şifreli .dplic (DPENC1 AES-256-GCM) lisansları çevrimdışı doğrular; kullanım yazımı, 30 günlük deneme, kota/cihaz sınırı ve saat geri alma tespiti.",
+        actions=("status", "verify_only", "activate", "verify_file", "activate_file", "deactivate", "quota_status", "consume_quota"),
     )
 
     PUBLIC_KEY_B64: ClassVar[str] = "QxmwT3iyKal0VRlYPil0yVrizvSwm6EWVVd3YcOgSec="
     PREFIX: ClassVar[str] = "VANA1"
+    DPLIC_PREFIX: ClassVar[str] = "DPENC1"
     UNIVERSAL_MACHINE_ID: ClassVar[str] = "0" * 64
     TRIAL_SECONDS: ClassVar[int] = 30 * 24 * 60 * 60
     PLAN_DURATIONS: ClassVar[dict[str, int]] = {
@@ -119,6 +120,8 @@ class LicensingPlugin:
             state_dir = resolve_ai_data_dir() / "license"
         self.state_dir = Path(state_dir).expanduser().resolve()
         self.license_path = self.state_dir / "license.json"
+        self.dplic_state_path = self.state_dir / "license.dplic"
+        self.redeemed_path = self.state_dir / "redeemed_licenses.json"
         self.trial_path = self.state_dir / "trial_state.json"
         self.quota_path = self.state_dir / "quota_state.json"
         self.clock_path = self.state_dir / "clock_anchor.json"
@@ -148,6 +151,10 @@ class LicensingPlugin:
             return {**self.verify_key(key.strip()), "installation_id": self.installation_id(), "mutated": False}
         if action == "activate":
             return self.activate(payload)
+        if action == "verify_file":
+            return {**self.verify_dplic_file(payload), "installation_id": self.installation_id(), "mutated": False}
+        if action == "activate_file":
+            return self.activate_dplic_file(payload)
         if action == "quota_status":
             return self.quota_status()
         if action == "consume_quota":
@@ -157,6 +164,7 @@ class LicensingPlugin:
                 raise LicenseApprovalRequired("Removing the license requires approved=true.")
             with self._lock:
                 self.license_path.unlink(missing_ok=True)
+                self.dplic_state_path.unlink(missing_ok=True)
             return {**self.status(), "deactivated": True}
         raise ValueError(f"Unsupported licensing action: {action}")
 
@@ -295,9 +303,16 @@ class LicensingPlugin:
         return True, val
 
     def verify_key(self, license_key: str, now: float | None = None) -> dict[str, Any]:
+        raw_token = str(license_key or "").strip()
+        if raw_token.startswith(f"{self.DPLIC_PREFIX}."):
+            try:
+                container = self.decrypt_dplic_container(raw_token)
+            except (ValueError, InvalidSignature) as exc:
+                return {"status": "invalid", "active": False, "message": f"Şifreli lisans dosyası (.dplic) doğrulanamadı: {exc}"}
+            return self._validate_dplic_container(container, now=now)
         public_key = self._load_public_key()
         try:
-            prefix, payload_part, signature_part = str(license_key or "").strip().split(".", 2)
+            prefix, payload_part, signature_part = raw_token.split(".", 2)
             if prefix != self.PREFIX:
                 raise ValueError("prefix")
             payload_bytes = self._b64_decode(payload_part)
@@ -403,6 +418,8 @@ class LicensingPlugin:
         if not isinstance(key, str) or not key.strip() or len(key) > self.max_key_chars:
             raise ValueError(f"license_key must be a non-empty string up to {self.max_key_chars} characters.")
         key = key.strip()
+        if key.startswith(f"{self.DPLIC_PREFIX}."):
+            return self.activate_dplic_file({"approved": True, "license_file_content": key})
         current = float(self._clock())
         with self._lock:
             clock_ok, clock_err, _ = self._advance_clock_anchor(current)
@@ -416,10 +433,270 @@ class LicensingPlugin:
             result = self.verify_key(key, now=current)
             if not result["active"]:
                 return {**result, "installation_id": self.installation_id()}
-            self._advance_clock_anchor(current, license_id=str(result.get("license_id") or ""))
+            lid = str(result.get("license_id") or "")
+            self._advance_clock_anchor(current, license_id=lid)
+            self._record_redeemed_license(lid, current)
             self._trial_status(current)
             self._atomic_write(self.license_path, self._seal_record({"license_key": key, "activated_at": current}))
         return {**result, "installation_id": self.installation_id(), "message": "Lisans etkinleştirildi."}
+
+    # ------------------------------------------------------------------
+    # Encrypted .dplic (DPENC1 AES-256-GCM + Ed25519) File Container
+    # ------------------------------------------------------------------
+    def _dplic_aead_key(self) -> bytes:
+        material = f"{self._public_key_b64}|dp-dplic-aes256-v1".encode("utf-8")
+        return hashlib.sha256(material).digest()
+
+    def encrypt_dplic_container(self, container: dict[str, Any]) -> str:
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError as exc:
+            raise LicenseDependencyError("The cryptography package is required for encrypted license files.") from exc
+        nonce = os.urandom(12)
+        aes = AESGCM(self._dplic_aead_key())
+        raw = json.dumps(container, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+        ct = aes.encrypt(nonce, raw, b"DPENC1")
+        nonce_b64 = base64.urlsafe_b64encode(nonce).decode("ascii").rstrip("=")
+        ct_b64 = base64.urlsafe_b64encode(ct).decode("ascii").rstrip("=")
+        return f"{self.DPLIC_PREFIX}.{nonce_b64}.{ct_b64}"
+
+    def decrypt_dplic_container(self, token: str) -> dict[str, Any]:
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        except ImportError as exc:
+            raise LicenseDependencyError("The cryptography package is required for encrypted license files.") from exc
+        parts = str(token or "").strip().split(".", 2)
+        if len(parts) != 3 or parts[0] != self.DPLIC_PREFIX:
+            raise ValueError("Geçersiz şifreli lisans dosyası biçimi (DPENC1 bekleniyordu).")
+        try:
+            nonce = self._b64_decode(parts[1])
+            ct = self._b64_decode(parts[2])
+            if len(nonce) != 12:
+                raise ValueError("nonce")
+            aes = AESGCM(self._dplic_aead_key())
+            plain = aes.decrypt(nonce, ct, b"DPENC1")
+            data = json.loads(plain.decode("utf-8"))
+        except Exception as exc:
+            raise ValueError(f"Şifreli lisans dosyası çözülemedi: {exc}") from exc
+        if not isinstance(data, dict) or data.get("format") != self.DPLIC_PREFIX:
+            raise ValueError("Şifreli lisans dosyası iç yapısı geçersiz.")
+        return data
+
+    def _read_redeemed_map(self) -> dict[str, float]:
+        merged: dict[str, float] = {}
+        reg = self._read_registry_anchor()
+        if isinstance(reg, dict) and isinstance(reg.get("redeemed"), dict):
+            for k, v in reg["redeemed"].items():
+                if isinstance(k, str) and isinstance(v, (int, float)):
+                    merged[k[:120]] = float(v)
+        if self.redeemed_path.is_file():
+            try:
+                data = json.loads(self.redeemed_path.read_text(encoding="utf-8"))
+                ok, _ = self._verify_sealed_record(data)
+                if ok and isinstance(data.get("entries"), dict):
+                    for k, v in data["entries"].items():
+                        if isinstance(k, str) and isinstance(v, (int, float)):
+                            merged[k[:120]] = float(v)
+            except (OSError, ValueError, TypeError):
+                pass
+        return merged
+
+    def _record_redeemed_license(self, license_id: str, activated_at: float) -> None:
+        if not license_id:
+            return
+        entries = self._read_redeemed_map()
+        if license_id not in entries:
+            entries[license_id[:120]] = activated_at
+        if len(entries) > 256:
+            oldest = sorted(entries.items(), key=lambda kv: kv[1])[-256:]
+            entries = dict(oldest)
+        self._atomic_write(
+            self.redeemed_path,
+            self._seal_record({"machine_id": self.machine_id, "entries": entries}),
+        )
+        self._write_registry_anchor({"redeemed": entries})
+
+    def _validate_dplic_container(self, container: dict[str, Any], now: float | None = None) -> dict[str, Any]:
+        vana1_key = str(container.get("vana1_key") or "").strip()
+        if not vana1_key.startswith(f"{self.PREFIX}."):
+            return {"status": "invalid", "active": False, "message": "Lisans konteyneri içinde geçerli VANA1 anahtarı yok."}
+        base_res = self.verify_key(vana1_key, now=now)
+        if not base_res.get("active"):
+            return base_res
+        max_devices = int(container.get("max_devices") or base_res.get("max_devices") or 1)
+        if max_devices <= 0:
+            return {"status": "invalid", "active": False, "message": "Lisans cihaz limiti geçersiz."}
+        raw_bound = container.get("bound_machines") or []
+        if not isinstance(raw_bound, list):
+            return {"status": "invalid", "active": False, "message": "Lisans cihaz listesi bozuk."}
+        bound_machines = [str(m).replace("-", "").strip().upper() for m in raw_bound if isinstance(m, str) and m.strip()]
+        bind_on_first_use = bool(container.get("bind_on_first_use", True))
+        used_flag = bool(container.get("used", False))
+
+        if self.machine_id not in bound_machines:
+            if len(bound_machines) >= max_devices:
+                return {
+                    "status": "device_limit_exceeded",
+                    "active": False,
+                    "plan": base_res.get("plan"),
+                    "message": f"Bu şifreli lisans dosyası zaten kullanıldı ve maksimum cihaz sınırına ({len(bound_machines)}/{max_devices}) ulaştı.",
+                    "container_format": self.DPLIC_PREFIX,
+                    "dplic_used": True,
+                    "bound_devices_count": len(bound_machines),
+                    "dplic_max_devices": max_devices,
+                }
+            if bind_on_first_use and max_devices == 1 and (used_flag or len(bound_machines) > 0):
+                return {
+                    "status": "wrong_machine",
+                    "active": False,
+                    "plan": base_res.get("plan"),
+                    "message": "Tek cihazlık lisans dosyası başka bir bilgisayarda zaten kullanıldı (KULLANILDI).",
+                    "container_format": self.DPLIC_PREFIX,
+                    "dplic_used": True,
+                    "bound_devices_count": len(bound_machines),
+                    "dplic_max_devices": max_devices,
+                }
+        return {
+            **base_res,
+            "container_format": self.DPLIC_PREFIX,
+            "dplic_used": used_flag,
+            "dplic_used_count": int(container.get("used_count") or len(bound_machines)),
+            "bound_devices_count": len(bound_machines),
+            "bound_machines": bound_machines,
+            "dplic_max_devices": max_devices,
+            "remaining_seats": max(0, max_devices - len(bound_machines)),
+            "dplic_first_activated_at": container.get("first_activated_at"),
+        }
+
+    def _read_dplic_source(self, payload: dict[str, Any]) -> tuple[str, Path | None]:
+        raw_path = str(payload.get("license_file_path") or "").strip()
+        raw_content = str(payload.get("license_file_content") or "").strip()
+        if raw_path:
+            fpath = Path(raw_path).expanduser().resolve()
+            if fpath.suffix.lower() != ".dplic":
+                raise ValueError("Yalnızca .dplic uzantılı şifreli lisans dosyaları kabul edilir.")
+            if not fpath.is_file():
+                raise ValueError(f"Lisans dosyası bulunamadı: {fpath.name}")
+            if fpath.stat().st_size > 65_536:
+                raise ValueError("Lisans dosyası boyutu beklenenden büyük.")
+            return fpath.read_text(encoding="utf-8").strip(), fpath
+        if raw_content:
+            if len(raw_content) > 65_536:
+                raise ValueError("Lisans dosyası içeriği beklenenden büyük.")
+            return raw_content, None
+        raise ValueError("license_file_path veya license_file_content zorunludur.")
+
+    def verify_dplic_file(self, payload: dict[str, Any]) -> dict[str, Any]:
+        token, _fpath = self._read_dplic_source(payload)
+        return self.verify_key(token)
+
+    def activate_dplic_file(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("approved") is not True:
+            raise LicenseApprovalRequired("Activating a .dplic file requires approved=true.")
+        token, fpath = self._read_dplic_source(payload)
+        current = float(self._clock())
+        with self._lock:
+            clock_ok, clock_err, _ = self._advance_clock_anchor(current)
+            if not clock_ok:
+                msg = (
+                    "Sistem saati geri alınmış; lisans dosyası etkinleştirilemedi."
+                    if clock_err == "clock_rollback"
+                    else "Saat güvenlik kaydı bozuk; lisans dosyası etkinleştirilemedi."
+                )
+                return {"status": clock_err, "active": False, "message": msg, "installation_id": self.installation_id()}
+            try:
+                container = self.decrypt_dplic_container(token)
+            except ValueError as exc:
+                return {"status": "invalid", "active": False, "message": str(exc), "installation_id": self.installation_id()}
+
+            res = self._validate_dplic_container(container, now=current)
+            if not res.get("active"):
+                return {**res, "installation_id": self.installation_id()}
+
+            vana1_key = str(container["vana1_key"]).strip()
+            max_devices = int(res.get("dplic_max_devices") or 1)
+            bound_machines = list(res.get("bound_machines") or [])
+            redeemed_map = self._read_redeemed_map()
+            lid = str(res.get("license_id") or "")
+
+            # Detect stale backup copy on the same PC (only affects metadata restore, expiry stays fixed)
+            reused_local_backup = (not bool(container.get("used"))) and bool(lid and lid in redeemed_map)
+            if self.machine_id not in bound_machines:
+                if len(bound_machines) >= max_devices:
+                    return {
+                        "status": "device_limit_exceeded",
+                        "active": False,
+                        "message": f"Maksimum cihaz/kullanıcı sınırı dolu ({len(bound_machines)}/{max_devices}).",
+                        "installation_id": self.installation_id(),
+                    }
+                bound_machines.append(self.machine_id)
+
+            activations = [a for a in (container.get("activations") or []) if isinstance(a, dict)]
+            if not any(str(a.get("machine_id", "")).upper() == self.machine_id for a in activations):
+                activations.append({"machine_id": self.machine_id, "activated_at": round(current, 2)})
+
+            first_act = container.get("first_activated_at") or (redeemed_map.get(lid) if lid in redeemed_map else None) or round(current, 2)
+            updated_container = {
+                **container,
+                "format": self.DPLIC_PREFIX,
+                "used": True,
+                "used_status": "KULLANILDI",
+                "used_count": len(bound_machines),
+                "max_devices": max_devices,
+                "bound_machines": bound_machines,
+                "activations": activations[:max_devices],
+                "first_activated_at": first_act,
+                "last_activated_at": round(current, 2),
+                "last_seen": round(current, 2),
+            }
+            stamped_token = self.encrypt_dplic_container(updated_container)
+
+            file_updated_in_place = False
+            if fpath is not None:
+                try:
+                    tmp_file = fpath.with_suffix(".dplic.tmp")
+                    tmp_file.write_text(stamped_token, encoding="utf-8")
+                    tmp_file.replace(fpath)
+                    file_updated_in_place = True
+                except OSError as exc:
+                    raise LicenseStateError(
+                        f"Lisans dosyasına 'KULLANILDI' damgası yazılamadı ({fpath.name} salt-okunur veya kilitli): {exc}"
+                    ) from exc
+
+            self._advance_clock_anchor(current, license_id=lid)
+            self._record_redeemed_license(lid, float(first_act))
+            self._trial_status(current)
+            self.state_dir.mkdir(parents=True, exist_ok=True)
+            self.dplic_state_path.write_text(stamped_token, encoding="utf-8")
+            self._atomic_write(
+                self.license_path,
+                self._seal_record({
+                    "license_key": vana1_key,
+                    "dplic_token": stamped_token,
+                    "activated_at": current,
+                    "source_file": str(fpath) if fpath else "",
+                }),
+            )
+
+        out = {
+            **res,
+            "dplic_used": True,
+            "used_status": "KULLANILDI",
+            "dplic_used_count": len(bound_machines),
+            "bound_devices_count": len(bound_machines),
+            "bound_machines": bound_machines,
+            "remaining_seats": max(0, max_devices - len(bound_machines)),
+            "file_updated_in_place": file_updated_in_place,
+            "reused_local_backup": reused_local_backup,
+            "installation_id": self.installation_id(),
+            "message": (
+                f"Şifreli .dplic lisansı etkinleştirildi ve 'KULLANILDI' olarak dosyaya işlendi "
+                f"({len(bound_machines)}/{max_devices} cihaz)."
+            ),
+        }
+        if not file_updated_in_place:
+            out["updated_dplic_content"] = stamped_token
+        return out
 
     def status(self) -> dict[str, Any]:
         current = float(self._clock())
@@ -448,7 +725,8 @@ class LicensingPlugin:
                                 **channel_info,
                                 "installation_id": self.installation_id(),
                             }
-                    result = self.verify_key(str(stored.get("license_key", "")), now=current)
+                    token_to_verify = str(stored.get("dplic_token") or stored.get("license_key") or "")
+                    result = self.verify_key(token_to_verify, now=current)
                 except (OSError, ValueError, AttributeError):
                     result = {"status": "invalid", "active": False, "message": "Lisans dosyası okunamadı."}
                 if not clock_ok and result.get("active"):

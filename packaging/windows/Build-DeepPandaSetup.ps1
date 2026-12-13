@@ -199,17 +199,19 @@ try {
         Get-ChildItem -LiteralPath (Join-Path $payloadRoot 'tools') -Recurse -Force -File -Filter '*.cs' -ErrorAction SilentlyContinue |
             Remove-Item -Force
 
-        $trialReadme = @"
+        if ($OutputName -match 'Trial') {
+            $trialReadme = @"
 # DeepPanda AI Next (v2.1.7) — 30-Day Free Trial / 30 Günlük Ücretsiz Deneme Sürümü
 
 Kurulum tamamlandığında Başlat Menüsü veya Masaüstündeki **DeepPanda** kısayolundan uygulamayı başlatabilirsiniz.
 
 - **Deneme Süresi:** İlk açılıştan itibaren **30 gün** çevrimdışı ücretsiz deneme otomatik tanımlanır.
-- **Tam Lisans (`VANA1`):** Deneme süresi sonunda kesintisiz kullanım için uygulama içindeki **Lisans Merkezi** ekranından `VANA1` lisans anahtarınızı etkinleştirebilirsiniz.
+- **Tam Lisans (`VANA1` / `.dplic`):** Deneme süresi sonunda kesintisiz kullanım için uygulama içindeki **Lisans Merkezi** ekranından `VANA1` anahtarınızı veya şifreli `.dplic` lisans dosyanızı etkinleştirebilirsiniz.
 - **Resmî Dokümantasyon & Beta Kanalı:** https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-
 - **İletişim & Lisans Talebi:** https://github.com/deeppandaa
 "@
-        [IO.File]::WriteAllText((Join-Path $payloadRoot 'README.md'), $trialReadme, (New-Object Text.UTF8Encoding($false)))
+            [IO.File]::WriteAllText((Join-Path $payloadRoot 'README.md'), $trialReadme, (New-Object Text.UTF8Encoding($false)))
+        }
 
         $remainingPy = @(
             foreach ($dirName in $codeDirs) {

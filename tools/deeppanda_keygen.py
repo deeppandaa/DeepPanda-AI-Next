@@ -10,6 +10,7 @@ import argparse
 import base64
 import csv
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 import os
@@ -25,11 +26,14 @@ try:
         Ed25519PrivateKey,
         Ed25519PublicKey,
     )
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 except ImportError:
     print("HATA: 'cryptography' paketi gerekli. pip install cryptography çalıştırın.", file=sys.stderr)
     sys.exit(1)
 
 PREFIX = "VANA1"
+DPLIC_PREFIX = "DPENC1"
+DEFAULT_PUBLIC_KEY_B64 = "QxmwT3iyKal0VRlYPil0yVrizvSwm6EWVVd3YcOgSec="
 UNIVERSAL_MACHINE_ID = "0" * 64
 PLAN_DURATIONS: dict[str, int] = {
     "monthly": 30 * 24 * 60 * 60,
@@ -222,6 +226,122 @@ def issue_license(
     return f"{PREFIX}.{payload_part}.{sig_part}"
 
 
+def _dplic_aead_key(public_key_b64: str) -> bytes:
+    material = f"{public_key_b64}|dp-dplic-aes256-v1".encode("utf-8")
+    return hashlib.sha256(material).digest()
+
+
+def _pub_b64_from_priv(priv: Ed25519PrivateKey) -> str:
+    raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    return base64.b64encode(raw).decode("ascii")
+
+
+def wrap_dplic_container(
+    vana1_key: str,
+    *,
+    public_key_b64: str | None = None,
+    private_key: Ed25519PrivateKey | None = None,
+    private_key_path: Path | None = None,
+    bind_on_first_use: bool = True,
+) -> str:
+    """Wrap a signed VANA1 key inside an AES-256-GCM encrypted DPENC1 container for .dplic distribution."""
+    pub_b64 = (public_key_b64 or "").strip()
+    if not pub_b64:
+        if private_key is not None:
+            pub_b64 = _pub_b64_from_priv(private_key)
+        else:
+            try:
+                pub_b64 = _pub_b64_from_priv(load_private_key(private_key_path))
+            except Exception:
+                pub_b64 = DEFAULT_PUBLIC_KEY_B64
+    ver = verify_license_string(vana1_key, pub_b64)
+    if not ver.get("signature_valid"):
+        raise ValueError(ver.get("message") or "VANA1 anahtarı imzası geçersiz.")
+    pl = ver["payload"]
+    plan = str(pl.get("plan") or "annual")
+    max_devices = int(pl.get("max_devices") or PLAN_QUOTAS.get(plan, (100_000, 1))[1])
+    container: dict[str, Any] = {
+        "format": DPLIC_PREFIX,
+        "vana1_key": vana1_key.strip(),
+        "license_id": str(pl.get("license_id") or ""),
+        "max_devices": max_devices,
+        "bind_on_first_use": bool(bind_on_first_use),
+        "used": False,
+        "used_status": "BEKLEMEDE",
+        "used_count": 0,
+        "bound_machines": [],
+        "activations": [],
+        "first_activated_at": None,
+        "last_activated_at": None,
+        "last_seen": None,
+    }
+    nonce = os.urandom(12)
+    aes = AESGCM(_dplic_aead_key(pub_b64))
+    raw = json.dumps(container, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ct = aes.encrypt(nonce, raw, b"DPENC1")
+    return f"{DPLIC_PREFIX}.{b64url_encode(nonce)}.{b64url_encode(ct)}"
+
+
+def unwrap_dplic_container(token: str, public_key_b64: str) -> dict[str, Any]:
+    parts = str(token or "").strip().split(".", 2)
+    if len(parts) != 3 or parts[0] != DPLIC_PREFIX:
+        raise ValueError("Geçersiz .dplic (DPENC1) biçimi.")
+    nonce = b64url_decode(parts[1])
+    ct = b64url_decode(parts[2])
+    aes = AESGCM(_dplic_aead_key(public_key_b64.strip()))
+    plain = aes.decrypt(nonce, ct, b"DPENC1")
+    data = json.loads(plain.decode("utf-8"))
+    if not isinstance(data, dict) or data.get("format") != DPLIC_PREFIX:
+        raise ValueError("Geçersiz .dplic konteyner içeriği.")
+    return data
+
+
+def issue_license_file(
+    output_path: Path,
+    machine_id: str,
+    customer: str,
+    plan: str = "annual",
+    *,
+    private_key: Ed25519PrivateKey | None = None,
+    private_key_path: Path | None = None,
+    public_key_b64: str | None = None,
+    issued_at: float | None = None,
+    license_id: str | None = None,
+    custom_days: int | None = None,
+    monthly_limit: int | None = None,
+    daily_limit: int | None = None,
+    max_devices: int | None = None,
+    total_limit: int | None = None,
+    bind_on_first_use: bool = True,
+) -> tuple[Path, str, str]:
+    """Generate a VANA1 key and write its AES-256-GCM encrypted .dplic file."""
+    priv = private_key or load_private_key(private_key_path)
+    pub_b64 = (public_key_b64 or "").strip() or _pub_b64_from_priv(priv)
+    vana1_key = issue_license(
+        machine_id=machine_id,
+        customer=customer,
+        plan=plan,
+        private_key=priv,
+        issued_at=issued_at,
+        license_id=license_id,
+        custom_days=custom_days,
+        monthly_limit=monthly_limit,
+        daily_limit=daily_limit,
+        max_devices=max_devices,
+        total_limit=total_limit,
+    )
+    dplic_token = wrap_dplic_container(
+        vana1_key,
+        public_key_b64=pub_b64,
+        private_key=priv,
+        bind_on_first_use=bind_on_first_use,
+    )
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(dplic_token, encoding="utf-8")
+    return out, dplic_token, vana1_key
+
+
 def verify_license_string(license_key: str, public_key_b64: str, now: float | None = None) -> dict[str, Any]:
     try:
         raw_pub = base64.b64decode(public_key_b64, validate=True)
@@ -400,7 +520,13 @@ def main() -> None:
     sub_issue.add_argument("--daily-limit", type=int, default=None, help="İmzalı günlük çevrimdışı hız/istek sınırı")
     sub_issue.add_argument("--total-limit", type=int, default=None, help="İmzalı toplam ömür boyu istek sınırı")
     sub_issue.add_argument("--max-devices", type=int, default=None, help="İmzalı maksimum cihaz/transfer hakkı")
+    sub_issue.add_argument("--out-dplic", type=Path, default=None, help="Ayrıca şifreli .dplic dosyası olarak kaydet")
     sub_issue.add_argument("--key-path", type=Path, default=None, help="Özel anahtar (PEM) dosya yolu")
+
+    # inspect-file
+    sub_inspect = subparsers.add_parser("inspect-file", help="Şifreli .dplic dosyasının kullanım/cihaz sayacını ve imzasını inceler")
+    sub_inspect.add_argument("--file", type=Path, required=True, help="İncelenecek .dplic dosya yolu")
+    sub_inspect.add_argument("--pub-key", required=False, help="Genel anahtar (Base64)")
 
     # verify
     sub_verify = subparsers.add_parser("verify", help="Üretilen lisans anahtarını doğrular")
@@ -448,6 +574,12 @@ def main() -> None:
             print(f"Müşteri:   {args.customer}")
             print(f"Plan:      {args.plan}")
             print(f"Anahtar:\n{lic}\n")
+            if getattr(args, "out_dplic", None):
+                priv = load_private_key(args.key_path)
+                dplic_tok = wrap_dplic_container(lic, private_key=priv)
+                Path(args.out_dplic).parent.mkdir(parents=True, exist_ok=True)
+                Path(args.out_dplic).write_text(dplic_tok, encoding="utf-8")
+                print(f"Şifreli .dplic Dosyası: {args.out_dplic}")
         except (OSError, ValueError, TypeError) as exc:
             print(f"HATA: Lisans üretilemedi: {exc}", file=sys.stderr)
             sys.exit(1)
@@ -473,6 +605,17 @@ def main() -> None:
             print(json.dumps(res["payload"], indent=2, ensure_ascii=False))
         else:
             print(f"GEÇERSİZ: {res['message']}", file=sys.stderr)
+            sys.exit(1)
+
+    elif args.command == "inspect-file":
+        pub = args.pub_key or os.getenv("LICENSE_PUBLIC_KEY_B64") or DEFAULT_PUBLIC_KEY_B64
+        try:
+            raw_tok = Path(args.file).read_text(encoding="utf-8").strip()
+            container = unwrap_dplic_container(raw_tok, pub)
+            ver = verify_license_string(str(container.get("vana1_key") or ""), pub)
+            print(json.dumps({"container": {k: v for k, v in container.items() if k != "vana1_key"}, "verification": ver}, indent=2, ensure_ascii=False))
+        except Exception as exc:  # noqa: BLE001
+            print(f"HATA: .dplic çözümlenemedi: {exc}", file=sys.stderr)
             sys.exit(1)
 
     elif args.command == "transfer":

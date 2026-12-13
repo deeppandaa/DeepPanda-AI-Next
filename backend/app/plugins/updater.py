@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import urllib.parse
@@ -111,6 +112,8 @@ class UpdaterPlugin:
             "configure",
             "onboarding_status",
             "download_and_stage_update",
+            "download_public_update",
+            "apply_staged_update",
         ),
     )
 
@@ -334,6 +337,16 @@ class UpdaterPlugin:
                 raise UpdaterApprovalRequired("İmzalı güncelleme paketini indirip hazırlamak için approved=true gereklidir.")
             return await self._download_and_stage_update(payload)
 
+        if action == "download_public_update":
+            if payload.get("approved") is not True:
+                raise UpdaterApprovalRequired("Genel güncelleme paketini indirmek için approved=true gereklidir.")
+            return await self._download_public_update(payload)
+
+        if action == "apply_staged_update":
+            if payload.get("approved") is not True:
+                raise UpdaterApprovalRequired("Hazırlanan güncellemeyi başlatmak için approved=true gereklidir.")
+            return await run_thread(partial(self._apply_staged_update_sync, payload), logger)
+
         raise ValueError(f"Unsupported updater action: {action}")
 
     async def _fetch_public_json(self, client: httpx.AsyncClient, raw_url: str) -> dict[str, Any]:
@@ -372,12 +385,25 @@ class UpdaterPlugin:
                     update_avail = parse_semver_tuple(latest_ver) > parse_semver_tuple(self.current_version)
                     assets = rel.get("assets") if isinstance(rel.get("assets"), list) else []
                     dl_url = ""
-                    for cand_name in ("DeepPanda-Trial-Setup.exe", "DeepPanda-Setup.exe"):
+                    dl_name = ""
+                    dl_size = 0
+                    sha_url = ""
+                    for cand_name, sha_name in (
+                        ("DeepPanda-Setup.exe", "DeepPanda-Setup.sha256"),
+                        ("DeepPanda-Trial-Setup.exe", "DeepPanda-Trial-Setup.sha256"),
+                    ):
                         hit = next((a for a in assets if isinstance(a, dict) and a.get("name") == cand_name), None)
                         if hit and isinstance(hit.get("browser_download_url"), str):
                             u = hit["browser_download_url"].strip()
                             if u.startswith("https://"):
                                 dl_url = u
+                                dl_name = cand_name
+                                dl_size = int(hit.get("size") or 0)
+                                sha_hit = next((a for a in assets if isinstance(a, dict) and a.get("name") == sha_name), None)
+                                if sha_hit and isinstance(sha_hit.get("browser_download_url"), str):
+                                    su = sha_hit["browser_download_url"].strip()
+                                    if su.startswith("https://"):
+                                        sha_url = su
                                 break
                     rel_html = str(rel.get("html_url") or PUBLIC_RELEASE_PAGE_URL).strip()
                     if not rel_html.startswith("https://"):
@@ -390,6 +416,9 @@ class UpdaterPlugin:
                         "update_available": update_avail,
                         "release_url": rel_html,
                         "download_url": dl_url or rel_html,
+                        "installer_name": dl_name,
+                        "download_size_bytes": dl_size,
+                        "sha256_url": sha_url,
                         "portal_url": PUBLIC_PORTAL_URL,
                         "published_at": str(rel.get("published_at") or ""),
                         "release_notes": str(rel.get("body") or "").strip(),
@@ -600,4 +629,137 @@ class UpdaterPlugin:
             "size_bytes": total,
             "signature_verified": True,
             "silent_upgrade_command": f'"{final_exe}" /quiet',
+        }
+
+    async def _download_https_stream(
+        self,
+        url: str,
+        dest_path: Path | None = None,
+        *,
+        max_bytes: int,
+    ) -> tuple[bytes | None, str, int]:
+        current_url = url.strip()
+        async with httpx.AsyncClient(transport=self.transport, timeout=60.0, follow_redirects=False) as client:
+            for _hop in range(4):
+                if self.transport is None:
+                    checked_url = await run_thread(partial(_validate_https_public_url, current_url), logger)
+                else:
+                    if not current_url.lower().startswith("https://"):
+                        raise UpdaterValidationError("İndirme adresi https:// kullanmalıdır.")
+                    checked_url = current_url
+                async with client.stream("GET", checked_url) as resp:
+                    if resp.status_code in {301, 302, 303, 307, 308}:
+                        nxt = resp.headers.get("location", "").strip()
+                        if not nxt:
+                            raise UpdaterValidationError("Yönlendirme yanıtında Location başlığı eksik.")
+                        current_url = urllib.parse.urljoin(checked_url, nxt)
+                        continue
+                    resp.raise_for_status()
+                    digest = hashlib.sha256()
+                    total = 0
+                    chunks: list[bytes] = []
+                    if dest_path is not None:
+                        with dest_path.open("wb") as out_fh:
+                            async for chunk in resp.aiter_bytes(chunk_size=262_144):
+                                total += len(chunk)
+                                if total > max_bytes:
+                                    raise UpdaterValidationError("İndirilen dosya izin verilen boyut sınırını aştı.")
+                                digest.update(chunk)
+                                out_fh.write(chunk)
+                        return None, digest.hexdigest().lower(), total
+                    async for chunk in resp.aiter_bytes(chunk_size=65_536):
+                        total += len(chunk)
+                        if total > max_bytes:
+                            raise UpdaterValidationError("Özet dosyası boyutu beklenenden büyük.")
+                        digest.update(chunk)
+                        chunks.append(chunk)
+                    return b"".join(chunks), digest.hexdigest().lower(), total
+            raise UpdaterValidationError("İndirme yönlendirme sınırı (3) aşıldı.")
+
+    async def _download_public_update(self, payload: dict[str, Any]) -> dict[str, Any]:
+        rel = await self._check_public_release(payload)
+        if not rel.get("checked"):
+            raise UpdaterValidationError(f"Güncelleme sunucusuna ulaşılamadı: {rel.get('error', 'çevrimdışı')}")
+        dl_url = str(rel.get("download_url") or "").strip()
+        sha_url = str(rel.get("sha256_url") or "").strip()
+        if not dl_url.lower().endswith(".exe"):
+            raise UpdaterValidationError("Son sürümde doğrulanabilir Windows .exe kurucu adresi bulunamadı.")
+
+        expected_sha = str(payload.get("expected_sha256") or "").strip().lower()
+        if not expected_sha and sha_url:
+            sha_raw, _d, _n = await self._download_https_stream(sha_url, None, max_bytes=4096)
+            if sha_raw:
+                first_tok = sha_raw.decode("utf-8", errors="replace").strip().split()[0].lower()
+                if re.fullmatch(r"[0-9a-f]{64}", first_tok):
+                    expected_sha = first_tok
+        if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+            raise UpdaterValidationError("Yayınlanan kurucu için SHA-256 doğrulama özeti bulunamadı.")
+
+        target_ver = str(rel.get("latest_version") or self.current_version).strip()
+        safe_ver = re.sub(r"[^0-9A-Za-z._-]+", "_", target_ver)[:32]
+        staged_dir = (self.config_path.parent / "staged-updates").resolve()
+        staged_dir.mkdir(parents=True, exist_ok=True)
+        final_exe = staged_dir / f"DeepPanda-Setup-v{safe_ver}.exe"
+
+        fd, tmp_raw = tempfile.mkstemp(dir=str(staged_dir), prefix=".dp-pub-", suffix=".part")
+        os.close(fd)
+        tmp_path = Path(tmp_raw)
+        try:
+            _none, actual_sha, total = await self._download_https_stream(
+                dl_url, tmp_path, max_bytes=self.MAX_INSTALLER_BYTES
+            )
+            if actual_sha != expected_sha:
+                raise UpdaterValidationError(
+                    f"Kurucu SHA-256 eşleşmiyor (beklenen={expected_sha[:12]}.., gelen={actual_sha[:12]}..)."
+                )
+            expected_size = int(rel.get("download_size_bytes") or 0)
+            if expected_size > 0 and total != expected_size:
+                raise UpdaterValidationError(f"Kurucu boyutu uyuşmuyor ({total} != {expected_size}).")
+            os.replace(str(tmp_path), str(final_exe))
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+            raise
+
+        return {
+            "staged": True,
+            "version": target_ver,
+            "current_version": self.current_version,
+            "source": rel.get("source", "github_release"),
+            "staged_installer_path": str(final_exe),
+            "sha256": actual_sha,
+            "size_bytes": total,
+            "sha256_verified": True,
+            "silent_upgrade_command": f'"{final_exe}" /quiet',
+        }
+
+    def _apply_staged_update_sync(self, payload: dict[str, Any]) -> dict[str, Any]:
+        raw_path = str(payload.get("staged_installer_path") or "").strip()
+        if not raw_path:
+            raise UpdaterValidationError("staged_installer_path zorunludur.")
+        staged_dir = (self.config_path.parent / "staged-updates").resolve()
+        exe_path = Path(raw_path).expanduser().resolve()
+        if not exe_path.is_relative_to(staged_dir):
+            raise UpdaterValidationError("Güvenlik nedeniyle yalnızca staged-updates dizinindeki kurucu başlatılabilir.")
+        if exe_path.suffix.lower() != ".exe" or not exe_path.is_file():
+            raise UpdaterValidationError("Hazırlanan kurucu (.exe) dosyası bulunamadı.")
+
+        expected_sha = str(payload.get("expected_sha256") or "").strip().lower()
+        actual_sha = hashlib.sha256(exe_path.read_bytes()).hexdigest().lower()
+        if expected_sha and actual_sha != expected_sha:
+            raise UpdaterValidationError("Kurulum öncesi SHA-256 doğrulaması başarısız.")
+
+        quiet = bool(payload.get("quiet", True))
+        if os.name == "nt" and bool(payload.get("launch", True)):
+            args = [str(exe_path), "/quiet"] if quiet else [str(exe_path)]
+            proc = subprocess.Popen(args, close_fds=True)  # noqa: S603
+            pid = proc.pid
+        else:
+            pid = 0
+        return {
+            "launched": pid > 0,
+            "pid": pid,
+            "installer_path": str(exe_path),
+            "sha256": actual_sha,
+            "quiet": quiet,
         }

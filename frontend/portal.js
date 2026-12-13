@@ -112,6 +112,45 @@
     }
   });
 
+  const dplicBtn = document.getElementById("activate-dplic-btn");
+  const dplicFileInput = document.getElementById("dplic-file-input");
+  if (dplicBtn && dplicFileInput) {
+    dplicBtn.addEventListener("click", () => dplicFileInput.click());
+    dplicFileInput.addEventListener("change", async () => {
+      const file = dplicFileInput.files && dplicFileInput.files[0];
+      dplicFileInput.value = "";
+      if (!file) return;
+      verifyOutput.hidden = false;
+      try {
+        const content = (await file.text()).trim();
+        if (!window.confirm("Seçilen .dplic lisans dosyası bu kuruluma bağlanıp KULLANILDI olarak işaretlensin mi?")) {
+          return;
+        }
+        const res = await callPlugin("licensing", "activate_file", {
+          approved: true,
+          license_file_content: content,
+        });
+        if (res.updated_dplic_content) {
+          const blob = new Blob([res.updated_dplic_content], { type: "text/plain;charset=utf-8" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = file.name.endsWith(".dplic") ? file.name : `${file.name}.dplic`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+        }
+        const cleanView = { ...res };
+        delete cleanView.updated_dplic_content;
+        verifyOutput.textContent = JSON.stringify(cleanView, null, 2);
+        await refreshPortal();
+      } catch (err) {
+        verifyOutput.textContent = `Şifreli .dplic etkinleştirme hatası: ${err.message || err}`;
+      }
+    });
+  }
+
   document.getElementById("refresh-portal-btn").addEventListener("click", refreshPortal);
 
   const saasEmail = document.getElementById("saas-email");

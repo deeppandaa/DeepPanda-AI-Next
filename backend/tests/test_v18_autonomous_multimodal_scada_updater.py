@@ -288,3 +288,78 @@ def test_updater_check_public_release_github_yandex_fallback_and_offline(tmp_pat
     res_off = asyncio.run(upd_off.invoke("check_public_release", {}))
     assert res_off["checked"] is False
     assert res_off["update_available"] is False
+
+
+def test_download_public_update_sha256_and_apply_guards(tmp_path: Path) -> None:
+    import hashlib
+
+    fake_exe = b"MZ-FAKE-DEEPPANDA-SETUP-PAYLOAD" * 20
+    good_sha = hashlib.sha256(fake_exe).hexdigest()
+
+    def _ok_handler(req: httpx.Request) -> httpx.Response:
+        u = str(req.url)
+        if "api.github.com" in u:
+            return httpx.Response(
+                200,
+                json={
+                    "tag_name": "v2.2.0",
+                    "html_url": "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/tag/v2.2.0",
+                    "assets": [
+                        {
+                            "name": "DeepPanda-Setup.exe",
+                            "size": len(fake_exe),
+                            "browser_download_url": "https://github.com/deeppandaa/r/DeepPanda-Setup.exe",
+                        },
+                        {
+                            "name": "DeepPanda-Setup.sha256",
+                            "browser_download_url": "https://github.com/deeppandaa/r/DeepPanda-Setup.sha256",
+                        },
+                    ],
+                },
+            )
+        if u.endswith("DeepPanda-Setup.sha256"):
+            return httpx.Response(200, text=f"{good_sha}  DeepPanda-Setup.exe\n")
+        if u.endswith("DeepPanda-Setup.exe"):
+            return httpx.Response(200, content=fake_exe)
+        return httpx.Response(404)
+
+    upd = UpdaterPlugin(
+        config_path=tmp_path / "upd_pub" / "cfg.json",
+        current_version="2.1.7",
+        transport=httpx.MockTransport(_ok_handler),
+    )
+    dl = asyncio.run(upd.invoke("download_public_update", {"approved": True}))
+    assert dl["staged"] is True
+    assert dl["sha256_verified"] is True
+    assert dl["sha256"] == good_sha
+    assert dl["version"] == "2.2.0"
+
+    # apply_staged_update validates path confinement and dry-runs cleanly when launch=False
+    app_res = asyncio.run(
+        upd.invoke(
+            "apply_staged_update",
+            {
+                "approved": True,
+                "staged_installer_path": dl["staged_installer_path"],
+                "expected_sha256": good_sha,
+                "launch": False,
+            },
+        )
+    )
+    assert app_res["sha256"] == good_sha
+    assert app_res["launched"] is False
+
+    # Outside path traversal is rejected
+    outside = tmp_path / "evil.exe"
+    outside.write_bytes(b"MZ")
+    with pytest.raises(UpdaterValidationError):
+        asyncio.run(upd.invoke("apply_staged_update", {"approved": True, "staged_installer_path": str(outside), "launch": False}))
+
+    # Bad SHA-256 checksum fails closed
+    bad_upd = UpdaterPlugin(
+        config_path=tmp_path / "upd_bad" / "cfg.json",
+        current_version="2.1.7",
+        transport=httpx.MockTransport(_ok_handler),
+    )
+    with pytest.raises(UpdaterValidationError):
+        asyncio.run(bad_upd.invoke("download_public_update", {"approved": True, "expected_sha256": "0" * 64}))

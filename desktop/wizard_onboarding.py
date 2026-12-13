@@ -28,6 +28,8 @@ class OnboardingAndUpdateDialog(QDialog):
         super().__init__(parent)
         self.ctx = ctx
         self._latest_release_url = "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/latest"
+        self._staged_installer_path = ""
+        self._staged_installer_sha = ""
         self.setWindowTitle("DeepPanda v2.1.7 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
         self.resize(740, 520)
 
@@ -63,11 +65,18 @@ class OnboardingAndUpdateDialog(QDialog):
         self.stage_btn = QPushButton("İmzalı Güncellemeyi İndir & Hazırla")
         self.stage_btn.setObjectName("primary")
         self.stage_btn.clicked.connect(self.download_signed_update)
+        self.pub_dl_btn = QPushButton("⬇️ Son Sürümü İndir & Doğrula")
+        self.pub_dl_btn.clicked.connect(self.download_public_release_update)
+        self.pub_install_btn = QPushButton("🚀 Kurulumu Başlat")
+        self.pub_install_btn.setEnabled(False)
+        self.pub_install_btn.clicked.connect(self.launch_staged_update)
         url_lay.addWidget(self.url_input, 1)
         url_lay.addWidget(self.check_btn)
         url_lay.addWidget(self.pub_check_btn)
         url_lay.addWidget(self.open_rel_btn)
         url_lay.addWidget(self.stage_btn)
+        url_lay.addWidget(self.pub_dl_btn)
+        url_lay.addWidget(self.pub_install_btn)
         root.addWidget(url_card)
 
         self.status = StatusLabel()
@@ -186,7 +195,63 @@ class OnboardingAndUpdateDialog(QDialog):
             return self.ctx.api.action("updater", "download_and_stage_update", payload)
 
         def done(res: dict[str, Any]) -> None:
+            self._staged_installer_path = str(res.get("staged_installer_path") or "")
+            self._staged_installer_sha = str(res.get("sha256") or "")
+            if self._staged_installer_path:
+                self.pub_install_btn.setEnabled(True)
             self.report_box.setPlainText(json.dumps(res, ensure_ascii=False, indent=2))
             self.status.set(f"v{res.get('version')} imzalı kurucu doğrulandı ve hazırlandı.", "ok")
+
+        run_background(work, done, lambda err: self.status.set(error_text(err), "error"))
+
+    def download_public_release_update(self) -> None:
+        if not confirm(
+            self,
+            "GitHub Releases üzerinden en son kurulum paketi indirilip SHA-256 ile doğrulansın mı?",
+        ):
+            return
+        self.status.set("Genel sürüm kurucusu indiriliyor ve SHA-256 doğrulanıyor…", "busy")
+
+        def work() -> dict[str, Any]:
+            return self.ctx.api.action("updater", "download_public_update", {"approved": True})
+
+        def done(res: dict[str, Any]) -> None:
+            self._staged_installer_path = str(res.get("staged_installer_path") or "")
+            self._staged_installer_sha = str(res.get("sha256") or "")
+            self.pub_install_btn.setEnabled(bool(self._staged_installer_path))
+            self.report_box.setPlainText(json.dumps(res, ensure_ascii=False, indent=2))
+            self.status.set(
+                f"v{res.get('version')} SHA-256 doğrulandı! '🚀 Kurulumu Başlat' ile yükseltebilirsiniz.",
+                "ok",
+            )
+
+        run_background(work, done, lambda err: self.status.set(error_text(err), "error"))
+
+    def launch_staged_update(self) -> None:
+        if not self._staged_installer_path:
+            return
+        if not confirm(
+            self,
+            "Doğrulanmış kurulum paketi (/quiet) başlatılsın mı?",
+            details=f"Yol: {self._staged_installer_path}",
+        ):
+            return
+        self.status.set("Güncelleme kurulumu başlatılıyor…", "busy")
+
+        def work() -> dict[str, Any]:
+            return self.ctx.api.action(
+                "updater",
+                "apply_staged_update",
+                {
+                    "approved": True,
+                    "staged_installer_path": self._staged_installer_path,
+                    "expected_sha256": self._staged_installer_sha,
+                    "quiet": True,
+                },
+            )
+
+        def done(res: dict[str, Any]) -> None:
+            self.report_box.setPlainText(json.dumps(res, ensure_ascii=False, indent=2))
+            self.status.set(f"Güncelleme kurulumu başlatıldı (PID: {res.get('pid', 0)}).", "ok")
 
         run_background(work, done, lambda err: self.status.set(error_text(err), "error"))

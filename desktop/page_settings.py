@@ -166,6 +166,7 @@ class SettingsPage(QWidget):
         license_grid.setSpacing(8)
         for idx, (label, callback) in enumerate((
             ("Lisansı etkinleştir", self.activate_license_key),
+            ("📄 .dplic Dosyası Seç", self.activate_dplic_license_file),
             ("Salt okunur doğrula", self.verify_license_key),
             ("Durumu sorgula", lambda: self.refresh_license_status(quiet=False)),
             ("Lisansı kaldır", self.deactivate_license_key),
@@ -181,6 +182,64 @@ class SettingsPage(QWidget):
         self.license_status = StatusLabel("Çevrimdışı VANA1 doğrulayıcı hazır.")
         license_layout.addWidget(self.license_status)
         layout.addWidget(license_card)
+
+        # In-App Application Update Control Card (v2.1.7)
+        update_card = QFrame()
+        update_card.setObjectName("card")
+        update_layout = QVBoxLayout(update_card)
+        update_layout.setContentsMargins(16, 14, 16, 14)
+        update_layout.setSpacing(10)
+        update_heading = QLabel("UYGULAMA GÜNCELLEME VE SÜRÜM KONTROLÜ (OTA / SHA-256)")
+        update_heading.setObjectName("groupLabel")
+        update_heading.setWordWrap(True)
+        update_layout.addWidget(update_heading)
+        update_hint = QLabel(
+            "GitHub Releases, Yandex Disk ve GitHub Pages üzerinden en son DeepPanda AI sürümünü denetleyin; "
+            "kurulum dosyasını SHA-256 doğrulamalı olarak uygulama içinden indirip tek tıkla güncelleyin."
+        )
+        update_hint.setObjectName("hint")
+        update_hint.setWordWrap(True)
+        update_layout.addWidget(update_hint)
+
+        update_form = QFormLayout()
+        update_form.setVerticalSpacing(8)
+        update_form.setHorizontalSpacing(16)
+        self.app_update_summary = QLabel("Mevcut Sürüm: v2.1.7  ·  Denetim bekleniyor")
+        self.app_update_summary.setWordWrap(True)
+        self.app_update_summary.setObjectName("hint")
+        self.app_update_notes = QPlainTextEdit()
+        self.app_update_notes.setReadOnly(True)
+        self.app_update_notes.setFixedHeight(68)
+        self.app_update_notes.setPlaceholderText("Sürüm notları ve indirilen SHA-256 doğrulama özeti burada görünür…")
+        update_form.addRow("Sürüm durumu", self.app_update_summary)
+        update_form.addRow("Sürüm & SHA-256", self.app_update_notes)
+        update_layout.addLayout(update_form)
+
+        self._staged_update_path: str = ""
+        self._staged_update_sha: str = ""
+        self._update_busy = False
+        self._update_buttons: list[QPushButton] = []
+        update_grid = QGridLayout()
+        update_grid.setSpacing(8)
+        self.install_staged_update_btn = QPushButton("İndirilen Güncellemeyi Kur (/quiet)")
+        self.install_staged_update_btn.setEnabled(False)
+        update_btns: list[tuple[str, Any, bool]] = [
+            ("Güncellemeleri kontrol et", self.check_app_updates, True),
+            ("Güncellemeyi indir ve SHA-256 doğrula", self.download_public_update, False),
+            ("__INSTALL_STAGED__", self.install_staged_update, False),
+            ("Güncelleme Sihirbazını Aç", self.open_update_wizard_dialog, False),
+        ]
+        for idx, (label, callback, is_primary) in enumerate(update_btns):
+            ubtn = self.install_staged_update_btn if label == "__INSTALL_STAGED__" else QPushButton(label)
+            if is_primary:
+                ubtn.setObjectName("primary")
+            ubtn.clicked.connect(callback)
+            self._update_buttons.append(ubtn)
+            update_grid.addWidget(ubtn, idx // 2, idx % 2)
+        update_layout.addLayout(update_grid)
+        self.app_update_status = StatusLabel("Uygulama güncelleme denetleyicisi hazır (v2.1.7).")
+        update_layout.addWidget(self.app_update_status)
+        layout.addWidget(update_card)
 
         # Sovereign Cortex Learning & Brain Location Card
         brain_card = QFrame()
@@ -946,6 +1005,10 @@ class SettingsPage(QWidget):
             parts.append(f"Kalan gün: {rem_days}")
         if customer:
             parts.append(f"Müşteri: {customer}")
+        if status_data.get("container_format") == "DPENC1":
+            u_cnt = status_data.get("dplic_used_count", status_data.get("bound_devices_count", 1))
+            u_max = status_data.get("dplic_max_devices", status_data.get("max_devices", 1))
+            parts.append(f".dplic: KULLANILDI ({u_cnt}/{u_max} cihaz)")
         if isinstance(quota_data, dict) and "monthly_limit" in quota_data:
             used = quota_data.get("used_requests", 0)
             limit = quota_data.get("monthly_limit", 0)
@@ -1048,6 +1111,33 @@ class SettingsPage(QWidget):
 
         self._license_call("activate", {"license_key": key, "approved": True}, activated)
 
+    def activate_dplic_license_file(self) -> None:
+        if self._license_busy:
+            return
+        from PySide6.QtWidgets import QFileDialog
+
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Şifreli DeepPanda Lisans Dosyası (.dplic) Seç", "", "DeepPanda Lisans (*.dplic);;Tüm Dosyalar (*)"
+        )
+        if not file_path:
+            return
+        if not confirm(
+            self,
+            "Seçilen şifreli .dplic dosyası etkinleştirilsin mi?",
+            details="Dosya AES-256-GCM + Ed25519 ile doğrulanır, bu kurulum kimliğine bağlanır ve içine KULLANILDI / cihaz sayısı damgası yazılır.",
+        ):
+            return
+
+        def activated(res: dict[str, Any]) -> None:
+            ok = bool(res.get("active"))
+            self._apply_license_view(res)
+            msg = str(res.get("message") or ("Şifreli .dplic lisansı etkinleştirildi." if ok else "Lisans dosyası etkinleştirilemedi."))
+            if ok:
+                self.refresh_license_status(quiet=True)
+            self.license_status.set(msg, "ok" if ok else "error")
+
+        self._license_call("activate_file", {"license_file_path": file_path, "approved": True}, activated)
+
     def deactivate_license_key(self) -> None:
         if self._license_busy:
             return
@@ -1064,6 +1154,139 @@ class SettingsPage(QWidget):
             self.refresh_license_status(quiet=True)
 
         self._license_call("deactivate", {"approved": True}, deactivated)
+
+    # ------------------------------------------------------------------
+    # In-App Update Control Area Actions
+    # ------------------------------------------------------------------
+    def _set_update_busy(self, busy: bool) -> None:
+        self._update_busy = busy
+        for b in self._update_buttons:
+            if b is self.install_staged_update_btn:
+                b.setEnabled((not busy) and bool(self._staged_update_path))
+            else:
+                b.setEnabled(not busy)
+
+    def check_app_updates(self) -> None:
+        if self._update_busy:
+            return
+        self._set_update_busy(True)
+        self.app_update_status.set("GitHub, Yandex Disk ve Portal üzerinden sürüm kontrol ediliyor…", "busy")
+
+        def done(res: dict[str, Any]) -> None:
+            self._set_update_busy(False)
+            if not res.get("checked", True):
+                self.app_update_status.set(f"Güncelleme denetlenemedi: {res.get('error', 'çevrimdışı')}", "warn")
+                return
+            cur = str(res.get("current_version") or "2.1.7")
+            latest = str(res.get("latest_version") or cur)
+            src = str(res.get("source") or "-")
+            avail = bool(res.get("update_available"))
+            self.app_update_summary.setText(
+                f"Mevcut: v{cur}  ·  Son Yayın: v{latest} ({src})  ·  "
+                f"{'YENİ SÜRÜM MEVCUT' if avail else 'Güncel ✓'}"
+            )
+            notes = str(res.get("release_notes") or "").strip()
+            dl_url = str(res.get("download_url") or "-")
+            sha_url = str(res.get("sha256_url") or "-")
+            self.app_update_notes.setPlainText(
+                f"İndirme: {dl_url}\nSHA-256: {sha_url}\n\n{notes[:900]}".strip()
+            )
+            self.app_update_status.set(
+                f"Yeni sürüm bulundu: v{latest}! 'Güncellemeyi indir ve SHA-256 doğrula' ile alabilirsiniz."
+                if avail
+                else f"DeepPanda AI güncel (v{cur}).",
+                "warn" if avail else "ok",
+            )
+
+        def failed(err: Exception) -> None:
+            self._set_update_busy(False)
+            self.app_update_status.set(error_text(err), "error")
+
+        self.ctx.call_action(self, "updater", "check_public_release", {}, on_done=done, on_error=failed)
+
+    def download_public_update(self) -> None:
+        if self._update_busy:
+            return
+        if not confirm(
+            self,
+            "En son DeepPanda AI kurulum paketi SHA-256 doğrulamalı olarak indirilsin mi?",
+            details="Kurucu yalnızca HTTPS GitHub Releases kaynağından indirilip .sha256 dosyasıyla bit-birebir doğrulanır ve staged-updates klasörüne alınır.",
+        ):
+            return
+        self._set_update_busy(True)
+        self.app_update_status.set("Kurucu indiriliyor ve SHA-256 bütünlüğü doğrulanıyor…", "busy")
+
+        def done(res: dict[str, Any]) -> None:
+            self._staged_update_path = str(res.get("staged_installer_path") or "")
+            self._staged_update_sha = str(res.get("sha256") or "")
+            self._set_update_busy(False)
+            ver = str(res.get("version") or "?")
+            sz = int(res.get("size_bytes") or 0)
+            self.app_update_summary.setText(
+                f"Hazırlandı: v{ver} ({sz:,} B)  ·  SHA-256 Doğrulandı ✓".replace(",", ".")
+            )
+            self.app_update_notes.setPlainText(
+                f"Dosya : {self._staged_update_path}\n"
+                f"SHA256: {self._staged_update_sha}\n"
+                f"Komut : {res.get('silent_upgrade_command', '')}"
+            )
+            self.app_update_status.set(
+                f"v{ver} doğrulandı ve kuruluma hazır! 'İndirilen Güncellemeyi Kur (/quiet)' düğmesine basabilirsiniz.",
+                "ok",
+            )
+
+        def failed(err: Exception) -> None:
+            self._set_update_busy(False)
+            self.app_update_status.set(error_text(err), "error")
+
+        self.ctx.call_action(self, "updater", "download_public_update", {"approved": True}, on_done=done, on_error=failed)
+
+    def install_staged_update(self) -> None:
+        if self._update_busy or not self._staged_update_path:
+            return
+        if not confirm(
+            self,
+            "Doğrulanan güncelleme kurulumu başlatılsın mı?",
+            details=f"Kurucu: {self._staged_update_path}\nSessiz güncelleme (/quiet) başlatılır ve çalışan bileşenler güncellenir.",
+        ):
+            return
+        self._set_update_busy(True)
+        self.app_update_status.set("Güncelleme kurulumu başlatılıyor…", "busy")
+
+        def done(res: dict[str, Any]) -> None:
+            self._set_update_busy(False)
+            launched = bool(res.get("launched"))
+            pid = res.get("pid", 0)
+            self.app_update_status.set(
+                f"Güncelleme kurulumu arka planda başlatıldı (PID: {pid}). Kısa süre içinde yeni sürüme geçecektir."
+                if launched
+                else "Kurucu doğrulandı (başlatma ortamı yanıtı alındı).",
+                "ok",
+            )
+
+        def failed(err: Exception) -> None:
+            self._set_update_busy(False)
+            self.app_update_status.set(error_text(err), "error")
+
+        self.ctx.call_action(
+            self,
+            "updater",
+            "apply_staged_update",
+            {
+                "approved": True,
+                "staged_installer_path": self._staged_update_path,
+                "expected_sha256": self._staged_update_sha,
+                "quiet": True,
+            },
+            on_done=done,
+            on_error=failed,
+        )
+
+    def open_update_wizard_dialog(self) -> None:
+        from desktop.wizard_onboarding import OnboardingAndUpdateDialog
+
+        dlg = OnboardingAndUpdateDialog(self.ctx, self)
+        dlg.exec()
 
     def _selected_preset(self) -> tuple[str, str, str, tuple[str, ...]]:
         idx = self.cloud_provider_box.currentIndex()

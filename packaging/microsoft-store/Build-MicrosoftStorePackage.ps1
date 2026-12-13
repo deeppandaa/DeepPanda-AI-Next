@@ -39,10 +39,10 @@ $setupExe = Join-Path $distDir 'DeepPanda-Setup.exe'
 if (-not $SkipSetupRebuild -or -not (Test-Path -LiteralPath $setupExe -PathType Leaf)) {
     $setupBuilder = Join-Path $root 'packaging\windows\Build-DeepPandaSetup.ps1'
     if (-not [string]::IsNullOrWhiteSpace($SignThumbprint)) {
-        & $setupBuilder -LockLicenseEnforcement -SignThumbprint $SignThumbprint
+        & $setupBuilder -LockLicenseEnforcement -CompileSourceless -SignThumbprint $SignThumbprint
     }
     else {
-        & $setupBuilder -LockLicenseEnforcement
+        & $setupBuilder -LockLicenseEnforcement -CompileSourceless
     }
     if ($LASTEXITCODE -ne 0) { throw 'Build-DeepPandaSetup.ps1 basarisiz oldu.' }
 }

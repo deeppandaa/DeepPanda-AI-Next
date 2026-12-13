@@ -233,6 +233,51 @@ class SettingsLicenseAndLayoutTests(unittest.TestCase):
         self.page.nvidia_key_toggle.setChecked(False)
         self.assertEqual(self.page.nvidia_key.echoMode(), QLineEdit.EchoMode.Password)
 
+    def test_in_app_update_card_and_dplic_activation(self) -> None:
+        self.ctx.call_action.reset_mock()
+        self.page.check_app_updates()
+        chk = self.ctx.call_action.call_args
+        self.assertEqual(chk.args[1:3], ("updater", "check_public_release"))
+        chk.kwargs["on_done"]({
+            "checked": True,
+            "source": "github_release",
+            "current_version": "2.1.7",
+            "latest_version": "2.1.8",
+            "update_available": True,
+            "download_url": "https://github.com/example/DeepPanda-Setup.exe",
+            "sha256_url": "https://github.com/example/DeepPanda-Setup.sha256",
+            "release_notes": "Bug fixes",
+        })
+        self.assertIn("2.1.8", self.page.app_update_summary.text())
+
+        with patch("desktop.page_settings.confirm", return_value=True):
+            self.page.download_public_update()
+        dl = self.ctx.call_action.call_args
+        self.assertEqual(dl.args[1:3], ("updater", "download_public_update"))
+        dl.kwargs["on_done"]({
+            "staged": True,
+            "version": "2.1.8",
+            "size_bytes": 12345,
+            "staged_installer_path": "C:/staged/DeepPanda-Setup-v2.1.8.exe",
+            "sha256": "a" * 64,
+            "silent_upgrade_command": '"C:/staged/DeepPanda-Setup-v2.1.8.exe" /quiet',
+        })
+        self.assertTrue(self.page.install_staged_update_btn.isEnabled())
+
+        with patch("desktop.page_settings.confirm", return_value=True):
+            self.page.install_staged_update()
+        inst = self.ctx.call_action.call_args
+        self.assertEqual(inst.args[1:3], ("updater", "apply_staged_update"))
+        self.assertEqual(inst.args[3]["expected_sha256"], "a" * 64)
+
+        with patch("PySide6.QtWidgets.QFileDialog.getOpenFileName", return_value=("C:/tmp/test.dplic", "")), patch(
+            "desktop.page_settings.confirm", return_value=True
+        ), patch.object(self.page, "refresh_license_status"):
+            self.page.activate_dplic_license_file()
+        act_f = self.ctx.call_action.call_args
+        self.assertEqual(act_f.args[1:3], ("licensing", "activate_file"))
+        self.assertEqual(act_f.args[3]["license_file_path"], "C:/tmp/test.dplic")
+
     def test_all_nine_tabs_fit_within_1024px_without_horizontal_overflow(self) -> None:
         # The headless "offscreen" Qt platform has no Segoe UI, so its wider fallback font
         # inflates every size hint. Another test module may start the shared QApplication

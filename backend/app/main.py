@@ -773,6 +773,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         "/api/plugins/saas_platform/actions/verify_token",
         "/api/plugins/licensing/actions/status",
         "/api/plugins/licensing/actions/verify_only",
+        "/api/plugins/licensing/actions/verify_file",
         "/api/plugins/licensing/actions/quota_status",
         "/api/shopier/webhooks",
     })

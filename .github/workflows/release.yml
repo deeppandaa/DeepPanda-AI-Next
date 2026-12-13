@@ -55,7 +55,7 @@ jobs:
           OUTPUT_NAME: ${{ inputs.output_name || 'DeepPanda-Setup.exe' }}
           SIGN_THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
         run: |
-          $params = @{ OutputName = $env:OUTPUT_NAME; LockLicenseEnforcement = $true }
+          $params = @{ OutputName = $env:OUTPUT_NAME; LockLicenseEnforcement = $true; CompileSourceless = $true }
           if (-not [string]::IsNullOrWhiteSpace($env:SIGN_THUMBPRINT)) {
             $params['SignThumbprint'] = $env:SIGN_THUMBPRINT
           }
