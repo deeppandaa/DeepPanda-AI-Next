@@ -196,7 +196,7 @@ class SettingsPage(QWidget):
         license_layout.addWidget(self.license_status)
         layout.addWidget(license_card)
 
-        # In-App Application Update Control Card (v2.1.7)
+        # In-App Application Update Control Card (v2.1.8)
         update_card = QFrame()
         update_card.setObjectName("card")
         update_layout = QVBoxLayout(update_card)
@@ -217,7 +217,7 @@ class SettingsPage(QWidget):
         update_form = QFormLayout()
         update_form.setVerticalSpacing(8)
         update_form.setHorizontalSpacing(16)
-        self.app_update_summary = QLabel("Mevcut Sürüm: v2.1.7  ·  Denetim bekleniyor")
+        self.app_update_summary = QLabel("Mevcut Sürüm: v2.1.8  ·  Denetim bekleniyor")
         self.app_update_summary.setWordWrap(True)
         self.app_update_summary.setObjectName("hint")
         self.app_update_notes = QPlainTextEdit()
@@ -250,7 +250,7 @@ class SettingsPage(QWidget):
             self._update_buttons.append(ubtn)
             update_grid.addWidget(ubtn, idx // 2, idx % 2)
         update_layout.addLayout(update_grid)
-        self.app_update_status = StatusLabel("Uygulama güncelleme denetleyicisi hazır (v2.1.7).")
+        self.app_update_status = StatusLabel("Uygulama güncelleme denetleyicisi hazır (v2.1.8).")
         update_layout.addWidget(self.app_update_status)
         layout.addWidget(update_card)
 
@@ -1269,7 +1269,7 @@ class SettingsPage(QWidget):
             if not res.get("checked", True):
                 self.app_update_status.set(f"Güncelleme denetlenemedi: {res.get('error', 'çevrimdışı')}", "warn")
                 return
-            cur = str(res.get("current_version") or "2.1.7")
+            cur = str(res.get("current_version") or "2.1.8")
             latest = str(res.get("latest_version") or cur)
             src = str(res.get("source") or "-")
             avail = bool(res.get("update_available"))

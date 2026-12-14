@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-from collections.abc import Callable
-from datetime import UTC, datetime
 import hashlib
 import hmac
 import json
@@ -14,6 +12,8 @@ import platform
 import subprocess
 import threading
 import time
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 

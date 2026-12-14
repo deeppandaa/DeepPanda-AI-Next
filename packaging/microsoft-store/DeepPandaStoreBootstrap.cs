@@ -334,7 +334,7 @@ internal static class DeepPandaStoreBootstrap
 
             Label title = new Label
             {
-                Text = "DeepPanda AI v2.1.7 — İlk Kurulum / Preparing Studio...",
+                Text = "DeepPanda AI v2.1.8 — İlk Kurulum / Preparing Studio...",
                 Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(56, 189, 248),
                 Location = new Point(22, 20),
