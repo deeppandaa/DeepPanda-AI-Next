@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 
 import httpx
 from app.model_routing import ModelRoutingPreferences
+from app.persona import detect_language
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import (
     PluginActionNotFoundError,
@@ -21,31 +22,41 @@ class IntentRouterProviderError(Exception):
 
 
 _LOCAL_TOOL_SIGNAL_RE = re.compile(
-    r"(?:\b(?:model|ollama|workflow|iş\s*akışı|is\s*akisi|job|arka\s*plan|codegraph|kod\s*graf|"
+    r"(?:\b(?:model|models|ollama|workflow|workflows|iş\s*akışı|is\s*akisi|job|jobs|arka\s*plan|codegraph|kod\s*graf|"
     r"sembol|symbol|qdrant|mühendislik\s*hafıza|muhendislik\s*hafiza|systemcore|subcortex|alt-?beyin|"
-    r"workspace|readme)\w*|"
+    r"workspace|readme|plugin|plugins|eklenti|database|veritaban|diagnostics|tarama|hardware|donanım|donanim|driver|sürücü|surucu)\w*|"
     r"\b(?:internette|web'?de)\b.{0,40}\b(?:ara\w*|bul\w*|araştır\w*|arastir\w*)\b|"
-    r"\b(?:search\s+the\s+web|web\s+search|internetten\s+bul\w*)\b|"
-    r"\b(?:dosyay?[ıi]|dosyalar[ıi]|klasörü)\b.{0,30}\b(?:oku\w*|listele\w*|göster\w*)\b)",
+    r"\b(?:search\s+the\s+web|web\s+search|search\s+online|look\s+up|internetten\s+bul\w*)\b|"
+    r"\b(?:read|list|show|check|inspect|scan|open|audit)\s+(?:the\s+|this\s+)?(?:file|files|directory|folder|dir|project|code|status|updates?|logs?)\w*\b|"
+    r"\b(?:dosyay?[ıi]|dosyalar[ıi]|klasörü)\b.{0,30}\b(?:oku\w*|listele\w*|göster\w*|tara\w*)\b|"
+    r"(?:اقرأ|اعرض|قائمة|فحص|تفقد|افحص|الملف|الملفات|المجلد|النماذج|الإضافات|حالة\s+النظام|قاعدة\s+البيانات|التحديثات))",
     re.IGNORECASE,
 )
 _ACTION_SIGNAL_RE = re.compile(
-    r"(?:(?<!\w)\.?exe\b.*\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|yap\w*|build|create|package)\b|"
-    r"\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|sentezle\w*|kaydet\w*|dosyaya\s+yaz\w*|"
-    r"build|create|package|synthesize)\b.*(?:\.?exe\b|\berp\b|\bsystemcore\b|\bagent_sandbox\b|\bworkspace\b|\bdosya\w*\b))",
+    r"(?:(?<!\w)\.?exe\b.*\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|yap\w*|build|create|package|compile)\b|"
+    r"\b(?:oluştur\w*|olustur\w*|üret\w*|uret\w*|derle\w*|paketle\w*|sentezle\w*|kaydet\w*|dosyaya\s+yaz\w*|düzelt\w*|duzelt\w*|çalıştır\w*|calistir\w*|"
+    r"build|create|generate|write|compile|package|synthesize|run|execute|fix|save|patch|edit|read|list)\b.{0,45}"
+    r"(?:\.?exe\b|\berp\b|\bsystemcore\b|\bagent_sandbox\b|\bworkspace\b|\bdosya\w*\b|\bfile\w*\b|\bscript\b|\bapp\b|\bprogram\b|\bcode\b|\bbug\b|\btests?\b|\bcommand\b|\.[a-z0-9]{1,5}\b)|"
+    r"(?:\b(?:workspace|dosya\w*|klasör\w*|klasor\w*|proje\w*|\.[a-z0-9]{1,5})\b.{0,45}\b(?:oku\w*|yaz\w*|oluştur\w*|olustur\w*|üret\w*|uret\w*|kaydet\w*|düzelt\w*|duzelt\w*|çalıştır\w*|calistir\w*|listele\w*|sil\w*)\b)|"
+    r"(?:أنشئ|انشئ|اكتب|شغّل|نفّذ|نفذ|أصلح|اصلح|احفظ|ثبّت|ترجم|برمج|اقرأ|افحص|اعرض).{0,45}(?:ملف|سكربت|تطبيق|برنامج|أمر|اختبار|خطأ|كود|المشروع|exe))",
     re.IGNORECASE | re.DOTALL,
 )
 _RESEARCH_SIGNAL_RE = re.compile(
-    r"\b(?:araştır\w*|arastir\w*|web'de\s+ara\w*|internette\s+ara\w*|github'da\s+ara\w*|qdrant'ta\s+ara\w*|"
-    r"search\s+the\s+web|research\s+sources)\b",
+    r"(?:\b(?:araştır\w*|arastir\w*|web'de\s+ara\w*|internette\s+ara\w*|github'da\s+ara\w*|qdrant'ta\s+ara\w*|"
+    r"search\s+the\s+web|search\s+online|research\s+sources|look\s+up\s+online|find\s+sources)\b|"
+    r"(?:ابحث\s+(?:في|على)\s+(?:الويب|الإنترنت|الانترنت)|بحث\s+عن\s+مصادر|ابحث\s+أونلاين))",
     re.IGNORECASE,
 )
 _LEARN_SIGNAL_RE = re.compile(
-    r"\b(?:bunu\s+unutma|hafızaya\s+kaydet|bunu\s+hatırla|remember\s+that|save\s+this\s+preference)\b",
+    r"(?:\b(?:bunu\s+unutma|hafızaya\s+kaydet|bunu\s+hatırla|remember\s+that|remember\s+this|"
+    r"save\s+this\s+preference|keep\s+in\s+mind|don't\s+forget|note\s+that)\b|"
+    r"(?:تذكر\s+هذا|احفظ\s+في\s+الذاكرة|لا\s+تنس))",
     re.IGNORECASE,
 )
 _PLAN_SIGNAL_RE = re.compile(
-    r"\b(?:adım\s+adım\s+plan\w*|yol\s+haritası|mimari\s+plan\w*|step-by-step\s+plan)\b",
+    r"(?:\b(?:adım\s+adım\s+plan\w*|yol\s+haritası|mimari\s+plan\w*|step-by-step\s+plan|"
+    r"make\s+a\s+plan|architecture\s+plan|design\s+plan|roadmap)\b|"
+    r"(?:خطة\s+عمل|خارطة\s+طريق|خطة\s+معمارية|ضع\s+خطة))",
     re.IGNORECASE,
 )
 
@@ -55,29 +66,46 @@ def heuristic_route_intent(
     model: str | None = None,
     *,
     routing_status: str = "unavailable",
-    rationale: str = "Yerel sezgisel yönlendirme kullanıldı; sohbet kesintisiz devam etti.",
+    rationale: str = "",
 ) -> dict[str, Any]:
-    """Deterministic zero-LLM intent fallback used when `intent_router` or local Ollama is offline."""
+    """Deterministic zero-LLM multilingual (TR/EN/AR) intent fallback when `intent_router` or local Ollama is offline."""
     clean = str(message or "").strip()
+    lang = detect_language(clean)
     requires_tools = bool(_LOCAL_TOOL_SIGNAL_RE.search(clean))
     intent = "answer"
     next_step = ""
     if _ACTION_SIGNAL_RE.search(clean):
         intent = "action_request"
-        next_step = "Gerekli yerel araç veya sentez onay önerisini hazırla."
+        next_step = {
+            "en": "Prepare the required local tool or synthesis approval request.",
+            "ar": "جهّز طلب الموافقة للأداة المحلية أو التنفيذ المطلوب.",
+        }.get(lang, "Gerekli yerel araç veya sentez onay önerisini hazırla.")
     elif _RESEARCH_SIGNAL_RE.search(clean):
         intent = "research"
-        next_step = "Yerel bilgi tabanı veya kaynak araması yap."
+        next_step = {
+            "en": "Search the local knowledge base or web sources.",
+            "ar": "ابحث في قاعدة المعرفة المحلية أو مصادر الويب.",
+        }.get(lang, "Yerel bilgi tabanı veya kaynak araması yap.")
     elif _LEARN_SIGNAL_RE.search(clean):
         intent = "learn"
-        next_step = "Kullanıcı onaylı hafıza notu önerisi oluştur."
+        next_step = {
+            "en": "Prepare a user-approved memory note suggestion.",
+            "ar": "أنشئ مقترح ملاحظة ذاكرة بموافقة المستخدم.",
+        }.get(lang, "Kullanıcı onaylı hafıza notu önerisi oluştur.")
     elif _PLAN_SIGNAL_RE.search(clean):
         intent = "plan"
-        next_step = "Uygulanabilir mühendislik adımlarını sırala."
+        next_step = {
+            "en": "List actionable, verifiable engineering steps.",
+            "ar": "رتّب خطوات هندسية عملية وقابلة للتحقق.",
+        }.get(lang, "Uygulanabilir mühendislik adımlarını sırala.")
+    eff_rationale = rationale or {
+        "en": "Local heuristic routing applied; chat continued uninterrupted.",
+        "ar": "تم تطبيق التوجيه المحلي الذكي؛ استمرت المحادثة دون انقطاع.",
+    }.get(lang, "Yerel sezgisel yönlendirme kullanıldı; sohbet kesintisiz devam etti.")
     return {
         "intent": intent,
         "confidence": 0.65 if intent != "answer" or requires_tools else 0.0,
-        "rationale": rationale,
+        "rationale": eff_rationale,
         "next_step": next_step,
         "requires_local_tools": requires_tools,
         "learning_proposal": None,

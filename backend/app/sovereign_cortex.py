@@ -1917,11 +1917,15 @@ _CODE_INTENT_RE = re.compile(
     r"\bhata\s+kesici\b|\bhmac\b|\btoken\b|\bmarkdown\b|\bmaskele\w*\b|\bipv4\b|\bdijkstra\b|\bmerkle\b|"
     r"\bjaccard\b|\bpubsub\b|\botobüsü\b|\botobusu\b|\bzip\b|\byöneticisi\b|\byoneticisi\b|"
     r"\berp\b|\bsentezle\w*\b|\bsystemcore\b|\bqdrant\b|"
+    r"\b(?:write|generate|create|build|develop|compile|code|function|module)\b|"
+    r"(?:اكتب|أنشئ|انشئ|اصنع|صمم|برمج|طور|كود|برنامج|سكربت|دالة|وحدة)|"
     r"\bdef\s+\w+|\bimport\s+\w+|\.exe\b)",
     re.IGNORECASE,
 )
 _PLAN_INTENT_RE = re.compile(
-    r"(?:\bplan\s+çıkar\w*\b|\byol\s+haritası\b|\badım\s+adım\s+plan\w*\b|\bmimari\s+plan\w*\b)",
+    r"(?:\bplan\s+çıkar\w*\b|\byol\s+haritası\b|\badım\s+adım\s+plan\w*\b|\bmimari\s+plan\w*\b|"
+    r"\b(?:roadmap|architecture\s+plan|step[\s-]+by[\s-]+step\s+plan)\b|"
+    r"(?:خطة|خارطة\s+طريق|خطوة\s+بخطوة))",
     re.IGNORECASE,
 )
 _TR_STOPWORDS = frozenset(
@@ -2213,8 +2217,14 @@ def classify_sovereign_intent(message: str, mode: str = "agent") -> str:
         return "plan"
     if is_generic_coding_capability_question(clean):
         return "chat"
-    if re.search(r"\b(?:kendinden|kimsin|tanıt\w*|tanit\w*|bahset)\b", clean, re.IGNORECASE) and not re.search(
-        r"\b(?:dosya\w*|proje|exe|script\s+oluştur|kod\s+yaz)\b", clean, re.IGNORECASE
+    if re.search(
+        r"(?:\b(?:kendinden|kimsin|tanıt\w*|tanit\w*|bahset|who\s+are\s+you|about\s+yourself|introduce\s+yourself)\b|(?:من\s+أنت|من\s+انت|عرف\s+نفسك|عن\s+نفسك))",
+        clean,
+        re.IGNORECASE,
+    ) and not re.search(
+        r"(?:\b(?:dosya\w*|proje|exe|script\s+oluştur|kod\s+yaz|write\s+(?:code|script))\b|(?:اكتب|ملف|مشروع))",
+        clean,
+        re.IGNORECASE,
     ):
         return "chat"
     if _CONCEPTUAL_CHAT_QUESTION_RE.search(clean) and not _IMPERATIVE_CODE_VERB_RE.search(clean):
@@ -2324,11 +2334,12 @@ def has_token_stutter_or_gibberish(text: str) -> bool:
 
 
 def build_sovereign_offline_chat_fallback(user_message: str) -> str:
-    """Guaranteed zero-gibberish bilingual EN/TR response when Ollama is offline and prompt is novel."""
+    """Guaranteed zero-gibberish multilingual TR/EN/AR response when Ollama is offline and prompt is novel."""
     from app.persona import detect_language
 
     low = normalize_chat_prompt_key(user_message).lower()
-    if detect_language(user_message) == "en":
+    lang = detect_language(user_message)
+    if lang == "en":
         if any(k in low for k in ("program", "code", "app", "exe", "script", "build", "write")):
             return (
                 "Sure! Describe the program, solver, or desktop `.exe` tool you need, and I will generate a type-safe, "
@@ -2348,6 +2359,26 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
         return (
             "Hi! DeepPanda Sovereign Cortex is active locally with your workstation tools ready. "
             "Which coding task, engineering analysis, or automation workflow would you like to run?"
+        )
+    if lang == "ar":
+        if any(k in low for k in ("برمجة", "برنامج", "كود", "سكربت", "اكتب", "أنشئ", "انشئ", "تطبيق", "exe", "python")):
+            return (
+                "بكل سرور! صف البرنامج أو المحلل أو أداة `.exe` المكتبية التي تريدها، وسأقوم بتوليد وحدة بايثون "
+                "مختبرة ذاتياً (`_dp_selftest()`) أو بنائها عبر أدوات الوكيل المعتمدة فوراً."
+            )
+        if any(k in low for k in ("مرحبا", "مرحباً", "أهلا", "أهلاً", "اهلا", "السلام", "صباح", "مساء", "كيف حالك")):
+            return (
+                "مرحباً! أنا نواة DeepPanda Sovereign Cortex — أعمل محلياً على جهازك دون أي تسريب سحابي. "
+                "بماذا نعمل اليوم: البرمجة، قاعدة المعرفة المحلية Qdrant/ERP، المحللات الهندسية، أم الأتمتة؟"
+            )
+        if any(k in low for k in ("ماذا تستطيع", "قدراتك", "مميزات", "من أنت", "من انت")):
+            return (
+                "عبر نواتي المحلية Sovereign Master 506M ونواة DreamSubcortex 22.72M و70 إضافة محلية، يمكنني المساعدة في "
+                "تطوير تطبيقات بايثون وملفات `.exe`، والمحللات الهندسية، ونظام ERP المحلي مع Qdrant، وتوائم SCADA/PID، وفحص الأمان دون اتصال."
+            )
+        return (
+            "مرحباً! نواة DeepPanda Sovereign Cortex نشطة محلياً وأدوات محطة العمل جاهزة. "
+            "ما مهمة البرمجة أو التحليل الهندسي أو الأتمتة التي تود تنفيذها؟"
         )
 
     if any(k in low for k in ("program", "kod", "uygulama", "exe", "yazabilir", "yazar")):
@@ -2395,10 +2426,13 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     reply = str(reply_text or "").strip()
     if len(reply) < 28:
         return False
-    if detect_language(user_message) == "en" and (
-        detect_language(reply) == "tr"
+    user_lang = detect_language(user_message)
+    if user_lang == "en" and (
+        detect_language(reply) in {"tr", "ar"}
         or any(tr_tok in reply.lower() for tr_tok in ("selam", "merhaba", "günaydın", "iyiyim", "yapabilirim", "eklenti", "çekirdek"))
     ):
+        return False
+    if user_lang == "ar" and detect_language(reply) != "ar":
         return False
     if has_token_stutter_or_gibberish(reply):
         return False
@@ -2412,8 +2446,8 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     # Reject broken code/bracket soup leaked into natural prose
     if sum(reply.count(ch) for ch in "[]{}\\") >= 3:
         return False
-    # Must contain proper Turkish sentence ending
-    if not reply.endswith((".", "!", "?", ":)", ":D", "✓")):
+    # Must contain proper sentence ending
+    if not reply.endswith((".", "!", "?", "؟", ":)", ":D", "✓")):
         return False
 
     msg_low = normalize_chat_prompt_key(user_message).lower()

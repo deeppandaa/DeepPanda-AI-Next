@@ -116,3 +116,62 @@ def test_model_installer_catalog_500m_to_500b_and_bilingual_dialog() -> None:
     assert dlg._selected_ids() == {"sovereign_500m_pack", "qwen3-coder:480b-cloud"}
     dlg.close()
 
+
+def test_arabic_locale_pack_rtl_and_compact_mode() -> None:
+    app = _ensure_qapp()
+    import tempfile
+
+    from PySide6.QtCore import QSettings, Qt
+
+    from desktop.app import MainWindow
+    from desktop.config import Settings
+    from desktop.context import AppContext
+    from desktop.i18n import apply_qt_language, available_qt_locales, load_locale_pack
+
+    assert "ar" in available_qt_locales()
+    assert "en" in available_qt_locales()
+    ar_pack = load_locale_pack("ar")
+    assert ar_pack["◈  Sohbet"] == "◈  المحادثة"
+
+    fe_ar = Path(__file__).resolve().parents[2] / "frontend" / "locales" / "ar.json"
+    assert fe_ar.is_file()
+    raw_ar = fe_ar.read_text(encoding="utf-8")
+    assert "المحادثة" in raw_ar
+    raw_js = (Path(__file__).resolve().parents[2] / "frontend" / "i18n.js").read_text(encoding="utf-8")
+    assert "/locales/ar.json" in raw_js
+    assert "rtl" in raw_js
+
+    w = QWidget()
+    lay = QVBoxLayout(w)
+    btn = QPushButton("Gönder")
+    lay.addWidget(btn)
+    apply_qt_language(w, "ar")
+    assert w.layoutDirection() == Qt.LayoutDirection.RightToLeft
+    assert btn.text() == "إرسال"
+    apply_qt_language(w, "tr")
+    assert w.layoutDirection() == Qt.LayoutDirection.LeftToRight
+    assert btn.text() == "Gönder"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ctx = AppContext(Settings(compact_ui=True, ui_language="tr"))
+        ctx.ui_settings = QSettings(str(Path(tmp) / "ui.ini"), QSettings.Format.IniFormat)
+        win = MainWindow(ctx)
+        win.health_timer.stop()
+        chat = win.pages["chat"]
+        chat._mcp_timer.stop()
+        # Compact mode hides secondary 5 tabs by default while keeping 4 core tabs visible
+        assert not win.nav.isRowHidden(0)
+        assert not win.nav.isRowHidden(1)
+        assert win.nav.isRowHidden(2)
+        assert not win.nav.isRowHidden(8)
+        win.toggle_compact_mode()
+        assert not win.nav.isRowHidden(2)
+        win.toggle_language()  # tr -> en
+        assert ctx.settings.ui_language == "en"
+        win.toggle_language()  # en -> ar
+        assert ctx.settings.ui_language == "ar"
+        assert win.layoutDirection() == Qt.LayoutDirection.RightToLeft
+        win.close()
+        app.processEvents()
+
+

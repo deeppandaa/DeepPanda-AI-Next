@@ -10,19 +10,23 @@ from __future__ import annotations
 import json
 import os
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
 
 APP_VERSION = "2.1.7"
+BACKEND_LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 
+_AR_CHARS_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
 _TR_CHARS_RE = re.compile(r"[çğıöşüÇĞÖŞÜı]")
 _TR_WORD_RE = re.compile(
     r"\b(?:ve|bir|bu|ne|nasıl|nasil|neler|selam|merhaba|mısın|misin|musun|yap|"
     r"iyi|için|icin|ile|neden|nedir|kimsin|var|yok|evet|hayır|hayir|teşekkür\w*|tesekkur\w*|lütfen|lutfen|"
-    r"hangi|olarak|gibi|gore|kadar|sonra|once|kac|secilir|ciktiginda|"
-    r"katman\w*|denklem\w*|cozum\w*|yontem\w*|eklenti\w*)\b|"
+    r"hangi|olarak|gibi|gore|kadar|sonra|once|kac|secilir|ciktiginda|naber|tamam|yardim|calistir|olustur|"
+    r"duzelt|listele|goster|baslat|durdur|ekle|degistir|kaydet|guncelle|kontrol|tara|indir|gunaydin|"
+    r"surum|eklenti\w*|arac\w*|dosya\w*|klasor\w*|katman\w*|denklem\w*|cozum\w*|yontem\w*)\b|"
     r"\b\w+(?:melidir|malidir|ilebilir|ilabilir|indaki|ındaki|indeki|maktadir|mektedir)\b|"
     r"\bİ(?:yi|ş\w*|çin|le|stan\w*|ngiliz\w*|mkan\w*|leri|ndir\w*|zin\w*)\b",
     re.IGNORECASE,
@@ -56,6 +60,32 @@ PERSONA_EN = (
 )
 
 
+PERSONA_AR = (
+    "قاعدة اللغة الحرجة: كتب المستخدم باللغة العربية. أجب باللغة العربية فقط. "
+    "أنت DeepPanda — زميل هندسي ذكي يعمل محلياً على حاسوب المستخدم."
+)
+
+
+@lru_cache(maxsize=8)
+def load_backend_locale(lang: str) -> dict[str, Any]:
+    clean = str(lang or "tr").strip().lower()
+    if clean not in {"tr", "en", "ar"}:
+        clean = "en"
+    path = BACKEND_LOCALES_DIR / f"{clean}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def available_backend_locales() -> tuple[str, ...]:
+    if not BACKEND_LOCALES_DIR.is_dir():
+        return ("tr", "en")
+    codes = sorted(p.stem for p in BACKEND_LOCALES_DIR.glob("*.json") if p.is_file())
+    return tuple(codes) if codes else ("tr", "en")
+
+
 def _persona_config() -> dict[str, Any]:
     path = resolve_ai_data_dir() / "persona.json"
     try:
@@ -74,6 +104,8 @@ def persona_enabled() -> bool:
 
 def detect_language(message: str) -> str:
     text = str(message or "")
+    if _AR_CHARS_RE.search(text):
+        return "ar"
     if _TR_CHARS_RE.search(text) or _TR_WORD_RE.search(text):
         return "tr"
     return "en"
@@ -82,7 +114,8 @@ def detect_language(message: str) -> str:
 _LIVE_FACTS_QUESTION_RE = re.compile(
     r"(?:\bkaç\s+(?:tane\s+)?(?:eklenti|eylem|plugin|araç|model)\w*|\b(?:eklenti|eylem)\w*\s+say\w*|"
     r"\bhangi\s+model\w*|\bkurulu\s+model\w*|\byüklü\s+model\w*|\bsürüm\w*|\bversiyon\w*|"
-    r"how\s+many\s+(?:plugins?|actions?|models?)|which\s+models?|installed\s+models?|what\s+version)",
+    r"how\s+many\s+(?:plugins?|actions?|models?)|which\s+models?|installed\s+models?|what\s+version|"
+    r"(?:كم\s+(?:عدد\s+)?(?:الإضافات|النماذج|الإجراءات)|النماذج\s+المثبتة|ما\s+(?:هو\s+)?الإصدار|أي\s+نموذج))",
     re.IGNORECASE,
 )
 
@@ -96,7 +129,10 @@ def build_persona_prompt(message: str) -> str:
     if not persona_enabled():
         return ""
     extra = str(_persona_config().get("extra_instructions") or "").strip()[:800]
-    base = PERSONA_TR if detect_language(message) == "tr" else PERSONA_EN
+    lang = detect_language(message)
+    loc = load_backend_locale(lang)
+    fallback = PERSONA_AR if lang == "ar" else (PERSONA_EN if lang == "en" else PERSONA_TR)
+    base = str(loc.get("persona") or fallback)
     return f"{base}\n{extra}".strip()
 
 
@@ -119,6 +155,29 @@ def build_live_facts(
             name = str(item.get("name") or item.get("model") or "").strip()
             if name:
                 installed.append(name)
+    loc = load_backend_locale(language)
+    if loc.get("facts_header"):
+        lines = [
+            str(loc["facts_header"]),
+            str(loc.get("facts_product", "")).format(version=APP_VERSION),
+        ]
+        if plugin_count and loc.get("facts_plugins"):
+            lines.append(str(loc["facts_plugins"]).format(plugin_count=plugin_count, action_count=action_count))
+        if installed and loc.get("facts_models"):
+            lines.append(str(loc["facts_models"]).format(count=len(installed), models=", ".join(installed[:12])))
+        if loc.get("facts_core"):
+            lines.append(str(loc["facts_core"]))
+        if cloud_configured and loc.get("facts_cloud"):
+            lines.append(str(loc["facts_cloud"]).format(providers=", ".join(cloud_configured[:8])))
+        if answering_model and loc.get("facts_answering_prefix"):
+            reason = (
+                str(loc.get("facts_reason_sep", " ({reason})")).format(reason=selection_reason)
+                if selection_reason
+                else ""
+            )
+            lines.append(str(loc["facts_answering_prefix"]).format(model=answering_model, reason=reason))
+        return "\n".join(line for line in lines if line)
+
     if language == "en":
         lines = [
             "LIVE SYSTEM FACTS (measured for this request):",
@@ -189,13 +248,13 @@ def is_incoherent_text(text: str) -> bool:
         core = w.strip(".,;:!?()[]{}\"'`*")
         if not core:
             continue
-        alpha = re.sub(r"[^A-Za-zçğıöşüÇĞİÖŞÜ]", "", core)
+        alpha = re.sub(r"[^A-Za-zçğıöşüÇĞİÖŞÜ\u0600-\u06FF]", "", core)
         if (
             (re.search(r"[A-Za-zçğıöşü]_[A-Za-zçğıöşü]", core) and not core.isupper())
             or re.search(r"[A-Za-zçğıöşü]:\d|\d[A-Za-zçğıöşü]{3,}", core)
             or re.search(r"[A-ZÇĞİÖŞÜ]{2,}[a-zçğıöşü]{4,}", core)
-            or len(alpha) >= 19
-            or (len(core) == 1 and core.isalpha() and core.lower() not in {"o", "a", "e", "i", "u", "ı"})
+            or len(alpha) >= 22
+            or (len(core) == 1 and core.isalpha() and core.lower() not in {"o", "a", "e", "i", "u", "ı", "و"})
         ):
             suspicious += 1
     return suspicious / max(1, len(words)) >= 0.18
@@ -219,8 +278,10 @@ def grade_answer(message: str, answer: str, domain: str) -> tuple[float, list[st
         score -= 0.5
     user_lang = detect_language(message)
     reply_lang = detect_language(text)
-    if (user_lang == "tr" and reply_lang != "tr" and len(text) > 60) or (
-        user_lang == "en" and reply_lang == "tr" and len(text) > 12
+    if (
+        (user_lang == "tr" and reply_lang != "tr" and len(text) > 60)
+        or (user_lang == "en" and reply_lang in {"tr", "ar"} and len(text) > 12)
+        or (user_lang == "ar" and reply_lang != "ar" and len(text) > 12)
     ):
         flags.append("language_mismatch")
         score -= 0.45

@@ -2231,6 +2231,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 followup_cues = (
                     "bunu", "bu kodu", "test ekle", "açıkla", "acikla", "örnek ver", "ornek ver",
                     "geliştir", "gelistir", "düzelt", "duzelt", "kaydet", "kayıt et", "kayit et",
+                    "this", "this code", "add test", "explain", "example", "improve", "fix", "save",
+                    "هذا", "اشرح", "حسّن", "احفظ", "أضف اختبار", "مثال",
                 )
                 open_approval = is_open_ended_action_approval(clean_msg)
                 effective_msg = clean_msg
@@ -3209,7 +3211,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "identify failures; do not repeat actions or claim that a failed action succeeded."
                 )
             user_lang = detect_language(request.message)
-            system_prompt = workflow.get("instructions_en") if user_lang == "en" and workflow.get("instructions_en") else workflow["instructions"]
+            system_prompt = workflow.get(f"instructions_{user_lang}") or workflow["instructions"]
             if intent_instructions:
                 system_prompt = f"{system_prompt}\n\nIntent suggestion: {intent_instructions}"
             completion_area = "planning" if request.mode == "plan" else {

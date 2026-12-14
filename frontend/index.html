@@ -16,8 +16,6 @@
           <span>DeepPanda <b>Studio</b></span>
         </a>
         <div class="top-actions">
-          <a class="pe-lab-link" href="/engineering-hub.html">Mühendislik Hub</a>
-          <a class="pe-lab-link" href="/pe-lab.html">PE Lab</a>
           <a class="pe-lab-link" href="/portal.html">Portal &amp; Lisans</a>
           <button id="open-alerts" class="tools-trigger" type="button" aria-label="Uyarılar ve onay kuyruğu">
             <span aria-hidden="true">🔔</span>
@@ -28,34 +26,41 @@
             <span aria-hidden="true">✦</span>
             <span>Araçlar</span>
           </button>
-          <button id="open-research" class="research-trigger" type="button" aria-label="Kaynak araştırması">
-            <span aria-hidden="true">⌕</span>
-            <span>Araştırma</span>
-          </button>
-          <button id="open-jobs" class="jobs-trigger" type="button" aria-label="Arka plan işleri">
-            <span aria-hidden="true">◷</span>
-            <span>İşler</span>
-          </button>
-          <button id="open-tasks" class="tasks-trigger" type="button" aria-label="Görev planları">
-            <span aria-hidden="true">☷</span>
-            <span>Görevler</span>
-          </button>
-          <button id="open-documents" class="documents-trigger" type="button" aria-label="Belgeler">
-            <span aria-hidden="true">▤</span>
-            <span>Belgeler</span>
-          </button>
-          <button id="open-code-graph" class="graph-trigger" type="button" aria-label="Kod grafı">
-            <span aria-hidden="true">⌘</span>
-            <span>Kod grafı</span>
-          </button>
-          <button id="open-memory" class="memory-trigger" type="button" aria-label="Hafıza">
-            <span aria-hidden="true">⌂</span>
-            <span>Hafıza</span>
-          </button>
-          <button id="scan-diagnostics" class="diagnostics-trigger" type="button" aria-label="Hata tara">
-            <span aria-hidden="true">⌕</span>
-            <span>Hata tara</span>
-          </button>
+          <details class="more-tools-menu" style="position:relative;display:inline-block">
+            <summary class="tools-trigger" style="list-style:none;cursor:pointer">Gelişmiş ▾</summary>
+            <div style="position:absolute;right:0;top:115%;z-index:60;min-width:190px;padding:8px;border-radius:10px;background:#0f172a;border:1px solid #334155;display:flex;flex-direction:column;gap:6px;box-shadow:0 12px 28px rgba(0,0,0,0.35)">
+              <a class="pe-lab-link" href="/engineering-hub.html">Mühendislik Hub</a>
+              <a class="pe-lab-link" href="/pe-lab.html">PE Lab</a>
+              <button id="open-research" class="research-trigger" type="button" aria-label="Kaynak araştırması">
+                <span aria-hidden="true">⌕</span>
+                <span>Araştırma</span>
+              </button>
+              <button id="open-jobs" class="jobs-trigger" type="button" aria-label="Arka plan işleri">
+                <span aria-hidden="true">◷</span>
+                <span>İşler</span>
+              </button>
+              <button id="open-tasks" class="tasks-trigger" type="button" aria-label="Görev planları">
+                <span aria-hidden="true">☷</span>
+                <span>Görevler</span>
+              </button>
+              <button id="open-documents" class="documents-trigger" type="button" aria-label="Belgeler">
+                <span aria-hidden="true">▤</span>
+                <span>Belgeler</span>
+              </button>
+              <button id="open-code-graph" class="graph-trigger" type="button" aria-label="Kod grafı">
+                <span aria-hidden="true">⌘</span>
+                <span>Kod grafı</span>
+              </button>
+              <button id="open-memory" class="memory-trigger" type="button" aria-label="Hafıza">
+                <span aria-hidden="true">⌂</span>
+                <span>Hafıza</span>
+              </button>
+              <button id="scan-diagnostics" class="diagnostics-trigger" type="button" aria-label="Hata tara">
+                <span aria-hidden="true">⌕</span>
+                <span>Hata tara</span>
+              </button>
+            </div>
+          </details>
           <div class="connection" id="connection" role="status">
             <span class="status-dot" aria-hidden="true"></span>
             <span id="connection-label">Bağlantı denetleniyor</span>

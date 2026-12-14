@@ -39,28 +39,36 @@ MUTANT_MODEL_ID = "deeppanda-mutant"
 _THINK_TAG_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
 _MUTANT_TRACE_PREFIX_RE = re.compile(r"^\*🧬\s*Mutant (?:Hibrit|Hybrid)[^\n]*\*\s*\n*", re.IGNORECASE)
 _PURE_GREETING_RE = re.compile(
-    r"^\s*(?:selam\w*|merhaba\w*|günaydın|iyi\s+(?:günler|akşamlar)|hey+|h[iİı]+|hello+|naber|nasılsın\w*)\s*[!?:dD\)]*\s*$",
+    r"^\s*(?:selam\w*|merhaba\w*|günaydın|iyi\s+(?:günler|akşamlar)|hey+|h[iİı]+|hello+|naber|nasılsın\w*|"
+    r"مرحبا|مرحباً|أهلا|أهلاً|اهلا|السلام\s+عليكم|صباح\s+الخير|مساء\s+الخير|كيف\s+حالك)\s*[!?:dD\)]*\s*$",
     re.IGNORECASE,
 )
 _CAPABILITY_OR_GREETING_RE = re.compile(
-    r"(?:\b(?:neler\s+yapabil\w*|ne\s+yapabil\w*|kimsin|nesin|yetene[kğ]\w*|hangi\s+model\w*|what\s+can\s+you\s+do|who\s+are\s+you)\b|"
-    r"^\s*(?:selam\w*|merhaba\w*|günaydın|naber|nasılsın\w*|h[iİı]+|hello+)\s*[!?:dD\)]*\s*$)",
+    r"(?:\b(?:neler\s+yapabil\w*|ne\s+yapabil\w*|kimsin|nesin|yetene[kğ]\w*|hangi\s+model\w*|what\s+can\s+you\s+do|who\s+are\s+you|capabilities|features)\b|"
+    r"(?:ماذا\s+تستطيع|ما\s+هي\s+قدراتك|من\s+أنت|من\s+انت|مرحبا|أهلا|السلام\s+عليكم|كيف\s+حالك)|"
+    r"^\s*(?:selam\w*|merhaba\w*|günaydın|naber|nasılsın\w*|h[iİı]+|hello+|hey+)\s*[!?:dD\)]*\s*$)",
     re.IGNORECASE,
 )
 _NON_ANSWER_GREETING_RE = re.compile(
-    r"^\s*(?:merhaba|selam)[!.,]?\s*(?:size\s+)?nasıl\s+yardımcı\s+olabilirim[?!.]*\s*$",
+    r"^\s*(?:(?:merhaba|selam)[!.,]?\s*(?:size\s+)?nasıl\s+yardımcı\s+olabilirim|"
+    r"(?:hello|hi)[!.,]?\s*how\s+(?:can|may)\s+i\s+help\s+you|"
+    r"(?:مرحبا|مرحباً|أهلا)[!.,،]?\s*كيف\s+يمكنني\s+مساعدتك)[?!.؟]*\s*$",
     re.IGNORECASE,
 )
 _CODE_HINT_RE = re.compile(
-    r"(?:```|\b(?:python|fastapi|sql|pytest|script|kod\w*|fonksiyon|class|def |hata\s+ayıkla|bug|refactor|regex)\b)",
+    r"(?:```|\b(?:python|fastapi|sql|pytest|script|kod\w*|fonksiyon|class|def |hata\s+ayıkla|bug|refactor|regex|code|function|debug)\b|"
+    r"(?:برمجة|كود|بايثون|سكربت|دالة|فحص\s+الأخطاء|اصلاح))",
     re.IGNORECASE,
 )
 _RESEARCH_HINT_RE = re.compile(
-    r"\b(?:araştır\w*|arastir\w*|internette|web'?de|güncel|son\s+sürüm|haber|link|url|site|github|kaynak)\b",
+    r"(?:\b(?:araştır\w*|arastir\w*|internette|web'?de|güncel|son\s+sürüm|haber|link|url|site|github|kaynak|"
+    r"search|lookup|latest|release|news|source|online|internet)\b|"
+    r"(?:ابحث|بحث|انترنت|الويب|اخبار|مصدر|رابط|تحديث))",
     re.IGNORECASE,
 )
 _WORKSPACE_HINT_RE = re.compile(
-    r"(?:\b(?:workspace|readme|proje\s+dosya\w*|klasör\w*|satır\w*|kod\s+taban\w*)\b|"
+    r"(?:\b(?:workspace|readme|proje\s+dosya\w*|klasör\w*|satır\w*|kod\s+taban\w*|project\s+files?|directory|folder|codebase|lines?)\b|"
+    r"(?:مجلد|ملف|مشروع|سطر|مساحة\s+العمل|الشيفرة)|"
     r"[A-Za-z0-9_/-]+\.(?:py|js|ts|json|md|toml|yaml|yml)\b)",
     re.IGNORECASE,
 )
@@ -71,7 +79,8 @@ _UNCERTAINTY_OR_HALLUCINATION_RE = re.compile(
     r"dosya\s+okuma/yazma\s+yapamam|internete\s+çıkamam|komut\s+çalıştıramam|"
     r"yapamadığım\s+işler\s+şunlardır|detay\s+vermek\s+istemiyorum|"
     r"cp\s+dist/|~/Desktop/|pyinstaller\s+--onefile|"
-    r"not\s+sure|i\s+(?:don't|do\s+not)\s+know|cannot\s+verify)",
+    r"not\s+sure|i\s+(?:don't|do\s+not)\s+know|cannot\s+verify|"
+    r"لا\s+أعرف|لست\s+متأكد|لا\s+أستطيع\s+التحقق|لا\s+يوجد\s+لدي\s+صلاحية)",
     re.IGNORECASE,
 )
 _FUTURE_TUTORIAL_RE = re.compile(
@@ -408,7 +417,12 @@ def _deterministic_hallucination_check(
     from app.persona import detect_language
     user_lang = detect_language(message)
     if has_cjk_leak:
-        reasons.append("non-Latin/CJK character leak detected in draft" if user_lang == "en" else "taslakta Türkçe dışı/CJK karakter sızıntısı tespit edildi")
+        if user_lang == "en":
+            reasons.append("non-Latin/CJK character leak detected in draft")
+        elif user_lang == "ar":
+            reasons.append("تم رصد تسرب أحرف أجنبية/صينية غير عربية في المسودة")
+        else:
+            reasons.append("taslakta Türkçe dışı/CJK karakter sızıntısı tespit edildi")
     if missed_delivery:
         reasons.append("taslak üretilen dosya/EXE yolunu belirtmedi")
     if future_tutorial:
@@ -611,12 +625,20 @@ async def run_mutant_turn(
                 build_live_facts(
                     plugins_list,
                     catalog,
-                    answering_model=f"DeepPanda Mutant Hybrid ({draft_model} + {critic_model})"
-                    if user_lang == "en"
-                    else f"DeepPanda Mutant Hibrit ({draft_model} + {critic_model})",
-                    selection_reason=f"Task={task} · self-reflective multi-model synthesis"
-                    if user_lang == "en"
-                    else f"Görev={task} · özdüşünümlü çoklu model sentezi",
+                    answering_model=(
+                        f"DeepPanda Mutant Hybrid ({draft_model} + {critic_model})"
+                        if user_lang == "en"
+                        else f"DeepPanda Mutant الهجين ({draft_model} + {critic_model})"
+                        if user_lang == "ar"
+                        else f"DeepPanda Mutant Hibrit ({draft_model} + {critic_model})"
+                    ),
+                    selection_reason=(
+                        f"Task={task} · self-reflective multi-model synthesis"
+                        if user_lang == "en"
+                        else f"المهمة={task} · تركيب ذاتي التحقق متعدد النماذج"
+                        if user_lang == "ar"
+                        else f"Görev={task} · özdüşünümlü çoklu model sentezi"
+                    ),
                     language=user_lang,
                 ),
                 capabilities_text,
@@ -626,8 +648,15 @@ async def run_mutant_turn(
         )
 
     cleaned_prior = [] if supplied_tools else _clean_prior_messages(prior_messages)
+    evidence_hdr = (
+        "Additional Context/Evidence"
+        if user_lang == "en"
+        else "سياق وأدلة إضافية"
+        if user_lang == "ar"
+        else "Ek Bağlam/Kanıtlar"
+    )
     draft_prompt = (
-        f"{message}\n\n{'Additional Context/Evidence' if user_lang == 'en' else 'Ek Bağlam/Kanıtlar'}:\n" + "\n\n".join(evidence_blocks)
+        f"{message}\n\n{evidence_hdr}:\n" + "\n\n".join(evidence_blocks)
         if evidence_blocks
         else message
     )
@@ -640,6 +669,14 @@ async def run_mutant_turn(
             if supplied_tools
             else "You are the Draft Specialist of DeepPanda Mutant Hybrid. NEVER repeat prior messages; "
             "answer the user's latest prompt directly, accurately, and 100% in fluent English. Never reply in Turkish."
+        )
+    elif user_lang == "ar":
+        draft_instruction = (
+            "أنت متخصص المسودة في DeepPanda Mutant الهجين. تم تنفيذ نتائج الأدوات في `supplied_tools` بالفعل؛ "
+            "قدم النتائج الحقيقية (المسارات، نتائج الاختبارات، حالة التسليم، والخطوات المتبقية) بوضوح تام باللغة العربية الفصحى 100%."
+            if supplied_tools
+            else "أنت متخصص المسودة في DeepPanda Mutant الهجين. لا تكرر الرسائل السابقة أبداً؛ "
+            "أجب عن طلب المستخدم الأخير مباشرة وبدقة باللغة العربية الفصحى 100% ولا تخلطها بالتركية."
         )
     else:
         draft_instruction = (
@@ -693,6 +730,16 @@ async def run_mutant_turn(
                     else ""
                 )
             )
+        elif user_lang == "ar":
+            synth_instruction = (
+                "أنت طبقة التركيب ذاتية التنظيم في DeepPanda Mutant الهجين. أزل التكرار والغموض وتسرب اللغات الأخرى والرفض الكاذب من المسودة؛ "
+                "أجب عن سؤال المستخدم مباشرة باللغة العربية الفصحى 100% استناداً إلى الأدلة الموثقة وقدرات الإضافات المعتمدة. "
+                + (
+                    "قاعدة حرجة: إذا فشلت الأدوات فلا تدّعِ الإنجاز أبداً ولا تخترع مسارات ملفات أو بصمات SHA-256؛ اعرض نتيجة الأداة الحقيقية بصدق."
+                    if supplied_tools
+                    else ""
+                )
+            )
         else:
             synth_instruction = (
                 "Sen DeepPanda Mutant Hibrit'in Öz-Düzenleyici Sentez Katmanısın. İlk taslaktaki tekrarları, belirsizliği, "
@@ -737,7 +784,13 @@ async def run_mutant_turn(
         delivered_paths = _summarize_supplied_tools(supplied_tools)["delivered_paths"]
         missing_paths = [p for p in delivered_paths if p.casefold() not in final_text.casefold()]
         if missing_paths:
-            delivery_lbl = "Verified Delivery" if user_lang == "en" else "Doğrulanmış Teslimat"
+            delivery_lbl = (
+                "Verified Delivery"
+                if user_lang == "en"
+                else "التسليم الموثق"
+                if user_lang == "ar"
+                else "Doğrulanmış Teslimat"
+            )
             final_text = (final_text + f"\n\n**{delivery_lbl}:** " + ", ".join(f"`{p}`" for p in missing_paths)).strip()
 
     if user_lang == "en":
@@ -749,6 +802,16 @@ async def run_mutant_turn(
         badge = (
             f"*🧬 Mutant Hybrid · Draft:* `{draft_model}` · *Critic:* `{critic_model}` · "
             f"*Hallucination Gate:* {mode_label}"
+        )
+    elif user_lang == "ar":
+        mode_label = (
+            f"بحث عكسي ومراجعة (`{audit['reason'] or 'تم التحقق من الأدلة'}`)"
+            if backtracked
+            else "معتمد مباشرة"
+        )
+        badge = (
+            f"*🧬 Mutant الهجين · المسودة:* `{draft_model}` · *الناقد:* `{critic_model}` · "
+            f"*بوابة الهلوسة:* {mode_label}"
         )
     else:
         mode_label = (

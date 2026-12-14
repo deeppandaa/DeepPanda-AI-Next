@@ -110,6 +110,40 @@ class PersonaAndGradingTests(unittest.TestCase):
         self.assertGreater(good_score, 0.9)
         self.assertEqual(good_flags, [])
 
+    def test_tr_en_ar_detection_locales_and_command_routing(self) -> None:
+        from app.persona import available_backend_locales, load_backend_locale
+        from app.plugins.intent_router import heuristic_route_intent
+        from app.plugins.workflows import WorkflowsPlugin
+
+        self.assertEqual(set(available_backend_locales()), {"tr", "en", "ar"})
+        ar_locale = load_backend_locale("ar")
+        self.assertEqual(ar_locale["code"], "ar")
+        self.assertTrue(ar_locale["rtl"])
+        self.assertIn("DeepPanda", ar_locale["persona"])
+
+        self.assertEqual(detect_language("مرحبا كيف حالك"), "ar")
+        ar_prompt = build_persona_prompt("مرحبا")
+        self.assertIn("قاعدة اللغة الحرجة", ar_prompt)
+        self.assertIn("DeepPanda", ar_prompt)
+        facts_ar = build_live_facts([], {"models": [{"name": "qwen2.5-coder:7b"}]}, language="ar")
+        self.assertIn("حقائق النظام الحية", facts_ar)
+        self.assertIn("DeepPanda Sovereign Cortex", build_sovereign_offline_chat_fallback("مرحبا"))
+
+        bad_ar_score, bad_ar_flags = grade_answer("مرحبا كيف حالك", "Selam! Nasılsın?", "chat")
+        self.assertIn("language_mismatch", bad_ar_flags)
+        self.assertLess(bad_ar_score, 0.6)
+
+        # TR / EN / AR command routing checks
+        self.assertEqual(heuristic_route_intent("workspace icindeki dosyalari oku")["intent"], "action_request")
+        self.assertEqual(heuristic_route_intent("read the workspace files and fix app.py")["intent"], "action_request")
+        self.assertEqual(heuristic_route_intent("اقرأ ملف المشروع وأصلح الخطأ")["intent"], "action_request")
+        self.assertEqual(heuristic_route_intent("ابحث في الإنترنت عن آخر التحديثات")["intent"], "research")
+        self.assertEqual(heuristic_route_intent("أنشئ خطة عمل خطوة بخطوة")["intent"], "plan")
+
+        wf = WorkflowsPlugin.workflows["standard"]
+        self.assertIn("instructions_ar", wf)
+        self.assertTrue(len(wf["instructions_ar"]) > 20)
+
 
 class LiveArenaTests(unittest.TestCase):
     def test_domain_classification(self) -> None:

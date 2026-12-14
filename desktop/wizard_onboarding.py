@@ -101,11 +101,14 @@ class OnboardingAndUpdateDialog(QDialog):
         self.refresh_status()
 
     def _apply_lang(self, lang: str) -> None:
-        self.lang_btn.setText("🌐 EN | TR" if lang == "en" else "🌐 TR | EN")
+        badge_map = {"tr": "🌐 TR", "en": "🌐 EN", "ar": "🌐 AR"}
+        self.lang_btn.setText(badge_map.get(lang, "🌐 TR"))
         apply_qt_language(self, lang)
 
     def _toggle_lang(self) -> None:
-        next_lang = "tr" if normalize_lang(self.ctx.settings.ui_language) == "en" else "en"
+        order = ("tr", "en", "ar")
+        cur = normalize_lang(self.ctx.settings.ui_language)
+        next_lang = order[(order.index(cur) + 1) % len(order)] if cur in order else "en"
         self.ctx.settings.ui_language = next_lang
         self.ctx.settings.save()
         self._apply_lang(next_lang)

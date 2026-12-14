@@ -176,6 +176,7 @@ PAGES = [
     ("system", "⬡  Sistem"),
     ("settings", "⚙  Ayarlar"),
 ]
+CORE_COMPACT_PAGES = frozenset({"chat", "tools", "system", "settings"})
 
 
 def judge_status_text(report: dict[str, Any]) -> str:
@@ -244,7 +245,7 @@ class MainWindow(QMainWindow):
         sub_row.setSpacing(6)
         brand_sub = QLabel("AGENTIC STUDIO")
         brand_sub.setObjectName("brandSub")
-        self.lang_btn = QPushButton("🌐 TR | EN")
+        self.lang_btn = QPushButton("🌐 TR | EN | AR")
         self.lang_btn.setObjectName("langToggleBtn")
         self.lang_btn.setStyleSheet(
             "padding: 2px 7px; font-size: 7.75pt; font-weight: 700; border-radius: 999px; "
@@ -258,6 +259,15 @@ class MainWindow(QMainWindow):
         brand_layout.addLayout(sub_row)
         column.addWidget(brand_box)
         column.addWidget(self.nav, 1)
+        self.compact_btn = QPushButton("⊕  Tümü (9)")
+        self.compact_btn.setObjectName("compactToggleBtn")
+        self.compact_btn.setToolTip("Sade arayüz ve tam görünüm arasında geçiş yap")
+        self.compact_btn.setStyleSheet(
+            "margin: 6px 10px 10px 10px; padding: 6px 10px; font-size: 8.5pt; "
+            "border-radius: 8px; background: #131a27; border: 1px solid #1e293b; color: #cbd5e1;"
+        )
+        self.compact_btn.clicked.connect(self.toggle_compact_mode)
+        column.addWidget(self.compact_btn)
 
         root = QSplitter(Qt.Orientation.Horizontal)
         root.setChildrenCollapsible(True)
@@ -312,6 +322,8 @@ class MainWindow(QMainWindow):
         first_page = self.pages[PAGES[0][0]]
         if hasattr(first_page, "activate"):
             first_page.activate()
+        self.set_language(self.ctx.settings.ui_language, persist=False)
+        self.set_compact_mode(bool(getattr(self.ctx.settings, "compact_ui", True)), persist=False)
         QTimer.singleShot(200, self.check_health)
         QTimer.singleShot(950, self._maybe_show_first_run_model_wizard)
         QTimer.singleShot(2500, self._check_updates_silently)
@@ -374,19 +386,41 @@ class MainWindow(QMainWindow):
         if not has_any_ready_local_model():
             self.open_model_installer(is_first_run_auto=True)
 
+    def set_compact_mode(self, compact: bool, *, persist: bool = True) -> None:
+        self.ctx.settings.compact_ui = bool(compact)
+        if persist:
+            self.ctx.settings.save()
+        for row, (page_key, _label) in enumerate(PAGES):
+            self.nav.setRowHidden(row, bool(compact) and page_key not in CORE_COMPACT_PAGES)
+        self.judge_label.setVisible(not compact)
+        self.shopify_label.setVisible(not compact)
+        label_key = "⊕  Tümü (9)" if compact else "⊟  Sade (4)"
+        self.compact_btn.setProperty("_dp_tr_text", label_key)
+        self.compact_btn.setText(label_key)
+        apply_qt_language(self.compact_btn, normalize_lang(self.ctx.settings.ui_language))
+
+    def toggle_compact_mode(self) -> None:
+        self.set_compact_mode(not bool(getattr(self.ctx.settings, "compact_ui", True)), persist=True)
+
     def set_language(self, lang: str, *, persist: bool = True) -> None:
         clean = normalize_lang(lang)
         self.ctx.settings.ui_language = clean
         if persist:
             self.ctx.settings.save()
-        self.lang_btn.setText("🌐 EN | TR" if clean == "en" else "🌐 TR | EN")
-        self.lang_btn.setToolTip(
-            "Switch interface to Turkish (Türkçe)" if clean == "en" else "Arayüzü İngilizceye çevir (English)"
-        )
+        badge_map = {"tr": "🌐 TR", "en": "🌐 EN", "ar": "🌐 AR"}
+        tip_map = {
+            "tr": "Dil değiştir (TR → EN → AR)",
+            "en": "Switch language (EN → AR → TR)",
+            "ar": "تبديل اللغة (AR → TR → EN)",
+        }
+        self.lang_btn.setText(badge_map.get(clean, "🌐 TR"))
+        self.lang_btn.setToolTip(tip_map.get(clean, tip_map["tr"]))
         apply_qt_language(self, clean)
 
     def toggle_language(self) -> None:
-        next_lang = "tr" if normalize_lang(self.ctx.settings.ui_language) == "en" else "en"
+        order = ("tr", "en", "ar")
+        cur = normalize_lang(self.ctx.settings.ui_language)
+        next_lang = order[(order.index(cur) + 1) % len(order)] if cur in order else "en"
         self.set_language(next_lang, persist=True)
 
     def closeEvent(self, event: QCloseEvent) -> None:

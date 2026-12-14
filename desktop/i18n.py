@@ -1,7 +1,12 @@
-"""Live bidirectional Turkish <-> English UI translation helper for DeepPanda Qt Control Center."""
+"""Live multilingual TR / EN / AR UI translation & RTL helper for DeepPanda Qt Control Center."""
 
 from __future__ import annotations
 
+import json
+from functools import lru_cache
+from pathlib import Path
+
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -251,12 +256,52 @@ QT_TR_TO_EN: dict[str, str] = {
 }
 
 
+_LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+SUPPORTED_LANGUAGES: tuple[str, ...] = ("tr", "en", "ar")
+
+
+@lru_cache(maxsize=8)
+def load_locale_pack(lang: str) -> dict[str, str]:
+    """Load an external Qt UI locale pack (`desktop/locales/<lang>.json`)."""
+    clean = normalize_lang(lang)
+    if clean == "tr":
+        return {}
+    path = _LOCALES_DIR / f"{clean}.json"
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return {str(k): str(v) for k, v in data.items() if isinstance(k, str) and isinstance(v, str)}
+        except (OSError, ValueError):
+            pass
+    return dict(QT_TR_TO_EN) if clean == "en" else {}
+
+
+def available_qt_locales() -> tuple[str, ...]:
+    """Return available Qt language codes."""
+    found = ["tr"]
+    if _LOCALES_DIR.is_dir():
+        for code in ("en", "ar"):
+            if (_LOCALES_DIR / f"{code}.json").is_file():
+                found.append(code)
+    return tuple(found)
+
+
 def normalize_lang(raw: str | None) -> str:
-    return "en" if str(raw or "").strip().lower() == "en" else "tr"
+    val = str(raw or "").strip().lower()
+    if val in {"en", "ar", "tr"}:
+        return val
+    return "tr"
 
 
 def tr_text(text: str, lang: str) -> str:
-    if normalize_lang(lang) == "en":
+    clean = normalize_lang(lang)
+    if clean == "tr":
+        return text
+    pack = load_locale_pack(clean)
+    if text in pack:
+        return pack[text]
+    if clean == "en":
         return QT_TR_TO_EN.get(text, text)
     return text
 
@@ -266,19 +311,24 @@ def _translate_str(widget: QWidget, prop_key: str, current: str, lang: str) -> s
         return None
     stored = widget.property(prop_key)
     if stored is None:
-        if current in QT_TR_TO_EN:
+        en_pack = load_locale_pack("en")
+        ar_pack = load_locale_pack("ar")
+        if current in QT_TR_TO_EN or current in en_pack or current in ar_pack:
             widget.setProperty(prop_key, current)
             stored = current
         else:
             return None
     orig_tr = str(stored)
-    target = QT_TR_TO_EN.get(orig_tr, orig_tr) if lang == "en" else orig_tr
+    target = tr_text(orig_tr, lang)
     return target if target != current else None
 
 
 def apply_qt_language(root: QWidget, lang: str) -> None:
-    """Recursively translate visible labels, buttons, placeholders, tabs, and headers without mutating data."""
+    """Recursively translate visible labels, buttons, placeholders, tabs, and headers + apply RTL for Arabic."""
     target_lang = normalize_lang(lang)
+    desired_dir = Qt.LayoutDirection.RightToLeft if target_lang == "ar" else Qt.LayoutDirection.LeftToRight
+    if root.layoutDirection() != desired_dir:
+        root.setLayoutDirection(desired_dir)
 
     win_title = root.windowTitle()
     next_win = _translate_str(root, "_dp_tr_win_title", win_title, target_lang)
@@ -363,6 +413,6 @@ def _translate_tree_items(tree: QTreeWidget, target_lang: str) -> None:
         if not isinstance(original, str):
             original = item.text(0)
             item.setData(0, role, original)
-        translated = QT_TR_TO_EN.get(original) if target_lang == "en" else None
+        translated = tr_text(original, target_lang)
         item.setText(0, translated or original)
         stack.extend(item.child(i) for i in range(item.childCount()))

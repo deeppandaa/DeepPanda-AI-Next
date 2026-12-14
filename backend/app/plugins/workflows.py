@@ -31,6 +31,11 @@ class WorkflowsPlugin:
                 "File modifications and host/tool execution require separate explicit user approval. "
                 "Verify outcomes with tests or observable evidence and clearly disclose uncertainty."
             ),
+            "instructions_ar": (
+                "افهم الطلب والنطاق أولاً. اطرح أسئلة توضيحية موجزة فقط إذا كان الغموض يؤثر في النتيجة. "
+                "تتطلب تعديلات الملفات أو تنفيذ أدوات المضيف موافقة صريحة منفصلة من المستخدم. "
+                "تحقق من النتائج عبر الاختبارات أو الأدلة المرصودة ووضح أي عدم يقين."
+            ),
         },
         "plan": {
             "name": "Planla",
@@ -44,6 +49,11 @@ class WorkflowsPlugin:
                 "Summarize goal, scope, constraints, and acceptance criteria before acting. "
                 "Keep steps small, ordered, and verifiable; state open assumptions clearly. "
                 "Do not modify files, install packages, or run commands without explicit user approval."
+            ),
+            "instructions_ar": (
+                "لخص الهدف والنطاق والقيود ومعايير القبول قبل التنفيذ. "
+                "اجعل الخطوات صغيرة ومرتبة وقابلة للتحقق؛ ووضح الافتراضات المفتوحة. "
+                "لا تعدل الملفات أو تثبت حزماً أو تشغل أوامر قبل موافقة المستخدم الصريحة."
             ),
         },
         "debug": {
@@ -59,6 +69,11 @@ class WorkflowsPlugin:
                 "Inspect the nearest relevant code and tests, form one falsifiable hypothesis, "
                 "fix the root cause, and re-run verification under the same conditions."
             ),
+            "instructions_ar": (
+                "حدد أولاً الخطأ المرصود وخطوات إعادة إنتاجه. "
+                "افحص أقرب شيفرة واختبار ذي صلة، وضع فرضية واحدة قابلة للدحض، "
+                "وأصلح السبب الجذري ثم أعد تشغيل التحقق في الظروف نفسها."
+            ),
         },
         "review": {
             "name": "Kod inceleme",
@@ -72,6 +87,11 @@ class WorkflowsPlugin:
                 "Focus review on changed code and direct call chains. "
                 "Report findings in severity order with exact file/location and trigger conditions. "
                 "Do not inflate minor style nits; if clean, state what was verified and any residual risks."
+            ),
+            "instructions_ar": (
+                "اقصر المراجعة على الشيفرة المعدلة وسلاسل الاستدعاء المباشرة. "
+                "ابلغ عن النتائج مرتبة حسب الخطورة مع الملف والموقع وشروط التشغيل. "
+                "لا تضخم ملاحظات التنسيق البسيطة؛ وإذا كانت سليمة اذكر ما تم فحصه والمخاطر المتبقية."
             ),
         },
         "audit": {
@@ -87,6 +107,11 @@ class WorkflowsPlugin:
                 "Separate code, configuration, and test evidence without modifying files or executing commands. "
                 "If clean, still document scanned vs. skipped areas."
             ),
+            "instructions_ar": (
+                "نفذ فحصاً للقراءة فقط بدقة. حدد النطاق وحدود الفحص في البداية. "
+                "افصل بين أدلة الشيفرة والإعدادات والاختبارات دون تعديل أي ملف أو تشغيل أوامر. "
+                "وإذا لم توجد نتائج سلبية فوثق المناطق المفحوصة والمستثناة."
+            ),
         },
         "minimal": {
             "name": "En küçük çözüm",
@@ -99,6 +124,10 @@ class WorkflowsPlugin:
             "instructions_en": (
                 "Evaluate existing code, stdlib, and installed dependencies first. "
                 "Pick the smallest clean change that satisfies the requirement without shrinking safety, accuracy, or tests."
+            ),
+            "instructions_ar": (
+                "قيم الشيفرة الحالية والمكتبة القياسية والاعتماديات المثبتة أولاً. "
+                "اختر أصغر تعديل نظيف يلبي المتطلب دون تقليص الأمان أو الدقة أو الاختبارات."
             ),
         },
     }

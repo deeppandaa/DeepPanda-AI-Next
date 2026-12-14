@@ -278,12 +278,42 @@
   };
 
   const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'PRE', 'CODE', 'NOSCRIPT', 'SVG']);
+  const PACKS = { en: TR_TO_EN, ar: {} };
+  let arLoadingPromise = null;
+
+  async function ensureLocalePack(lang) {
+    if (lang !== 'ar') return PACKS[lang] || {};
+    if (Object.keys(PACKS.ar).length > 0) return PACKS.ar;
+    if (!arLoadingPromise && typeof fetch === 'function') {
+      arLoadingPromise = fetch('/locales/ar.json', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : {}))
+        .then((data) => {
+          if (data && typeof data === 'object') {
+            PACKS.ar = data;
+          }
+          return PACKS.ar;
+        })
+        .catch(() => PACKS.ar);
+    }
+    return arLoadingPromise || PACKS.ar;
+  }
 
   function getLang() {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === 'en' || saved === 'tr') return saved;
+    if (saved === 'en' || saved === 'tr' || saved === 'ar') return saved;
     const nav = (navigator.language || 'tr').toLowerCase();
+    if (nav.startsWith('ar')) return 'ar';
     return nav.startsWith('tr') ? 'tr' : 'en';
+  }
+
+  function lookupTranslation(origTr, lang) {
+    if (lang === 'tr') return origTr;
+    const pack = PACKS[lang] || {};
+    return pack[origTr] || origTr;
+  }
+
+  function isKnownSourceOrTranslation(txt) {
+    return Boolean(TR_TO_EN[txt] || (PACKS.ar && PACKS.ar[txt]));
   }
 
   function translateNode(node, lang) {
@@ -294,14 +324,14 @@
       const trimmed = raw.trim();
       if (!trimmed) return;
       if (node.__dpTr === undefined) {
-        if (TR_TO_EN[trimmed]) {
+        if (isKnownSourceOrTranslation(trimmed)) {
           node.__dpTr = trimmed;
         } else {
           return;
         }
       }
       const origTr = node.__dpTr;
-      const target = lang === 'en' ? (TR_TO_EN[origTr] || origTr) : origTr;
+      const target = lookupTranslation(origTr, lang);
       const lead = raw.match(/^\s*/)?.[0] || '';
       const trail = raw.match(/\s*$/)?.[0] || '';
       const nextVal = `${lead}${target}${trail}`;
@@ -319,14 +349,14 @@
         if (!val) continue;
         const dataKey = `dpTr_${attr.replace(/-/g, '_')}`;
         if (el.dataset[dataKey] === undefined) {
-          if (TR_TO_EN[val.trim()]) {
+          if (isKnownSourceOrTranslation(val.trim())) {
             el.dataset[dataKey] = val.trim();
           } else {
             continue;
           }
         }
         const origAttr = el.dataset[dataKey];
-        const nextAttr = lang === 'en' ? (TR_TO_EN[origAttr] || origAttr) : origAttr;
+        const nextAttr = lookupTranslation(origAttr, lang);
         if (el.getAttribute(attr) !== nextAttr) {
           el.setAttribute(attr, nextAttr);
         }
@@ -340,8 +370,20 @@
   function updateToggleButton(lang) {
     const btn = document.querySelector('#dp-lang-toggle');
     if (!btn) return;
-    btn.textContent = lang === 'en' ? '🌐 EN | TR' : '🌐 TR | EN';
-    btn.title = lang === 'en' ? 'Switch interface to Turkish (Türkçe)' : 'Arayüzü İngilizceye çevir (English)';
+    const labels = { tr: '🌐 TR', en: '🌐 EN', ar: '🌐 AR' };
+    const titles = {
+      tr: 'Switch language (TR → EN → AR)',
+      en: 'Switch language (EN → AR → TR)',
+      ar: 'تبديل اللغة (AR → TR → EN)',
+    };
+    btn.textContent = labels[lang] || '🌐 TR';
+    btn.title = titles[lang] || titles.tr;
+  }
+
+  function nextLanguage(cur) {
+    const order = ['tr', 'en', 'ar'];
+    const idx = order.indexOf(cur);
+    return order[(idx + 1) % order.length];
   }
 
   function ensureToggleButton() {
@@ -360,47 +402,59 @@
       'cursor:pointer;padding:5px 11px;border-radius:999px;border:1px solid rgba(56,189,248,0.45);' +
       'background:rgba(15,23,42,0.88);color:#f8fafc;font-size:0.79rem;font-weight:700;width:auto;white-space:nowrap;';
     btn.addEventListener('click', () => {
-      const next = getLang() === 'en' ? 'tr' : 'en';
-      setLang(next);
+      setLang(nextLanguage(getLang()));
     });
     host.prepend(btn);
   }
 
   function apply(lang = getLang()) {
-    document.documentElement.lang = lang;
+    const clean = lang === 'en' || lang === 'ar' ? lang : 'tr';
+    document.documentElement.lang = clean;
+    document.documentElement.dir = clean === 'ar' ? 'rtl' : 'ltr';
     ensureToggleButton();
-    updateToggleButton(lang);
-    if (document.__dpTitleTr === undefined && TR_TO_EN[(document.title || '').trim()]) {
+    updateToggleButton(clean);
+    if (document.__dpTitleTr === undefined && isKnownSourceOrTranslation((document.title || '').trim())) {
       document.__dpTitleTr = document.title.trim();
     }
     if (document.__dpTitleTr) {
-      const nextTitle = lang === 'en' ? TR_TO_EN[document.__dpTitleTr] : document.__dpTitleTr;
+      const nextTitle = lookupTranslation(document.__dpTitleTr, clean);
       if (nextTitle && document.title !== nextTitle) document.title = nextTitle;
     }
+    if (clean === 'ar' && Object.keys(PACKS.ar).length === 0) {
+      ensureLocalePack('ar').then(() => {
+        if (getLang() === 'ar' && document.body) translateNode(document.body, 'ar');
+      });
+    }
     if (document.body) {
-      translateNode(document.body, lang);
+      translateNode(document.body, clean);
     }
   }
 
   function setLang(lang) {
-    const clean = lang === 'en' ? 'en' : 'tr';
+    const clean = lang === 'en' || lang === 'ar' ? lang : 'tr';
     localStorage.setItem(STORAGE_KEY, clean);
     apply(clean);
   }
 
-  window.DeepPandaI18n = { getLang, setLang, toggleLang: () => setLang(getLang() === 'en' ? 'tr' : 'en'), apply };
+  window.DeepPandaI18n = {
+    getLang,
+    setLang,
+    toggleLang: () => setLang(nextLanguage(getLang())),
+    apply,
+    ensureLocalePack,
+  };
 
   const boot = () => {
     apply();
     const obs = new MutationObserver((mutations) => {
       const lang = getLang();
-      if (lang !== 'en') return;
+      if (lang === 'tr') return;
       for (const m of mutations) {
         if (m.type === 'characterData') {
           const tgt = m.target;
           const cur = (tgt && tgt.nodeValue ? tgt.nodeValue : '').trim();
-          if (tgt && tgt.__dpTr !== undefined && cur !== tgt.__dpTr && cur !== TR_TO_EN[tgt.__dpTr]) {
-            // Text node was rewritten by app code with new text; re-key it.
+          const pack = PACKS[lang] || {};
+          if (tgt && tgt.__dpTr !== undefined && cur !== tgt.__dpTr && cur !== pack[tgt.__dpTr]) {
             delete tgt.__dpTr;
           }
           translateNode(tgt, lang);
