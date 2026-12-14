@@ -34,10 +34,44 @@ function Import-EnvFileIfMissing([string]$EnvPath) {
     }
 }
 
-# 1. API durumu kontrolü (Docker veya Standalone)
+# 1. API durumu kontrolü (Docker veya Standalone — kurumsal port çakışmasına dayanıklı)
+function Test-LocalPortBindable([int]$Port) {
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+        $listener.Start()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        if ($listener) {
+            try { $listener.Stop() } catch {}
+        }
+    }
+}
+
+function Find-FreeLoopbackPort([int]$Preferred = 8787, [int]$Span = 40) {
+    if (Test-LocalPortBindable $Preferred) { return $Preferred }
+    for ($p = $Preferred + 3; $p -le ($Preferred + $Span); $p++) {
+        if (Test-LocalPortBindable $p) { return $p }
+    }
+    return $Preferred
+}
+
+function Test-OllamaService([string]$Url) {
+    try {
+        $resp = Invoke-RestMethod -Uri ($Url.TrimEnd('/') + '/api/tags') -TimeoutSec 1 -ErrorAction Stop
+        return ($null -ne $resp.models)
+    } catch {
+        return $false
+    }
+}
+
+$apiPort = if ($env:DEEPPANDA_API_PORT -match '^\d+$') { [int]$env:DEEPPANDA_API_PORT } else { 8787 }
+$apiBaseUrl = "http://127.0.0.1:$apiPort"
 $apiRunning = $false
 try {
-    $res = Invoke-RestMethod -Uri "http://127.0.0.1:8787/api/health" -TimeoutSec 1 -ErrorAction Stop
+    $res = Invoke-RestMethod -Uri "$apiBaseUrl/api/health" -TimeoutSec 1 -ErrorAction Stop
     if ($res.status -eq 'ok') { $apiRunning = $true }
 } catch {
     $apiRunning = $false
@@ -45,7 +79,14 @@ try {
 
 $localApiProcess = $null
 if (-not $apiRunning) {
-    Write-Host "Docker servisi bulunamadı; yerel Standalone API arka planda başlatılıyor..."
+    $chosenApiPort = Find-FreeLoopbackPort -Preferred $apiPort -Span 50
+    if ($chosenApiPort -ne $apiPort) {
+        Write-Warning "Port $apiPort başka bir uygulama tarafından kullanılıyor; DeepPanda API otomatik olarak boş porta geçiyor: $chosenApiPort"
+    }
+    $apiPort = $chosenApiPort
+    $apiBaseUrl = "http://127.0.0.1:$apiPort"
+    $env:DEEPPANDA_API_URL = $apiBaseUrl
+    Write-Host "Docker servisi bulunamadı; yerel Standalone API arka planda başlatılıyor ($apiBaseUrl)..."
     Import-EnvFileIfMissing (Join-Path $root '.env')
     Import-EnvFileIfMissing (Join-Path $root '.ai-next-cloud.env')
 
@@ -82,33 +123,23 @@ if (-not $apiRunning) {
     $env:DEEPPANDA_SERVE_FRONTEND = '1'
 
     if (-not $env:OLLAMA_BASE_URL -or $env:OLLAMA_BASE_URL -match 'http://ollama:') {
-        function Test-LocalTcpPort([int]$Port) {
-            $client = New-Object System.Net.Sockets.TcpClient
-            try {
-                $iar = $client.BeginConnect('127.0.0.1', $Port, $null, $null)
-                if ($iar.AsyncWaitHandle.WaitOne(120, $false)) {
-                    $client.EndConnect($iar)
-                    return $true
-                }
-            } catch {}
-            finally { $client.Close() }
-            return $false
-        }
         $ollamaUrl = 'http://127.0.0.1:11434'
         $ollamaUp = $false
-        if (Test-LocalTcpPort 11435) {
+        if (Test-OllamaService 'http://127.0.0.1:11435') {
             $ollamaUrl = 'http://127.0.0.1:11435'
             $ollamaUp = $true
-        } elseif (Test-LocalTcpPort 11434) {
+        } elseif (Test-OllamaService 'http://127.0.0.1:11434') {
             $ollamaUp = $true
         }
         if (-not $ollamaUp) {
+            $ollamaPort = if (Test-LocalPortBindable 11434) { 11434 } else { Find-FreeLoopbackPort -Preferred 11435 -Span 20 }
+            $ollamaUrl = "http://127.0.0.1:$ollamaPort"
             foreach ($cand in @(
                 (Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'),
                 (Join-Path $env:ProgramFiles 'Ollama\ollama.exe')
             )) {
                 if ($cand -and (Test-Path -LiteralPath $cand -PathType Leaf)) {
-                    $env:OLLAMA_HOST = '127.0.0.1:11434'
+                    $env:OLLAMA_HOST = "127.0.0.1:$ollamaPort"
                     if ($env:OLLAMA_MODELS) {
                         $mRoot = [IO.Path]::GetPathRoot($env:OLLAMA_MODELS)
                         if ($mRoot -and -not (Test-Path -LiteralPath $mRoot)) {
@@ -124,7 +155,7 @@ if (-not $apiRunning) {
     }
 
     $localApiProcess = Start-Process -FilePath $python `
-        -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port 8787" `
+        -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port $apiPort" `
         -WorkingDirectory $root `
         -WindowStyle Hidden `
         -PassThru
@@ -132,17 +163,19 @@ if (-not $apiRunning) {
     for ($i = 0; $i -lt 24; $i++) {
         Start-Sleep -Milliseconds 500
         try {
-            $check = Invoke-RestMethod -Uri "http://127.0.0.1:8787/api/health" -TimeoutSec 1 -ErrorAction Stop
+            $check = Invoke-RestMethod -Uri "$apiBaseUrl/api/health" -TimeoutSec 1 -ErrorAction Stop
             if ($check.status -eq 'ok') {
                 $apiRunning = $true
-                Write-Host "Yerel API ve Web Studio hazır (http://127.0.0.1:8787)."
+                Write-Host "Yerel API ve Web Studio hazır ($apiBaseUrl)."
                 break
             }
         } catch {}
     }
     if (-not $apiRunning) {
-        Write-Warning "Yerel API 12 saniye içinde yanıt vermedi; Qt doğrudan açılıyor."
+        Write-Warning "Yerel API 12 saniye içinde yanıt vermedi ($apiBaseUrl); Qt doğrudan açılıyor."
     }
+} else {
+    $env:DEEPPANDA_API_URL = $apiBaseUrl
 }
 
 try {

@@ -13,11 +13,38 @@ $python = Join-Path $root '.venv\Scripts\python.exe'
 function Test-WebEndpoint([string]$Url) {
     try {
         $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2 -ErrorAction Stop
-        return ($resp.StatusCode -ge 200 -and $resp.StatusCode -lt 400)
+        if ($resp.StatusCode -lt 200 -or $resp.StatusCode -ge 400) { return $false }
+        $body = [string]$resp.Content
+        return ($body -match 'DeepPanda' -or $body -match '"status"\s*:\s*"ok"')
     }
     catch {
         return $false
     }
+}
+
+function Test-WebLocalPortBindable([int]$Port) {
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+        $listener.Start()
+        return $true
+    }
+    catch {
+        return $false
+    }
+    finally {
+        if ($listener) {
+            try { $listener.Stop() } catch {}
+        }
+    }
+}
+
+function Find-FreeWebPort([int]$Preferred = 8787, [int]$Span = 50) {
+    if (Test-WebLocalPortBindable $Preferred) { return $Preferred }
+    for ($p = $Preferred + 3; $p -le ($Preferred + $Span); $p++) {
+        if (Test-WebLocalPortBindable $p) { return $p }
+    }
+    return $Preferred
 }
 
 function Import-EnvFileIfMissing([string]$EnvPath) {
@@ -124,15 +151,21 @@ if (-not $targetUrl -and -not $CheckOnly) {
             $env:OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
         }
 
+        $webApiPort = if ($env:DEEPPANDA_API_PORT -match '^\d+$') { [int]$env:DEEPPANDA_API_PORT } else { 8787 }
+        $chosenWebPort = Find-FreeWebPort -Preferred $webApiPort -Span 50
+        if ($chosenWebPort -ne $webApiPort) {
+            Write-Warning "Port $webApiPort mesgul; Web Studio bos porta aliniyor: $chosenWebPort"
+        }
+
         Start-Process -FilePath $python `
-            -ArgumentList '-m uvicorn app.main:app --host 127.0.0.1 --port 8787' `
+            -ArgumentList "-m uvicorn app.main:app --host 127.0.0.1 --port $chosenWebPort" `
             -WorkingDirectory $root `
             -WindowStyle Hidden | Out-Null
 
         for ($j = 0; $j -lt 30; $j++) {
             Start-Sleep -Milliseconds 500
-            if (Test-WebEndpoint 'http://127.0.0.1:8787/') {
-                $targetUrl = 'http://127.0.0.1:8787/'
+            if (Test-WebEndpoint "http://127.0.0.1:$chosenWebPort/") {
+                $targetUrl = "http://127.0.0.1:$chosenWebPort/"
                 break
             }
         }

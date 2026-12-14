@@ -47,6 +47,12 @@ class Settings:
                     values[name] = default
             else:
                 values[name] = str(raw) if raw is not None else default
+        env_api_url = (os.getenv("DEEPPANDA_API_URL") or "").strip().rstrip("/")
+        if env_api_url:
+            values["api_url"] = env_api_url
+        env_web_url = (os.getenv("DEEPPANDA_WEB_URL") or "").strip().rstrip("/")
+        if env_web_url:
+            values["web_url"] = env_web_url
         return cls(**values)
 
     def save(self) -> None:
