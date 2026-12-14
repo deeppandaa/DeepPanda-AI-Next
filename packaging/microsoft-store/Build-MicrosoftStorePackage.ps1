@@ -73,12 +73,27 @@ try {
     & $venvPy $assetGen --out (Join-Path $stageDir 'Assets')
     if ($LASTEXITCODE -ne 0) { throw 'Store PNG varliklari uretilemedi.' }
 
-    # 4. Compile DeepPanda-StoreLauncher.exe
+    # 4. Compile DeepPanda-StoreLauncher.exe (with Windows.Services.Store WinRT Add-on support when SDK WinMD is present)
     $bootstrapCs = Join-Path $PSScriptRoot 'DeepPandaStoreBootstrap.cs'
     $storeLauncherExe = Join-Path $stageDir 'DeepPanda-StoreLauncher.exe'
-    & $csc /nologo /optimize+ /target:winexe /platform:x64 `
-        /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
-        "/out:$storeLauncherExe" $bootstrapCs
+    $cscArgs = @(
+        '/nologo', '/optimize+', '/target:winexe', '/platform:x64',
+        '/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll'
+    )
+    $winmd = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata' -Recurse -Filter 'Windows.winmd' -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '\\Facade\\' } |
+        Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    $winrtDll = Join-Path (Split-Path $csc -Parent) 'System.Runtime.WindowsRuntime.dll'
+    $sysRuntimeFacade = 'C:\Program Files (x86)\Reference Assemblies\Microsoft\Framework\.NETFramework\v4.8\Facades\System.Runtime.dll'
+    if ($winmd -and (Test-Path -LiteralPath $winrtDll) -and (Test-Path -LiteralPath $sysRuntimeFacade)) {
+        $cscArgs += '/d:HAS_WINRT_STORE'
+        $cscArgs += "/r:$winmd"
+        $cscArgs += "/r:$winrtDll"
+        $cscArgs += "/r:$sysRuntimeFacade"
+    }
+    $cscArgs += "/out:$storeLauncherExe"
+    $cscArgs += $bootstrapCs
+    & $csc @cscArgs
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $storeLauncherExe)) {
         throw 'DeepPanda-StoreLauncher.exe derlenemedi.'
     }

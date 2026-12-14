@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+from collections.abc import Callable
+from datetime import UTC, datetime
 import hashlib
 import hmac
 import json
@@ -9,6 +11,7 @@ import logging
 import math
 import os
 import platform
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -33,11 +36,8 @@ class LicenseStateError(Exception):
     pass
 
 
-def detect_msix_package_identity() -> str | None:
-    """Detect whether the current Windows process is running inside an MSIX / Microsoft Store package."""
-    env_override = os.getenv("DEEPPANDA_MSIX_PACKAGE_FULL_NAME", "").strip()
-    if env_override:
-        return env_override[:256]
+def _native_msix_package_identity() -> str | None:
+    """Strictly check Windows native MSIX package identity without env overrides."""
     if os.name != "nt":
         return None
     try:
@@ -45,7 +45,6 @@ def detect_msix_package_identity() -> str | None:
 
         length = ctypes.c_uint32(0)
         rc = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None)
-        # APPMODEL_ERROR_NO_PACKAGE == 15700; ERROR_INSUFFICIENT_BUFFER == 122
         if rc != 122 or length.value == 0 or length.value > 512:
             return None
         buf = ctypes.create_unicode_buffer(length.value)
@@ -54,6 +53,33 @@ def detect_msix_package_identity() -> str | None:
     except (AttributeError, OSError):
         return None
     return None
+
+
+def _native_msix_package_path() -> str | None:
+    """Return the native WindowsApps package directory when running inside MSIX."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+
+        length = ctypes.c_uint32(0)
+        rc = ctypes.windll.kernel32.GetCurrentPackagePath(ctypes.byref(length), None)
+        if rc != 122 or length.value == 0 or length.value > 1024:
+            return None
+        buf = ctypes.create_unicode_buffer(length.value)
+        if ctypes.windll.kernel32.GetCurrentPackagePath(ctypes.byref(length), buf) == 0:
+            return buf.value or None
+    except (AttributeError, OSError):
+        return None
+    return None
+
+
+def detect_msix_package_identity() -> str | None:
+    """Detect whether the current Windows process is running inside an MSIX / Microsoft Store package."""
+    env_override = os.getenv("DEEPPANDA_MSIX_PACKAGE_FULL_NAME", "").strip()
+    if env_override:
+        return env_override[:256]
+    return _native_msix_package_identity()
 
 
 class LicensingPlugin:
@@ -106,6 +132,18 @@ class LicensingPlugin:
     }
     CLOCK_ROLLBACK_TOLERANCE_SECONDS: ClassVar[int] = 3600
     max_key_chars: ClassVar[int] = 8_000
+    MS_STORE_ADDON_PLAN_MAP: ClassVar[dict[str, tuple[str, int]]] = {
+        "9NKDG7J8CDQ7": ("monthly", 1),
+        "9NBJQ56CPMLR": ("annual", 2),
+        "9PN4FCMKRDVW": ("2year", 3),
+        "9NV13L6HX31X": ("lifetime", 4),
+    }
+    MS_STORE_ADDON_OFFER_TO_ID: ClassVar[dict[str, str]] = {
+        "dp_monthly": "9NKDG7J8CDQ7",
+        "dp_1year": "9NBJQ56CPMLR",
+        "dp_2year": "9PN4FCMKRDVW",
+        "dp_3year_pro": "9NV13L6HX31X",
+    }
 
     def __init__(
         self,
@@ -114,6 +152,7 @@ class LicensingPlugin:
         public_key_b64: str = "",
         clock: Any = None,
         mirror_registry: bool | None = None,
+        store_license_probe: Callable[[], dict[str, Any] | None] | None = None,
     ) -> None:
         explicit_state_dir = state_dir is not None
         if state_dir is None:
@@ -130,6 +169,7 @@ class LicensingPlugin:
         self._public_key_b64 = public_key_b64 or os.getenv("LICENSE_PUBLIC_KEY_B64", "") or self.PUBLIC_KEY_B64
         self._public_key: Any = None
         self._clock = clock or time.time
+        self._store_license_probe = store_license_probe
         self._lock = threading.Lock()
         if mirror_registry is None:
             self._mirror_registry = (
@@ -749,7 +789,99 @@ class LicensingPlugin:
                     **channel_info,
                     "installation_id": self.installation_id(),
                 }
+            store_res = self._probe_ms_store_addon_status(current)
+            if store_res is not None:
+                return {**store_res, **channel_info}
             return {**self._trial_status(current), **channel_info}
+
+    @staticmethod
+    def _parse_store_expiration_utc(raw_value: Any) -> float | None:
+        if not raw_value or not isinstance(raw_value, str):
+            return None
+        try:
+            dt = datetime.fromisoformat(raw_value.strip())
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=UTC)
+            if dt.year >= 9999:
+                return None
+            return dt.timestamp()
+        except (ValueError, OverflowError):
+            return None
+
+    def _run_native_store_probe(self) -> dict[str, Any] | None:
+        pkg_path = _native_msix_package_path()
+        if not pkg_path:
+            return None
+        launcher = Path(pkg_path) / "DeepPanda-StoreLauncher.exe"
+        if not launcher.is_file():
+            return None
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        try:
+            proc = subprocess.run(
+                [str(launcher), "--probe-store-license"],
+                capture_output=True,
+                text=True,
+                timeout=8,
+                check=False,
+                creationflags=flags,
+            )
+            if proc.returncode != 0 or not proc.stdout.strip():
+                return None
+            data = json.loads(proc.stdout.strip().splitlines()[-1])
+            return data if isinstance(data, dict) else None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+
+    def _probe_ms_store_addon_status(self, now: float) -> dict[str, Any] | None:
+        if self._store_license_probe is not None:
+            probe_data = self._store_license_probe()
+        else:
+            if not _native_msix_package_identity():
+                return None
+            probe_data = self._run_native_store_probe()
+        if not isinstance(probe_data, dict) or not probe_data.get("ok"):
+            return None
+        add_ons = probe_data.get("add_ons")
+        if not isinstance(add_ons, list):
+            return None
+
+        best: tuple[int, str, str, float | None] | None = None
+        for item in add_ons:
+            if not isinstance(item, dict) or not bool(item.get("is_active")):
+                continue
+            candidates = (
+                str(item.get("key") or "").split("/")[0].strip().upper(),
+                str(item.get("sku_store_id") or "").split("/")[0].strip().upper(),
+                self.MS_STORE_ADDON_OFFER_TO_ID.get(str(item.get("in_app_offer_token") or "").strip(), ""),
+            )
+            matched_id = next((c for c in candidates if c in self.MS_STORE_ADDON_PLAN_MAP), "")
+            if not matched_id:
+                continue
+            exp_ts = self._parse_store_expiration_utc(item.get("expiration_utc"))
+            if exp_ts is not None and exp_ts <= now:
+                continue
+            plan, rank = self.MS_STORE_ADDON_PLAN_MAP[matched_id]
+            if best is None or rank > best[0]:
+                best = (rank, plan, matched_id, exp_ts)
+
+        if best is None:
+            return None
+        _rank, plan, store_id, exp_ts = best
+        if exp_ts is None:
+            remaining_days = 36500
+        else:
+            remaining_days = max(1, math.ceil((exp_ts - now) / 86_400))
+        return {
+            "status": "valid",
+            "active": True,
+            "mode": "ms_store_addon",
+            "plan": plan,
+            "store_addon_id": store_id,
+            "expires_at": exp_ts,
+            "remaining_days": remaining_days,
+            "installation_id": self.installation_id(),
+            "message": f"Microsoft Store eklenti lisansı etkin ({plan} / {store_id}).",
+        }
 
     def _trial_status(self, now: float) -> dict[str, Any]:
         reg = self._read_registry_anchor()

@@ -220,3 +220,55 @@ def test_keygen_gui_six_tabs_including_device_transfer(
         assert (keys_dir / "issued_licenses.json").is_file()
     finally:
         win.close()
+
+
+def test_ms_store_addon_spoof_guard_and_tier_resolution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import time
+
+    # Even if MSIX env vars are spoofed outside native MSIX, Store licensing stays inert without a native Store probe
+    monkeypatch.setenv("DEEPPANDA_MSIX_PACKAGE_FULL_NAME", "Fake.Pkg_1.0.0.0_x64__8wekyb3d8bbwe")
+    monkeypatch.setenv("DEEPPANDA_DISTRIBUTION_CHANNEL", "microsoft_store_msix")
+    spoof_plugin = LicensingPlugin(state_dir=tmp_path / "spoof", machine_id="B" * 64)
+    st_spoof = spoof_plugin.status()
+    assert st_spoof["plan"] == "trial"
+    assert st_spoof.get("mode") != "ms_store_addon"
+
+    # With an injected native StoreContext probe containing active + expired add-ons, highest valid tier wins
+    future_iso = "2035-01-01T00:00:00Z"
+    past_iso = "2020-01-01T00:00:00Z"
+    probe_payload = {
+        "ok": True,
+        "sku_store_id": "9ND83RZ2W84R/0010",
+        "is_active": True,
+        "is_trial": False,
+        "expiration_utc": "9999-12-31T00:00:00+00:00",
+        "add_ons": [
+            {"key": "9NKDG7J8CDQ7/0010", "in_app_offer_token": "dp_monthly", "is_active": True, "expiration_utc": past_iso},
+            {"key": "9NBJQ56CPMLR/0010", "in_app_offer_token": "dp_1year", "is_active": True, "expiration_utc": future_iso},
+            {"key": "9NV13L6HX31X/0010", "in_app_offer_token": "dp_3year_pro", "is_active": True, "expiration_utc": "9999-12-31T00:00:00+00:00"},
+        ],
+    }
+    now_ts = time.time()
+    addon_plugin = LicensingPlugin(
+        state_dir=tmp_path / "addon",
+        machine_id="C" * 64,
+        clock=lambda: now_ts,
+        store_license_probe=lambda: probe_payload,
+    )
+    st_addon = addon_plugin.status()
+    assert st_addon["active"] is True
+    assert st_addon["status"] == "valid"
+    assert st_addon["mode"] == "ms_store_addon"
+    assert st_addon["plan"] == "lifetime"
+    assert st_addon["store_addon_id"] == "9NV13L6HX31X"
+
+    # Free base MSIX without active Add-ons stays on 30-day trial (Option A: Free base + paid Add-ons)
+    free_plugin = LicensingPlugin(
+        state_dir=tmp_path / "free_base",
+        machine_id="D" * 64,
+        clock=lambda: now_ts,
+        store_license_probe=lambda: {"ok": True, "is_active": True, "is_trial": False, "add_ons": []},
+    )
+    st_free = free_plugin.status()
+    assert st_free["plan"] == "trial"
+    assert st_free["status"] == "trial"

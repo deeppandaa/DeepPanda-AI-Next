@@ -179,6 +179,19 @@ class SettingsPage(QWidget):
             self._license_buttons.append(lbtn)
             license_grid.addWidget(lbtn, idx // 2, idx % 2)
         license_layout.addLayout(license_grid)
+        store_row = QHBoxLayout()
+        store_row.setSpacing(8)
+        self.store_addon_combo = QComboBox()
+        self.store_addon_combo.addItem("Aylık Pro (dp_monthly — $7.99/mo)", "9NKDG7J8CDQ7")
+        self.store_addon_combo.addItem("1 Yıllık Pro (dp_1year — $24.99/yr)", "9NBJQ56CPMLR")
+        self.store_addon_combo.addItem("2 Yıllık Pro (dp_2year — $49.99)", "9PN4FCMKRDVW")
+        self.store_addon_combo.addItem("3 Yıllık Pro Kalıcı (dp_3year_pro — $119.99)", "9NV13L6HX31X")
+        self.store_addon_btn = QPushButton("🛍️ Microsoft Store'dan Satın Al")
+        self.store_addon_btn.clicked.connect(self.purchase_ms_store_addon)
+        self._license_buttons.append(self.store_addon_btn)
+        store_row.addWidget(self.store_addon_combo, 1)
+        store_row.addWidget(self.store_addon_btn)
+        license_layout.addLayout(store_row)
         self.license_status = StatusLabel("Çevrimdışı VANA1 doğrulayıcı hazır.")
         license_layout.addWidget(self.license_status)
         layout.addWidget(license_card)
@@ -971,6 +984,85 @@ class SettingsPage(QWidget):
             return web_portal
 
         run_background(pick_url, self.ctx.open_url, lambda _e: self.ctx.open_url(web_portal))
+
+    @staticmethod
+    def _native_msix_package_path() -> Path | None:
+        import os
+
+        if os.name != "nt":
+            return None
+        try:
+            import ctypes
+
+            length = ctypes.c_uint32(0)
+            rc = ctypes.windll.kernel32.GetCurrentPackagePath(ctypes.byref(length), None)
+            if rc != 122 or length.value == 0 or length.value > 1024:
+                return None
+            buf = ctypes.create_unicode_buffer(length.value)
+            if ctypes.windll.kernel32.GetCurrentPackagePath(ctypes.byref(length), buf) == 0 and buf.value:
+                return Path(buf.value)
+        except (AttributeError, OSError):
+            return None
+        return None
+
+    def purchase_ms_store_addon(self) -> None:
+        if self._license_busy:
+            return
+        store_id = str(self.store_addon_combo.currentData() or "9NBJQ56CPMLR")
+        pkg_path = self._native_msix_package_path()
+        launcher = (pkg_path / "DeepPanda-StoreLauncher.exe") if pkg_path else None
+        if launcher is None or not launcher.is_file():
+            self.ctx.open_url("https://apps.microsoft.com/detail/9ND83RZ2W84R")
+            self.license_status.set(
+                f"Microsoft Store eklenti satın alımı (Store ID: {store_id}) yalnızca Store MSIX sürümünde doğrudan açılır; tarayıcıda Store sayfası açıldı.",
+                "info",
+            )
+            return
+
+        self._license_busy = True
+        for b in self._license_buttons:
+            b.setEnabled(False)
+        self.license_status.set(f"Microsoft Store ödeme penceresi açılıyor ({store_id})…", "busy")
+
+        def run_purchase() -> dict[str, Any]:
+            import json
+            import subprocess
+
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(
+                [str(launcher), "--purchase-addon", store_id],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+                creationflags=flags,
+            )
+            raw = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else "{}"
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                parsed = {"ok": False, "status": "InvalidOutput", "error": raw}
+            return parsed if isinstance(parsed, dict) else {"ok": False}
+
+        def done(res: dict[str, Any]) -> None:
+            self._license_busy = False
+            for b in self._license_buttons:
+                b.setEnabled(True)
+            status = str(res.get("status") or "Unknown")
+            if res.get("ok"):
+                self.license_status.set(f"Microsoft Store satın alımı tamamlandı ({status} / {store_id}).", "ok")
+                self.refresh_license_status(quiet=True)
+            else:
+                err = str(res.get("error") or status)
+                self.license_status.set(f"Microsoft Store satın alımı tamamlanamadı ({status}): {err}", "warn")
+
+        def failed(error: Exception) -> None:
+            self._license_busy = False
+            for b in self._license_buttons:
+                b.setEnabled(True)
+            self.license_status.set(error_text(error), "error")
+
+        run_background(run_purchase, done, failed)
 
     def copy_installation_id(self) -> None:
         text = self.installation_id_edit.text().strip()
