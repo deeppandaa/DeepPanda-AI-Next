@@ -7,7 +7,7 @@
     "node": ">=24.22.1 <25"
   },
   "dependencies": {
-    "@modelcontextprotocol/server-filesystem": "2.4.1",
+    "@modelcontextprotocol/server-filesystem": "2.4.3",
     "@modelcontextprotocol/server-sequential-thinking": "2.2.0",
     "@playwright/mcp": "0.0.86",
     "chrome-devtools-mcp": "1.15.0",
