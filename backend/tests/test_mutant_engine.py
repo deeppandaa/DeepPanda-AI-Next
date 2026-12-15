@@ -341,6 +341,40 @@ class MutantEngineTests(unittest.TestCase):
         self.assertIn("100% in fluent English", draft_system)
         self.assertNotIn("Türkçe", draft_system)
 
+    def test_mutant_falls_back_to_configured_cloud_when_ollama_empty(self) -> None:
+        class _CloudFallbackGateway:
+            def list_plugins(self) -> list[dict[str, Any]]:
+                return [{"id": "cloud_providers", "actions": ["catalog", "chat"]}]
+
+            async def invoke(self, plugin_id: str, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+                if plugin_id == "ollama" and action == "models":
+                    return {"models": []}
+                if plugin_id == "cloud_providers" and action == "catalog":
+                    return {"providers": [{"id": "gemini", "configured": True, "model": "gemini-2.5-flash"}]}
+                if plugin_id == "cloud_providers" and action == "chat":
+                    if payload.get("format") == "json":
+                        return {"message": {"content": json.dumps({
+                            "answers_question": True, "hallucination_risk": False,
+                            "reason": "ok", "needs_web_search": False, "search_query": "",
+                            "needs_workspace_read": False, "workspace_path": ".",
+                        })}}
+                    return {"message": {"content": "Gemini fallback answer for Mutant Hybrid."}}
+                raise ValueError(f"Unexpected {plugin_id}.{action}")
+
+        result = asyncio.run(
+            run_mutant_turn(
+                _CloudFallbackGateway(),
+                ModelRoutingPreferences(),
+                message="Explain how Mutant works",
+                prior_messages=[],
+                supplied_tools=[],
+                capabilities_text="Test",
+                allow_cloud_fallback=True,
+            )
+        )
+        self.assertIn("gemini:gemini-2.5-flash", result["draft_model"])
+        self.assertIn("Gemini fallback answer", result["content"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -151,6 +151,73 @@ if (-not $targetUrl -and -not $CheckOnly) {
             $env:OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
         }
 
+        # Auto-discover populated Ollama / models folder across saved history & mounted drives (e.g. F: / C:)
+        $candOllamaDirs = @()
+        if ($env:OLLAMA_MODELS) { $candOllamaDirs += $env:OLLAMA_MODELS }
+        try {
+            $regOl = (Get-ItemProperty 'HKCU:\Environment' -ErrorAction SilentlyContinue).OLLAMA_MODELS
+            if ($regOl) { $candOllamaDirs += [string]$regOl }
+        } catch {}
+        foreach ($drv in @('D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U','V','W','X','Y','Z','C')) {
+            if (Test-Path -LiteralPath "${drv}:\") {
+                $candOllamaDirs += @(
+                    "${drv}:\DeepPanda Agentic Al\models\ollama",
+                    "${drv}:\DeepPanda Agentic AI\models\ollama",
+                    "${drv}:\DeepPanda\models\ollama",
+                    "${drv}:\DeepPanda-Models\ollama",
+                    "${drv}:\models\ollama",
+                    "${drv}:\ollama\models"
+                )
+            }
+        }
+        $candOllamaDirs += @(
+            (Join-Path $root 'models\ollama'),
+            (Join-Path $env:USERPROFILE '.ollama\models')
+        )
+        $discoveredOllama = $null
+        foreach ($olCand in $candOllamaDirs) {
+            if (-not $olCand) { continue }
+            $olRoot = [IO.Path]::GetPathRoot($olCand)
+            if ($olRoot -and -not (Test-Path -LiteralPath $olRoot)) { continue }
+            $mfDir = Join-Path $olCand 'manifests'
+            $blDir = Join-Path $olCand 'blobs'
+            if ((Test-Path -LiteralPath $mfDir -PathType Container) -and (Test-Path -LiteralPath $blDir -PathType Container)) {
+                $hasManifest = Get-ChildItem -LiteralPath $mfDir -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                $hasBlob = Get-ChildItem -LiteralPath $blDir -File -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ($hasManifest -and $hasBlob) { $discoveredOllama = $olCand; break }
+            }
+        }
+        if ($discoveredOllama) {
+            $env:OLLAMA_MODELS = $discoveredOllama
+            $parentMdl = Split-Path -Parent $discoveredOllama
+            if ($parentMdl -and (Split-Path -Leaf $discoveredOllama) -ieq 'ollama' -and (Test-Path -LiteralPath $parentMdl)) {
+                $env:DEEPPANDA_MODELS_DIR = $parentMdl
+            }
+            # If Ollama is already running on 127.0.0.1:11434 with 0 models (e.g. booted before F: plugged in), rebind it cleanly
+            try {
+                $tags = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 2 -ErrorAction SilentlyContinue
+                if ($tags -and ($null -eq $tags.models -or @($tags.models).Count -eq 0)) {
+                    $olExe = @(
+                        (Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'),
+                        (Join-Path $env:ProgramFiles 'Ollama\ollama.exe')
+                    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+                    if ($olExe) {
+                        Get-Process 'ollama app' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                        Get-Process 'ollama' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+                        Start-Sleep -Milliseconds 500
+                        Start-Process -FilePath $olExe -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
+                        for ($w = 0; $w -lt 10; $w++) {
+                            Start-Sleep -Milliseconds 400
+                            try {
+                                $t2 = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/tags' -TimeoutSec 1 -ErrorAction SilentlyContinue
+                                if ($t2 -and @($t2.models).Count -gt 0) { break }
+                            } catch {}
+                        }
+                    }
+                }
+            } catch {}
+        }
+
         $webApiPort = if ($env:DEEPPANDA_API_PORT -match '^\d+$') { [int]$env:DEEPPANDA_API_PORT } else { 8787 }
         $chosenWebPort = Find-FreeWebPort -Preferred $webApiPort -Span 50
         if ($chosenWebPort -ne $webApiPort) {

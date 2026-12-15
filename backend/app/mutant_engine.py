@@ -457,6 +457,52 @@ def _deterministic_hallucination_check(
     }
 
 
+async def _invoke_mutant_chat(
+    gateway: PluginGateway,
+    *,
+    cloud_provider: str | None,
+    cloud_model: str | None,
+    ollama_model: str,
+    message: str,
+    system_prompt: str,
+    messages: list[dict[str, str]],
+    max_context_tokens: int = 16384,
+    max_output_tokens: int = 1600,
+    fmt: str | None = None,
+    response_schema: dict[str, Any] | None = None,
+    temperature: float | None = None,
+    think: bool | None = None,
+) -> dict[str, Any]:
+    if cloud_provider:
+        payload: dict[str, Any] = {
+            "provider": cloud_provider,
+            "model": cloud_model or "",
+            "message": message,
+            "system_prompt": system_prompt,
+            "messages": messages,
+        }
+        if fmt:
+            payload["format"] = fmt
+        return await gateway.invoke("cloud_providers", "chat", payload)
+    ol_payload: dict[str, Any] = {
+        "model": ollama_model,
+        "message": message,
+        "max_context_tokens": max_context_tokens,
+        "max_output_tokens": max_output_tokens,
+        "system_prompt": system_prompt,
+        "messages": messages,
+    }
+    if fmt:
+        ol_payload["format"] = fmt
+    if response_schema is not None:
+        ol_payload["response_schema"] = response_schema
+    if temperature is not None:
+        ol_payload["temperature"] = temperature
+    if think is not None:
+        ol_payload["think"] = think
+    return await gateway.invoke("ollama", "chat", ol_payload)
+
+
 async def _critic_hallucination_gate(
     gateway: PluginGateway,
     critic_model: str,
@@ -466,6 +512,8 @@ async def _critic_hallucination_gate(
     evidence_blocks: list[str],
     supplied_tools: list[dict[str, Any]],
     prior_messages: list[dict[str, str]] | None = None,
+    cloud_provider: str | None = None,
+    cloud_model: str | None = None,
 ) -> dict[str, Any]:
     """Run deterministic check + lightweight neural critic JSON audit for relevance & hallucinations."""
     base = _deterministic_hallucination_check(
@@ -510,26 +558,25 @@ async def _critic_hallucination_gate(
         "2) `hallucination_risk`: Taslakta doğrulanmamış iddia, sahte ret ('dosya/internet/komut yapamam') veya eksik araştırma var mı?\n"
         "Yalnızca JSON döndür."
     )
-    with suppress(OllamaProviderError, PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError, ValueError, TypeError):
-        res = await gateway.invoke(
-            "ollama",
-            "chat",
-            {
-                "model": critic_model,
-                "message": prompt,
-                "format": "json",
-                "response_schema": schema,
-                "temperature": 0.0,
-                "think": False,
-                "max_output_tokens": 260,
-                "max_context_tokens": 8192,
-                "system_prompt": (
-                    "Sen halüsinasyon ve yanıt kalite denetçisisin. Sadece geçerli JSON döndür. "
-                    "Taslak soruyu yanıtlamıyorsa (`answers_question=false`), eksik kanıt varsa veya sahte ret içeriyorsa "
-                    "`hallucination_risk=true` işaretle."
-                ),
-                "messages": [],
-            },
+    with suppress(Exception):
+        res = await _invoke_mutant_chat(
+            gateway,
+            cloud_provider=cloud_provider,
+            cloud_model=cloud_model,
+            ollama_model=critic_model,
+            message=prompt,
+            system_prompt=(
+                "Sen halüsinasyon ve yanıt kalite denetçisisin. Sadece geçerli JSON döndür. "
+                "Taslak soruyu yanıtlamıyorsa (`answers_question=false`), eksik kanıt varsa veya sahte ret içeriyorsa "
+                "`hallucination_risk=true` işaretle."
+            ),
+            messages=[],
+            max_output_tokens=260,
+            max_context_tokens=8192,
+            fmt="json",
+            response_schema=schema,
+            temperature=0.0,
+            think=False,
         )
         raw = strip_thinking_blocks((res.get("message") or {}).get("content") or "")
         parsed = json.loads(raw)
@@ -597,6 +644,7 @@ async def run_mutant_turn(
     supplied_tools: list[dict[str, Any]],
     capabilities_text: str,
     progress: Callable[[str, str], Awaitable[None]] | None = None,
+    allow_cloud_fallback: bool = True,
 ) -> dict[str, Any]:
     """Execute the full Mutant Hybrid draft -> hallucination gate -> backtrack -> synthesis turn."""
     async def _step(stage: str, text: str) -> None:
@@ -605,13 +653,32 @@ async def run_mutant_turn(
 
     await _step("mutant", "Mutant Hibrit: kurulu uzmanlar ve hafıza kanıtları hazırlanıyor.")
     user_lang = detect_language(message)
-    catalog = await gateway.invoke("ollama", "models", {})
+    try:
+        catalog = await gateway.invoke("ollama", "models", {})
+    except (PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError, OllamaProviderError):
+        catalog = {"models": []}
     task = classify_mutant_task(message)
     specialists = select_mutant_specialists(catalog, task, routing)
     draft_model = specialists["draft"]
+    cloud_provider_id: str | None = None
+    cloud_model_id: str | None = None
+    if not draft_model and allow_cloud_fallback:
+        with suppress(PluginNotFoundError, PluginActionNotFoundError, httpx.HTTPError, ValueError):
+            c_res = await gateway.invoke("cloud_providers", "catalog", {})
+            c_list = [p for p in (c_res.get("providers") or []) if isinstance(p, dict) and p.get("configured")]
+            picked = next(
+                (p for pid in ("gemini", "anthropic", "openai") for p in c_list if p.get("id") == pid),
+                c_list[0] if c_list else None,
+            )
+            if picked:
+                cloud_provider_id = str(picked["id"])
+                cloud_model_id = str(picked.get("default_model") or picked.get("model") or "")
+                draft_model = f"{cloud_provider_id}:{cloud_model_id or 'default'}"
     if not draft_model:
-        raise OllamaProviderError("Mutant Hibrit için en az bir kurulu yerel Ollama modeli gereklidir.")
-    critic_model = specialists["critic"] or draft_model
+        raise OllamaProviderError(
+            "Mutant Hibrit için en az bir kurulu yerel Ollama modeli (veya açık Bulut API bağlantısı) gereklidir."
+        )
+    critic_model = draft_model if cloud_provider_id else (specialists["critic"] or draft_model)
 
     evidence_blocks, tools_used = await _gather_initial_grounding(gateway, message, task, supplied_tools)
     arena = get_live_arena()
@@ -687,26 +754,28 @@ async def run_mutant_turn(
             else "Sen DeepPanda Mutant Hibrit'in Taslak Uzmanısın. Önceki mesajları ASLA tekrarlama; "
             "doğrudan kullanıcının son sorusunu kanıta dayalı, net ve Türkçe yanıtla."
         )
-    draft_res = await gateway.invoke(
-        "ollama",
-        "chat",
-        {
-            "model": draft_model,
-            "message": draft_prompt,
-            "max_context_tokens": 16384,
-            "max_output_tokens": 1600,
-            "system_prompt": _system_for(draft_instruction, draft_model),
-            "messages": cleaned_prior,
-        },
+    draft_res = await _invoke_mutant_chat(
+        gateway,
+        cloud_provider=cloud_provider_id,
+        cloud_model=cloud_model_id,
+        ollama_model=draft_model,
+        message=draft_prompt,
+        system_prompt=_system_for(draft_instruction, draft_model),
+        messages=cleaned_prior,
+        max_context_tokens=16384,
+        max_output_tokens=1600,
     )
     draft_text = strip_thinking_blocks((draft_res.get("message") or {}).get("content") or "")
     d_score, d_flags = grade_answer(message, draft_text, "code" if task == "code" else "answer")
-    arena.record(draft_model, task if task in {"code", "research"} else "answer", time.monotonic() - t0, d_score, d_flags)
+    if not cloud_provider_id:
+        arena.record(draft_model, task if task in {"code", "research"} else "answer", time.monotonic() - t0, d_score, d_flags)
 
     await _step("critic", f"Halüsinasyon ve kanıt denetimi çalıştırılıyor ({critic_model}).")
     audit = await _critic_hallucination_gate(
         gateway, critic_model, message, draft_text, task, evidence_blocks, supplied_tools,
         prior_messages=cleaned_prior,
+        cloud_provider=cloud_provider_id,
+        cloud_model=cloud_model_id,
     )
 
     backtracked = False
@@ -754,27 +823,27 @@ async def run_mutant_turn(
                     else ""
                 )
             )
-        synth_res = await gateway.invoke(
-            "ollama",
-            "chat",
-            {
-                "model": critic_model,
-                "message": (
-                    f"Kullanıcının Asıl Sorusu: {message}\n\n"
-                    f"İlk Taslak (düzeltilmesi gerekiyor): {draft_text[:1200]}\n\n"
-                    f"Denetim Gerekçesi: {audit['reason']}\n\n"
-                    f"Kanıtlar:\n{fresh_evidence}"
-                ),
-                "max_context_tokens": 16384,
-                "max_output_tokens": 1800,
-                "system_prompt": _system_for(synth_instruction, critic_model),
-                "messages": [],
-            },
+        synth_res = await _invoke_mutant_chat(
+            gateway,
+            cloud_provider=cloud_provider_id,
+            cloud_model=cloud_model_id,
+            ollama_model=critic_model,
+            message=(
+                f"Kullanıcının Asıl Sorusu: {message}\n\n"
+                f"İlk Taslak (düzeltilmesi gerekiyor): {draft_text[:1200]}\n\n"
+                f"Denetim Gerekçesi: {audit['reason']}\n\n"
+                f"Kanıtlar:\n{fresh_evidence}"
+            ),
+            system_prompt=_system_for(synth_instruction, critic_model),
+            messages=[],
+            max_context_tokens=16384,
+            max_output_tokens=1800,
         )
         revised = strip_thinking_blocks((synth_res.get("message") or {}).get("content") or "")
         if revised:
             r_score, r_flags = grade_answer(message, revised, "code" if task == "code" else "answer")
-            arena.record(critic_model, "answer", time.monotonic() - t1, r_score, r_flags)
+            if not cloud_provider_id:
+                arena.record(critic_model, "answer", time.monotonic() - t1, r_score, r_flags)
             final_text = revised
         tools_used.append({"name": "mutant.hallucination_backtrack", "status": "completed"})
     else:

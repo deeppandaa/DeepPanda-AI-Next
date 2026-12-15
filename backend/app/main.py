@@ -3058,14 +3058,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     cloud_names = [str(e.get("name") or e.get("id")) for e in c_cat if e.get("configured")]
                 except Exception:  # noqa: BLE001
                     cloud_names = []
+                sup_ctx = supplied_context(request)
                 mutant_out = await run_mutant_turn(
                     plugin_gateway,
                     model_routing,
                     message=request.message,
                     prior_messages=prior_msgs,
                     supplied_tools=list(request.tool_results or []),
-                    capabilities_text=capabilities_prompt(MUTANT_MODEL_ID, cloud_names, language=detect_language(request.message)) + supplied_context(request),
+                    capabilities_text=capabilities_prompt(MUTANT_MODEL_ID, cloud_names, language=detect_language(request.message)) + sup_ctx,
                     progress=progress,
+                    allow_cloud_fallback=not bool(sup_ctx.strip()),
                 )
                 mutant_content = mutant_out["content"]
                 for chunk_start in range(0, len(mutant_content), 96):

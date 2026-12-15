@@ -1,15 +1,29 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import re
+import subprocess
+import sys
 import time
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 from app.chat_streaming import completion_streaming, emit, progress
+from app.data_paths import (
+    _count_ollama_manifests,
+    discover_existing_models_and_ollama_dirs,
+    save_models_location_settings,
+)
 from app.dynamic_shapes import snap_ollama_ctx_bucket
 from app.plugins.contracts import PluginManifest
+
+logger = logging.getLogger(__name__)
+_LAST_REBIND_AT: float = 0.0
 
 
 class OllamaApprovalRequired(Exception):
@@ -32,16 +46,135 @@ class OllamaPlugin:
         self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")).rstrip("/")
         self.default_model = default_model or os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
 
+    @staticmethod
+    def _is_loopback_url(url: str) -> bool:
+        try:
+            host = (urlparse(url).hostname or "").casefold()
+        except ValueError:
+            return False
+        return host in {"127.0.0.1", "localhost", "::1"}
+
+    def _try_rebind_windows_ollama_sync(self) -> bool:
+        """Restart local empty Windows Ollama daemon when a populated models store is discovered (e.g. F: drive)."""
+        global _LAST_REBIND_AT
+        if (
+            os.name != "nt"
+            or "pytest" in sys.modules
+            or os.getenv("PYTEST_CURRENT_TEST")
+            or os.getenv("DEEPPANDA_DISABLE_MODEL_DISCOVERY") == "1"
+            or not self._is_loopback_url(self.base_url)
+        ):
+            return False
+        now = time.monotonic()
+        if now - _LAST_REBIND_AT < 20.0:
+            return False
+        _LAST_REBIND_AT = now
+
+        discovered_models_dir, discovered_ollama_dir = discover_existing_models_and_ollama_dirs()
+        if discovered_ollama_dir is None or _count_ollama_manifests(discovered_ollama_dir) <= 0:
+            return False
+
+        ollama_exe = None
+        for cand in (
+            Path(os.getenv("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
+            Path(os.getenv("ProgramFiles", r"C:\Program Files")) / "Ollama" / "ollama.exe",
+        ):
+            if cand.is_file():
+                ollama_exe = cand
+                break
+        if ollama_exe is None:
+            return False
+
+        # Persist discovered path in User Environment + models_location.json
+        os.environ["OLLAMA_MODELS"] = str(discovered_ollama_dir)
+        models_root = discovered_models_dir or (
+            discovered_ollama_dir.parent if discovered_ollama_dir.name.casefold() == "ollama" else discovered_ollama_dir
+        )
+        try:
+            save_models_location_settings(models_root, ollama_models_dir=discovered_ollama_dir)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("Could not persist discovered models location: %s", exc)
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment", 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, "OLLAMA_MODELS", 0, winreg.REG_SZ, str(discovered_ollama_dir))
+                winreg.SetValueEx(key, "DEEPPANDA_MODELS_DIR", 0, winreg.REG_SZ, str(models_root))
+        except OSError:
+            pass
+
+        # Stop only empty running Ollama instance and restart detached with OLLAMA_MODELS set
+        for proc_name in ("ollama app.exe", "ollama.exe"):
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/IM", proc_name],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                    check=False,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Could not stop empty Ollama process %s: %s", proc_name, exc)
+        time.sleep(0.5)
+
+        child_env = os.environ.copy()
+        child_env["OLLAMA_MODELS"] = str(discovered_ollama_dir)
+        parsed = urlparse(self.base_url)
+        port = parsed.port or 11434
+        child_env["OLLAMA_HOST"] = f"{parsed.hostname or '127.0.0.1'}:{port}"
+        flags = (
+            getattr(subprocess, "DETACHED_PROCESS", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        )
+        try:
+            subprocess.Popen(
+                [str(ollama_exe), "serve"],
+                env=child_env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=flags,
+            )
+            logger.info("Rebound local Ollama daemon to discovered store: %s", discovered_ollama_dir)
+            return True
+        except OSError:
+            return False
+
     async def invoke(self, action: str, payload: dict[str, Any]) -> Any:
         timeout = httpx.Timeout(600.0, connect=5.0)
         async with httpx.AsyncClient(base_url=self.base_url, timeout=timeout) as client:
             if action == "models":
-                response = await client.get("/api/tags")
-                response.raise_for_status()
-                catalog = self._decode(response)
+                models_list: list[Any] = []
+                try:
+                    response = await client.get("/api/tags")
+                    response.raise_for_status()
+                    catalog = self._decode(response)
+                    models_list = list(catalog.get("models", []) or [])
+                except httpx.HTTPError:
+                    models_list = []
+                if not models_list and await asyncio.to_thread(self._try_rebind_windows_ollama_sync):
+                    for _ in range(10):
+                        await asyncio.sleep(0.4)
+                        try:
+                            retry_resp = await client.get("/api/tags")
+                            if retry_resp.status_code == 200:
+                                models_list = list(self._decode(retry_resp).get("models", []) or [])
+                                if models_list:
+                                    break
+                        except httpx.HTTPError:
+                            continue
+                if not models_list:
+                    # One final direct query so original HTTP errors still propagate if Ollama itself is unreachable
+                    response = await client.get("/api/tags")
+                    response.raise_for_status()
+                    models_list = list(self._decode(response).get("models", []) or [])
                 return {
                     "default_model": self.default_model,
-                    "models": catalog.get("models", []),
+                    "models": models_list,
                 }
             if action == "pull":
                 if payload.get("approved") is not True:

@@ -385,10 +385,23 @@ def save_models_location_settings(
     if valid_ollama is not None:
         valid_ollama.mkdir(parents=True, exist_ok=True)
     valid_file = validate_custom_model_file(selected_model_file)
+    existing = load_models_location_settings()
+    known_models: list[str] = []
+    for item in [str(valid_models), *(existing.get("known_models_dirs") or []), str(existing.get("custom_models_dir") or "")]:
+        s = str(item or "").strip()
+        if s and s not in known_models:
+            known_models.append(s)
+    known_ollama: list[str] = []
+    for item in [str(valid_ollama) if valid_ollama else "", *(existing.get("known_ollama_dirs") or []), str(existing.get("custom_ollama_models_dir") or "")]:
+        s = str(item or "").strip()
+        if s and s not in known_ollama:
+            known_ollama.append(s)
     payload: dict[str, Any] = {
         "custom_models_dir": str(valid_models),
         "custom_ollama_models_dir": str(valid_ollama) if valid_ollama else "",
         "selected_model_file": str(valid_file) if valid_file else "",
+        "known_models_dirs": known_models[:12],
+        "known_ollama_dirs": known_ollama[:12],
         "updated_at": datetime.now(UTC).isoformat(),
     }
     return _write_per_user_json(models_location_config_path(), payload)
@@ -407,26 +420,164 @@ def reset_models_location_settings() -> dict[str, Any]:
     }
 
 
+def _auto_discovery_allowed() -> bool:
+    if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("DEEPPANDA_DISABLE_MODEL_DISCOVERY") == "1":
+        return False
+    import sys as _sys
+
+    return "pytest" not in _sys.modules and not _is_linux_container()
+
+
+def _count_ollama_manifests(ollama_dir: Path) -> int:
+    manifests = ollama_dir / "manifests"
+    blobs = ollama_dir / "blobs"
+    if not manifests.is_dir() or not blobs.is_dir():
+        return 0
+    try:
+        if not any(blobs.iterdir()):
+            return 0
+        count = 0
+        for p in manifests.rglob("*"):
+            if p.is_file():
+                count += 1
+                if count >= 64:
+                    break
+        return count
+    except OSError:
+        return 0
+
+
+def _count_gguf_files(models_dir: Path) -> int:
+    if not models_dir.is_dir():
+        return 0
+    try:
+        count = 0
+        for _ in models_dir.rglob("*.gguf"):
+            count += 1
+            if count >= 32:
+                break
+        return count
+    except OSError:
+        return 0
+
+
+def discover_existing_models_and_ollama_dirs() -> tuple[Path | None, Path | None]:
+    """Scan saved history, Windows registry/env, and mounted drives (e.g. C:, F:) for existing model stores."""
+    settings = load_models_location_settings()
+    raw_candidates: list[str] = []
+    for key in ("custom_ollama_models_dir", "custom_models_dir"):
+        val = str(settings.get(key) or "").strip()
+        if val:
+            raw_candidates.append(val)
+    for key in ("known_ollama_dirs", "known_models_dirs"):
+        for item in settings.get(key) or []:
+            s = str(item or "").strip()
+            if s:
+                raw_candidates.append(s)
+    for env_name in ("OLLAMA_MODELS", "DEEPPANDA_MODELS_DIR", "MODELS_DIR"):
+        ev = os.getenv(env_name, "").strip()
+        if ev:
+            raw_candidates.append(ev)
+
+    if os.name == "nt":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment") as reg_key:
+                for reg_name in ("OLLAMA_MODELS", "DEEPPANDA_MODELS_DIR"):
+                    try:
+                        val, _ = winreg.QueryValueEx(reg_key, reg_name)
+                        if isinstance(val, str) and val.strip():
+                            raw_candidates.append(val.strip())
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    raw_candidates.append(str(REPO_ROOT / "models"))
+    if os.name == "nt":
+        local_dp = _windows_local_deeppanda_dir()
+        raw_candidates.extend([
+            str(local_dp / "models"),
+            str(local_dp.parent / "Programs" / "DeepPanda" / "models"),
+        ])
+        for letter in "DEFGHIJKLMNOPQRSTUVWXYZC":
+            drive = Path(f"{letter}:\\")
+            if drive.exists():
+                raw_candidates.extend([
+                    f"{letter}:\\DeepPanda Agentic Al\\models",
+                    f"{letter}:\\DeepPanda Agentic AI\\models",
+                    f"{letter}:\\DeepPanda\\models",
+                    f"{letter}:\\DeepPanda-Models",
+                    f"{letter}:\\models",
+                    f"{letter}:\\ollama\\models",
+                ])
+    try:
+        raw_candidates.append(str(Path.home() / ".ollama" / "models"))
+    except RuntimeError:
+        pass
+
+    seen: set[str] = set()
+    best_ollama: tuple[int, Path] | None = None
+    best_models: tuple[int, Path] | None = None
+    for raw in raw_candidates:
+        if not raw or not _is_drive_accessible(raw, raw_hint=raw):
+            continue
+        try:
+            cand = Path(raw).expanduser().resolve()
+        except OSError:
+            continue
+        key = str(cand).casefold()
+        if key in seen or not cand.is_dir():
+            continue
+        seen.add(key)
+
+        ollama_cands = [cand] if cand.name.casefold() == "ollama" or (cand / "manifests").is_dir() else [cand / "ollama"]
+        for ol in ollama_cands:
+            m_count = _count_ollama_manifests(ol)
+            if m_count > 0:
+                if best_ollama is None or m_count > best_ollama[0]:
+                    best_ollama = (m_count, ol)
+                parent_models = ol.parent if ol.name.casefold() == "ollama" else ol
+                if parent_models.is_dir() and (best_models is None or m_count * 10 > best_models[0]):
+                    best_models = (m_count * 10, parent_models)
+
+        if cand.name.casefold() != "ollama":
+            gguf_cnt = _count_gguf_files(cand)
+            if gguf_cnt > 0 and (best_models is None or gguf_cnt > best_models[0]):
+                best_models = (gguf_cnt, cand)
+
+    return (best_models[1] if best_models else None), (best_ollama[1] if best_ollama else None)
+
+
 def resolve_ollama_models_dir(
     explicit: str | Path | None = None,
     *,
     active_models_dir: Path | None = None,
 ) -> Path:
-    """Return active Ollama models root (user setting -> OLLAMA_MODELS env -> `<models_dir>/ollama`)."""
+    """Return active Ollama models root (user setting -> OLLAMA_MODELS env -> auto-discovered -> `<models_dir>/ollama`)."""
     if explicit is not None and str(explicit).strip():
         return Path(explicit).expanduser().resolve()
     settings = load_models_location_settings()
     custom_ollama = str(settings.get("custom_ollama_models_dir") or "").strip()
     if custom_ollama and _is_drive_accessible(custom_ollama, raw_hint=custom_ollama):
         try:
-            return validate_custom_models_dir(custom_ollama)
+            cand = validate_custom_models_dir(custom_ollama)
+            if _count_ollama_manifests(cand) > 0 or not _auto_discovery_allowed():
+                return cand
         except ValueError:
             pass
     env_val = os.getenv("OLLAMA_MODELS", "").strip()
     if env_val and _is_drive_accessible(env_val, raw_hint=env_val):
-        return Path(env_val).expanduser().resolve()
+        cand_env = Path(env_val).expanduser().resolve()
+        if _count_ollama_manifests(cand_env) > 0 or not _auto_discovery_allowed():
+            return cand_env
     base = active_models_dir if active_models_dir is not None else resolve_models_dir()
-    return (base / "ollama").resolve()
+    default_ol = (base / "ollama").resolve()
+    if _count_ollama_manifests(default_ol) > 0 or not _auto_discovery_allowed():
+        return default_ol
+    _, discovered_ol = discover_existing_models_and_ollama_dirs()
+    return discovered_ol if discovered_ol is not None else default_ol
 
 
 def describe_models_location(explicit: str | Path | None = None) -> dict[str, Any]:
@@ -505,20 +656,29 @@ def describe_models_location(explicit: str | Path | None = None) -> dict[str, An
 
 
 def resolve_models_dir(explicit: str | Path | None = None) -> Path:
-    """Return the active local model weights directory (`/models` in Docker, user setting or `<repo>/models` on host)."""
+    """Return the active local model weights directory (`/models` in Docker, user setting, env, or auto-discovered)."""
     if explicit is not None and str(explicit).strip():
         return Path(explicit).expanduser().resolve()
     env_val = os.getenv("DEEPPANDA_MODELS_DIR", "").strip() or os.getenv("MODELS_DIR", "").strip()
     if env_val and _is_drive_accessible(env_val, raw_hint=env_val):
-        return Path(env_val).expanduser().resolve()
+        cand_env = Path(env_val).expanduser().resolve()
+        if not _auto_discovery_allowed() or _count_ollama_manifests(cand_env / "ollama") > 0 or _count_gguf_files(cand_env) > 0:
+            return cand_env
     settings = load_models_location_settings()
     custom_raw = str(settings.get("custom_models_dir") or "").strip()
     if custom_raw and _is_drive_accessible(custom_raw, raw_hint=custom_raw):
         try:
-            return validate_custom_models_dir(custom_raw)
+            cand_custom = validate_custom_models_dir(custom_raw)
+            if not _auto_discovery_allowed() or _count_ollama_manifests(cand_custom / "ollama") > 0 or _count_gguf_files(cand_custom) > 0:
+                return cand_custom
         except ValueError:
             pass
-    return default_fixed_models_dir()
+    fixed = default_fixed_models_dir()
+    if _auto_discovery_allowed() and _count_ollama_manifests(fixed / "ollama") == 0 and _count_gguf_files(fixed) == 0:
+        discovered_models, _ = discover_existing_models_and_ollama_dirs()
+        if discovered_models is not None:
+            return discovered_models
+    return fixed
 
 
 def resolve_runtimes_dir(explicit: str | Path | None = None) -> Path:
