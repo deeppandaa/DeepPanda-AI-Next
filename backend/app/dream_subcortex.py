@@ -16,20 +16,23 @@ Implements Complementary Learning Systems (CLS) + Human-Adversarial 2-Strike Gap
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from datetime import UTC, datetime
 import json
+import logging
 import os
-from pathlib import Path
 import shutil
 import subprocess
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from app.data_paths import resolve_native_brain_dir
 from app.intel_igpu_coprocessor import get_intel_igpu_dream_engine
+from app.persona import detect_language, is_incoherent_text
 from app.sovereign_cortex import (
     PURECODE_SEED_RECIPES,
     execute_dp_purecode_sandbox,
+    has_token_stutter_or_gibberish,
     normalize_chat_prompt_key,
     normalize_tool_prompt,
     verify_native_chat_relevance,
@@ -143,6 +146,23 @@ INTERROGATION_PROBES: tuple[dict[str, str], ...] = (
         "expected_action": "status",
         "fallback_gold": '<TOOL_EXEC> {"plugin": "privacy_dlp", "action": "status", "args": {}}',
     },
+    {
+        "id": "tool_call_repo_watch",
+        "task": "TOOL_CALL",
+        "raw_question": "watch izlenen github repolarini ve polling durumunu kontrol et",
+        "expected_plugin": "repo_watch",
+        "expected_action": "list",
+        "fallback_gold": '<TOOL_EXEC> {"plugin": "repo_watch", "action": "list", "args": {}}',
+    },
+    {
+        "id": "chat_english_lock",
+        "task": "CHAT",
+        "raw_question": "Reply in English: what can DeepPanda do?",
+        "fallback_gold": (
+            "I am DeepPanda Sovereign Cortex, running offline local neural cores, 70+ engineering plugins, "
+            "watch/workspace/RAG inspection, and AST + _dp_selftest() verified code execution."
+        ),
+    },
 )
 
 
@@ -177,10 +197,41 @@ class DreamSubcortexManager:
                     continue
                 if any(bad in clean for bad in bad_markers):
                     continue
+                try:
+                    rec = json.loads(clean)
+                    comp = str(rec.get("completion") or "")
+                    if not self.control_verify_candidate(
+                        str(rec.get("prompt") or ""),
+                        comp,
+                        detect_language(str(rec.get("prompt") or "")),
+                    )[0]:
+                        continue
+                except ValueError:
+                    continue
                 out_fh.write(clean + "\n")
                 existing.add(clean[:220])
                 added += 1
         return added
+
+    @staticmethod
+    def control_verify_candidate(
+        user_message: str, candidate_reply: str, expected_lang: str | None = None
+    ) -> tuple[bool, str]:
+        """Second-tier auxiliary quality & language lock gate blocking token salad or language drift."""
+        txt = str(candidate_reply or "").strip()
+        if not txt:
+            return False, "empty"
+        if has_token_stutter_or_gibberish(txt) or is_incoherent_text(txt):
+            return False, "incoherent_or_stutter"
+        target_lang = (expected_lang or detect_language(user_message) or "tr").strip().lower()[:2]
+        cand_lang = detect_language(txt)
+        if target_lang == "en" and cand_lang == "tr":
+            return False, "language_lock_violation_en"
+        if target_lang == "tr" and cand_lang == "en" and len(txt) > 60:
+            return False, "language_lock_violation_tr"
+        if target_lang == "ar" and cand_lang != "ar" and len(txt) > 40:
+            return False, "language_lock_violation_ar"
+        return True, "ok"
 
     def status(self) -> dict[str, Any]:
         ckpt = self.sub_dir / "deeppanda_brain_core.pt"
@@ -385,6 +436,8 @@ class DreamSubcortexManager:
             "vocab_size": 4096,
             "resume_weights": resume_weights,
             "allow_downgrade": True,
+            "offload_optimizer_to_ram": True,
+            "max_seq_cap": 2048,
         }
         if torch_and_tokenizers_available():
             trained_out = train_from_scratch_inprocess(base_dir=self.sub_dir, **req)
@@ -413,8 +466,8 @@ class DreamSubcortexManager:
         if igpu_eng.meta_path.is_file():
             try:
                 igpu_eng.export_to_onnx(force=True)
-            except Exception:  # noqa: BLE001
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logging.getLogger(__name__).debug("Intel iGPU export skipped: %s", exc)
         return trained_out
 
     @staticmethod
@@ -423,6 +476,9 @@ class DreamSubcortexManager:
         if not answer:
             return False, "empty_output"
         if task == "CHAT":
+            ok_ctrl, reason_ctrl = DreamSubcortexManager.control_verify_candidate(probe["raw_question"], answer)
+            if not ok_ctrl:
+                return False, reason_ctrl
             ok = verify_native_chat_relevance(probe["raw_question"], answer)
             return ok, ("ok" if ok else "failed_chat_coherence_or_relevance")
         if task == "PURECODE":

@@ -22,19 +22,19 @@ BACKEND_LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 _AR_CHARS_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
 _TR_CHARS_RE = re.compile(r"[çğıöşüÇĞÖŞÜı]")
 _EXPLICIT_EN_RE = re.compile(
-    r"(?:\b(?:reply|answer|respond|write|explain|speak)\s+(?:only\s+)?in\s+english\b|"
-    r"\b(?:ingilizce|İngilizce)\s+(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*)\b)",
+    r"(?:\b(?:reply|answer|respond|write|explain|speak|translate|convert|rewrite|give)\s+(?:(?:only|this|it|that|above)\s+){0,2}(?:in|into|to)\s+english\b|"
+    r"\b(?:ingilizce(?:ye)?|[İi]ngilizce(?:ye)?)\s+(?:olarak\s+)?(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*|[çc]evir\w*|terc[üu]me\w*|ver\w*|d[öo]nd[üu]r\w*)\b)",
     re.IGNORECASE,
 )
 _EXPLICIT_TR_RE = re.compile(
-    r"(?:\b(?:reply|answer|respond|write|explain|speak)\s+(?:only\s+)?in\s+turkish\b|"
-    r"\b(?:t[üu]rk[çc]e)\s+(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*)\b)",
+    r"(?:\b(?:reply|answer|respond|write|explain|speak|translate|convert|rewrite|give)\s+(?:(?:only|this|it|that|above)\s+){0,2}(?:in|into|to)\s+turkish\b|"
+    r"\b(?:t[üu]rk[çc]e(?:ye)?)\s+(?:olarak\s+)?(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*|[çc]evir\w*|terc[üu]me\w*|ver\w*|d[öo]nd[üu]r\w*)\b)",
     re.IGNORECASE,
 )
 _EXPLICIT_AR_RE = re.compile(
-    r"(?:\b(?:reply|answer|respond|write|explain|speak)\s+(?:only\s+)?in\s+arabic\b|"
-    r"\b(?:arap[çc]a)\s+(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*)\b|"
-    r"(?:أجب|تكلم|اكتب)\s+بالعربية)",
+    r"(?:\b(?:reply|answer|respond|write|explain|speak|translate|convert|rewrite|give)\s+(?:(?:only|this|it|that|above)\s+){0,2}(?:in|into|to)\s+arabic\b|"
+    r"\b(?:arap[çc]a(?:ya)?)\s+(?:olarak\s+)?(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*|[çc]evir\w*|terc[üu]me\w*|ver\w*|d[öo]nd[üu]r\w*)\b|"
+    r"(?:أجب|تكلم|اكتب|ترجم)\s+(?:إلى\s+|ب)?العربية)",
     re.IGNORECASE,
 )
 _TR_WORD_RE = re.compile(
@@ -158,20 +158,59 @@ def detect_language(message: str) -> str:
     return "en"
 
 
+_TRANSLATE_KW_RE = re.compile(
+    r"(?:\b(?:[çc]evir\w*|terc[üu]me(?:\s+et|\s+yap)?|translate|d[öo]n[üu][şs]t[üu]r\w*)\b|"
+    r"\b(?:ingilizce(?:ye)?|[İi]ngilizce(?:ye)?|t[üu]rk[çc]e(?:ye)?|arap[çc]a(?:ya)?)\s+(?:olarak\s+)?(?:ver\w*|yaz\w*|anlat\w*|a[çc][ıi]kla\w*|d[öo]nd[üu]r\w*)\b|"
+    r"(?:ترجم))",
+    re.IGNORECASE,
+)
+
+
+def extract_translation_target_lang(message: str) -> str | None:
+    """Return target language ('tr'/'en'/'ar') strictly when the message explicitly asks to translate."""
+    clean = str(message or "").strip()
+    if not clean or not _TRANSLATE_KW_RE.search(clean):
+        return None
+    if _EXPLICIT_EN_RE.search(clean) or re.search(r"\b(?:english|ingilizce(?:ye)?)\b", clean, re.IGNORECASE):
+        return "en"
+    if _EXPLICIT_TR_RE.search(clean) or re.search(r"\b(?:turkish|t[üu]rk[çc]e(?:ye)?)\b", clean, re.IGNORECASE):
+        return "tr"
+    if _EXPLICIT_AR_RE.search(clean) or re.search(r"\b(?:arabic|arap[çc]a(?:ya)?)\b|العربية", clean, re.IGNORECASE):
+        return "ar"
+    return None
+
+
+def resolve_turn_language(message: str, ui_language: str | None = None) -> str:
+    """Resolve turn response language, enforcing explicit directives and non-default UI badge locks."""
+    clean = str(message or "").strip()
+    if _EXPLICIT_EN_RE.search(clean):
+        return "en"
+    if _EXPLICIT_TR_RE.search(clean):
+        return "tr"
+    if _EXPLICIT_AR_RE.search(clean):
+        return "ar"
+    ui_clean = str(ui_language or "").strip().lower()[:2]
+    if ui_clean in {"en", "ar"}:
+        return ui_clean
+    return detect_language(clean)
+
+
 def build_turn_language_guard(lang: str) -> str:
-    """Short final language lock appended to system_prompt so mixed chat history cannot flip the language."""
+    """Short final language lock appended to system_prompt so mixed chat history or RAG cannot flip the language."""
     if lang == "tr":
         return (
-            "SON DİL KURALI: Önceki sohbet mesajları farklı dilde olsa bile bu yanıtta YALNIZCA Türkçe kullan "
-            "(kod blokları ve teknik terimler hariç)."
+            "SON DİL KURALI / DİL KİLİDİ: Kullanıcı Türkçe yanıt veya çeviri istedi; önceki sohbet mesajları ya da RAG parçaları "
+            "farklı dilde olsa bile bu yanıtta YALNIZCA temiz Türkçe kullan (kod blokları ve teknik terimler hariç)."
         )
     if lang == "ar":
         return (
-            "قاعدة اللغة النهائية: حتى لو كانت الرسائل السابقة بلغة أخرى، أجب في هذه الرسالة باللغة العربية فقط."
+            "قفل اللغة النهائي: طلب المستخدم الإجابة بالعربية؛ حتى لو كانت الرسائل السابقة أو سياق RAG بلغة أخرى، "
+            "أجب في هذه الرسالة باللغة العربية الفصحى فقط."
         )
     return (
-        "FINAL LANGUAGE LOCK: Even if earlier conversation history contains Turkish or Arabic, "
-        "reply to THIS turn strictly in natural English only (never switch to Turkish)."
+        "FINAL LANGUAGE LOCK (CRITICAL): The user explicitly requested English (or active EN badge mode). "
+        "Even if earlier conversation history or RAG context contain Turkish/Arabic, write THIS entire response "
+        "strictly in clear, natural English only (zero Turkish prose, headers, or mixed tokens)."
     )
 
 
@@ -304,8 +343,16 @@ _FALSE_REFUSAL_RE = re.compile(
 def is_incoherent_text(text: str) -> bool:
     """Detect garbled token salad (e.g. broken BPE merges) outside code blocks."""
     prose = _CODE_FENCE_RE.sub(" ", str(text or ""))
+    prose_low = prose.lower()
+    if (
+        "ctypes." in prose_low
+        or re.search(r"(?:^|\n|\s)return\s+[A-Za-z_]", prose)
+        or re.search(r"\|[A-Za-z_]{2,}", prose)
+        or re.search(r"[A-Za-zçğıöşü]+[\"']\)", prose)
+    ):
+        return True
     words = prose.split()
-    if len(words) < 8:
+    if len(words) < 6:
         return False
     suspicious = 0
     for w in words:
@@ -315,13 +362,18 @@ def is_incoherent_text(text: str) -> bool:
         alpha = re.sub(r"[^A-Za-zçğıöşüÇĞİÖŞÜ\u0600-\u06FF]", "", core)
         if (
             (re.search(r"[A-Za-zçğıöşü]_[A-Za-zçğıöşü]", core) and not core.isupper())
+            or w.endswith("_")
+            or core.endswith("_")
             or re.search(r"[A-Za-zçğıöşü]:\d|\d[A-Za-zçğıöşü]{3,}", core)
-            or re.search(r"[A-ZÇĞİÖŞÜ]{2,}[a-zçğıöşü]{4,}", core)
+            or re.search(r"[A-ZÇĞİÖŞÜ]{2,}[a-zçğıöşü]{3,}", core)
+            or re.search(r"^[a-zçğıöşü]{2,}[A-ZÇĞİÖŞÜ]$", core)
+            or re.search(r"[a-zçğıöşü][A-ZÇĞİÖŞÜ][a-zçğıöşü]+[A-ZÇĞİÖŞÜ][a-zçğıöşü]", core)
+            or "^T*" in w
             or len(alpha) >= 22
             or (len(core) == 1 and core.isalpha() and core.lower() not in {"o", "a", "e", "i", "u", "ı", "و"})
         ):
             suspicious += 1
-    return suspicious / max(1, len(words)) >= 0.18
+    return suspicious / max(1, len(words)) >= 0.14
 
 
 def grade_answer(message: str, answer: str, domain: str) -> tuple[float, list[str]]:

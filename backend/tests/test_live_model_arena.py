@@ -216,6 +216,47 @@ class LiveArenaTests(unittest.TestCase):
         tr_fb = build_sovereign_offline_chat_fallback("vergi acmadan satis nasil yapilir", language="tr")
         self.assertIn("Ollama modeli", tr_fb)
 
+    def test_translation_directives_and_subcortex_token_salad_guard(self) -> None:
+        self.assertEqual(detect_language("bunu ingilizce olarak verir misin birde"), "en")
+        self.assertEqual(detect_language("lütfen bunu türkçeye çevir"), "tr")
+        self.assertEqual(detect_language("translate this into arabic"), "ar")
+        msg_150_salad = (
+            "(1) Arayüzyon Nextzimının doğrulaması repart Webiselren C_SCE |lambda / servis hızı "
+            "basınç aktörüncelredacted_ ctypes. s-Entry AREQdrusal sistemde edilenmesi taşması Ap "
+            'ideşulsuzlu k")\n        return Sometriker A = (2^T*P*matri) for Schema, titleine '
+            "yapılır; eletC izley sınırıulur."
+        )
+        self.assertTrue(is_incoherent_text(msg_150_salad))
+        self.assertFalse(is_incoherent_text(
+            "DeepPanda uses FastAPI, OpenVINO, and PyInstaller to run local engineering workflows cleanly."
+        ))
+
+    def test_dream_control_gate_and_telemetry_poison_scrubbing(self) -> None:
+        import json
+
+        from app.dream_subcortex import DreamSubcortexManager
+        from app.persona import resolve_turn_language
+
+        self.assertEqual(resolve_turn_language("bunu açıkla", "en"), "en")
+        self.assertEqual(resolve_turn_language("Türkçe cevap ver: what is this", "en"), "tr")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            master_dir = Path(tmp)
+            tel = master_dir / "live_telemetry.jsonl"
+            tel.write_text(
+                "\n".join([
+                    json.dumps({"task": "CHAT", "prompt": "mesaj=selam", "completion": "Arayüzyon eletC redacted_ return Sometriker |lambda"}),
+                    json.dumps({"task": "CHAT", "prompt": "mesaj=selam", "completion": "Selam! DeepPanda hazır ve doğrulandı."}),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            mgr = DreamSubcortexManager(master_base_dir=master_dir)
+            kept = mgr.sync_daily_telemetry_to_subcortex()
+            self.assertEqual(kept, 1)
+            sub_lines = (mgr.sub_dir / "live_telemetry.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(sub_lines), 1)
+            self.assertIn("DeepPanda", sub_lines[0])
+
 
 if __name__ == "__main__":
     unittest.main()

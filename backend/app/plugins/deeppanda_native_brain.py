@@ -722,7 +722,10 @@ class DeepPandaNativeBrainPlugin:
             "vocab_size": vocab_size,
             "resume_weights": bool(payload.get("resume_weights", False)),
             "allow_downgrade": allow_downgrade,
+            "offload_optimizer_to_ram": bool(payload.get("offload_optimizer_to_ram", False)),
         }
+        if payload.get("max_seq_cap") is not None:
+            clean_req["max_seq_cap"] = max(32, min(int(payload["max_seq_cap"]), 8192))
         if payload.get("_low_priority"):
             clean_req["_low_priority"] = True
         if torch_and_tokenizers_available():

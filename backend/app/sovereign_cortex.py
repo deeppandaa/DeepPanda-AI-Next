@@ -2423,6 +2423,10 @@ _TASK_BLEED_OR_NOISE_MARKERS: tuple[str, ...] = (
     "<revise>",
     "exit_code=",
     "sender=agent_",
+    "return ",
+    "ctypes.",
+    "|lambda",
+    "redacted_",
 )
 
 
@@ -2559,6 +2563,9 @@ TOOL_CALL_SEED_PAIRS: tuple[tuple[str, str], ...] = (
     ("canli scada namur ne43 telemetri calistir", '<TOOL_EXEC> {"plugin": "scada_studio", "action": "simulate_live_telemetry", "args": {}}'),
     ("openapi 3 1 sozlesme ve sdk forge durumu", '<TOOL_EXEC> {"plugin": "api_forge", "action": "status", "args": {}}'),
     ("docker ve kubernetes iac guvenlik kalkani durumu", '<TOOL_EXEC> {"plugin": "iac_shield", "action": "status", "args": {}}'),
+    ("watch izlenen github repolarini ve polling durumunu kontrol et", '<TOOL_EXEC> {"plugin": "repo_watch", "action": "list", "args": {}}'),
+    ("dos windows sistem ve calisma alani dosyalarini tara", '<TOOL_EXEC> {"plugin": "windows_host", "action": "status", "args": {}}'),
+    ("rag bellek dokuman ve kod grafiginde otonom arama yap", '<TOOL_EXEC> {"plugin": "memory", "action": "search", "args": {"query": "sistem", "limit": 5}}'),
     ("selam nasilsin bugun", "<TOOL_NONE>"),
     ("python gil nedir acikla", "<TOOL_NONE>"),
     ("ikili arama binary search kodu yaz", "<TOOL_NONE>"),
@@ -2603,6 +2610,7 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("scada_studio", "generate_engineering_report"), ("scada_studio", "generate_renode_emulation"),
         ("windows_watchdog", "status"), ("windows_watchdog", "incidents"),
         ("windows_host", "status"),
+        ("repo_watch", "list"), ("repo_watch", "polling_status"), ("repo_watch", "check"),
         ("binary_analysis", "list_yara_rules"),
         ("repair_capsules", "status"), ("repair_capsules", "list_capsules"),
         ("redteam_eval", "status"), ("redteam_eval", "list_eval_artifacts"),
@@ -2742,39 +2750,202 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
 )
 
 
-def detect_sovereign_readonly_tool(message: str) -> tuple[str, str, dict[str, Any]] | None:
-    """Detect explicit read-only system/DB/model inspection queries for autonomous Sovereign execution."""
+def _extract_tool_query_from_message(clean: str) -> str:
+    stripped = re.sub(
+        r"\b(?:rag|qdrant(?:'?ta|'da)?|haf[ıi]za(?:da)?|belge(?:lerde)?|dok[üu]man(?:larda)?|kod\s*grafi[ğg]i(?:nde)?|"
+        r"watch|repo\s*watch|dos|dosya(?:lar[ıi]?|s[ıi]n[ıi]?)?|workspace|t[üu]m\s+ara[çc]lar[ıi]?|ara[çc]lar[ıi]?|"
+        r"otonom|arka\s+plan(?:da)?|tek\s+dosya|rapor(?:u|la)?|listele|ara|bul|tara|kontrol\s+et|g[öo]ster|ver|yaz|kaydet|olu[şs]tur)\b",
+        " ",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    compact = re.sub(r"\s+", " ", stripped).strip(" .,:;!?-—\"'`")
+    if len(compact) >= 3:
+        return compact[:180]
+    return re.sub(r"\s+", " ", clean).strip()[:180] or "proje"
+
+
+def _extract_workspace_path_from_message(clean: str) -> str | None:
+    m = re.search(
+        r"(?:`([^`]+\.[A-Za-z0-9]{1,8})`|\"([^\"]+\.[A-Za-z0-9]{1,8})\"|"
+        r"\b((?:backend|frontend|agent_sandbox|docs|tests|scripts)/[A-Za-z0-9_./-]+\.[A-Za-z0-9]{1,8})\b)",
+        clean,
+    )
+    if not m:
+        return None
+    raw = next((g for g in m.groups() if g), "")
+    norm = raw.replace("\\", "/").lstrip("./")
+    if not norm or ".." in norm or ":" in norm:
+        return None
+    return norm[:180]
+
+
+def _extract_github_repo_slug(clean: str) -> str | None:
+    if not re.search(r"\b(?:github|repo|depo|watch)\b", clean, re.IGNORECASE):
+        return None
+    blocked_owners = {"backend", "frontend", "agent_sandbox", "docs", "tests", "scripts", "app", "data", "api", "v1"}
+    for m in re.finditer(r"\b([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})\b", clean):
+        owner, repo = m.group(1), m.group(2)
+        if owner.lower() in blocked_owners or "." in owner:
+            continue
+        if re.search(r"\.(?:py|js|ts|md|json|html|css|exe)$", repo, re.IGNORECASE):
+            continue
+        return f"{owner}/{repo}"
+    return None
+
+
+def _fill_tool_args_from_message(plugin_id: str, action: str, base_args: dict[str, Any], clean: str) -> dict[str, Any]:
+    """Autonomously populate safe tool parameters extracted from natural-language chat text."""
+    filled = dict(base_args)
+    q = _extract_tool_query_from_message(clean)
+    ws_path = _extract_workspace_path_from_message(clean)
+    low = clean.lower()
+
+    if plugin_id in {"memory", "documents"} and action == "search":
+        filled["query"] = q
+        filled.setdefault("limit", 5)
+    elif plugin_id == "codegraph" and action == "search":
+        filled["query"] = q[:80]
+        filled.setdefault("limit", 5)
+    elif plugin_id == "deeppanda_native_brain" and action == "search_qdrant_engineering_kb":
+        filled["query"] = q[:200]
+        filled.setdefault("limit", 5)
+    elif plugin_id == "deeppanda_native_brain" and action == "system_one_decide":
+        filled["state"] = clean[:360]
+    elif plugin_id == "deeppanda_native_brain" and action == "analyze_job_or_interview":
+        filled["text"] = clean[:1200]
+    elif plugin_id == "workspace" and action == "list":
+        if ws_path and "/" in ws_path:
+            filled["path"] = ws_path.rsplit("/", 1)[0]
+        else:
+            for dname in ("backend", "frontend", "agent_sandbox", "docs", "tests"):
+                if re.search(rf"\b{dname}\b", low):
+                    filled["path"] = dname
+                    break
+            else:
+                filled.setdefault("path", ".")
+    elif plugin_id == "workspace" and action == "read" and ws_path:
+        filled["path"] = ws_path
+    elif plugin_id == "repo_watch" and action == "check":
+        slug = _extract_github_repo_slug(clean)
+        if slug:
+            filled["repository"] = slug
+    elif plugin_id == "edge_export" and action == "plan_quantization_vram":
+        m_b = re.search(r"\b(\d{1,3}(?:\.\d+)?)\s*b\b", low)
+        if m_b:
+            filled["params_b"] = max(0.5, min(float(m_b.group(1)), 405.0))
+    return filled
+
+
+def detect_sovereign_autonomous_tool_plan(message: str) -> list[tuple[str, str, dict[str, Any]]]:
+    """Resolve ALL applicable safe read-only / inspection tools and auto-fill arguments from chat text."""
     clean = str(message or "").strip()
     low = clean.lower()
+    if not clean:
+        return []
     if any(v in low for v in ("kodu yaz", "fonksiyon yaz", "algoritması yaz", "algoritmasi yaz", "modülü yaz")):
-        return None
+        return []
     if detect_sovereign_synthesis_proposal(clean) is not None:
-        return None
+        return []
+
+    plan: list[tuple[str, str, dict[str, Any]]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add_tool(plugin_id: str, action: str, args: dict[str, Any] | None = None) -> None:
+        key = (plugin_id, action)
+        if key in seen or len(plan) >= 8:
+            return
+        seen.add(key)
+        plan.append((plugin_id, action, _fill_tool_args_from_message(plugin_id, action, args or {}, clean)))
+
     if any(
         k in low
         for k in (
-            "qdrant'ta ara",
-            "qdrant ara",
-            "qdrant mühendislik",
-            "qdrant muhendislik",
-            "vektör hafızada ara",
-            "vektor hafizada ara",
-            "mühendislik bilgi tabanında ara",
+            "qdrant'ta ara", "qdrant ara", "qdrant mühendislik", "qdrant muhendislik",
+            "vektör hafızada ara", "vektor hafizada ara", "mühendislik bilgi tabanında ara",
             "muhendislik bilgi tabaninda ara",
         )
     ):
-        return "deeppanda_native_brain", "search_qdrant_engineering_kb", {"query": clean[:200], "limit": 5}
+        add_tool("deeppanda_native_brain", "search_qdrant_engineering_kb", {"query": clean[:200], "limit": 5})
     if any(k in low for k in ("system-one karar", "system one karar", "sıfır token karar", "sifir token karar", "olasılıksal karar kapısı")):
-        return "deeppanda_native_brain", "system_one_decide", {"state": clean[:360]}
+        add_tool("deeppanda_native_brain", "system_one_decide", {"state": clean[:360]})
     if re.search(r"\bkendi\s+kod\w*", low) and re.search(r"(?:düzelt|duzelt|düzlet|kontrol|onar|tara|iyileştir|hata)", low):
         # Self-repair requests start with a safe read-only static scan; edits stay approval-gated.
-        return "diagnostics", "scan", {}
+        add_tool("diagnostics", "scan", {})
     if any(k in low for k in ("iş ilanını analiz", "is ilanini analiz", "mülakat sorusunu analiz", "mulakat sorusunu analiz")):
-        return "deeppanda_native_brain", "analyze_job_or_interview", {"text": clean[:1200]}
+        add_tool("deeppanda_native_brain", "analyze_job_or_interview", {"text": clean[:1200]})
+
     for triggers, plugin_id, action, args in _SAFE_READONLY_AUTO_TOOLS:
         if any(t in low for t in triggers):
-            return plugin_id, action, dict(args)
-    return None
+            add_tool(plugin_id, action, args)
+
+    # Dedicated word-bounded Watch / DOS / RAG multi-tool expansion
+    has_watch = bool(re.search(r"\b(?:watch|repo_?watch)\b|depo\s+izle\w*|izlenen\s+repo\w*|polling\s+durum", low))
+    has_dos = bool(
+        re.search(r"\bdos\b|\bdosya(?:lar[ıi]?|s[ıi])?\b|\bworkspace\b|çalışma\s+alan|calisma\s+alan|windows\s+host", low)
+    )
+    has_rag = bool(re.search(r"\brag\b|vekt[öo]r\s+(?:bellek|haf[ıi]za|ara)|bilgi\s+taban[ıi]", low))
+
+    if has_watch:
+        slug = _extract_github_repo_slug(clean)
+        if slug:
+            add_tool("repo_watch", "check", {"repository": slug})
+        add_tool("repo_watch", "list", {})
+        add_tool("repo_watch", "polling_status", {})
+        if "watchdog" in low or "sistem" in low or "süreç" in low:
+            add_tool("windows_watchdog", "status", {})
+
+    if has_dos:
+        ws_file = _extract_workspace_path_from_message(clean)
+        if ws_file and any(v in low for v in ("oku", "read", "incele", "göster", "goster", "içeriği", "icerigi")):
+            add_tool("workspace", "read", {"path": ws_file})
+        add_tool("workspace", "list", {"path": "."})
+        if re.search(r"\bdos\b|windows|disk|sürücü|surucu|sistem|ortam", low):
+            add_tool("windows_host", "status", {})
+
+    if has_rag:
+        add_tool("deeppanda_native_brain", "search_qdrant_engineering_kb", {"query": clean[:200], "limit": 5})
+        add_tool("memory", "search", {"query": clean[:160], "limit": 5})
+        add_tool("documents", "search", {"query": clean[:160], "limit": 5})
+        add_tool("codegraph", "search", {"query": clean[:80], "limit": 5})
+
+    if re.search(r"\bt[üu]m\s+ara[çc]lar|\bb[üu]t[üu]n\s+ara[çc]lar|\bkapsaml[ıi]\s+(?:analiz|tarama|rapor)|\bfull\s+audit\b", low) and not plan:
+        add_tool("system", "hardware", {})
+        add_tool("ollama", "models", {})
+        add_tool("diagnostics", "scan", {})
+        add_tool("repo_watch", "list", {})
+        add_tool("windows_host", "status", {})
+        add_tool("workspace", "list", {"path": "."})
+
+    return plan
+
+
+def should_emit_single_background_bundle(message: str, tools_executed: int) -> bool:
+    """Return True when tool outputs should also be written into one consolidated background file."""
+    if tools_executed >= 2:
+        return True
+    low = str(message or "").lower()
+    return tools_executed >= 1 and bool(
+        re.search(
+            r"tek\s+dosya|tek\s+çıktı|tek\s+cikti|dosya\s+olarak|dosyaya\s+yaz|rapor\s+dosya|"
+            r"arka\s+plan(?:da)?|single\s+file|export\s+report|\bbundle\b|\bwatch\b|\brag\b|\bdos\b",
+            low,
+        )
+    )
+
+
+def build_single_tool_bundle_filename(message: str) -> str:
+    """Derive a clean, safe single-file .md deliverable name inside workspace_out/<trace_id>/."""
+    folded = _fold_tr_ascii(message)
+    words = [w for w in re.findall(r"[a-z0-9]+", folded) if w not in _TR_STOPWORDS and len(w) >= 2][:4]
+    slug = "_".join(words) if words else "sovereign_tool_bundle"
+    return f"{slug[:48]}.md"
+
+
+def detect_sovereign_readonly_tool(message: str) -> tuple[str, str, dict[str, Any]] | None:
+    """Detect explicit read-only system/DB/model inspection queries for autonomous Sovereign execution."""
+    plan = detect_sovereign_autonomous_tool_plan(message)
+    return plan[0] if plan else None
 
 
 def detect_sovereign_synthesis_proposal(message: str) -> dict[str, Any] | None:
@@ -2977,10 +3148,17 @@ def append_direct_lesson_to_telemetry(
     completion: str,
     base_dir: Path | None = None,
 ) -> None:
-    """Immediately persist a synthesized executive lesson into `live_telemetry.jsonl`."""
+    """Persist only verified, coherent executive lessons into `live_telemetry.jsonl`."""
+    from app.persona import detect_language, is_incoherent_text
+
+    clean_comp = str(completion or "").strip()
+    if len(clean_comp) < 8 or is_incoherent_text(clean_comp) or has_token_stutter_or_gibberish(clean_comp):
+        return
+    tag = task.strip().upper()
+    if tag == "CHAT" and detect_language(prompt_body) == "en" and detect_language(clean_comp) == "tr":
+        return
     bdir = sovereign_data_dir(base_dir)
     telemetry_path = bdir / "live_telemetry.jsonl"
-    tag = task.strip().upper()
     prefix = "mesaj=" if tag == "CHAT" else ("gorev=" if tag in {"PURECODE", "PLAN"} else "")
     full_prompt = (
         prompt_body
@@ -2990,7 +3168,7 @@ def append_direct_lesson_to_telemetry(
     row = {
         "task": tag,
         "prompt": full_prompt,
-        "completion": completion.strip(),
+        "completion": clean_comp,
         "source": "executive_self_distill",
     }
     with telemetry_path.open("a", encoding="utf-8") as fh:

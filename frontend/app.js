@@ -210,7 +210,7 @@ let jobsRefreshTimer = null;
 const SESSION_STORAGE_KEY = 'deep-panda-ai.session-id';
 
 function appendInlineMarkdown(parent, rawText) {
-  const pattern = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
+  const pattern = /(`[^`\n]+`|\[[^\]\n]+\]\((?:https?:\/\/|\/api\/)[^\s)\n]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
   let lastIndex = 0;
   let match;
   while ((match = pattern.exec(rawText)) !== null) {
@@ -223,6 +223,22 @@ function appendInlineMarkdown(parent, rawText) {
       codeEl.className = 'md-inline-code';
       codeEl.textContent = token.slice(1, -1);
       parent.append(codeEl);
+    } else if (token.startsWith('[')) {
+      const linkMatch = /^\[([^\]\n]+)\]\(((?:https?:\/\/|\/api\/)[^\s)\n]+)\)$/.exec(token);
+      if (linkMatch) {
+        const aEl = document.createElement('a');
+        aEl.className = 'md-link';
+        aEl.textContent = linkMatch[1];
+        aEl.href = linkMatch[2];
+        aEl.target = '_blank';
+        aEl.rel = 'noopener noreferrer';
+        if (linkMatch[2].startsWith('/api/multi-agent/files/')) {
+          aEl.setAttribute('download', '');
+        }
+        parent.append(aEl);
+      } else {
+        parent.append(document.createTextNode(token));
+      }
     } else if (token.startsWith('**') && token.endsWith('**')) {
       const strongEl = document.createElement('strong');
       strongEl.textContent = token.slice(2, -2);
@@ -3464,6 +3480,7 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
         model,
         workflow: workflowSelect.value || 'standard',
         session_id: activeSessionId || null,
+        ui_language: window.DeepPandaI18n?.getLang?.() || document.documentElement.lang || null,
       }),
     });
     const result = await response.json();

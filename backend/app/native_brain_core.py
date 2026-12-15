@@ -1361,6 +1361,8 @@ def train_from_scratch_inprocess(
     vocab_size: int = 4096,
     resume_weights: bool = False,
     allow_downgrade: bool = False,
+    offload_optimizer_to_ram: bool = False,
+    max_seq_cap: int | None = None,
 ) -> dict[str, Any]:
     from tokenizers import Tokenizer
     from tokenizers.decoders import ByteLevel as ByteLevelDecoder
@@ -1467,7 +1469,12 @@ def train_from_scratch_inprocess(
                 raw_samples: list[tuple[list[int], list[int]]] = []
                 bos = tok.token_to_id("<BOS>")
                 eos = tok.token_to_id("<EOS>")
-                seq_cap = min(cfg.max_seq_len, 768 if cfg.n_layers >= 24 else cfg.max_seq_len)
+                default_cap = 768 if cfg.n_layers >= 24 else cfg.max_seq_len
+                seq_cap = (
+                    max(32, min(int(max_seq_cap), cfg.max_seq_len))
+                    if max_seq_cap is not None
+                    else min(cfg.max_seq_len, default_cap)
+                )
                 for row in rows:
                     p_ids = tok.encode(row["prompt"]).ids
                     c_ids = tok.encode(row["completion"]).ids
@@ -1513,15 +1520,27 @@ def train_from_scratch_inprocess(
 
         train_ds = _EncodedDataset(train_records, sort_by_len=False)
         val_ds = _EncodedDataset(val_records, sort_by_len=True)
+        effective_seq_cap = (
+            max(32, min(int(max_seq_cap), cfg.max_seq_len))
+            if max_seq_cap is not None
+            else min(cfg.max_seq_len, 768 if cfg.n_layers >= 24 else cfg.max_seq_len)
+        )
+        use_ram_offload = bool(
+            offload_optimizer_to_ram or (device.type == "cuda" and cfg.n_layers >= 24 and effective_seq_cap > 768)
+        )
         clean_bs = max(4, min(int(batch_size), 128))
         # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 5.6 GB)
         max_safe_micro = (
-            2
-            if cfg.n_layers >= 24
+            1
+            if (cfg.n_layers >= 24 and effective_seq_cap > 768)
             else (
-                4
-                if (cfg.n_layers >= 16 or cfg.max_seq_len >= 2048)
-                else (12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24)
+                2
+                if cfg.n_layers >= 24
+                else (
+                    4
+                    if (cfg.n_layers >= 16 or cfg.max_seq_len >= 2048)
+                    else (12 if (cfg.n_layers >= 10 or cfg.max_seq_len >= 640) else 24)
+                )
             )
         )
         micro_bs = min(clean_bs, max_safe_micro) if device.type == "cuda" else clean_bs
@@ -1567,8 +1586,8 @@ def train_from_scratch_inprocess(
             pin_memory=use_pin,
         )
 
-        use_kahan_bf16 = bool(use_bf16 and cfg.n_layers >= 24)
-        model_dtype = torch.bfloat16 if use_kahan_bf16 else torch.float32
+        use_kahan_bf16 = bool((use_bf16 and cfg.n_layers >= 24) or use_ram_offload)
+        model_dtype = torch.bfloat16 if (use_bf16 and use_kahan_bf16) else torch.float32
         model = DeepPandaBrainCore(cfg).to(device=device, dtype=model_dtype)
         resumed_from_checkpoint = False
         if can_resume:
@@ -1589,7 +1608,7 @@ def train_from_scratch_inprocess(
         clean_epochs = max(1, min(int(epochs), 80))
 
         class KahanBF16AdamW(torch.optim.Optimizer):
-            """8GB-VRAM-safe AnyPrecision/Kahan-Compensated BF16 AdamW (~10 bytes/param total)."""
+            """8GB-VRAM-safe AnyPrecision/Kahan-Compensated BF16 AdamW (~10 bytes/param, optional CPU-RAM offload)."""
 
             def __init__(
                 self,
@@ -1598,11 +1617,13 @@ def train_from_scratch_inprocess(
                 betas: tuple[float, float] = (0.9, 0.95),
                 eps: float = 1e-8,
                 weight_decay: float = 0.01,
+                offload_to_ram: bool = False,
             ) -> None:
                 super().__init__(
                     params,
                     {"lr": lr_val, "betas": betas, "eps": eps, "weight_decay": weight_decay},
                 )
+                self.offload_to_ram = bool(offload_to_ram)
 
             @torch.no_grad()
             def step(self, closure: Any = None) -> Any:
@@ -1616,19 +1637,25 @@ def train_from_scratch_inprocess(
                         if p.grad is None:
                             continue
                         st = self.state[p]
+                        state_dev = torch.device("cpu") if self.offload_to_ram else p.device
                         if len(st) == 0:
                             st["step"] = 0
-                            st["exp_avg"] = torch.zeros_like(p, dtype=torch.bfloat16)
-                            st["exp_avg_sq"] = torch.zeros_like(p, dtype=torch.bfloat16)
-                            st["comp"] = torch.zeros_like(p, dtype=torch.bfloat16)
+                            st["exp_avg"] = torch.zeros(p.shape, device=state_dev, dtype=torch.bfloat16)
+                            st["exp_avg_sq"] = torch.zeros(p.shape, device=state_dev, dtype=torch.bfloat16)
+                            st["comp"] = torch.zeros(p.shape, device=state_dev, dtype=torch.bfloat16)
                         st["step"] += 1
                         s_i = st["step"]
                         bc1 = 1.0 - (b1**s_i)
                         bc2 = 1.0 - (b2**s_i)
                         step_sz = g_lr / bc1
 
-                        p32 = p.float().add_(st["comp"].float())
-                        g32 = p.grad.float()
+                        if self.offload_to_ram and p.device.type != "cpu":
+                            p32 = p.detach().to(device="cpu", dtype=torch.float32).add_(st["comp"].float())
+                            g32 = p.grad.detach().to(device="cpu", dtype=torch.float32)
+                        else:
+                            p32 = p.float().add_(st["comp"].float())
+                            g32 = p.grad.float()
+
                         m32 = st["exp_avg"].float().mul_(b1).add_(g32, alpha=1.0 - b1)
                         v32 = st["exp_avg_sq"].float().mul_(b2).addcmul_(g32, g32, value=1.0 - b2)
                         st["exp_avg"].copy_(m32.to(torch.bfloat16))
@@ -1641,7 +1668,10 @@ def train_from_scratch_inprocess(
 
                         p_bf = p32.to(torch.bfloat16)
                         st["comp"].copy_((p32 - p_bf.float()).to(torch.bfloat16))
-                        p.copy_(p_bf)
+                        if self.offload_to_ram and p.device.type != "cpu":
+                            p.copy_(p_bf.to(device=p.device, dtype=p.dtype), non_blocking=False)
+                        else:
+                            p.copy_(p_bf.to(dtype=p.dtype))
                         p.grad = None
                 return loss_val
 
@@ -1649,7 +1679,12 @@ def train_from_scratch_inprocess(
         optimizer: torch.optim.Optimizer
         if use_kahan_bf16:
             optimizer = KahanBF16AdamW(
-                model.parameters(), lr_val=float(lr), betas=(0.9, 0.95), eps=1e-8, weight_decay=0.01
+                model.parameters(),
+                lr_val=float(lr),
+                betas=(0.9, 0.95),
+                eps=1e-8,
+                weight_decay=0.01,
+                offload_to_ram=use_ram_offload,
             )
         else:
             try:
@@ -1802,6 +1837,9 @@ def train_from_scratch_inprocess(
             "checkpoint_dtype": "bfloat16" if save_bf16 else "float32",
             "gqa_ratio": f"{cfg.n_heads}Q:{cfg.n_kv_heads}KV",
             "gradient_checkpointing": cfg.n_layers >= 14,
+            "effective_seq_cap": effective_seq_cap,
+            "optimizer_device": "cpu_ram" if use_ram_offload else device.type,
+            "offload_optimizer_to_ram": use_ram_offload,
             "device": str(device),
             "device_name": device_name,
             "epochs": clean_epochs,
@@ -1832,6 +1870,9 @@ def train_from_scratch_inprocess(
             "MixedPrecision_BF16": use_bf16,
             "Fused_CUDA_AdamW": use_fused,
             "Kahan_BF16_AdamW": use_kahan_bf16,
+            "offload_optimizer_to_ram": use_ram_offload,
+            "optimizer_device": "cpu_ram" if use_ram_offload else device.type,
+            "effective_seq_cap": effective_seq_cap,
             "resumed_from_checkpoint": resumed_from_checkpoint,
             "Accelerators": accel_info,
             "train_samples": ds_info["train_samples"],
@@ -2231,6 +2272,8 @@ def _handle_worker_request(action: str, payload: dict[str, Any], bdir: Path) -> 
             vocab_size=int(payload.get("vocab_size", 4096)),
             resume_weights=bool(payload.get("resume_weights", False)),
             allow_downgrade=bool(payload.get("allow_downgrade", False)),
+            offload_optimizer_to_ram=bool(payload.get("offload_optimizer_to_ram", False)),
+            max_seq_cap=(int(payload["max_seq_cap"]) if payload.get("max_seq_cap") is not None else None),
         )
     if action == "infer":
         brain = _get_inprocess_brain(bdir)

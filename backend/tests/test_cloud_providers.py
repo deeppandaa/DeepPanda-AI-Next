@@ -206,3 +206,89 @@ class NvidiaProviderTests(unittest.TestCase):
                     self.assertEqual(cl2.calls, 1)
                     self.assertIn("qwen2.5-coder:7b", ol2.models_called)
                     self.assertIn("Qwen 2.5 7B yedek", res2.json()["message"]["content"])
+
+                # Case C: Follow-up translation request skips DreamSubcortex and routes to Gemini with history
+                class _RecordingCloud(_FakeCloud):
+                    def __init__(self) -> None:
+                        super().__init__(fail=False)
+                        self.last_payload: dict = {}
+                    async def invoke(self, action: str, payload: dict) -> dict:
+                        if action == "catalog":
+                            return await super().invoke(action, payload)
+                        self.last_payload = dict(payload)
+                        self.calls += 1
+                        return {
+                            "model": "gemini:gemini-2.5-flash",
+                            "message": {"role": "assistant", "content": "Here is the concise English summary of e-Fatura for SMEs."},
+                        }
+
+                gw3 = PluginGateway()
+                cl3 = _RecordingCloud()
+                gw3.register(_FakeOllama())
+                gw3.register(cl3)
+                gw3.register(_FakeNativeBrain())
+                gw3.register(WorkflowsPlugin())
+                gw3.register(SessionsPlugin(Path(tmp) / "s3.db"))
+                with TestClient(create_app(gw3)) as client:
+                    t1 = client.post("/api/chat", json={"message": "kobi e-fatura nedir kısa anlat"})
+                    self.assertEqual(t1.status_code, 200)
+                    sid = t1.json()["session_id"]
+                    with patch(
+                        "app.dream_subcortex.DreamSubcortexManager.query_chat_if_trusted",
+                        side_effect=AssertionError("DreamSubcortex must be skipped on translation followup"),
+                    ):
+                        t2 = client.post(
+                            "/api/chat",
+                            json={"message": "bunu ingilizce olarak verir misin birde", "session_id": sid},
+                        )
+                    self.assertEqual(t2.status_code, 200, t2.text)
+                    content_t2 = t2.json()["message"]["content"]
+                    self.assertIn("English summary", content_t2)
+                    self.assertIn("ISOLATED_TRANSLATION", content_t2)
+                    self.assertIn("ONLY", cl3.last_payload.get("message", ""))
+                    self.assertEqual(cl3.last_payload.get("messages"), [])
+
+                    # Case D: Top-bar EN badge (`ui_language="en"`) enforces EN language lock + corrupted RAG chunk is filtered out
+                    class _PoisonRagNativeBrain(_FakeNativeBrain):
+                        manifest = PluginManifest(
+                            "deeppanda_native_brain",
+                            "Native",
+                            "test",
+                            ("infer", "predict_next", "status", "dataset_stats", "search_qdrant_engineering_kb"),
+                        )
+                        async def invoke(self, action: str, payload: dict) -> dict:
+                            if action == "search_qdrant_engineering_kb":
+                                return {
+                                    "results": [
+                                        {
+                                            "title": "corrupted_ocr_chunk",
+                                            "text": "eletC ^T* Webiselren redacted_ |lambda sınırıulur return Sometriker",
+                                            "lexical_matches": 5,
+                                            "score": 0.99,
+                                        },
+                                        {
+                                            "title": "clean_architecture_note",
+                                            "text": "DeepPanda Sovereign routes local tools and verifies Python via _dp_selftest.",
+                                            "lexical_matches": 4,
+                                            "score": 0.85,
+                                        },
+                                    ]
+                                }
+                            return await super().invoke(action, payload)
+
+                    gw4 = PluginGateway()
+                    cl4 = _RecordingCloud()
+                    gw4.register(_FakeOllama())
+                    gw4.register(cl4)
+                    gw4.register(_PoisonRagNativeBrain())
+                    gw4.register(WorkflowsPlugin())
+                    gw4.register(SessionsPlugin(Path(tmp) / "s4.db"))
+                    with TestClient(create_app(gw4)) as client4:
+                        res_en = client4.post(
+                            "/api/chat",
+                            json={"message": "mimariden kısaca bahset lütfen", "ui_language": "en"},
+                        )
+                        self.assertEqual(res_en.status_code, 200, res_en.text)
+                        self.assertNotIn("Webiselren", cl4.last_payload.get("message", ""))
+                        self.assertIn("FINAL LANGUAGE LOCK", cl4.last_payload.get("system_prompt", ""))
+                        self.assertIn("PRIORITY_ADVISOR", res_en.json()["message"]["content"])

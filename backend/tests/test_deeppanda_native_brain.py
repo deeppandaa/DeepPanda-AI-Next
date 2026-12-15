@@ -717,3 +717,107 @@ def test_sovereign_tool_plan_group_and_executive_schema_bridge() -> None:
         assert "snake_game.exe" in v_json["message"]["content"]
 
 
+def test_sovereign_watch_dos_rag_single_bundle(tmp_path: Path) -> None:
+    import re
+    from unittest.mock import patch
+
+    from app.main import create_app
+    from app.plugins.contracts import PluginManifest
+    from app.plugins.gateway import PluginGateway
+    from app.plugins.sessions import SessionsPlugin
+    from app.plugins.workflows import WorkflowsPlugin
+    from app.sovereign_cortex import (
+        detect_sovereign_autonomous_tool_plan,
+        should_emit_single_background_bundle,
+    )
+    from fastapi.testclient import TestClient
+
+    plan = detect_sovereign_autonomous_tool_plan(
+        "watch duruma bak, dos workspace dosyalarını listele ve rag hafızada deeppanda ara tek dosya çıktı ver"
+    )
+    plan_pairs = {(p, a) for p, a, _ in plan}
+    assert ("repo_watch", "list") in plan_pairs
+    assert ("workspace", "list") in plan_pairs
+    assert ("windows_host", "status") in plan_pairs
+    assert ("memory", "search") in plan_pairs
+    mem_entry = next(args for p, a, args in plan if p == "memory" and a == "search")
+    assert "deeppanda" in mem_entry["query"].lower()
+    assert should_emit_single_background_bundle("watch duruma bak tek dosya ver", 2) is True
+
+    class _MockToolPlugin:
+        def __init__(self, pid: str, actions: tuple[str, ...]) -> None:
+            self.manifest = PluginManifest(pid, pid, "mock", actions)
+            self.calls: list[tuple[str, dict]] = []
+
+        async def invoke(self, action: str, payload: dict) -> dict:
+            self.calls.append((action, dict(payload)))
+            if self.manifest.plugin_id == "deeppanda_native_brain":
+                if action == "infer":
+                    return {"output": ""}
+                if action == "predict_next":
+                    return {"predicted_next_category": "workspace", "proactive_recommendation": "ok"}
+            if self.manifest.plugin_id == "ollama" and action == "models":
+                return {"models": [{"name": "qwen2.5-coder:7b"}]}
+            return {"ok": True, "plugin": self.manifest.plugin_id, "action": action, "payload": payload}
+
+    gw = PluginGateway()
+    gw.register(_MockToolPlugin("ollama", ("models", "chat")))
+    gw.register(_MockToolPlugin("deeppanda_native_brain", ("infer", "predict_next", "search_qdrant_engineering_kb")))
+    gw.register(_MockToolPlugin("repo_watch", ("list", "polling_status", "check")))
+    gw.register(_MockToolPlugin("workspace", ("list", "read")))
+    gw.register(_MockToolPlugin("windows_host", ("status",)))
+    gw.register(_MockToolPlugin("memory", ("search",)))
+    gw.register(_MockToolPlugin("documents", ("search",)))
+    gw.register(_MockToolPlugin("codegraph", ("search",)))
+    gw.register(WorkflowsPlugin())
+    gw.register(SessionsPlugin(tmp_path / "sess.db"))
+
+    out_root = tmp_path / "workspace_out"
+    with patch("app.main.resolve_workspace_out_dir", return_value=out_root), TestClient(create_app(gw)) as client:
+        resp = client.post(
+            "/api/chat",
+            json={
+                "message": "watch kontrol et, dos workspace listele ve rag hafızada sqlite ara tek dosya çıktı ver",
+                "model": "deeppanda-sovereign",
+                "mode": "agent",
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        text = resp.json()["message"]["content"]
+        assert "repo_watch.list" in text
+        assert "workspace.list" in text
+        assert "memory.search" in text
+        m_dl = re.search(r"(/api/multi-agent/files/[a-f0-9]+/[^)\s]+)", text)
+        assert m_dl is not None, text
+        dl_res = client.get(m_dl.group(1))
+        assert dl_res.status_code == 200
+        dl_body = dl_res.text
+        assert "repo_watch.list" in dl_body
+        assert "sqlite" in dl_body
+
+
+def test_native_brain_ram_optimizer_offload(tmp_path: Path) -> None:
+    import pytest
+
+    pytest.importorskip("torch")
+    pytest.importorskip("tokenizers")
+    from app.native_brain_core import train_from_scratch_inprocess
+
+    ram_dir = tmp_path / "ram_offload_brain"
+    ram_res = train_from_scratch_inprocess(
+        base_dir=ram_dir,
+        profile="prototype",
+        epochs=1,
+        batch_size=8,
+        repeat_factor=1,
+        vocab_size=512,
+        offload_optimizer_to_ram=True,
+        max_seq_cap=128,
+    )
+    assert ram_res["status"] == "trained_from_scratch"
+    assert ram_res["offload_optimizer_to_ram"] is True
+    assert ram_res["optimizer_device"] == "cpu_ram"
+    assert ram_res["effective_seq_cap"] == 128
+    assert (ram_dir / "deeppanda_brain_core.pt").is_file()
+
+

@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import time
+import uuid
 import zipfile
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -69,10 +70,12 @@ from app.persona import (
     build_persona_prompt,
     build_turn_language_guard,
     detect_language,
+    extract_translation_target_lang,
     grade_answer,
     is_incoherent_text,
     is_live_facts_question,
     persona_enabled,
+    resolve_turn_language,
 )
 from app.plugins.action_contracts import PluginPayloadError
 from app.plugins.agent_harness import (
@@ -370,10 +373,12 @@ from app.sovereign_cortex import (
     SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS,
     analyze_dp_code_signature,
     append_direct_lesson_to_telemetry,
+    build_single_tool_bundle_filename,
     build_sovereign_offline_chat_fallback,
     canonicalize_to_dp_purecode,
     classify_sovereign_intent,
     derive_default_workspace_py_path,
+    detect_sovereign_autonomous_tool_plan,
     detect_sovereign_readonly_tool,
     detect_sovereign_synthesis_proposal,
     execute_dp_purecode_sandbox,
@@ -385,6 +390,7 @@ from app.sovereign_cortex import (
     is_open_ended_action_approval,
     normalize_chat_prompt_key,
     normalize_tool_prompt,
+    should_emit_single_background_bundle,
     verify_native_chat_relevance,
     verify_native_code_relevance,
     verify_native_plan_relevance,
@@ -404,6 +410,7 @@ class ChatRequest(ChatContextRequest):
     model: str | None = Field(default=None, max_length=200)
     workflow: str = Field(default="standard", max_length=40)
     session_id: str | None = Field(default=None, max_length=80)
+    ui_language: str | None = Field(default=None, max_length=16)
 
 
 class LiveEvaluateRequest(BaseModel):
@@ -2335,19 +2342,35 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 followup_cues = (
                     "bunu", "bu kodu", "test ekle", "açıkla", "acikla", "örnek ver", "ornek ver",
                     "geliştir", "gelistir", "düzelt", "duzelt", "kaydet", "kayıt et", "kayit et",
-                    "this", "this code", "add test", "explain", "example", "improve", "fix", "save",
-                    "هذا", "اشرح", "حسّن", "احفظ", "أضف اختبار", "مثال",
+                    "çevir", "cevir", "tercüme", "tercume", "ingilizce", "türkçe", "turkce", "arapça", "arapca",
+                    "özetle", "ozetle", "bunları", "bunlari", "yukarıdaki", "yukaridaki",
+                    "this", "this code", "translate", "add test", "explain", "example", "improve", "fix", "save",
+                    "هذا", "اشرح", "ترجم", "حسّن", "احفظ", "أضف اختبار", "مثال",
+                )
+                transform_cues = (
+                    "çevir", "cevir", "tercüme", "tercume", "translate",
+                    "ingilizce", "i̇ngilizce", "türkçe", "turkce", "arapça", "arapca",
+                    "özetle", "ozetle", "bunu", "bunları", "bunlari", "bu cevabı", "bu kodu",
+                    "yukarıdaki", "yukaridaki", "this", "that", "ترجم", "هذا",
                 )
                 open_approval = is_open_ended_action_approval(clean_msg)
+                translation_target = extract_translation_target_lang(clean_msg)
+                is_followup_or_transform = bool(translation_target) or (
+                    bool(prior_msgs) and (
+                        open_approval or any(cue in clean_msg.lower() for cue in transform_cues)
+                    )
+                )
                 effective_msg = clean_msg
-                if prev_user_topic and (open_approval or any(cue in clean_msg.lower() for cue in followup_cues)):
+                if prev_user_topic and not translation_target and (open_approval or any(cue in clean_msg.lower() for cue in followup_cues)):
                     effective_msg = f"{prev_user_topic} — {clean_msg}"
-                sov_lang = detect_language(clean_msg)
+                sov_lang = translation_target or resolve_turn_language(clean_msg, request.ui_language)
 
                 force_tool_or_save = bool(
-                    request.mode == "agent" and has_mandatory_save_or_tool_intent(clean_msg, prior_msgs)
+                    not translation_target
+                    and request.mode == "agent"
+                    and has_mandatory_save_or_tool_intent(clean_msg, prior_msgs)
                 )
-                sov_intent = classify_sovereign_intent(effective_msg, request.mode)
+                sov_intent = "chat" if translation_target else classify_sovereign_intent(effective_msg, request.mode)
                 if force_tool_or_save and sov_intent == "chat":
                     prior_joined = "\n".join(m.get("content", "") for m in prior_msgs[-4:])
                     if "```python" in prior_joined or classify_sovereign_intent(prev_user_topic, request.mode) == "code":
@@ -2451,16 +2474,32 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         "cloud_suggestion": None,
                     }
 
-                # RAG Local Memory & Code Graph Grounding (`<CONTEXT>`)
+                # RAG Local Memory & Code Graph Grounding (`<CONTEXT>`) — strictly skipped during isolated translations
+                def _clean_rag_chunk(raw_val: Any, max_len: int = 240) -> str:
+                    txt = re.sub(r"[\x00-\x08\x0b-\x1f\ufffd]+", " ", str(raw_val or ""))
+                    txt = re.sub(r"\s+", " ", txt).strip()[:max_len]
+                    if len(txt) < 12 or has_token_stutter_or_gibberish(txt) or is_incoherent_text(txt):
+                        return ""
+                    alpha_cnt = sum(1 for ch in txt if ch.isalpha())
+                    if alpha_cnt / max(1, len(txt)) < 0.35:
+                        return ""
+                    return txt
+
                 rag_snippets: list[str] = []
                 rag_badge = ""
                 qdrant_strong_hit = False
-                if len(clean_msg) >= 12 and clean_msg.lower() not in {"selam", "selam :d", "merhaba", "nasılsın", "nasilsin"}:
+                if (
+                    not translation_target
+                    and len(clean_msg) >= 12
+                    and clean_msg.lower() not in {"selam", "selam :d", "merhaba", "nasılsın", "nasilsin"}
+                ):
                     try:
                         mem_res = await plugin_gateway.invoke("memory", "search", {"query": clean_msg[:120], "limit": 2})
                         for m_item in (mem_res.get("results") or [])[:2]:
                             if isinstance(m_item, dict) and m_item.get("content"):
-                                rag_snippets.append(f"[Hafıza: {m_item.get('title') or 'not'}] {str(m_item['content'])[:220]}")
+                                clean_mem = _clean_rag_chunk(m_item["content"], 220)
+                                if clean_mem:
+                                    rag_snippets.append(f"[Hafıza: {m_item.get('title') or 'not'}] {clean_mem}")
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign memory RAG skipped: %s", exc)
                     try:
@@ -2475,16 +2514,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 title_key = str(q_item.get("title") or q_item.get("source_id") or "").strip()
                                 if title_key in seen_kb_titles:
                                     continue
+                                clean_q = _clean_rag_chunk(q_item["text"], 260)
+                                if not clean_q:
+                                    continue
                                 lex_m = int(q_item.get("lexical_matches") or 0)
                                 q_score = float(q_item.get("score") or 0.0)
                                 if lex_m >= 2 or q_score >= 0.044:
                                     seen_kb_titles.add(title_key)
                                     if lex_m >= 3:
                                         qdrant_strong_hit = True
-                                    rag_snippets.append(
-                                        f"[QdrantKB: {title_key}] "
-                                        f"{str(q_item['text'])[:260]}"
-                                    )
+                                    rag_snippets.append(f"[QdrantKB: {title_key}] {clean_q}")
                                     if len(seen_kb_titles) >= 2:
                                         break
                     except Exception as exc:  # noqa: BLE001
@@ -2535,10 +2574,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         re.IGNORECASE,
                     )
                 )
-                selected_auto_tool: tuple[str, str, dict[str, Any]] | None = None
+                planned_auto_tools: list[tuple[str, str, dict[str, Any]]] = []
                 if (
                     request.mode == "agent"
                     and synth_proposal is None
+                    and not is_followup_or_transform
                     and not conversational_only
                     and not informational_kb_question
                     and not is_generic_coding_capability_question(effective_msg)
@@ -2568,9 +2608,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     not explicit_python_code_request
                                     or cand_p in {"scada_studio", "lora_studio", "ktransformers"}
                                 ):
-                                    selected_auto_tool = (cand_p, cand_a, cand_args)
+                                    planned_auto_tools.append((cand_p, cand_a, cand_args))
                                     break
-                        if selected_auto_tool is None:
+                        if not planned_auto_tools:
                             dream_tc = await asyncio.to_thread(DreamSubcortexManager().query_tool_if_trusted, effective_msg)
                             if isinstance(dream_tc, dict):
                                 dp_id = str(dream_tc.get("plugin") or "").strip()
@@ -2578,11 +2618,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 da_args = dict(dream_tc.get("args")) if isinstance(dream_tc.get("args"), dict) else {}
                                 da_args.pop("approved", None)
                                 if (dp_id, da_id) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and not explicit_python_code_request:
-                                    selected_auto_tool = (dp_id, da_id, da_args)
+                                    planned_auto_tools.append((dp_id, da_id, da_args))
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign live TOOL_CALL check skipped: %s", exc)
-                if synth_proposal is None and selected_auto_tool is None and not explicit_python_code_request:
-                    selected_auto_tool = detect_sovereign_readonly_tool(effective_msg)
+                if synth_proposal is None and not explicit_python_code_request and not is_followup_or_transform:
+                    det_plan = detect_sovereign_autonomous_tool_plan(effective_msg)
+                    seen_plan = {(p, a) for p, a, _ in planned_auto_tools}
+                    for dp_id, da_id, da_args in det_plan:
+                        if (dp_id, da_id) not in seen_plan and len(planned_auto_tools) < 8:
+                            planned_auto_tools.append((dp_id, da_id, da_args))
+                            seen_plan.add((dp_id, da_id))
 
                 synth_preview_summary = ""
                 if synth_proposal is not None:
@@ -2606,21 +2651,93 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign synthesis preview skipped: %s", exc)
 
+                async def _persist_single_output_file(filename: str, body_text: str) -> str:
+                    b_trace = uuid.uuid4().hex[:16]
+
+                    def _write_file() -> Path:
+                        target_p = safe_trace_output_path(resolve_workspace_out_dir(), b_trace, filename)
+                        target_p.write_text(body_text, encoding="utf-8")
+                        return target_p
+
+                    saved_p = await asyncio.to_thread(_write_file)
+                    sov_tools.append({"name": "workspace_out.single_file_bundle", "status": "completed"})
+                    dl_url = f"/api/multi-agent/files/{b_trace}/{filename}"
+                    if sov_lang == "en":
+                        return (
+                            f"\n\n**📦 Single Background Output File:** "
+                            f"[Download {filename}]({dl_url}) · `{saved_p}`"
+                        )
+                    return (
+                        f"\n\n**📦 Arka Plan Tek Çıktı Dosyası:** "
+                        f"[{filename} İndir / Aç]({dl_url}) · `{saved_p}`"
+                    )
+
                 auto_tool_summary = ""
                 executed_auto_tool_name = ""
-                if selected_auto_tool is not None:
-                    t_plug, t_act, t_args = selected_auto_tool
-                    try:
-                        await progress("tool", f"Sovereign TOOL_CALL: {t_plug}.{t_act}")
-                        t_out = await plugin_gateway.invoke(t_plug, t_act, t_args)
-                        executed_auto_tool_name = f"{t_plug}.{t_act}"
-                        sov_tools.append({"name": executed_auto_tool_name, "status": "completed"})
-                        auto_tool_summary = (
-                            f"\n\n**🔧 Otonom Yerel Araç Çıktısı (`{executed_auto_tool_name}`):**\n"
-                            f"```json\n{json.dumps(t_out, ensure_ascii=False, indent=2)[:1400]}\n```"
-                        )
-                    except Exception as exc:  # noqa: BLE001
-                        logger.debug("Sovereign autonomous tool skipped: %s", exc)
+                executed_tool_names: list[str] = []
+                if planned_auto_tools:
+                    async def _run_planned_tool(p_id: str, a_id: str, a_args: dict[str, Any]) -> dict[str, Any]:
+                        try:
+                            res_obj = await plugin_gateway.invoke(p_id, a_id, a_args)
+                            return {"plugin": p_id, "action": a_id, "args": a_args, "ok": True, "output": res_obj}
+                        except Exception as exc:  # noqa: BLE001
+                            return {"plugin": p_id, "action": a_id, "args": a_args, "ok": False, "error": str(exc)}
+
+                    await progress(
+                        "tool",
+                        f"Sovereign Otonom Araç Zinciri ({len(planned_auto_tools)}): "
+                        + ", ".join(f"{p}.{a}" for p, a, _ in planned_auto_tools[:4]),
+                    )
+                    tool_runs = await asyncio.gather(
+                        *(_run_planned_tool(p_id, a_id, a_args) for p_id, a_id, a_args in planned_auto_tools)
+                    )
+                    ok_runs = [r for r in tool_runs if r.get("ok")]
+                    for r in ok_runs:
+                        full_name = f"{r['plugin']}.{r['action']}"
+                        executed_tool_names.append(full_name)
+                        sov_tools.append({"name": full_name, "status": "completed"})
+                    if ok_runs:
+                        executed_auto_tool_name = ", ".join(executed_tool_names)
+                        preview_blocks: list[str] = []
+                        per_item_limit = 1400 if len(ok_runs) == 1 else 620
+                        for r in ok_runs:
+                            fn = f"{r['plugin']}.{r['action']}"
+                            arg_tag = f" · argümanlar: `{json.dumps(r['args'], ensure_ascii=False)}`" if r.get("args") else ""
+                            preview_blocks.append(
+                                f"\n\n**🔧 Otonom Yerel Araç Çıktısı (`{fn}`{arg_tag}):**\n"
+                                f"```json\n{json.dumps(r['output'], ensure_ascii=False, indent=2)[:per_item_limit]}\n```"
+                            )
+                        auto_tool_summary = "".join(preview_blocks)
+
+                        if should_emit_single_background_bundle(effective_msg, len(ok_runs)):
+                            try:
+                                bundle_filename = build_single_tool_bundle_filename(effective_msg)
+                                bundle_content_lines = [
+                                    "# DeepPanda Sovereign Otonom Araç Çıktı Paketi",
+                                    "",
+                                    f"- **İstek:** {clean_msg}",
+                                    f"- **Çalıştırılan Araç Sayısı:** {len(ok_runs)} (arka plan paralel yürütme)",
+                                    f"- **Araçlar:** {', '.join(f'`{n}`' for n in executed_tool_names)}",
+                                    "",
+                                    "## Otomatik Doldurulan Parametreler ve Ham Çıktılar",
+                                    "",
+                                ]
+                                for idx_r, r in enumerate(ok_runs, 1):
+                                    fn = f"{r['plugin']}.{r['action']}"
+                                    bundle_content_lines.extend([
+                                        f"### {idx_r}. `{fn}`",
+                                        f"- **Otonom Doldurulan Argümanlar:** `{json.dumps(r['args'], ensure_ascii=False)}`",
+                                        "",
+                                        "```json",
+                                        json.dumps(r["output"], ensure_ascii=False, indent=2),
+                                        "```",
+                                        "",
+                                    ])
+                                auto_tool_summary += await _persist_single_output_file(
+                                    bundle_filename, "\n".join(bundle_content_lines)
+                                )
+                            except Exception as exc:  # noqa: BLE001
+                                logger.debug("Sovereign single bundle write skipped: %s", exc)
 
                 if synth_proposal is not None:
                     sov_intent = "tool_proposal"
@@ -2656,7 +2773,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 elif sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
                     raw_chat = ""
-                    if sov_lang != "en":
+                    if sov_lang != "en" and not is_followup_or_transform:
                         for chat_attempt in (1, 2):
                             chat_res = await plugin_gateway.invoke(
                                 "deeppanda_native_brain",
@@ -2687,14 +2804,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     explicit_rag_query = qdrant_strong_hit or any(
                         kw in clean_msg.lower() for kw in ("hafıza", "hafiza", "notlar", "kayıtlı", "kayitli", "dosyada")
                     )
-                    native_chat_ok = verify_native_chat_relevance(effective_msg, raw_chat) and not is_incoherent_text(raw_chat)
+                    native_chat_ok = (
+                        not is_followup_or_transform
+                        and verify_native_chat_relevance(effective_msg, raw_chat)
+                        and not is_incoherent_text(raw_chat)
+                    )
                     subcortex_reply = (
                         None
-                        if (native_chat_ok or auto_tool_summary or force_tool_or_save)
+                        if (is_followup_or_transform or native_chat_ok or auto_tool_summary or force_tool_or_save)
                         else await asyncio.to_thread(DreamSubcortexManager().query_chat_if_trusted, effective_msg)
                     )
                     if isinstance(subcortex_reply, str) and (
                         is_incoherent_text(subcortex_reply)
+                        or not verify_native_chat_relevance(effective_msg, subcortex_reply)
                         or (sov_lang == "en" and detect_language(subcortex_reply) == "tr")
                     ):
                         subcortex_reply = None
@@ -2731,60 +2853,99 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 cat = await plugin_gateway.invoke("ollama", "models", {})
                             except Exception:  # noqa: BLE001
                                 cat = {"models": []}
-                            rag_label = "Local RAG Context:\n" if sov_lang == "en" else "Yerel RAG Bağlamı:\n"
-                            rag_ctx_block = (f"\n\n{rag_label}" + "\n".join(rag_snippets)) if rag_snippets else ""
-                            synth_role = (
-                                "You are the executive synthesis layer of DeepPanda Sovereign Cortex; reply only in natural, concise, friendly English."
-                                if sov_lang == "en"
-                                else (
-                                    "أنت طبقة التركيب التنفيذية لـ DeepPanda Sovereign Cortex؛ أجب بالعربية الفصحى فقط."
-                                    if sov_lang == "ar"
-                                    else "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver."
+                            if translation_target:
+                                last_assistant_src = ""
+                                for pm in reversed(prior_msgs):
+                                    if pm.get("role") == "assistant" and str(pm.get("content") or "").strip():
+                                        stripped_src = re.sub(r"^###[^\n]+\n+", "", str(pm["content"]).strip())
+                                        stripped_src = re.sub(r"\n+\*(?:Tahmin Edilen|Predicted Next)[^\n]+$", "", stripped_src).strip()
+                                        last_assistant_src = stripped_src[:1800]
+                                        break
+                                iso_src = (
+                                    last_assistant_src
+                                    if (last_assistant_src and len(clean_msg) < 160)
+                                    else clean_msg
                                 )
+                                lang_name_map = {"en": "English", "tr": "Turkish", "ar": "Arabic"}
+                                target_name = lang_name_map.get(translation_target, "English")
+                                iso_prompt = (
+                                    f"Translate ONLY the following text into {target_name}. "
+                                    "Do NOT add extra explanation, RAG context, or conversational filler:\n\n"
+                                    f"{iso_src}"
+                                )
+                                iso_system = (
+                                    f"You are DeepPanda's isolated translation gate. Translate ONLY the provided text into "
+                                    f"{target_name} accurately.\n\n{build_turn_language_guard(translation_target)}"
+                                )
+                                cand_reply, teacher_mdl, used_advisor = await _delegate_advisor_or_fallback(
+                                    iso_prompt,
+                                    iso_system,
+                                    prior_hist=[],
+                                    domain_hint="chat",
+                                )
+                            else:
+                                rag_label = "Local RAG Context:\n" if sov_lang == "en" else "Yerel RAG Bağlamı:\n"
+                                rag_ctx_block = (f"\n\n{rag_label}" + "\n".join(rag_snippets)) if rag_snippets else ""
+                                synth_role = (
+                                    "You are the executive synthesis layer of DeepPanda Sovereign Cortex; reply only in natural, concise, friendly English."
+                                    if sov_lang == "en"
+                                    else (
+                                        "أنت طبقة التركيب التنفيذية لـ DeepPanda Sovereign Cortex؛ أجب بالعربية الفصحى فقط."
+                                        if sov_lang == "ar"
+                                        else "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver."
+                                    )
+                                )
+                                delegate_system = "\n\n".join(
+                                    part for part in (
+                                        build_persona_prompt(request.message),
+                                        build_live_facts(
+                                            plugin_gateway.list_plugins(), cat,
+                                            answering_model=f"DeepPanda Sovereign + {priority_advisor_id}",
+                                            cloud_configured=[str(e.get("name") or e.get("id")) for e in sov_cloud_catalog if e.get("configured")],
+                                            language=sov_lang,
+                                        ),
+                                        synth_role,
+                                        build_turn_language_guard(sov_lang),
+                                    ) if part
+                                )
+                                cand_reply, teacher_mdl, used_advisor = await _delegate_advisor_or_fallback(
+                                    f"{request.message}{rag_ctx_block}",
+                                    delegate_system,
+                                    prior_hist=prior_msgs[-6:],
+                                    domain_hint="chat",
+                                )
+                            ctrl_ok, _ctrl_reason = DreamSubcortexManager.control_verify_candidate(
+                                clean_msg, cand_reply, sov_lang
                             )
-                            delegate_system = "\n\n".join(
-                                part for part in (
-                                    build_persona_prompt(request.message),
-                                    build_live_facts(
-                                        plugin_gateway.list_plugins(), cat,
-                                        answering_model=f"DeepPanda Sovereign + {priority_advisor_id}",
-                                        cloud_configured=[str(e.get("name") or e.get("id")) for e in sov_cloud_catalog if e.get("configured")],
-                                        language=sov_lang,
-                                    ),
-                                    synth_role,
-                                    build_turn_language_guard(sov_lang),
-                                ) if part
-                            )
-                            cand_reply, teacher_mdl, used_advisor = await _delegate_advisor_or_fallback(
-                                f"{request.message}{rag_ctx_block}",
-                                delegate_system,
-                                prior_hist=prior_msgs[-4:],
-                                domain_hint="chat",
-                            )
-                            lang_ok = not (
-                                (sov_lang == "en" and detect_language(cand_reply) == "tr")
-                                or (sov_lang == "tr" and detect_language(cand_reply) == "en" and len(cand_reply) > 60)
-                            )
-                            if cand_reply and lang_ok and not has_token_stutter_or_gibberish(cand_reply) and not is_incoherent_text(cand_reply):
+                            if cand_reply and ctrl_ok:
                                 sov_used_advisor = used_advisor
                                 reply_body = cand_reply
-                                if used_advisor:
-                                    route_badge = (
-                                        f"`<PRIORITY_ADVISOR>` · {teacher_mdl} (Learned for Next Update)"
-                                        if sov_lang == "en"
-                                        else f"`<ÖNCELİKLİ_DANIŞMAN>` · {teacher_mdl} · Hafızaya Öğrenildi"
+                                if translation_target:
+                                    sub_mode = (
+                                        f"`<ISOLATED_TRANSLATION>` · `<PRIORITY_ADVISOR>` · {teacher_mdl}"
+                                        if used_advisor
+                                        else f"`<ISOLATED_TRANSLATION>` · `<AUTO_FALLBACK_LOCAL>` · {teacher_mdl}"
                                     )
+                                    route_badge = sub_mode
+                                    rag_badge = ""
                                 else:
-                                    route_badge = (
-                                        f"`<AUTO_FALLBACK_LOCAL>` · {teacher_mdl}"
-                                        if sov_lang == "en"
-                                        else f"`<OTOMATİK_YEDEK>` · {teacher_mdl} + Hafızaya Öğrenildi"
-                                    )
-                                if auto_harvest_lessons:
-                                    append_direct_lesson_to_telemetry(
-                                        task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
-                                    )
-                                sov_tools.append({"name": "sovereign.delegate_and_learn", "status": "completed"})
+                                    if used_advisor:
+                                        route_badge = (
+                                            f"`<PRIORITY_ADVISOR>` · {teacher_mdl} (Learned for Next Update)"
+                                            if sov_lang == "en"
+                                            else f"`<ÖNCELİKLİ_DANIŞMAN>` · {teacher_mdl} · Hafızaya Öğrenildi"
+                                        )
+                                    else:
+                                        route_badge = (
+                                            f"`<AUTO_FALLBACK_LOCAL>` · {teacher_mdl}"
+                                            if sov_lang == "en"
+                                            else f"`<OTOMATİK_YEDEK>` · {teacher_mdl} + Hafızaya Öğrenildi"
+                                        )
+                                    if auto_harvest_lessons:
+                                        append_direct_lesson_to_telemetry(
+                                            task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
+                                        )
+                                    sov_tools.append({"name": "sovereign.delegate_and_learn", "status": "completed"})
                             else:
                                 route_badge = (
                                     "`<SOVEREIGN_OFFLINE_GUARD>` · Zero-Hallucination Core Guard"
@@ -3052,6 +3213,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             )
                         except Exception as exc:  # noqa: BLE001
                             logger.debug("Sovereign workspace preview_write skipped: %s", exc)
+                        if should_emit_single_background_bundle(effective_msg, 1):
+                            try:
+                                code_bundle_name = build_single_tool_bundle_filename(effective_msg)
+                                code_bundle_md = (
+                                    f"# DeepPanda Sovereign Tek Çıktı Paketi\n\n"
+                                    f"- **İstek:** {clean_msg}\n"
+                                    f"- **Önerilen Yol:** `{ws_target}`\n"
+                                    f"- **Sandbox Durumu:** `{ast_lbl}` · `_dp_selftest() = {sbx_res.get('passed')}`\n\n"
+                                    f"```python\n{sig_src}\n```\n"
+                                )
+                                ws_preview_note += await _persist_single_output_file(code_bundle_name, code_bundle_md)
+                            except Exception as exc:  # noqa: BLE001
+                                logger.debug("Sovereign code single bundle write skipped: %s", exc)
 
                     wrapped_code = code_out if code_out.startswith("```") else f"```python\n{code_out}\n```"
                     if sov_lang == "en":
@@ -3337,7 +3511,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "The client already provided tool outcomes. Report the relevant completed results and clearly "
                     "identify failures; do not repeat actions or claim that a failed action succeeded."
                 )
-            user_lang = detect_language(request.message)
+            user_lang = resolve_turn_language(request.message, request.ui_language)
             system_prompt = workflow.get(f"instructions_{user_lang}") or workflow["instructions"]
             if intent_instructions:
                 system_prompt = f"{system_prompt}\n\nIntent suggestion: {intent_instructions}"
