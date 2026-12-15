@@ -3709,7 +3709,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=503, detail="Model servisine ulaşılamıyor.") from exc
 
-    if os.getenv("DEEPPANDA_SERVE_FRONTEND", "").strip().lower() in {"1", "true", "yes", "on"}:
+    if os.getenv("DEEPPANDA_SERVE_FRONTEND", "1").strip().lower() not in {"0", "false", "no", "off"}:
         from pathlib import Path
 
         raw_fe = os.getenv("DEEPPANDA_FRONTEND_DIR", "").strip()

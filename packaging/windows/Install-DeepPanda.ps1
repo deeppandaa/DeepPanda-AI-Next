@@ -263,6 +263,27 @@ try {
     }
     Remove-Item -LiteralPath $progressMarker -Force
 
+    # Enable automatic Windows logon background service (127.0.0.1:8787) and start/open portal on install/upgrade
+    if (-not $env:PYTEST_CURRENT_TEST -and $env:DEEPPANDA_NO_POSTLAUNCH -ne '1') {
+        $startupMgr = Join-Path $installRoot 'packaging\windows\Manage-SigningAndStartup.ps1'
+        if (Test-Path -LiteralPath $startupMgr -PathType Leaf) {
+            try {
+                & $startupMgr -Action EnableStartup -StartupTarget ServicesOnly -RootPath $installRoot | Out-Null
+            } catch {}
+        }
+        $runWebScript = Join-Path $installRoot 'run-web.ps1'
+        if (Test-Path -LiteralPath $runWebScript -PathType Leaf) {
+            $rwArgs = if ($Quiet) {
+                "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runWebScript`" -NoBrowser"
+            } else {
+                "-NoLogo -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runWebScript`""
+            }
+            try {
+                Start-Process -FilePath 'powershell.exe' -ArgumentList $rwArgs -WorkingDirectory $installRoot -WindowStyle Hidden | Out-Null
+            } catch {}
+        }
+    }
+
     $verb = if ($isUpgrade) { "guncellendi (v$appVersion)" } else { "kuruldu (v$appVersion)" }
     $message = "DeepPanda $verb.`r`n`r`nBaslat menusu: DeepPanda`r`nKurulum konumu: $installRoot`r`n`r`nIlk acilista Dil Modeli Secim Sihirbazi ile istediginiz modelleri tek tikla kurabilirsiniz."
     if ($Quiet) {

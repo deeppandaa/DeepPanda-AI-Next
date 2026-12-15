@@ -4,6 +4,10 @@
   const licenseBadge = document.getElementById("license-badge");
   const quotaFill = document.getElementById("quota-fill");
   const quotaSummary = document.getElementById("quota-summary");
+  const updateBadge = document.getElementById("update-badge");
+  const updateSummary = document.getElementById("update-summary");
+  const checkUpdateBtn = document.getElementById("check-update-btn");
+  const stageUpdateBtn = document.getElementById("stage-update-btn");
   const keyInput = document.getElementById("license-key-input");
   const verifyOutput = document.getElementById("verify-output");
   let activeJwt = sessionStorage.getItem("dp_saas_jwt") || "";
@@ -76,6 +80,51 @@
       setBadge(licenseBadge, "err", "Lisans okunamadı");
       quotaSummary.textContent = String(err.message || err);
     }
+
+    await checkAppUpdate();
+  }
+
+  async function checkAppUpdate() {
+    if (!updateBadge || !updateSummary) return;
+    try {
+      setBadge(updateBadge, "", "Sürüm denetleniyor…");
+      const res = await callPlugin("updater", "check_public_release", {});
+      if (!res.checked) {
+        setBadge(updateBadge, "warn", "Denetlenemedi");
+        updateSummary.textContent = `Çevrimdışı veya ağ hatası: ${res.error || "-"}`;
+        return;
+      }
+      const cur = res.current_version || "-";
+      const latest = res.latest_version || cur;
+      const avail = Boolean(res.update_available);
+      setBadge(updateBadge, avail ? "warn" : "ok", avail ? `Yeni Sürüm: v${latest}` : `Güncel ✓ (v${cur})`);
+      if (stageUpdateBtn) stageUpdateBtn.hidden = !avail;
+      updateSummary.textContent = [
+        `Mevcut Sürüm : v${cur}`,
+        `Son Yayın    : v${latest} (${res.source || "-"})`,
+        `İndirme URL  : ${res.download_url || "-"}`,
+      ].join("\n");
+    } catch (err) {
+      setBadge(updateBadge, "warn", "Güncelleme kontrolü bekleniyor");
+      updateSummary.textContent = String(err.message || err);
+    }
+  }
+
+  if (checkUpdateBtn) {
+    checkUpdateBtn.addEventListener("click", checkAppUpdate);
+  }
+  if (stageUpdateBtn) {
+    stageUpdateBtn.addEventListener("click", async () => {
+      try {
+        setBadge(updateBadge, "", "İndiriliyor & SHA-256 doğrulanıyor…");
+        const dl = await callPlugin("updater", "download_public_update", { approved: true });
+        setBadge(updateBadge, "ok", `Hazır: v${dl.version || "?"} ✓`);
+        updateSummary.textContent = `Dosya: ${dl.staged_installer_path}\nSHA-256: ${dl.sha256}\nSessiz kurulum için Masaüstü Ayarları kullanın.`;
+      } catch (err) {
+        setBadge(updateBadge, "err", "İndirme hatası");
+        updateSummary.textContent = String(err.message || err);
+      }
+    });
   }
 
   document.getElementById("verify-key-btn").addEventListener("click", async () => {

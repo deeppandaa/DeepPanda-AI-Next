@@ -252,6 +252,24 @@ class SettingsPage(QWidget):
         update_layout.addLayout(update_grid)
         self.app_update_status = StatusLabel("Uygulama güncelleme denetleyicisi hazır (v2.1.8).")
         update_layout.addWidget(self.app_update_status)
+
+        startup_row = QHBoxLayout()
+        startup_row.setSpacing(8)
+        self.auto_check_updates_cb = QCheckBox("Açılışta otomatik güncelleme denetle")
+        self.auto_check_updates_cb.setChecked(True)
+        self.startup_target_combo = QComboBox()
+        self.startup_target_combo.addItem("Arka Plan Servisi (127.0.0.1:8787)", "ServicesOnly")
+        self.startup_target_combo.addItem("Web Studio (Tarayıcıyı Aç)", "WebStudio")
+        self.startup_target_combo.addItem("Masaüstü Qt Kontrol Merkezi", "Desktop")
+        self.enable_startup_btn = QPushButton("🚀 Windows Açılışında Başlat")
+        self.enable_startup_btn.clicked.connect(self.enable_windows_startup)
+        self.disable_startup_btn = QPushButton("Kapat")
+        self.disable_startup_btn.clicked.connect(self.disable_windows_startup)
+        startup_row.addWidget(self.auto_check_updates_cb)
+        startup_row.addWidget(self.startup_target_combo, 1)
+        startup_row.addWidget(self.enable_startup_btn)
+        startup_row.addWidget(self.disable_startup_btn)
+        update_layout.addLayout(startup_row)
         layout.addWidget(update_card)
 
         # Sovereign Cortex Learning & Brain Location Card
@@ -1258,6 +1276,31 @@ class SettingsPage(QWidget):
             else:
                 b.setEnabled(not busy)
 
+    def _apply_update_check_result(self, res: dict[str, Any]) -> None:
+        if not res.get("checked", True):
+            self.app_update_status.set(f"Güncelleme denetlenemedi: {res.get('error', 'çevrimdışı')}", "warn")
+            return
+        cur = str(res.get("current_version") or "2.1.8")
+        latest = str(res.get("latest_version") or cur)
+        src = str(res.get("source") or "-")
+        avail = bool(res.get("update_available"))
+        self.app_update_summary.setText(
+            f"Mevcut: v{cur}  ·  Son Yayın: v{latest} ({src})  ·  "
+            f"{'YENİ SÜRÜM MEVCUT' if avail else 'Güncel ✓'}"
+        )
+        notes = str(res.get("release_notes") or "").strip()
+        dl_url = str(res.get("download_url") or "-")
+        sha_url = str(res.get("sha256_url") or "-")
+        self.app_update_notes.setPlainText(
+            f"İndirme: {dl_url}\nSHA-256: {sha_url}\n\n{notes[:900]}".strip()
+        )
+        self.app_update_status.set(
+            f"Yeni sürüm bulundu: v{latest}! 'Güncellemeyi indir ve SHA-256 doğrula' ile alabilirsiniz."
+            if avail
+            else f"DeepPanda AI güncel (v{cur}).",
+            "warn" if avail else "ok",
+        )
+
     def check_app_updates(self) -> None:
         if self._update_busy:
             return
@@ -1266,35 +1309,66 @@ class SettingsPage(QWidget):
 
         def done(res: dict[str, Any]) -> None:
             self._set_update_busy(False)
-            if not res.get("checked", True):
-                self.app_update_status.set(f"Güncelleme denetlenemedi: {res.get('error', 'çevrimdışı')}", "warn")
-                return
-            cur = str(res.get("current_version") or "2.1.8")
-            latest = str(res.get("latest_version") or cur)
-            src = str(res.get("source") or "-")
-            avail = bool(res.get("update_available"))
-            self.app_update_summary.setText(
-                f"Mevcut: v{cur}  ·  Son Yayın: v{latest} ({src})  ·  "
-                f"{'YENİ SÜRÜM MEVCUT' if avail else 'Güncel ✓'}"
-            )
-            notes = str(res.get("release_notes") or "").strip()
-            dl_url = str(res.get("download_url") or "-")
-            sha_url = str(res.get("sha256_url") or "-")
-            self.app_update_notes.setPlainText(
-                f"İndirme: {dl_url}\nSHA-256: {sha_url}\n\n{notes[:900]}".strip()
-            )
-            self.app_update_status.set(
-                f"Yeni sürüm bulundu: v{latest}! 'Güncellemeyi indir ve SHA-256 doğrula' ile alabilirsiniz."
-                if avail
-                else f"DeepPanda AI güncel (v{cur}).",
-                "warn" if avail else "ok",
-            )
+            self._apply_update_check_result(res)
 
         def failed(err: Exception) -> None:
             self._set_update_busy(False)
             self.app_update_status.set(error_text(err), "error")
 
         self.ctx.call_action(self, "updater", "check_public_release", {}, on_done=done, on_error=failed)
+
+    def _run_startup_script(self, action: str, target: str = "ServicesOnly") -> None:
+        import os
+        import subprocess
+
+        if os.name != "nt":
+            self.app_update_status.set("Windows başlangıç kaydı yalnızca Windows üzerinde desteklenir.", "warn")
+            return
+        from desktop.config import PROJECT_ROOT
+
+        script = PROJECT_ROOT / "packaging" / "windows" / "Manage-SigningAndStartup.ps1"
+        if not script.is_file():
+            self.app_update_status.set(f"Başlatma betiği bulunamadı: {script}", "warn")
+            return
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+        def worker() -> str:
+            cmd = [
+                "powershell.exe",
+                "-NoLogo",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(script),
+                "-Action",
+                action,
+                "-StartupTarget",
+                target,
+                "-RootPath",
+                str(PROJECT_ROOT),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=20, check=False, creationflags=flags)
+            if proc.returncode != 0:
+                raise RuntimeError((proc.stderr or proc.stdout or f"Exit {proc.returncode}").strip())
+            return proc.stdout.strip()
+
+        def done(_out: str) -> None:
+            msg = (
+                f"Windows otomatik başlatma etkinleştirildi ({target})."
+                if action == "EnableStartup"
+                else "Windows otomatik başlatma devre dışı bırakıldı."
+            )
+            self.app_update_status.set(msg, "ok" if action == "EnableStartup" else "info")
+
+        run_background(worker, done, lambda e: self.app_update_status.set(error_text(e), "error"))
+
+    def enable_windows_startup(self) -> None:
+        target = str(self.startup_target_combo.currentData() or "ServicesOnly")
+        self._run_startup_script("EnableStartup", target)
+
+    def disable_windows_startup(self) -> None:
+        self._run_startup_script("DisableStartup")
 
     def download_public_update(self) -> None:
         if self._update_busy:
@@ -1517,6 +1591,7 @@ class SettingsPage(QWidget):
         self.timeout.setValue(settings.request_timeout)
         self.program_review_model.setText(settings.program_review_model)
         self.max_repair_attempts.setValue(settings.max_repair_attempts)
+        self.auto_check_updates_cb.setChecked(bool(getattr(settings, "auto_check_updates", True)))
 
     def current(self) -> Settings:
         return replace(
@@ -1530,6 +1605,7 @@ class SettingsPage(QWidget):
             request_timeout=self.timeout.value(),
             program_review_model=self.program_review_model.text().strip(),
             max_repair_attempts=self.max_repair_attempts.value(),
+            auto_check_updates=self.auto_check_updates_cb.isChecked(),
         )
 
     def save(self) -> None:

@@ -30,6 +30,7 @@ class Settings:
     chat_font_size: int = 11
     ui_language: str = "tr"
     compact_ui: bool = True
+    auto_check_updates: bool = True
 
     @classmethod
     def load(cls) -> Settings:
