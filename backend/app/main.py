@@ -3246,16 +3246,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
 
                 elif sov_intent == "plan":
-                    plan_res = await plugin_gateway.invoke(
-                        "deeppanda_native_brain",
-                        "infer",
-                        {
-                            "task": "PLAN",
-                            "input": f"gorev={effective_msg[:180]}",
-                            "max_new_tokens": 220,
-                            "repetition_penalty": 1.05,
-                        },
-                    )
+                    try:
+                        plan_res = await plugin_gateway.invoke(
+                            "deeppanda_native_brain",
+                            "infer",
+                            {
+                                "task": "PLAN",
+                                "input": f"gorev={effective_msg[:180]}",
+                                "max_new_tokens": 220,
+                                "repetition_penalty": 1.05,
+                            },
+                        )
+                    except IntegrationUnavailableError:
+                        plan_res = {"output": ""}
                     raw_plan = str(plan_res.get("output") or "").strip()
                     if verify_native_plan_relevance(effective_msg, raw_plan):
                         plan_badge = "`<NATIVE_DIRECT>` · %100 Kendi Çekirdek Sinir Ağı (KV-Cache)"
@@ -3290,11 +3293,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
 
                 else:
-                    pure_res = await plugin_gateway.invoke(
-                        "deeppanda_native_brain",
-                        "infer",
-                        {"task": "PURECODE", "input": f"gorev={effective_msg[:180]}", "max_new_tokens": 650},
-                    )
+                    try:
+                        pure_res = await plugin_gateway.invoke(
+                            "deeppanda_native_brain",
+                            "infer",
+                            {"task": "PURECODE", "input": f"gorev={effective_msg[:180]}", "max_new_tokens": 650},
+                        )
+                    except IntegrationUnavailableError:
+                        pure_res = {"output": ""}
                     raw_code = str(pure_res.get("output") or "").strip()
                     if verify_native_code_relevance(effective_msg, raw_code):
                         dp_styled = canonicalize_to_dp_purecode(raw_code, task_hint=effective_msg[:80]) or raw_code

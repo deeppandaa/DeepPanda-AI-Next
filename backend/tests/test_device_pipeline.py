@@ -184,6 +184,7 @@ def test_followup_txt_save_and_prior_note_continuity(tmp_path: Path, monkeypatch
     from unittest.mock import patch
 
     monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "ai_data"))
+    monkeypatch.setattr("app.plugins.deeppanda_native_brain.resolve_gpu_worker_python", lambda _base_dir: None)
     app = create_app()
     gw = app.state.plugin_gateway
 
@@ -219,6 +220,7 @@ def test_execution_host_gating_and_deeppanda_context_bar(tmp_path: Path, monkeyp
     from unittest.mock import patch
 
     monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "ai_data"))
+    monkeypatch.setattr("app.plugins.deeppanda_native_brain.resolve_gpu_worker_python", lambda _base_dir: None)
     app = create_app()
     with TestClient(app) as client, patch.dict("os.environ", {"DEEPPANDA_FORCE_AI_POLICY": "0"}):
         # chat-only suppresses device discovery tool execution
