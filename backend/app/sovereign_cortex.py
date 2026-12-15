@@ -2754,7 +2754,8 @@ def _extract_tool_query_from_message(clean: str) -> str:
     stripped = re.sub(
         r"\b(?:rag|qdrant(?:'?ta|'da)?|haf[ıi]za(?:da)?|belge(?:lerde)?|dok[üu]man(?:larda)?|kod\s*grafi[ğg]i(?:nde)?|"
         r"watch|repo\s*watch|dos|dosya(?:lar[ıi]?|s[ıi]n[ıi]?)?|workspace|t[üu]m\s+ara[çc]lar[ıi]?|ara[çc]lar[ıi]?|"
-        r"otonom|arka\s+plan(?:da)?|tek\s+dosya|rapor(?:u|la)?|listele|ara|bul|tara|kontrol\s+et|g[öo]ster|ver|yaz|kaydet|olu[şs]tur)\b",
+        r"otonom|arka\s+plan(?:da)?|tek\s+dosya|[çc][ıi]kt[ıi]|cikti|rapor(?:u|la)?|durum(?:a|u)?|bak|"
+        r"listele|ara|bul|tara|kontrol|et|g[öo]ster|ver|yaz|kaydet|olu[şs]tur|ve|veya|ile|i[çc]in|bir|de|da)\b",
         " ",
         clean,
         flags=re.IGNORECASE,

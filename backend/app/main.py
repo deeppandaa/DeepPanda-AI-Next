@@ -2332,7 +2332,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             r_role = str(m.get("role") or "")
                             r_cnt = str(m.get("content") or "").strip()
                             if r_role in {"user", "assistant"} and r_cnt:
-                                prior_msgs.append({"role": r_role, "content": r_cnt[:1200]})
+                                prior_msgs.append({"role": r_role, "content": r_cnt[:4000]})
                                 if r_role == "user":
                                     prev_user_topic = re.sub(r"\s+", " ", r_cnt)[:100]
                     except Exception:  # noqa: BLE001
@@ -2477,6 +2477,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 # RAG Local Memory & Code Graph Grounding (`<CONTEXT>`) — strictly skipped during isolated translations
                 def _clean_rag_chunk(raw_val: Any, max_len: int = 240) -> str:
                     txt = re.sub(r"[\x00-\x08\x0b-\x1f\ufffd]+", " ", str(raw_val or ""))
+                    txt = re.sub(r"^(?:[a-zçğıöşü]{1,6}[A-ZÇĞİÖŞÜ][A-Za-z0-9*_`]*\s+|[*_`#>|]+\s*)", "", txt.strip())
+                    txt = txt.replace("**", "").replace("__", "")
                     txt = re.sub(r"\s+", " ", txt).strip()[:max_len]
                     if len(txt) < 12 or has_token_stutter_or_gibberish(txt) or is_incoherent_text(txt):
                         return ""
@@ -2857,9 +2859,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 last_assistant_src = ""
                                 for pm in reversed(prior_msgs):
                                     if pm.get("role") == "assistant" and str(pm.get("content") or "").strip():
-                                        stripped_src = re.sub(r"^###[^\n]+\n+", "", str(pm["content"]).strip())
-                                        stripped_src = re.sub(r"\n+\*(?:Tahmin Edilen|Predicted Next)[^\n]+$", "", stripped_src).strip()
-                                        last_assistant_src = stripped_src[:1800]
+                                        raw_src = str(pm["content"]).strip()
+                                        raw_src = re.sub(r"^###[^\n]+\n+", "", raw_src)
+                                        raw_src = re.sub(r"^\*?📚[^\n]+\n+", "", raw_src)
+                                        raw_src = re.sub(r"\n+\*(?:Tahmin Edilen|Predicted Next)[^\n]+$", "", raw_src).strip()
+                                        last_assistant_src = raw_src[:3600]
                                         break
                                 iso_src = (
                                     last_assistant_src
@@ -3314,7 +3318,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             r_role = str(m.get("role") or "")
                             r_cnt = str(m.get("content") or "").strip()
                             if r_role in {"user", "assistant"} and r_cnt:
-                                prior_msgs.append({"role": r_role, "content": r_cnt[:1200]})
+                                prior_msgs.append({"role": r_role, "content": r_cnt[:4000]})
                     except Exception:  # noqa: BLE001
                         prior_msgs = []
                 cloud_names: list[str] = []
