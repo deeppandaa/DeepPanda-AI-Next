@@ -43,7 +43,8 @@ class OllamaPlugin:
     )
 
     def __init__(self, base_url: str | None = None, default_model: str | None = None) -> None:
-        self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")).rstrip("/")
+        default_base = "http://127.0.0.1:11434" if os.name == "nt" else "http://ollama:11434"
+        self.base_url = (base_url or os.getenv("OLLAMA_BASE_URL") or default_base).rstrip("/")
         self.default_model = default_model or os.getenv("OLLAMA_MODEL", "qwen2.5-coder:7b")
 
     @staticmethod

@@ -13,6 +13,6 @@ UpgradeBehavior: install
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/download/v2.1.9/DeepPanda-Setup.exe
-    InstallerSha256: C38D4288BD2C4FDED84C5D910D778153AB066079F465821054694B8EED933A91
+    InstallerSha256: 0269448209475CC2A8A5D0FC53A0F620C8CE93C1D86215E37CD0C7EE84FBF205
 ManifestType: installer
 ManifestVersion: 1.6.0

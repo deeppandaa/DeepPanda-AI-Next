@@ -3776,6 +3776,7 @@ function openAttachmentPicker(fromHashTrigger = false) {
   const willOpen = fromHashTrigger ? true : attachmentPickerPopover.hidden;
   attachmentTriggeredByHash = Boolean(fromHashTrigger && willOpen);
   if (slashCommandMenu) slashCommandMenu.hidden = true;
+  if (willOpen && modelSelectorPanel) modelSelectorPanel.open = false;
   attachmentPickerPopover.hidden = !willOpen;
   if (willOpen) {
     attachmentMode = 'root';
@@ -3891,6 +3892,8 @@ function openModelPicker() {
   if (!evaluateWhenClause('chatIsEnabled', ctx) || !modelSelectorPanel) return;
   modelSelectorPanel.open = !modelSelectorPanel.open;
   if (modelSelectorPanel.open) {
+    if (attachmentPickerPopover) attachmentPickerPopover.hidden = true;
+    if (slashCommandMenu) slashCommandMenu.hidden = true;
     (modelSearch || modelSelect)?.focus();
   } else {
     messageInput.focus();
