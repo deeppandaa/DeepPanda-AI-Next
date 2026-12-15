@@ -16,7 +16,7 @@ from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
 
-APP_VERSION = "2.1.8"
+APP_VERSION = "2.1.9"
 BACKEND_LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 
 _AR_CHARS_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
@@ -345,6 +345,7 @@ _WRONG_IDENTITY_RE = re.compile(
 )
 _FALSE_REFUSAL_RE = re.compile(
     r"(?:dosya\s+sistemi(?:yle|\s+ile)?\s+(?:veya\s+\S+\s+)?etkileşim\s+kuramam|herhangi\s+bir\s+işlem\s+gerçekleştiremiyorum|"
+    r"dosya\s+(?:yazma|okuma)[^.\n]{0,60}(?:doğrudan\s+)?yapamam|yeteneklerimle[^.\n]{0,60}yeteneğim\s+yok|"
     r"sadece\s+metin\s+tabanlı\s+(?:bir\s+)?dil\s+modeli|kod\s+çalıştıramam|internete\s+çıkamam|komut\s+çalıştıramam|"
     r"yapamadığım\s+işler\s+şunlardır[^.\n]*(?:dosya\s+okuma|internete\s+çıkma|komut\s+çalıştırma)|"
     r"i\s+cannot\s+(?:access|interact\s+with)\s+(?:the\s+)?file\s*system|i(?:'m|\s+am)\s+just\s+a\s+text[- ]based)",

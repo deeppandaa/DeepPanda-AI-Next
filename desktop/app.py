@@ -350,7 +350,7 @@ class MainWindow(QMainWindow):
         def done(res: dict[str, Any]) -> None:
             if not isinstance(res, dict) or not res.get("checked", True):
                 return
-            latest = str(res.get("latest_version") or "2.1.8")
+            latest = str(res.get("latest_version") or "2.1.9")
             settings_page = self.pages.get("settings")
             if hasattr(settings_page, "_apply_update_check_result"):
                 settings_page._apply_update_check_result(res)
@@ -360,7 +360,7 @@ class MainWindow(QMainWindow):
                 self.update_label.setToolTip(f"Yeni DeepPanda AI v{latest} mevcut! İndirmek için tıklayın.")
                 self.notify(f"Yeni DeepPanda AI sürümü mevcut: v{latest}", "warn")
             else:
-                self.update_label.setText(f"v{res.get('current_version', '2.1.8')} ✓")
+                self.update_label.setText(f"v{res.get('current_version', '2.1.9')} ✓")
                 self.update_label.setStyleSheet("color: #4ade80; padding-right: 8px;")
 
         run_background(work, done, lambda _err: None)

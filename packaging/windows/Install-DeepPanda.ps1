@@ -186,7 +186,7 @@ try {
         }
     }
 
-    $appVersion = '2.1.8'
+    $appVersion = '2.1.9'
     $manifest = [ordered]@{
         product = 'DeepPanda'
         version = $appVersion

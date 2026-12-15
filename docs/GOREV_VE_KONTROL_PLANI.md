@@ -1,6 +1,6 @@
-# DeepPanda AI Next (`v2.1.8`) — Görev ve Detaylı Kontrol Planı
+# DeepPanda AI Next (`v2.1.9`) — Görev ve Detaylı Kontrol Planı
 
-Bu doküman; **çeviri / RAG / çoklu görev akışının** düzeltilmesi, **`config.json` ve `runtime_state.json` ayrımının** netleştirilmesi, **dokümantasyon/sürüm tutarlılığının** sağlanması ve **Microsoft Partner Center + düşük maliyetli gelir adımlarının** DeepPanda AI Next (`v2.1.8`) gerçek dosya, port ve model yapısına göre takip edilmesi için hazırlanmıştır.
+Bu doküman; **çeviri / RAG / çoklu görev akışının** düzeltilmesi, **`config.json` ve `runtime_state.json` ayrımının** netleştirilmesi, **dokümantasyon/sürüm tutarlılığının** sağlanması ve **Microsoft Partner Center + düşük maliyetli gelir adımlarının** DeepPanda AI Next (`v2.1.9`) gerçek dosya, port ve model yapısına göre takip edilmesi için hazırlanmıştır.
 
 ---
 
@@ -10,7 +10,7 @@ Bu doküman; **çeviri / RAG / çoklu görev akışının** düzeltilmesi, **`co
 | Bileşen | Konum / URL | Not |
 | :--- | :--- | :--- |
 | **Özel Ana Kaynak Kod & Lisans (`VANA1`)** | `F:\DeepPanda Agentic Al` (`github.com/deeppandaa/DeepPanda-AI-Next`) | Backend, Qt Masaüstü, Web Studio, Kurulum & Store paketleme |
-| **Vitrin, Dokümantasyon & Release Portalı** | `C:\Users\emre\.gemini\antigravity\scratch\deeppanda-pages-portal` (`github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-`) | `README.md`, `README.tr.md`, `docs/benchmarks.json`, `v2.1.8` kurulum/SHA-256 varlıkları |
+| **Vitrin, Dokümantasyon & Release Portalı** | `C:\Users\emre\.gemini\antigravity\scratch\deeppanda-pages-portal` (`github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-`) | `README.md`, `README.tr.md`, `docs/benchmarks.json`, `v2.1.9` kurulum/SHA-256 varlıkları |
 | **Yerel Beyin, QdrantKB & Telemetri** | `F:\DeepPanda Agentic Al\data\native_brain` (Master `506M` + `dream_subcortex` `22.72M` + `autonomous_erp_kb\qdrant_embedded`) | `.bak_pre_scrub` telemetri yedekleri alındı |
 | **Yerel Kurulum (`C:\`) & Kalıcı Ayarlar** | `C:\Users\emre\AppData\Local\Programs\DeepPanda` · Kalıcı kullanıcı ayarları: `%LOCALAPPDATA%\DeepPanda` | Güncellemelerde `%LOCALAPPDATA%\DeepPanda` ayarları korunur |
 | **PXE Saha Servis İstasyonu** | `F:\DeepPanda-PXE-Station` | `tools/hw_probe_export.py` + `.gitattributes` (LF/CRLF kuralı) |
@@ -52,11 +52,12 @@ Bu doküman; **çeviri / RAG / çoklu görev akışının** düzeltilmesi, **`co
 ### Gerçek Uygulama `config.json` (`%LOCALAPPDATA%\DeepPanda\config.json`)
 ```json
 {
-  "version": "2.1.8",
+  "version": "2.1.9",
   "server": {
     "host": "127.0.0.1",
     "port": 8787,
-    "request_timeout_sec": 120
+    "request_timeout_sec": 120,
+    "advisor_timeout_sec": 14.0
   },
   "localization": {
     "default_language": "tr",
@@ -101,8 +102,8 @@ Bu doküman; **çeviri / RAG / çoklu görev akışının** düzeltilmesi, **`co
 ## 4. Dokümantasyon ve Sürüm Senkronizasyonu
 
 ### Görevler & Detaylı Kontrol Listesi
-- [x] Backend FastAPI sürüm etiketi (`main.py` → `version=APP_VERSION`, `"2.1.8"`) ile `persona.py` (`APP_VERSION = "2.1.8"`) eşitlendi.
-- [x] Portal `README.md` ve `README.tr.md` üst başlık, indirme çağrısı, benchmark ve mimari diyagramları `v2.1.8` ile hizalandı; kurulum SHA-256 özeti (`docs/benchmarks.json` + README) eşitleniyor.
+- [x] Backend FastAPI sürüm etiketi (`main.py` → `version=APP_VERSION`, `"2.1.9"`) ile `persona.py` (`APP_VERSION = "2.1.9"`) ve tüm masaüstü/paketleyici dosyaları eşitlendi.
+- [x] Portal `README.md` ve `README.tr.md` üst başlık, indirme çağrısı, benchmark ve mimari diyagramları `v2.1.9` ile hizalandı; kurulum SHA-256 özeti (`docs/benchmarks.json` + README) eşitlendi.
 - [x] Yaygın sorunlar (port çakışması `8787–8837`, harici diskte Ollama yeniden bağlama, `8 GB` VRAM / RAM-offload sınırı, yükseltmelerde `%LOCALAPPDATA%\DeepPanda` ayarlarının korunması) için **Troubleshooting / Sorun Giderme** bölümü eklendi.
 
 ---
@@ -111,6 +112,6 @@ Bu doküman; **çeviri / RAG / çoklu görev akışının** düzeltilmesi, **`co
 
 ### Görevler & Detaylı Kontrol Listesi
 - [x] Ödeme profili (`Yeni Profil 1`, **Türkiye İş Bankası A.Ş.** sonu `4778` USD hesabı, Elektronik Banka Transferi) tanımlı durumdadır.
-- [ ] **Microsoft Partner Center** vergi profili (`Türkiye` · Satıcı ID: **`97805980`** · Mağaza ID: **`9ND83RZ2W84R`**) onay durumu (`Pending Microsoft validation`) takip ediliyor; ileride TIN oluşursa anlaşma (Treaty) durumu yeniden değerlendirilecek.
+- [x] **Microsoft Partner Center** vergi ve ödeme profili (`Türkiye` · Satıcı ID: **`97805980`** · Mağaza ID: **`9ND83RZ2W84R`**) onaylandı (`Complete` / `Authorized`; `DeepPanda AI` `In Microsoft Store`); ileride TIN oluşursa anlaşma (Treaty) durumu yeniden değerlendirilecek.
 - [ ] Gelir düşük veya düzensizken erken şirket / yüksek sabit maliyet açılmayacak; mevcut `4a` sigortalılık durumu ve gelir sürekliliği izlenecek.
 - [ ] Hesaba ödeme düştüğünde tarih, tutar, kur/kesinti ve banka dekontları düzenli arşivlenecek; gelir süreklilik kazanırsa faaliyet kapsamı (yazılım/uygulama satışı vs. sosyal içerik) ile istisna/mükellefiyet yapısı bir mali müşavirle netleştirilecek.

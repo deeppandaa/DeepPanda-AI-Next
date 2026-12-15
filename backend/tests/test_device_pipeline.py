@@ -156,3 +156,25 @@ def test_four_scenario_sft_dataset_and_sovereign_chat_api(tmp_path: Path) -> Non
         body = raw_json.get("result") if isinstance(raw_json.get("result"), dict) else raw_json
         assert body["discovery"]["stage"] == "1_discovery"
         assert body["analysis"]["stage"] == "2_protocol_analysis"
+
+
+def test_version_219_gemini_lite_migration_and_false_refusal_guard() -> None:
+    from app.data_paths import load_persistent_config
+    from app.persona import APP_VERSION as PERSONA_VER
+    from app.persona import grade_answer
+    from app.plugins.cloud_providers import PROVIDERS, CloudProvidersPlugin
+    from app.plugins.updater import APP_VERSION as UPDATER_VER
+
+    assert PERSONA_VER == "2.1.9"
+    assert UPDATER_VER == "2.1.9"
+    assert load_persistent_config()["version"] == "2.1.9"
+    gem = PROVIDERS["gemini"]
+    assert gem.default_model == "gemini-3.5-flash"
+    assert CloudProvidersPlugin._fallback_model(gem, "gemini-2.5-flash") == "gemini-3.5-flash"
+    assert CloudProvidersPlugin._fallback_model(gem, "gemini-3.5-flash") == "gemini-2.5-flash"
+    assert CloudProvidersPlugin._fallback_model(gem, "gemini-3.5-flash-lite") is None
+
+    _, flags1 = grade_answer("neler yapamazsın", "Dosya yazma veya okuma, internete çıkma işlerini doğrudan yapamam.", "chat")
+    _, flags2 = grade_answer("3d yazıcı keşfet", "Benim yeteneklerimle 3D yazıcıyı keşfetme yeteneğim yok.", "chat")
+    assert "false_refusal" in flags1
+    assert "false_refusal" in flags2

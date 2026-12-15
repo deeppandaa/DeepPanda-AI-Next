@@ -241,14 +241,14 @@ class SettingsLicenseAndLayoutTests(unittest.TestCase):
         chk.kwargs["on_done"]({
             "checked": True,
             "source": "github_release",
-            "current_version": "2.1.7",
-            "latest_version": "2.1.8",
+            "current_version": "2.1.8",
+            "latest_version": "2.1.9",
             "update_available": True,
             "download_url": "https://github.com/example/DeepPanda-Setup.exe",
             "sha256_url": "https://github.com/example/DeepPanda-Setup.sha256",
             "release_notes": "Bug fixes",
         })
-        self.assertIn("2.1.8", self.page.app_update_summary.text())
+        self.assertIn("2.1.9", self.page.app_update_summary.text())
 
         with patch("desktop.page_settings.confirm", return_value=True):
             self.page.download_public_update()
@@ -256,11 +256,11 @@ class SettingsLicenseAndLayoutTests(unittest.TestCase):
         self.assertEqual(dl.args[1:3], ("updater", "download_public_update"))
         dl.kwargs["on_done"]({
             "staged": True,
-            "version": "2.1.8",
+            "version": "2.1.9",
             "size_bytes": 12345,
-            "staged_installer_path": "C:/staged/DeepPanda-Setup-v2.1.8.exe",
+            "staged_installer_path": "C:/staged/DeepPanda-Setup-v2.1.9.exe",
             "sha256": "a" * 64,
-            "silent_upgrade_command": '"C:/staged/DeepPanda-Setup-v2.1.8.exe" /quiet',
+            "silent_upgrade_command": '"C:/staged/DeepPanda-Setup-v2.1.9.exe" /quiet',
         })
         self.assertTrue(self.page.install_staged_update_btn.isEnabled())
 

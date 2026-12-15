@@ -303,8 +303,8 @@ class NvidiaProviderTests(unittest.TestCase):
                         update_runtime_state,
                     )
 
-                    loaded_cfg = load_persistent_config("2.1.8")
-                    self.assertEqual(loaded_cfg["version"], "2.1.8")
+                    loaded_cfg = load_persistent_config("2.1.9")
+                    self.assertEqual(loaded_cfg["version"], "2.1.9")
                     self.assertTrue(loaded_cfg["localization"]["disable_rag_on_translation"])
                     dirty = update_runtime_state(session_id="s1", service_status="running", total_steps=4, completed_steps=2, last_error="timeout")
                     self.assertEqual(dirty["service_status"], "running")

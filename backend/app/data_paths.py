@@ -186,13 +186,13 @@ def runtime_state_file_path() -> Path:
     return _per_user_config_path("runtime_state.json", "DEEPPANDA_RUNTIME_STATE_PATH")
 
 
-def load_persistent_config(app_version: str = "2.1.8") -> dict[str, Any]:
+def load_persistent_config(app_version: str = "2.1.9") -> dict[str, Any]:
     """Load or initialize permanent `config.json` (server, localization, models, RAG) without volatile state."""
     import sys as _sys
 
     routing = load_ai_routing_policy()
     defaults: dict[str, Any] = {
-        "version": str(app_version or "2.1.8"),
+        "version": str(app_version or "2.1.9"),
         "server": {
             "host": "127.0.0.1",
             "port": int(os.getenv("DEEPPANDA_API_PORT", "8787") or 8787),
@@ -229,7 +229,7 @@ def load_persistent_config(app_version: str = "2.1.8") -> dict[str, Any]:
         for sec in ("server", "localization", "models", "rag"):
             if isinstance(existing.get(sec), dict):
                 merged[sec] = {**defaults[sec], **existing[sec]}
-        merged["version"] = str(app_version or existing.get("version") or "2.1.8")
+        merged["version"] = str(app_version or existing.get("version") or "2.1.9")
         if existing.get("version") != merged["version"] or not config_file_path().is_file():
             _write_per_user_json(config_file_path(), merged)
         return merged

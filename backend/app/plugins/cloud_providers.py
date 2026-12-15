@@ -288,6 +288,8 @@ class CloudProvidersPlugin:
     def _fallback_model(provider: CloudProvider, attempted_model: str) -> str | None:
         bare = attempted_model.removeprefix("models/")
         if provider.provider_id == "gemini":
+            if bare == "gemini-3.5-flash-lite":
+                return None
             if bare == "gemini-3.5-flash":
                 return "gemini-2.5-flash"
             return "gemini-3.5-flash"
@@ -467,20 +469,28 @@ class CloudProvidersPlugin:
                     json=anthropic_body,
                 )
             else:
-                response = await client.post(
-                    "/chat/completions",
-                    headers=self._headers(provider, key),
-                    json={"model": model, "messages": chat_messages, "stream": False},
-                )
-                if response.status_code == 404:
-                    fallback = self._fallback_model(provider, model)
-                    if fallback:
-                        model = fallback
-                        response = await client.post(
-                            "/chat/completions",
-                            headers=self._headers(provider, key),
-                            json={"model": model, "messages": chat_messages, "stream": False},
-                        )
+                candidates = [model]
+                while len(candidates) < 3:
+                    nxt = self._fallback_model(provider, candidates[-1])
+                    if nxt and nxt not in candidates:
+                        candidates.append(nxt)
+                    elif provider.provider_id == "gemini" and "gemini-3.5-flash-lite" not in candidates:
+                        candidates.append("gemini-3.5-flash-lite")
+                    else:
+                        break
+                for idx_c, cand_mdl in enumerate(candidates):
+                    model = cand_mdl
+                    response = await client.post(
+                        "/chat/completions",
+                        headers=self._headers(provider, key),
+                        json={"model": model, "messages": chat_messages, "stream": False},
+                    )
+                    if (
+                        response.status_code == 404
+                        or (provider.provider_id == "gemini" and response.status_code == 429)
+                    ) and idx_c + 1 < len(candidates):
+                        continue
+                    break
         return self._parse_json_chat_response(provider, model, response)
 
     def _check_response_status(
@@ -567,8 +577,15 @@ class CloudProvidersPlugin:
         actual_model = model
         finish_reason: str | None = "stop"
 
-        fallback = self._fallback_model(provider, model)
-        candidates = [model, *([fallback] if fallback else [])]
+        candidates = [model]
+        while len(candidates) < 3:
+            nxt = self._fallback_model(provider, candidates[-1])
+            if nxt and nxt not in candidates:
+                candidates.append(nxt)
+            elif provider.provider_id == "gemini" and "gemini-3.5-flash-lite" not in candidates:
+                candidates.append("gemini-3.5-flash-lite")
+            else:
+                break
         async with self._client(provider) as client:
             for idx, candidate in enumerate(candidates):
                 req_body["model"] = candidate
@@ -576,7 +593,10 @@ class CloudProvidersPlugin:
                 async with client.stream(
                     "POST", endpoint, headers=self._headers(provider, key), json=req_body
                 ) as response:
-                    if response.status_code == 404 and idx + 1 < len(candidates):
+                    if (
+                        response.status_code == 404
+                        or (provider.provider_id == "gemini" and response.status_code == 429)
+                    ) and idx + 1 < len(candidates):
                         await response.aread()
                         continue
                     if response.status_code >= 400:
