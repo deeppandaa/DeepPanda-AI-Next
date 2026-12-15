@@ -1,2 +1,22 @@
-# Keep generated form manifest LF-normalized across Windows and Linux CI
+# Keep generated form manifest and cross-platform scripts LF-normalized across Windows and Linux CI
+* text=auto
 desktop/tool_forms.json text eol=lf
+*.py text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+Dockerfile* text eol=lf
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.exe binary
+*.msix binary
+*.zip binary
+*.pt binary
+*.onnx binary
+*.bin binary
+*.db binary

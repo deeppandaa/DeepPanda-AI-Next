@@ -3015,6 +3015,30 @@ def detect_sovereign_synthesis_proposal(message: str) -> dict[str, Any] | None:
             "preview_args": {},
             "title_tr": "Gömülü Qdrant 768-D Mühendislik Doküman İndeksleme & Eğitim Hasadı",
         }
+    repo_slug = _extract_github_repo_slug(clean)
+    if repo_slug and any(v in low for v in ("ekle", "izle", "takip", "add", "watch", "kur")):
+        return {
+            "plugin": "repo_watch",
+            "action": "add",
+            "args": {"repository": repo_slug},
+            "preview_plugin": "repo_watch",
+            "preview_action": "list",
+            "preview_args": {},
+            "title_tr": f"GitHub Watch Ekleme (`{repo_slug}`)",
+        }
+    if any(k in low for k in ("rapor", "pdf", "dışa aktar", "disa aktar", "export")) and any(
+        v in low for v in ("çıkar", "cikar", "üret", "uret", "oluştur", "olustur", "dışa aktar", "disa aktar", "export")
+    ):
+        fmt = "pdf" if "pdf" in low else "md"
+        return {
+            "plugin": "reports",
+            "action": "export",
+            "args": {"title": clean[:120], "format": fmt, "content": clean[:1000]},
+            "preview_plugin": "reports",
+            "preview_action": "status",
+            "preview_args": {},
+            "title_tr": f"Rapor Dışa Aktarma (`reports.export` · `{fmt.upper()}`)",
+        }
     return None
 
 
@@ -3150,13 +3174,12 @@ def append_direct_lesson_to_telemetry(
     base_dir: Path | None = None,
 ) -> None:
     """Persist only verified, coherent executive lessons into `live_telemetry.jsonl`."""
-    from app.persona import detect_language, is_incoherent_text
+    from app.dream_subcortex import DreamSubcortexManager
 
     clean_comp = str(completion or "").strip()
-    if len(clean_comp) < 8 or is_incoherent_text(clean_comp) or has_token_stutter_or_gibberish(clean_comp):
-        return
     tag = task.strip().upper()
-    if tag == "CHAT" and detect_language(prompt_body) == "en" and detect_language(clean_comp) == "tr":
+    ok, _ = DreamSubcortexManager.control_verify_candidate(prompt_body, clean_comp, task=tag)
+    if not ok:
         return
     bdir = sovereign_data_dir(base_dir)
     telemetry_path = bdir / "live_telemetry.jsonl"

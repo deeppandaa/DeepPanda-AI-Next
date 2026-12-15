@@ -16,9 +16,11 @@ Implements Complementary Learning Systems (CLS) + Human-Adversarial 2-Strike Gap
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -28,7 +30,7 @@ from typing import Any
 
 from app.data_paths import resolve_native_brain_dir
 from app.intel_igpu_coprocessor import get_intel_igpu_dream_engine
-from app.persona import detect_language, is_incoherent_text
+from app.persona import detect_language, grade_answer, is_incoherent_text
 from app.sovereign_cortex import (
     PURECODE_SEED_RECIPES,
     execute_dp_purecode_sandbox,
@@ -200,10 +202,10 @@ class DreamSubcortexManager:
                 try:
                     rec = json.loads(clean)
                     comp = str(rec.get("completion") or "")
+                    r_task = str(rec.get("task") or "CHAT").strip().upper()
+                    r_prompt = str(rec.get("prompt") or "")
                     if not self.control_verify_candidate(
-                        str(rec.get("prompt") or ""),
-                        comp,
-                        detect_language(str(rec.get("prompt") or "")),
+                        r_prompt, comp, task=r_task
                     )[0]:
                         continue
                 except ValueError:
@@ -213,17 +215,92 @@ class DreamSubcortexManager:
                 added += 1
         return added
 
+    def scrub_live_telemetry_files(self) -> dict[str, dict[str, int]]:
+        """Scrub poisoned, false-refusal, or language-drifted lines from Master & Subcortex telemetry."""
+        stats: dict[str, dict[str, int]] = {}
+        bad_markers = ("Ã‡", "Ä±", "ÅŸ", "bottomaturerior", "bö bö", "Sokak kedisi", "kahverengi tilki")
+        for label, tel_path in (
+            ("master", self.master_dir / "live_telemetry.jsonl"),
+            ("dream_subcortex", self.sub_dir / "live_telemetry.jsonl"),
+        ):
+            if not tel_path.is_file():
+                stats[label] = {"before": 0, "after": 0, "removed": 0}
+                continue
+            raw_lines = [ln.strip() for ln in tel_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+            kept: list[str] = []
+            seen: set[str] = set()
+            for clean in raw_lines:
+                if clean[:220] in seen or any(b in clean for b in bad_markers):
+                    continue
+                try:
+                    rec = json.loads(clean)
+                except ValueError:
+                    continue
+                r_task = str(rec.get("task") or "CHAT").strip().upper()
+                r_prompt = str(rec.get("prompt") or "")
+                r_comp = str(rec.get("completion") or "")
+                ok, _ = self.control_verify_candidate(r_prompt, r_comp, task=r_task)
+                if not ok:
+                    continue
+                seen.add(clean[:220])
+                kept.append(clean)
+            tmp_p = tel_path.with_suffix(".jsonl.tmp")
+            tmp_p.write_text(("\n".join(kept) + "\n") if kept else "", encoding="utf-8")
+            tmp_p.replace(tel_path)
+            stats[label] = {"before": len(raw_lines), "after": len(kept), "removed": len(raw_lines) - len(kept)}
+        return stats
+
+    @staticmethod
+    def _strip_task_wrapper(raw_prompt: str) -> str:
+        s = re.sub(r"<\/?(?:TASK=[^>]+|INPUT|OUTPUT)>", " ", str(raw_prompt or ""))
+        s = re.sub(r"^\s*(?:mesaj|gorev|istek)\s*=\s*", "", s.strip(), flags=re.IGNORECASE)
+        return re.sub(r"\s+", " ", s).strip()
+
     @staticmethod
     def control_verify_candidate(
-        user_message: str, candidate_reply: str, expected_lang: str | None = None
+        user_message: str,
+        candidate_reply: str,
+        expected_lang: str | None = None,
+        *,
+        task: str = "CHAT",
     ) -> tuple[bool, str]:
-        """Second-tier auxiliary quality & language lock gate blocking token salad or language drift."""
+        """Second-tier task-aware quality & language lock gate blocking token salad, false refusals, or language drift."""
         txt = str(candidate_reply or "").strip()
         if not txt:
             return False, "empty"
-        if has_token_stutter_or_gibberish(txt) or is_incoherent_text(txt):
+        if has_token_stutter_or_gibberish(txt):
+            return False, "stutter_or_gibberish"
+
+        tag = str(task or "CHAT").strip().upper()
+        if tag in {"PURECODE", "CODE"}:
+            code_src = re.sub(r"^```[a-zA-Z0-9_-]*\n?", "", txt)
+            code_src = re.sub(r"\n?```$", "", code_src).strip()
+            try:
+                ast.parse(code_src)
+                return True, "ok"
+            except SyntaxError:
+                return False, "invalid_python_syntax"
+        if tag in {"TOOL_CALL", "TOOL"}:
+            if txt == "<TOOL_NONE>":
+                return True, "ok"
+            if txt.startswith("<TOOL_EXEC>"):
+                try:
+                    obj = json.loads(txt.replace("<TOOL_EXEC>", "", 1).strip())
+                    return bool(isinstance(obj, dict) and obj.get("plugin") and obj.get("action")), "ok"
+                except ValueError:
+                    return False, "invalid_tool_json"
+            return False, "missing_tool_tag"
+        if tag in {"PLAN", "PREDICT", "EXECUTIVE"}:
+            return (len(txt) >= 4, "ok" if len(txt) >= 4 else "too_short")
+
+        # CHAT prose strict checks: incoherence, false refusal, and strict language lock
+        if is_incoherent_text(txt):
             return False, "incoherent_or_stutter"
-        target_lang = (expected_lang or detect_language(user_message) or "tr").strip().lower()[:2]
+        clean_user = DreamSubcortexManager._strip_task_wrapper(user_message)
+        _, q_flags = grade_answer(clean_user, txt, "chat")
+        if "false_refusal" in q_flags or "wrong_identity" in q_flags:
+            return False, f"quality_flag:{','.join(q_flags)}"
+        target_lang = (expected_lang or detect_language(clean_user) or "tr").strip().lower()[:2]
         cand_lang = detect_language(txt)
         if target_lang == "en" and cand_lang == "tr":
             return False, "language_lock_violation_en"
