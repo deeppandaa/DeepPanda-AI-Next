@@ -253,5 +253,31 @@
     }
   });
 
+  const themeToggleBtn = document.getElementById("portal-theme-toggle");
+  function applyPortalTheme(explicitTheme) {
+    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const effective = explicitTheme || (prefersDark ? "dark" : "light");
+    if (explicitTheme) {
+      document.documentElement.setAttribute("data-theme", explicitTheme);
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+    }
+    if (themeToggleBtn) {
+      themeToggleBtn.textContent = effective === "dark" ? "☀️ Aydınlık" : "🌙 Koyu";
+    }
+  }
+  const savedTheme = localStorage.getItem("dp_portal_theme");
+  applyPortalTheme(savedTheme === "dark" || savedTheme === "light" ? savedTheme : "");
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener("click", () => {
+      const curAttr = document.documentElement.getAttribute("data-theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const isCurrentlyDark = curAttr ? curAttr === "dark" : prefersDark;
+      const next = isCurrentlyDark ? "light" : "dark";
+      localStorage.setItem("dp_portal_theme", next);
+      applyPortalTheme(next);
+    });
+  }
+
   refreshPortal();
 })();
