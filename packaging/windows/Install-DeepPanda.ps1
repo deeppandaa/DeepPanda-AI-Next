@@ -107,6 +107,13 @@ try {
 
     New-Item -ItemType Directory -Force -Path $installRoot | Out-Null
     Set-Content -LiteralPath $progressMarker -Value $actualHash -Encoding ASCII
+    # Clear previous code modules so stale .py files from older versions never shadow sourceless .pyc updates
+    foreach ($codeSub in @('backend\app', 'desktop', 'cli', 'tools')) {
+        $oldCodeDir = Join-Path $installRoot $codeSub
+        if (Test-Path -LiteralPath $oldCodeDir -PathType Container) {
+            Remove-Item -LiteralPath $oldCodeDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
     Write-Output "Kurulum dosyalari cikariliyor: $installRoot"
     $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
     try {
@@ -179,7 +186,7 @@ try {
         }
     }
 
-    $appVersion = '2.1.7'
+    $appVersion = '2.1.8'
     $manifest = [ordered]@{
         product = 'DeepPanda'
         version = $appVersion
