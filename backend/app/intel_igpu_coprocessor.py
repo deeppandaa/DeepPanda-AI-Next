@@ -457,6 +457,11 @@ def plan_heterogeneous_workload(payload: dict[str, Any] | None = None) -> dict[s
         "estimated_throughput_tok_per_sec": est_tok_s,
         "llama_cpp_cuda_plus_intel_vulkan_command": llama_cpp_dual_gpu_cmd,
         "quicksync_video_encoder": topo["secondary_intel_igpu"]["quicksync"]["preferred_h264"],
+        "workload_governance": {
+            "cpu_light": "Non-token tasks (SQLite/RAG lookup, file/watch, diagnostics, translations, JSON/policy) stay strictly on CPU.",
+            "gpu_vram": "Compact/normal neural token generation (<24 layers or <=768 ctx) runs purely in fast GDDR6 VRAM with zero RAM offload.",
+            "gpu_vram_with_ram_offload": "Only heavy CUDA models (>=24 layers at extended >768 ctx) offload optimizer state to System RAM.",
+        },
     }
 
 

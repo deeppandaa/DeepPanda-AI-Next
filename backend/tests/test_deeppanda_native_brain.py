@@ -760,8 +760,9 @@ def test_sovereign_watch_dos_rag_single_bundle(tmp_path: Path) -> None:
             return {"ok": True, "plugin": self.manifest.plugin_id, "action": action, "payload": payload}
 
     gw = PluginGateway()
+    nb_mock = _MockToolPlugin("deeppanda_native_brain", ("infer", "predict_next", "search_qdrant_engineering_kb"))
     gw.register(_MockToolPlugin("ollama", ("models", "chat")))
-    gw.register(_MockToolPlugin("deeppanda_native_brain", ("infer", "predict_next", "search_qdrant_engineering_kb")))
+    gw.register(nb_mock)
     gw.register(_MockToolPlugin("repo_watch", ("list", "polling_status", "check")))
     gw.register(_MockToolPlugin("workspace", ("list", "read")))
     gw.register(_MockToolPlugin("windows_host", ("status",)))
@@ -794,11 +795,38 @@ def test_sovereign_watch_dos_rag_single_bundle(tmp_path: Path) -> None:
         assert "repo_watch.list" in dl_body
         assert "sqlite" in dl_body
 
+    from app.sovereign_cortex import (
+        detect_sovereign_synthesis_proposal,
+        select_sovereign_compute_lane,
+        select_training_memory_tier,
+    )
+
+    rw_prop = detect_sovereign_synthesis_proposal("github repo deeppandaa/DeepPanda-AI-Next watch'a ekle")
+    assert rw_prop is not None
+    assert rw_prop["plugin"] == "repo_watch" and rw_prop["action"] == "add"
+    assert rw_prop["args"]["repository"] == "deeppandaa/DeepPanda-AI-Next"
+    rep_prop = detect_sovereign_synthesis_proposal("sistem durum raporunu pdf olarak dışa aktar")
+    assert rep_prop is not None
+    assert rep_prop["plugin"] == "reports" and rep_prop["action"] == "export"
+    assert rep_prop["args"]["format"] == "pdf"
+
+    # Workload governor: CPU-only tools/translations stay off GPU; CPU never routes to redundant RAM offload
+    assert select_sovereign_compute_lane(intent="chat", language="tr", has_deterministic_tools=True) == "cpu_light"
+    assert select_sovereign_compute_lane(intent="chat", language="en", translation_target="en") == "cpu_light"
+    assert select_sovereign_compute_lane(intent="code", language="tr") == "gpu_token"
+    assert select_training_memory_tier(device_type="cpu", n_layers=28, seq_cap=2048, requested_ram_offload=True)["offload_optimizer_to_ram"] is False
+    assert select_training_memory_tier(device_type="cuda", n_layers=8, seq_cap=2048, requested_ram_offload=False)["offload_optimizer_to_ram"] is False
+    assert select_training_memory_tier(device_type="cuda", n_layers=28, seq_cap=2048, requested_ram_offload=False)["optimizer_device"] == "cpu_ram"
+
+    # Assert CPU tool turn in TestClient NEVER invoked deeppanda_native_brain.infer (GPU)
+    assert all(act != "infer" for act, _ in nb_mock.calls)
+    assert any(act == "predict_next" and pay.get("allow_gpu") is False for act, pay in nb_mock.calls)
+
 
 def test_native_brain_ram_optimizer_offload(tmp_path: Path) -> None:
     import pytest
 
-    pytest.importorskip("torch")
+    torch = pytest.importorskip("torch")
     pytest.importorskip("tokenizers")
     from app.native_brain_core import train_from_scratch_inprocess
 
@@ -814,20 +842,10 @@ def test_native_brain_ram_optimizer_offload(tmp_path: Path) -> None:
         max_seq_cap=128,
     )
     assert ram_res["status"] == "trained_from_scratch"
-    assert ram_res["offload_optimizer_to_ram"] is True
-    assert ram_res["optimizer_device"] == "cpu_ram"
+    expected_offload = bool(torch.cuda.is_available())
+    assert ram_res["offload_optimizer_to_ram"] is expected_offload
+    assert ram_res["optimizer_device"] == ("cpu_ram" if expected_offload else "cpu")
     assert ram_res["effective_seq_cap"] == 128
     assert (ram_dir / "deeppanda_brain_core.pt").is_file()
-
-    from app.sovereign_cortex import detect_sovereign_synthesis_proposal
-
-    rw_prop = detect_sovereign_synthesis_proposal("github repo deeppandaa/DeepPanda-AI-Next watch'a ekle")
-    assert rw_prop is not None
-    assert rw_prop["plugin"] == "repo_watch" and rw_prop["action"] == "add"
-    assert rw_prop["args"]["repository"] == "deeppandaa/DeepPanda-AI-Next"
-    rep_prop = detect_sovereign_synthesis_proposal("sistem durum raporunu pdf olarak dışa aktar")
-    assert rep_prop is not None
-    assert rep_prop["plugin"] == "reports" and rep_prop["action"] == "export"
-    assert rep_prop["args"]["format"] == "pdf"
 
 

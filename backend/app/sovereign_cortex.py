@@ -2943,6 +2943,49 @@ def build_single_tool_bundle_filename(message: str) -> str:
     return f"{slug[:48]}.md"
 
 
+def select_sovereign_compute_lane(
+    *,
+    intent: str,
+    language: str,
+    has_client_tools: bool = False,
+    translation_target: str | None = None,
+    is_followup_or_transform: bool = False,
+    has_deterministic_proposal: bool = False,
+    has_deterministic_tools: bool = False,
+    conversational_only: bool = False,
+    is_capability_or_facts: bool = False,
+) -> str:
+    """Route non-token CPU/tool/translation work to `cpu_light` so the GPU is never loaded unnecessarily."""
+    if (
+        has_client_tools
+        or translation_target
+        or is_followup_or_transform
+        or has_deterministic_proposal
+        or has_deterministic_tools
+        or is_capability_or_facts
+        or (intent == "chat" and (conversational_only or language != "tr"))
+    ):
+        return "cpu_light"
+    return "gpu_token"
+
+
+def select_training_memory_tier(
+    *,
+    device_type: str,
+    n_layers: int,
+    seq_cap: int,
+    requested_ram_offload: bool = False,
+) -> dict[str, Any]:
+    """Govern CPU vs GPU VRAM vs CUDA->RAM offload strictly by hardware need (never offload CPU to RAM)."""
+    dev = str(device_type or "cpu").strip().lower()
+    if dev != "cuda":
+        return {"tier": "cpu_native", "offload_optimizer_to_ram": False, "optimizer_device": "cpu"}
+    heavy_cuda_offload = bool(requested_ram_offload or (n_layers >= 24 and seq_cap > 768))
+    if heavy_cuda_offload:
+        return {"tier": "gpu_vram_with_ram_offload", "offload_optimizer_to_ram": True, "optimizer_device": "cpu_ram"}
+    return {"tier": "gpu_vram", "offload_optimizer_to_ram": False, "optimizer_device": "cuda"}
+
+
 def detect_sovereign_readonly_tool(message: str) -> tuple[str, str, dict[str, Any]] | None:
     """Detect explicit read-only system/DB/model inspection queries for autonomous Sovereign execution."""
     plan = detect_sovereign_autonomous_tool_plan(message)

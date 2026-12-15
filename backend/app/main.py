@@ -390,6 +390,7 @@ from app.sovereign_cortex import (
     is_open_ended_action_approval,
     normalize_chat_prompt_key,
     normalize_tool_prompt,
+    select_sovereign_compute_lane,
     should_emit_single_background_bundle,
     verify_native_chat_relevance,
     verify_native_code_relevance,
@@ -2376,28 +2377,68 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     if "```python" in prior_joined or classify_sovereign_intent(prev_user_topic, request.mode) == "code":
                         sov_intent = "code"
 
+                explicit_python_code_request = bool(
+                    re.search(
+                        r"(?:\b(?:python|fonksiyon|script|betik|algoritma\w*|modül\w*|modul\w*|sınıf|class)\b.*?"
+                        r"\b(?:yaz\w*|hazırla\w*|hazirla\w*|oluştur\w*|olustur\w*)\b|\bkodu\s+yaz\w*\b|\.py\b)",
+                        effective_msg,
+                        re.IGNORECASE,
+                    )
+                )
+                det_proposal = None if explicit_python_code_request else detect_sovereign_synthesis_proposal(effective_msg)
+                det_tool_plan = (
+                    []
+                    if (det_proposal is not None or explicit_python_code_request or is_followup_or_transform)
+                    else detect_sovereign_autonomous_tool_plan(effective_msg)
+                )
+                early_conv_only = bool(
+                    (_CAPABILITY_QUESTION.search(effective_msg) or re.search(
+                        r"^\s*(?:selam|merhaba|hey|naber|günaydın|iyi\s+akşamlar|ya\s+usta|usta)\b", effective_msg, re.IGNORECASE
+                    ))
+                    and not det_tool_plan
+                )
+                turn_count = int(request.current_turn_tool_results or 0)
+                compute_lane = select_sovereign_compute_lane(
+                    intent=sov_intent,
+                    language=sov_lang,
+                    has_client_tools=bool(turn_count > 0 and request.tool_results),
+                    translation_target=translation_target,
+                    is_followup_or_transform=is_followup_or_transform,
+                    has_deterministic_proposal=det_proposal is not None,
+                    has_deterministic_tools=bool(det_tool_plan),
+                    conversational_only=early_conv_only,
+                    is_capability_or_facts=is_generic_coding_capability_question(effective_msg) or is_live_facts_question(effective_msg),
+                )
+
                 exec_kind = (
                     "gunluk_sohbet_veya_kimlik"
                     if sov_intent == "chat"
                     else ("mimari_plan" if sov_intent == "plan" else "python_cli_araci")
                 )
-                sov_tools: list[dict[str, str]] = []
+                sov_tools: list[dict[str, str]] = [{"name": f"sovereign.compute_lane.{compute_lane}", "status": "completed"}]
+                if compute_lane == "gpu_token":
+                    try:
+                        exec_route = await plugin_gateway.invoke(
+                            "deeppanda_native_brain",
+                            "infer",
+                            {
+                                "task": "EXECUTIVE",
+                                "input": f"istek_turu={exec_kind} | karmasiklik={'yuksek' if len(effective_msg) > 160 else 'dusuk'} | native_hazir=evet",
+                                "max_new_tokens": 32,
+                            },
+                        )
+                        sov_tools.append({"name": "deeppanda_native_brain.infer", "status": "completed"})
+                    except Exception as exc:  # noqa: BLE001
+                        logger.debug("Sovereign EXECUTIVE neural infer unavailable, using offline gate: %s", exc)
+                        exec_route = {"output": "<CHAT_DIRECT>" if sov_intent == "chat" else "<DELEGATE_AND_HARVEST>"}
+                else:
+                    exec_route = {"output": "<CPU_LIGHT_GOVERNED>"}
                 try:
-                    exec_route = await plugin_gateway.invoke(
+                    pred_res = await plugin_gateway.invoke(
                         "deeppanda_native_brain",
-                        "infer",
-                        {
-                            "task": "EXECUTIVE",
-                            "input": f"istek_turu={exec_kind} | karmasiklik={'yuksek' if len(effective_msg) > 160 else 'dusuk'} | native_hazir=evet",
-                            "max_new_tokens": 32,
-                        },
+                        "predict_next",
+                        {"allow_gpu": compute_lane == "gpu_token"},
                     )
-                    sov_tools.append({"name": "deeppanda_native_brain.infer", "status": "completed"})
-                except Exception as exc:  # noqa: BLE001
-                    logger.debug("Sovereign EXECUTIVE neural infer unavailable, using offline gate: %s", exc)
-                    exec_route = {"output": "<CHAT_DIRECT>" if sov_intent == "chat" else "<DELEGATE_AND_HARVEST>"}
-                try:
-                    pred_res = await plugin_gateway.invoke("deeppanda_native_brain", "predict_next", {})
                     sov_tools.append({"name": "deeppanda_native_brain.predict_next", "status": "completed"})
                 except Exception:  # noqa: BLE001
                     pred_res = {
@@ -2406,7 +2447,6 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     }
 
                 # 0) If Qt ChatAgent ALREADY executed host/MCP/API tools in this turn, NEVER skip or overwrite them!
-                turn_count = int(request.current_turn_tool_results or 0)
                 if turn_count > 0 and request.tool_results:
                     recent_turn_items = list(request.tool_results[-turn_count:])
                     bullet_lines: list[str] = []
@@ -2546,25 +2586,12 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         s.splitlines()[0][:90] for s in rag_snippets[:2]
                     )
 
-                # Autonomous 70-Plugin / 559-Action Neural `<TASK=TOOL_CALL>` Execution (Strict Gate before `<CHAT_DIRECT>` or `PURECODE`)
-                explicit_python_code_request = bool(
-                    re.search(
-                        r"(?:\b(?:python|fonksiyon|script|betik|algoritma\w*|modül\w*|modul\w*|sınıf|class)\b.*?"
-                        r"\b(?:yaz\w*|hazırla\w*|hazirla\w*|oluştur\w*|olustur\w*)\b|\bkodu\s+yaz\w*\b|\.py\b)",
-                        effective_msg,
-                        re.IGNORECASE,
-                    )
-                )
-                synth_proposal = None if explicit_python_code_request else detect_sovereign_synthesis_proposal(effective_msg)
-                conversational_only = bool(
-                    (_CAPABILITY_QUESTION.search(effective_msg) or re.search(
-                        r"^\s*(?:selam|merhaba|hey|naber|günaydın|iyi\s+akşamlar|ya\s+usta|usta)\b", effective_msg, re.IGNORECASE
-                    ))
-                    and detect_sovereign_readonly_tool(effective_msg) is None
-                )
+                # Autonomous 70-Plugin / 559-Action Execution (Strict CPU/GPU Governance before `<CHAT_DIRECT>` or `PURECODE`)
+                synth_proposal = det_proposal
+                conversational_only = early_conv_only
                 informational_kb_question = bool(
                     qdrant_strong_hit
-                    and detect_sovereign_readonly_tool(effective_msg) is None
+                    and not det_tool_plan
                     and re.search(
                         r"\b(?:nedir|nelerdir|nasıl|nasil|açıkla|acikla|mimarisi|what\s+is|how\s+does|explain)\b|\?$",
                         effective_msg,
@@ -2576,10 +2603,12 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         re.IGNORECASE,
                     )
                 )
-                planned_auto_tools: list[tuple[str, str, dict[str, Any]]] = []
+                planned_auto_tools: list[tuple[str, str, dict[str, Any]]] = list(det_tool_plan)
                 if (
-                    request.mode == "agent"
+                    compute_lane == "gpu_token"
+                    and request.mode == "agent"
                     and synth_proposal is None
+                    and not planned_auto_tools
                     and not is_followup_or_transform
                     and not conversational_only
                     and not informational_kb_question
@@ -2623,13 +2652,6 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     planned_auto_tools.append((dp_id, da_id, da_args))
                     except Exception as exc:  # noqa: BLE001
                         logger.debug("Sovereign live TOOL_CALL check skipped: %s", exc)
-                if synth_proposal is None and not explicit_python_code_request and not is_followup_or_transform:
-                    det_plan = detect_sovereign_autonomous_tool_plan(effective_msg)
-                    seen_plan = {(p, a) for p, a, _ in planned_auto_tools}
-                    for dp_id, da_id, da_args in det_plan:
-                        if (dp_id, da_id) not in seen_plan and len(planned_auto_tools) < 8:
-                            planned_auto_tools.append((dp_id, da_id, da_args))
-                            seen_plan.add((dp_id, da_id))
 
                 synth_preview_summary = ""
                 if synth_proposal is not None:
@@ -2775,7 +2797,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 elif sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
                     raw_chat = ""
-                    if sov_lang != "en" and not is_followup_or_transform:
+                    if sov_lang != "en" and not is_followup_or_transform and compute_lane == "gpu_token":
                         for chat_attempt in (1, 2):
                             chat_res = await plugin_gateway.invoke(
                                 "deeppanda_native_brain",

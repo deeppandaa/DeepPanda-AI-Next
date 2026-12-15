@@ -614,9 +614,10 @@ class DeepPandaNativeBrainPlugin:
             "model_loaded": False,
         }
 
-    def _predict_next_sync(self) -> dict[str, Any]:
+    def _predict_next_sync(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        allow_gpu = bool((payload or {}).get("allow_gpu", True))
         return self._sensor.predict_next_user_action(
-            neural_infer_fn=lambda t, i: self._try_neural_infer_quiet(t, i, max_tok=64)
+            neural_infer_fn=(lambda t, i: self._try_neural_infer_quiet(t, i, max_tok=64)) if allow_gpu else None
         )
 
     @staticmethod
@@ -804,7 +805,7 @@ class DeepPandaNativeBrainPlugin:
         if action == "evaluate_step":
             return await run_thread(partial(self._evaluate_step_sync, data), logger)
         if action == "predict_next":
-            return await run_thread(self._predict_next_sync, logger)
+            return await run_thread(partial(self._predict_next_sync, data), logger)
         if action == "purecode_transform":
             return await run_thread(partial(self._purecode_transform_sync, data), logger)
         if action == "self_reflection":

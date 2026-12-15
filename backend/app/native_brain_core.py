@@ -1545,9 +1545,15 @@ def train_from_scratch_inprocess(
             if max_seq_cap is not None
             else min(cfg.max_seq_len, 768 if cfg.n_layers >= 24 else cfg.max_seq_len)
         )
-        use_ram_offload = bool(
-            offload_optimizer_to_ram or (device.type == "cuda" and cfg.n_layers >= 24 and effective_seq_cap > 768)
+        from app.sovereign_cortex import select_training_memory_tier
+
+        mem_tier = select_training_memory_tier(
+            device_type=device.type,
+            n_layers=cfg.n_layers,
+            seq_cap=effective_seq_cap,
+            requested_ram_offload=bool(offload_optimizer_to_ram),
         )
+        use_ram_offload = bool(mem_tier["offload_optimizer_to_ram"])
         clean_bs = max(4, min(int(batch_size), 128))
         # WDDM-safe micro-batching: keep 8GB laptop GPUs strictly inside pure GDDR6 VRAM (< 5.6 GB)
         max_safe_micro = (
