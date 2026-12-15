@@ -203,6 +203,7 @@ class LiveArenaTests(unittest.TestCase):
         self.assertEqual(detect_language("normal sohbet de cevap uretemiyor"), "tr")
         self.assertEqual(detect_language("saas hesabi entegrasyonlari calisiyor mu"), "tr")
         self.assertEqual(detect_language("gemini baglantisi neden calismiyor"), "tr")
+        self.assertEqual(detect_language("kobi e-fatura ozeti ver"), "tr")
         self.assertEqual(detect_language("explain it once"), "en")
         self.assertEqual(detect_language("check the env var in portal.js"), "en")
         self.assertEqual(detect_language("run this script once"), "en")
