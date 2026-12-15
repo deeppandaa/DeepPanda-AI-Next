@@ -156,6 +156,9 @@ class DeepPandaNativeBrainPlugin:
             "systemcore_hardware_status",
             "build_systemcore_curriculum",
             "synthesize_systemcore_v2_bundle",
+            "device_pipeline_discover",
+            "device_pipeline_build_exe",
+            "generate_device_sft_dataset",
         ),
     )
 
@@ -872,6 +875,25 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._syn.status, logger)
         if action == "systemcore_hardware_status":
             return await run_thread(self._sc.status, logger)
+        if action == "device_pipeline_discover":
+            from app.device_pipeline import (
+                analyze_protocol_and_app,
+                discover_environment,
+            )
+
+            hint = str(data.get("target_hint") or "").strip()
+            log_sample = str(data.get("log_sample") or "").strip()
+
+            def _discover_and_analyze() -> dict[str, Any]:
+                disc = discover_environment(target_hint=hint)
+                ana = analyze_protocol_and_app(disc, target_hint=hint, log_sample=log_sample)
+                return {"discovery": disc, "analysis": ana}
+
+            return await run_thread(_discover_and_analyze, logger)
+        if action == "generate_device_sft_dataset":
+            from app.device_pipeline import generate_device_sft_dataset
+
+            return await run_thread(generate_device_sft_dataset, logger)
         if action == "verify_purecode_sandbox":
             raw_code = str(data.get("code") or "").strip()
             timeout_s = max(0.5, min(float(data.get("timeout_seconds", 2.5)), 8.0))
@@ -894,6 +916,7 @@ class DeepPandaNativeBrainPlugin:
                 "synthesize_cross_domain_system",
                 "build_systemcore_curriculum",
                 "synthesize_systemcore_v2_bundle",
+                "device_pipeline_build_exe",
                 "audit_and_curate_dataset",
                 "build_dataset",
                 "train_scratch",
@@ -1107,6 +1130,25 @@ class DeepPandaNativeBrainPlugin:
             return await run_thread(self._sc.build_systemcore_curriculum, logger)
         if action == "synthesize_systemcore_v2_bundle":
             return await run_thread(self._sc.synthesize_systemcore_v2_bundle, logger)
+        if action == "device_pipeline_build_exe":
+            from app.device_pipeline import build_with_self_correction
+
+            hint = str(data.get("target_hint") or "DeepPanda3DController").strip()
+            brief = str(data.get("brief") or "").strip()
+            compile_exe = bool(data.get("compile_exe", True))
+            inject_fault = bool(data.get("inject_fault_once", False))
+            out_dir = str(data.get("output_dir") or "").strip() or None
+            return await run_thread(
+                partial(
+                    build_with_self_correction,
+                    output_dir=out_dir,
+                    target_hint=hint,
+                    brief=brief,
+                    compile_exe=compile_exe,
+                    inject_fault_once=inject_fault,
+                ),
+                logger,
+            )
 
         raise ValueError(f"Desteklenmeyen deeppanda_native_brain eylemi: {action}")
 

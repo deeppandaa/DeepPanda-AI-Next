@@ -1,0 +1,158 @@
+"""Regression tests for the 5-stage Device Control, Protocol Analysis, Safe UI & .EXE Self-Correction Pipeline."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from app.device_pipeline import (
+    MAX_BED_TEMP_C,
+    MAX_NOZZLE_TEMP_C,
+    analyze_protocol_and_app,
+    build_with_self_correction,
+    discover_environment,
+    find_pyinstaller_executable,
+    generate_device_sft_dataset,
+    validate_printer_gcode_command,
+)
+from app.main import create_app
+from app.persona import build_hardware_scope_guard
+from app.sovereign_cortex import (
+    detect_sovereign_autonomous_tool_plan,
+    detect_sovereign_synthesis_proposal,
+    is_device_or_exe_pipeline_request,
+)
+from fastapi.testclient import TestClient
+
+
+def test_hardware_scope_guard_and_routing() -> None:
+    prompt = "Bağlı 3D yazıcıyı keşfet, protokolü analiz et ve kontrol arayüzünü .exe olarak paketle"
+    assert is_device_or_exe_pipeline_request(prompt) is True
+    assert is_device_or_exe_pipeline_request("Türkiye KOBİ ERP stok yönetimi") is False
+
+    prop = detect_sovereign_synthesis_proposal(prompt)
+    assert prop is not None
+    assert prop["plugin"] == "deeppanda_native_brain"
+    assert prop["action"] == "device_pipeline_build_exe"
+    assert prop["preview_action"] == "device_pipeline_discover"
+
+    disc_plan = detect_sovereign_autonomous_tool_plan("3d yazıcı com portunu keşfet")
+    assert ("deeppanda_native_brain", "device_pipeline_discover") in {(p, a) for p, a, _ in disc_plan}
+    assert "MAX_NOZZLE_TEMP_C=260" in build_hardware_scope_guard()
+
+
+def test_physical_printer_safety_limits() -> None:
+    assert MAX_NOZZLE_TEMP_C == 260
+    assert MAX_BED_TEMP_C == 110
+    assert validate_printer_gcode_command("M104 S205", connected=True)[0] is True
+    assert validate_printer_gcode_command("M140 S60", connected=True)[0] is True
+    assert validate_printer_gcode_command("M112", connected=True)[0] is True
+    assert validate_printer_gcode_command("M104 S350", connected=True)[0] is False
+    assert validate_printer_gcode_command("M140 S150", connected=True)[0] is False
+    assert validate_printer_gcode_command("M105", connected=False)[0] is False
+    assert validate_printer_gcode_command("M502", connected=True)[0] is False
+
+
+def test_discovery_and_protocol_analysis_never_fabricates() -> None:
+    marlin_disc = discover_environment(
+        "3d yazıcı",
+        probe_override={"serial_ports": [{"port": "COM4", "description": "CH340 USB Serial", "hwid": "USB\\VID_1A86"}], "network_services": []},
+    )
+    marlin_ana = analyze_protocol_and_app(marlin_disc, target_hint="3d printer")
+    assert marlin_ana["protocol"] == "marlin_reprap_gcode"
+    assert marlin_ana["transport"] == "serial_uart"
+
+    moonraker_disc = discover_environment(
+        "klipper",
+        probe_override={"serial_ports": [], "network_services": [{"host": "127.0.0.1", "port": 7125}]},
+    )
+    moonraker_ana = analyze_protocol_and_app(moonraker_disc)
+    assert moonraker_ana["protocol"] == "moonraker_http"
+    assert any("7125/printer/emergency_stop" in ep for ep in moonraker_ana["endpoints_or_commands"])
+
+    empty_disc = discover_environment("bilinmeyen aygıt", probe_override={"serial_ports": [], "network_services": []})
+    empty_ana = analyze_protocol_and_app(empty_disc, target_hint="bilinmeyen")
+    assert empty_ana["protocol"] == "generic_diagnostic_readonly"
+
+
+def test_five_stage_self_correction_and_real_exe_build(tmp_path: Path, monkeypatch) -> None:
+    rt_path = tmp_path / "runtime_state.json"
+    monkeypatch.setenv("DEEPPANDA_RUNTIME_STATE_PATH", str(rt_path))
+
+    pyinstaller_bin = find_pyinstaller_executable()
+    project_out = tmp_path / "printer_ctrl_build"
+    result = build_with_self_correction(
+        output_dir=project_out,
+        target_hint="DeepPanda3DPrinterCtrl",
+        brief="3D yazıcı kontrol arayüzü ve .exe",
+        compile_exe=bool(pyinstaller_bin),
+        inject_fault_once=True,
+        probe_override={
+            "serial_ports": [{"port": "COM3", "description": "USB-SERIAL CH340", "hwid": "USB\\VID_1A86"}],
+            "network_services": [],
+        },
+    )
+
+    assert result["ok"] is True
+    assert result["repairs_applied"], "Stage 5 must repair injected broken import"
+    assert rt_path.is_file()
+    rt_json = json.loads(rt_path.read_text(encoding="utf-8"))
+    assert rt_json["multi_task"]["completed_steps"] == 5
+
+    # Run the generated project's own unit test suite.
+    test_res = subprocess.run(
+        ["python", "-c", "import sys; sys.path.insert(0, '.'); import test_device_app as t; t.test_hardware_safety_bounds(); t.test_resource_path_resolves()"],
+        cwd=str(project_out),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if test_res.returncode != 0:
+        # Use current pytest interpreter explicitly if bare python isn't configured identically.
+        import sys as _sys
+
+        test_res2 = subprocess.run(
+            [_sys.executable, "-c", "import sys; sys.path.insert(0, '.'); import test_device_app as t; t.test_hardware_safety_bounds(); t.test_resource_path_resolves()"],
+            cwd=str(project_out),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert test_res2.returncode == 0, test_res2.stderr
+
+    if pyinstaller_bin:
+        exe_path = result["build"].get("exe_path")
+        assert exe_path and Path(exe_path).is_file()
+        smoke_json = json.loads(result["build"]["smoke_stdout"])
+        assert smoke_json["ok"] is True
+        assert smoke_json["max_nozzle_c"] == 260
+
+
+def test_four_scenario_sft_dataset_and_sovereign_chat_api(tmp_path: Path) -> None:
+    sft_path = tmp_path / "device_pipeline_sft.jsonl"
+    sft_info = generate_device_sft_dataset(sft_path)
+    assert sft_info["example_count"] == 4
+    rows = [json.loads(line) for line in sft_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert {r["scenario"] for r in rows} == {
+        "1_language_translation_isolation",
+        "2_discovery_and_safe_printer_ui",
+        "3_bundle_and_exe_preparation",
+        "4_compile_error_self_correction",
+    }
+    raw_lower = sft_path.read_text(encoding="utf-8").lower()
+    assert "kobi" not in raw_lower
+    assert "erp" not in raw_lower
+    assert "e-fatura" not in raw_lower
+
+    app = create_app()
+    with TestClient(app) as client:
+        r = client.post(
+            "/api/plugins/deeppanda_native_brain/actions/device_pipeline_discover",
+            json={"payload": {"target_hint": "3d yazıcı"}},
+        )
+        assert r.status_code == 200
+        raw_json = r.json()
+        body = raw_json.get("result") if isinstance(raw_json.get("result"), dict) else raw_json
+        assert body["discovery"]["stage"] == "1_discovery"
+        assert body["analysis"]["stage"] == "2_protocol_analysis"

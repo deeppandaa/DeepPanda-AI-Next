@@ -1882,8 +1882,8 @@ _IMPERATIVE_CODE_VERB_RE = re.compile(
     re.IGNORECASE,
 )
 _ABILITY_QUESTION_MODAL_RE = re.compile(
-    r"(?:\b\w+(?:abilir|ebilir|abiliyor|ebiliyor)\s+m[ıiuü]s[ıiuü]n\w*\b|"
-    r"\b(?:yazar|üretir|uretir|yapar|oluşturur|olusturur|geliştirir|gelistirir|derler)\s+m[ıiuü]s[ıiuü]n\w*\b)",
+    r"(?:\b\w+(?:abilir|ebilir|abiliyor|ebiliyor)\s*m[ıiuü]s[ıiuü]n\w*\b|"
+    r"\b(?:yazar|üretir|uretir|yapar|oluşturur|olusturur|geliştirir|gelistirir|derler)\s*m[ıiuü]s[ıiuü]n\w*\b)",
     re.IGNORECASE,
 )
 _GENERIC_CAPABILITY_WORDS = frozenset(
@@ -2423,9 +2423,11 @@ _TASK_BLEED_OR_NOISE_MARKERS: tuple[str, ...] = (
     "<revise>",
     "exit_code=",
     "sender=agent_",
-    "return ",
+    "return (",
+    "return [",
+    "return {",
     "ctypes.",
-    "|lambda",
+    "|lambda:",
     "redacted_",
 )
 
@@ -2496,7 +2498,7 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
         if w not in _TR_STOPWORDS and w not in generic_chat_fillers
     ]
     folded_reply = _fold_tr_ascii(reply_low)
-    if topic_stems and not all(st in folded_reply for st in topic_stems[:3]):
+    if len(reply) < 220 and topic_stems and not any(st in folded_reply for st in topic_stems):
         return False
 
     if (
@@ -2670,6 +2672,7 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("deeppanda_native_brain", "analyze_job_or_interview"),
         ("deeppanda_native_brain", "synthesis_engine_status"),
         ("deeppanda_native_brain", "systemcore_hardware_status"),
+        ("deeppanda_native_brain", "device_pipeline_discover"),
         ("updater", "status"), ("updater", "onboarding_status"),
         ("sbom_compliance", "status"), ("sbom_compliance", "generate_sbom"), ("sbom_compliance", "cra_kvkk_assessment"),
         ("api_forge", "status"), ("api_forge", "generate_service_scaffold"),
@@ -2688,6 +2691,20 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
 def is_open_ended_action_approval(message: str) -> bool:
     """Return True when the user gives an open-ended go-ahead like 'sen yap', 'tamam yap', 'uygula'."""
     return bool(_OPEN_ENDED_APPROVAL_RE.search(str(message or "").strip()))
+
+
+_HARDWARE_SCOPE_RE = re.compile(
+    r"(?:\b3d\s*(?:yazıcı|yazici|printer)\b|\b(?:marlin|klipper|moonraker|octoprint|reprap|gcode|g-code)\b|"
+    r"\b(?:com\d+|seri\s*port|serial\s*port|baud(?:\s*rate)?|pyserial|win32_serialport|ch340|cp210)\b|"
+    r"(?:cihaz[ıi]?\s+(?:keşfet|kesfet|tara|analiz)|protokol\w*\s+analiz|kontrol\s+arayüz|"
+    r"(?:derleme|runtime)\s+hatas[ıi]|pyinstaller|\.?exe\s*(?:üret|uret|derle|paketle|yap|çevir|cevir)))",
+    re.IGNORECASE,
+)
+
+
+def is_device_or_exe_pipeline_request(message: str) -> bool:
+    """Return True when the prompt targets physical hardware/device discovery, control UI, or .exe compilation."""
+    return bool(_HARDWARE_SCOPE_RE.search(str(message or "").strip()))
 
 
 def has_file_save_or_exe_intent(message: str) -> bool:
@@ -2908,6 +2925,8 @@ def detect_sovereign_autonomous_tool_plan(message: str) -> list[tuple[str, str, 
         add_tool("diagnostics", "scan", {})
     if any(k in low for k in ("iş ilanını analiz", "is ilanini analiz", "mülakat sorusunu analiz", "mulakat sorusunu analiz")):
         add_tool("deeppanda_native_brain", "analyze_job_or_interview", {"text": clean[:1200]})
+    if is_device_or_exe_pipeline_request(clean):
+        add_tool("deeppanda_native_brain", "device_pipeline_discover", {"target_hint": clean[:180]})
 
     for triggers, plugin_id, action, args in _SAFE_READONLY_AUTO_TOOLS:
         if any(t in low for t in triggers):
@@ -3066,10 +3085,29 @@ def detect_sovereign_synthesis_proposal(message: str) -> dict[str, Any] | None:
         }
     synth_verb = any(
         v in low
-        for v in ("sentezle", "oluştur", "olustur", "üret", "uret", "kur", "inşa et", "insa et", "hazırla", "hazirla", "paketle")
+        for v in (
+            "sentezle", "oluştur", "olustur", "üret", "uret", "kur", "inşa et", "insa et",
+            "hazırla", "hazirla", "paketle", "derle", "birleştir", "birlestir", "build", "compile", "bundle",
+        )
     )
     if not synth_verb:
         return None
+
+    if (
+        is_device_or_exe_pipeline_request(clean)
+        and "systemcore" not in low
+        and "unsloth" not in low
+        and any(k in low for k in ("exe", "arayüz", "arayuz", "betik", "script", "derle", "paketle", "üret", "uret", "oluştur", "olustur", "kontrol"))
+    ):
+        return {
+            "plugin": "deeppanda_native_brain",
+            "action": "device_pipeline_build_exe",
+            "args": {"target_hint": clean[:200], "brief": clean[:600], "compile_exe": True},
+            "preview_plugin": "deeppanda_native_brain",
+            "preview_action": "device_pipeline_discover",
+            "preview_args": {"target_hint": clean[:180]},
+            "title_tr": "5 Aşamalı Cihaz Keşfi, Kontrol Arayüzü & Otonom .EXE Üretim Hattı",
+        }
 
     if any(k in low for k in ("systemcore", "seri port exe", "pyserial", "çevrimdışı exe paketi", "cevrimdisi exe paketi", "unsloth")):
         return {

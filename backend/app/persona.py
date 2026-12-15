@@ -215,6 +215,17 @@ def build_turn_language_guard(lang: str) -> str:
     )
 
 
+def build_hardware_scope_guard() -> str:
+    """Strict anti-KOBİ / hardware-first scope lock for device control, protocol analysis, and .exe builds."""
+    return (
+        "DONANIM VE .EXE KAPSAM KİLİDİ (KRİTİK): Kullanıcı bağlı cihaz/3D yazıcı/COM-USB portu keşfi, "
+        "protokol analizi, kontrol arayüzü veya .exe derleme istiyor. Yanıtta KOBİ, işletme yönetimi, "
+        "ERP, muhasebe, e-fatura veya iş planı kalıplarına KESİNLİKLE girme. Yalnızca gerçek keşif/port/protokol "
+        "bulgularına, fiziksel güvenlik sınırlarına (ör. MAX_NOZZLE_TEMP_C=260, MAX_BED_TEMP_C=110, M112 acil durdurma) "
+        "ve çalışan kod/.exe derleme çıktısına odaklan."
+    )
+
+
 _LIVE_FACTS_QUESTION_RE = re.compile(
     r"(?:\bkaç\s+(?:tane\s+)?(?:eklenti|eylem|plugin|araç|model)\w*|\b(?:eklenti|eylem)\w*\s+say\w*|"
     r"\bhangi\s+model\w*|\bkurulu\s+model\w*|\byüklü\s+model\w*|\bsürüm\w*|\bversiyon\w*|"
@@ -345,10 +356,11 @@ def is_incoherent_text(text: str) -> bool:
     """Detect garbled token salad (e.g. broken BPE merges) outside code blocks."""
     prose = _CODE_FENCE_RE.sub(" ", str(text or ""))
     prose_low = prose.lower()
+    prose_no_abs = re.sub(r"\|{1,2}[^|\n]{1,40}\|{1,2}", " ", prose)
     if (
         "ctypes." in prose_low
         or re.search(r"(?:^|\n|\s)return\s+[A-Za-z_]", prose)
-        or re.search(r"\|[A-Za-z_]{2,}", prose)
+        or re.search(r"\|[A-Za-z_]{3,}", prose_no_abs)
         or re.search(r"[A-Za-zçğıöşü]+[\"']\)", prose)
         or re.search(r"\b(?:rüyaere|ruyaere|otonomdi[ğg]im|ornek\s+otonom)\b", prose_low)
     ):
@@ -362,17 +374,21 @@ def is_incoherent_text(text: str) -> bool:
         if not core:
             continue
         alpha = re.sub(r"[^A-Za-zçğıöşüÇĞİÖŞÜ\u0600-\u06FF]", "", core)
+        is_math_subscript = bool(
+            re.search(r"[A-Za-z]{1,8}_[A-Za-z0-9]{1,5}", core)
+            and not re.search(r"[a-zçğıöşü]{5}_[a-zçğıöşü]{4}", core)
+        )
         if (
-            (re.search(r"[A-Za-zçğıöşü]_[A-Za-zçğıöşü]", core) and not core.isupper())
+            (re.search(r"[A-Za-zçğıöşü]_[A-Za-zçğıöşü]", core) and not core.isupper() and not is_math_subscript)
             or w.endswith("_")
             or core.endswith("_")
             or re.search(r"[A-Za-zçğıöşü]:\d|\d[A-Za-zçğıöşü]{3,}", core)
             or re.search(r"[A-ZÇĞİÖŞÜ]{2,}[a-zçğıöşü]{3,}", core)
             or re.search(r"^[a-zçğıöşü]{2,}[A-ZÇĞİÖŞÜ]$", core)
             or re.search(r"[a-zçğıöşü][A-ZÇĞİÖŞÜ][a-zçğıöşü]+[A-ZÇĞİÖŞÜ][a-zçğıöşü]", core)
-            or "^T*" in w
+            or (w.startswith("^T*") or " ^T*" in w)
             or len(alpha) >= 22
-            or (len(core) == 1 and core.isalpha() and core.lower() not in {"o", "a", "e", "i", "u", "ı", "و"})
+            or (len(core) == 1 and core.islower() and core not in {"o", "a", "e", "i", "u", "ı"})
         ):
             suspicious += 1
     return suspicious / max(1, len(words)) >= 0.14

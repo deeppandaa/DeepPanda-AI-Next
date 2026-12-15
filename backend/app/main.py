@@ -73,6 +73,7 @@ from app.openai_compat import build_openai_compat_router
 from app.parallel_orchestrator import resolve_workspace_out_dir, safe_trace_output_path
 from app.persona import (
     APP_VERSION,
+    build_hardware_scope_guard,
     build_live_facts,
     build_persona_prompt,
     build_turn_language_guard,
@@ -394,6 +395,7 @@ from app.sovereign_cortex import (
     has_mandatory_save_or_tool_intent,
     has_token_stutter_or_gibberish,
     is_canonical_native_greeting_or_identity,
+    is_device_or_exe_pipeline_request,
     is_generic_coding_capability_question,
     is_open_ended_action_approval,
     normalize_chat_prompt_key,
@@ -649,12 +651,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        load_persistent_config(APP_VERSION)
-        reset_runtime_state()
+        persistent_cfg = load_persistent_config(APP_VERSION)
+        reset_runtime_state(active_language=str((persistent_cfg.get("localization") or {}).get("default_language") or "tr"))
         worker = (
             asyncio.create_task(repo_watch_plugin.polling_worker(), name="repo-watch-polling")
             if repo_watch_plugin is not None else None
         )
+        codegraph_task: asyncio.Task[None] | None = None
         # Auto-start hands-free Local AI Radar & Workflow Sensor on local desktop (disabled in pytest / public web)
         import sys as _sys
 
@@ -664,6 +667,17 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             and os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() not in {"1", "true", "yes", "on"}
             and os.getenv("DEEPPANDA_DISABLE_AUTO_RADAR", "").strip().lower() not in {"1", "true", "yes", "on"}
         ):
+            async def _auto_refresh_codegraph_if_stale() -> None:
+                try:
+                    cg_file = resolve_ai_data_dir() / "codegraph.json"
+                    main_py = Path(__file__).resolve()
+                    stale = (not cg_file.is_file()) or (main_py.stat().st_mtime - cg_file.stat().st_mtime > 3600)
+                    if stale and plugin_gateway._plugins.get("codegraph") is not None:
+                        await plugin_gateway.invoke("codegraph", "build", {"max_files": 450})
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Background codegraph auto-refresh skipped: %s", exc)
+
+            codegraph_task = asyncio.create_task(_auto_refresh_codegraph_if_stale(), name="codegraph-auto-refresh")
             nb_plugin = plugin_gateway._plugins.get("deeppanda_native_brain")
             start_fn = getattr(nb_plugin, "start_handsfree_daemons_sync", None)
             if callable(start_fn):
@@ -675,6 +689,12 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             yield
         finally:
             plugin_gateway.begin_shutdown()
+            if codegraph_task is not None and not codegraph_task.done():
+                codegraph_task.cancel()
+                try:
+                    await codegraph_task
+                except asyncio.CancelledError:
+                    pass
             try:
                 if worker is not None:
                     worker.cancel()
@@ -1034,7 +1054,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
 
     @application.get("/api/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok", "plugin_gateway": "ready"}
+        return {"status": "ok", "plugin_gateway": "ready", "version": APP_VERSION}
 
     @application.get("/api/health/startup")
     async def startup_health() -> dict[str, Any]:
@@ -2277,29 +2297,45 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     prior_hist: list[dict[str, str]],
                     domain_hint: str,
                 ) -> tuple[str, str, bool]:
-                    """Consult Priority Advisor (Gemini) first, then fall back to Qwen 2.5 7B if needed."""
+                    """Consult Priority Advisor (Gemini) with bounded timeout, then fall back cleanly to local Qwen."""
+                    cfg = load_persistent_config(APP_VERSION)
+                    advisor_timeout_sec = max(
+                        3.0,
+                        float(((cfg.get("server") or {}).get("advisor_timeout_sec")) or 14.0),
+                    )
                     advisor_entry = next(
                         (p for p in sov_cloud_catalog if p.get("id") == priority_advisor_id and p.get("configured")),
                         None,
                     )
+                    advisor_fail_reason = ""
                     if advisor_entry is not None and not sov_has_supplied_ctx:
                         try:
-                            await progress("provider", f"Öncelikli danışmana ({advisor_entry.get('name', priority_advisor_id)}) danışılıyor...")
-                            adv_res = await plugin_gateway.invoke(
-                                "cloud_providers",
-                                "chat",
-                                {
-                                    "provider": priority_advisor_id,
-                                    "model": str(advisor_entry.get("model") or ""),
-                                    "message": prompt_msg,
-                                    "system_prompt": sys_prompt,
-                                    "messages": prior_hist,
-                                },
+                            await progress(
+                                "provider",
+                                f"Öncelikli danışmana ({advisor_entry.get('name', priority_advisor_id)} · maks {advisor_timeout_sec:.0f}s) danışılıyor...",
+                            )
+                            adv_res = await asyncio.wait_for(
+                                plugin_gateway.invoke(
+                                    "cloud_providers",
+                                    "chat",
+                                    {
+                                        "provider": priority_advisor_id,
+                                        "model": str(advisor_entry.get("model") or ""),
+                                        "message": prompt_msg,
+                                        "system_prompt": sys_prompt,
+                                        "messages": prior_hist,
+                                    },
+                                ),
+                                timeout=advisor_timeout_sec,
                             )
                             adv_txt = str((adv_res.get("message") or {}).get("content") or "").strip()
                             if adv_txt and not is_incoherent_text(adv_txt):
                                 return adv_txt, str(adv_res.get("model") or priority_advisor_id), True
+                        except TimeoutError:
+                            advisor_fail_reason = f"{priority_advisor_id} timeout ({advisor_timeout_sec:.0f}s)"
+                            logger.warning("Priority advisor %s timed out after %.1fs; switching to local fallback.", priority_advisor_id, advisor_timeout_sec)
                         except Exception as exc:  # noqa: BLE001
+                            advisor_fail_reason = f"{priority_advisor_id} unavailable ({type(exc).__name__})"
                             logger.info("Priority advisor %s unavailable (%s); falling back to %s.", priority_advisor_id, type(exc).__name__, fallback_local_mdl)
 
                     cat = await plugin_gateway.invoke("ollama", "models", {})
@@ -2309,12 +2345,30 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         if isinstance(item, dict)
                     }
                     area_for_domain = "code_change" if domain_hint == "code" else ("planning" if domain_hint == "plan" else "answer")
-                    if fallback_local_mdl in installed_names:
+                    chosen_local = ""
+                    if domain_hint == "chat" and "qwen2.5:7b" in installed_names:
+                        chosen_local = "qwen2.5:7b"
+                    elif fallback_local_mdl in installed_names:
                         chosen_local = fallback_local_mdl
+                    elif domain_hint == "chat" and "qwen2.5-fast:7b" in installed_names:
+                        chosen_local = "qwen2.5-fast:7b"
                     else:
                         pick = choose_model_for_question(prompt_msg, model_routing, cat) if live_routing_enabled() else None
                         chosen_local = pick["model"] if pick else model_routing.choose(area_for_domain, None, cat)
-                    await progress("provider", f"Otomatik yerel yedek modele ({chosen_local}) geçildi...")
+                    if advisor_fail_reason:
+                        try:
+                            update_runtime_state(
+                                session_id=request.session_id,
+                                service_status="fallback",
+                                active_model=str(chosen_local),
+                                active_language=detect_language(prompt_msg),
+                                last_error=f"{advisor_fail_reason} -> {chosen_local}",
+                            )
+                        except Exception as exc:  # noqa: BLE001
+                            logger.debug("Runtime state update skipped: %s", exc)
+                        await progress("provider", f"Öncelikli danışman yanıt vermedi ({advisor_fail_reason}); yerel {chosen_local} devraldı.")
+                    else:
+                        await progress("provider", f"Otomatik yerel yedek modele ({chosen_local}) geçildi...")
                     delegate_started = time.monotonic()
                     ol_res = await plugin_gateway.invoke(
                         "ollama",
@@ -2529,11 +2583,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     }
 
                 # RAG Local Memory & Code Graph Grounding (`<CONTEXT>`) — strictly skipped during isolated translations
+                hw_scope_request = is_device_or_exe_pipeline_request(clean_msg)
+                _kobi_noise_re = re.compile(
+                    r"\b(?:kobi|erp|muhasebe|e-?fatura|cari\s+hesap|işletme\s+yönetim|defter-i\s+kebir)\b",
+                    re.IGNORECASE,
+                )
+
                 def _clean_rag_chunk(raw_val: Any, max_len: int = 240) -> str:
                     txt = re.sub(r"[\x00-\x08\x0b-\x1f\ufffd]+", " ", str(raw_val or ""))
                     txt = re.sub(r"^(?:[a-zçğıöşü]{1,6}[A-ZÇĞİÖŞÜ][A-Za-z0-9*_`]*\s+|[*_`#>|]+\s*)", "", txt.strip())
                     txt = txt.replace("**", "").replace("__", "")
                     txt = re.sub(r"\s+", " ", txt).strip()[:max_len]
+                    if hw_scope_request and _kobi_noise_re.search(txt):
+                        return ""
                     if len(txt) < 12 or has_token_stutter_or_gibberish(txt) or is_incoherent_text(txt):
                         return ""
                     alpha_cnt = sum(1 for ch in txt if ch.isalpha())
@@ -2957,6 +3019,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                             language=sov_lang,
                                         ),
                                         synth_role,
+                                        build_hardware_scope_guard() if hw_scope_request else "",
                                         build_turn_language_guard(sov_lang),
                                     ) if part
                                 )

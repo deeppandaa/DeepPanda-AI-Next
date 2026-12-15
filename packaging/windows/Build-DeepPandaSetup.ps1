@@ -4,7 +4,8 @@
     [string]$SignThumbprint = '',
     [switch]$SignWithDevCert,
     [switch]$CompileSourceless,
-    [switch]$LockLicenseEnforcement
+    [switch]$LockLicenseEnforcement,
+    [switch]$SkipCanary
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +45,21 @@ $requiredFiles = @(
 foreach ($relative in $requiredFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $relative))) {
         throw "Required project file is missing: $relative"
+    }
+}
+
+if (-not $SkipCanary) {
+    $canaryPy = Join-Path $root 'tools\release_canary.py'
+    $canaryPython = @(
+        (Join-Path $root '.venv\Scripts\python.exe'),
+        (Join-Path $root 'runtimes\python-3.12.10\tools\python.exe')
+    ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ((Test-Path -LiteralPath $canaryPy) -and $canaryPython) {
+        Write-Host 'Running 20-item Pre-Build Release Canary Gate...'
+        & $canaryPython $canaryPy
+        if ($LASTEXITCODE -ne 0) {
+            throw "Release Canary Gate failed with exit code $LASTEXITCODE; setup build aborted."
+        }
     }
 }
 

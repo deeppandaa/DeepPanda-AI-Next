@@ -197,6 +197,7 @@ def load_persistent_config(app_version: str = "2.1.8") -> dict[str, Any]:
             "host": "127.0.0.1",
             "port": int(os.getenv("DEEPPANDA_API_PORT", "8787") or 8787),
             "request_timeout_sec": 120,
+            "advisor_timeout_sec": 14.0,
         },
         "localization": {
             "default_language": "tr",

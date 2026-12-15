@@ -27,20 +27,20 @@ Enables DeepPanda to autonomously:
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import hashlib
 import ipaddress
 import json
 import math
-from pathlib import Path
 import re
 import socket
 import sqlite3
-from typing import Any
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from app.data_paths import resolve_ai_data_dir, resolve_native_brain_dir
 from app.intel_igpu_coprocessor import get_intel_igpu_dream_engine
@@ -307,8 +307,8 @@ def deterministic_768_embed(texts: list[str], subcortex_dir: Path | None = None)
                 vecs = res.get("embeddings")
                 if isinstance(vecs, list) and len(vecs) == len(texts) and vecs and len(vecs[0]) == QDRANT_VECTOR_DIM:
                     return vecs, f"intel_igpu:{res.get('device', 'openvino:GPU.0')}"
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as exc:  # noqa: BLE001
+            _ = exc
 
     # Deterministic 768-dim signed char/word n-gram L2-normalized hashing vector (works 100% offline/headless)
     out_vecs: list[list[float]] = []
@@ -716,20 +716,85 @@ class AutonomousErpAndDocHarvester:
 
     @staticmethod
     def _chunk_markdown(md_text: str, chunk_chars: int = 1100, overlap: int = 140) -> list[str]:
-        clean = md_text.strip()
+        import re
+
+        clean = md_text.replace("\r\n", "\n").strip()
         if not clean:
             return []
-        chunks: list[str] = []
-        step = max(200, chunk_chars - overlap)
-        pos = 0
-        while pos < len(clean) and len(chunks) < 48:
-            piece = clean[pos : pos + chunk_chars].strip()
-            if piece:
-                chunks.append(piece)
-            pos += step
-        return chunks
 
-    def _upsert_chunks_to_embedded_qdrant(self, doc_records: list[dict[str, Any]]) -> dict[str, Any]:
+        # Split along heading boundaries and blank lines first so chunks never cut mid-word or mid-token.
+        raw_blocks = [b.strip() for b in re.split(r"\n{2,}|(?=\n#{1,4}\s+)", clean) if b.strip()]
+        units: list[str] = []
+        for block in raw_blocks:
+            if len(block) <= chunk_chars:
+                units.append(block)
+                continue
+            # Sub-split oversized blocks cleanly at sentence/newline boundaries.
+            sub_parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", block) if p.strip()]
+            buf = ""
+            for part in sub_parts:
+                if len(part) > chunk_chars:
+                    # Fallback word-boundary split for long unbroken lines/code blocks.
+                    words = part.split(" ")
+                    w_buf = ""
+                    for w in words:
+                        candidate = f"{w_buf} {w}".strip() if w_buf else w
+                        if len(candidate) <= chunk_chars:
+                            w_buf = candidate
+                        else:
+                            if w_buf:
+                                units.append(w_buf)
+                            w_buf = w[:chunk_chars] if len(w) > chunk_chars else w
+                    if w_buf:
+                        units.append(w_buf)
+                    continue
+                candidate = f"{buf} {part}".strip() if buf else part
+                if len(candidate) <= chunk_chars:
+                    buf = candidate
+                else:
+                    if buf:
+                        units.append(buf)
+                    buf = part
+            if buf:
+                units.append(buf)
+
+        chunks: list[str] = []
+        current = ""
+        for unit in units:
+            if len(chunks) >= 48:
+                break
+            candidate = f"{current}\n\n{unit}".strip() if current else unit
+            if len(candidate) <= chunk_chars:
+                current = candidate
+            else:
+                if current:
+                    chunks.append(current)
+                    if len(chunks) >= 48:
+                        current = ""
+                        break
+                    # Add clean trailing sentence/unit overlap without slicing mid-word.
+                    tail = current.split("\n\n")[-1]
+                    if len(tail) <= overlap and len(tail) + len(unit) + 2 <= chunk_chars:
+                        current = f"{tail}\n\n{unit}".strip()
+                    else:
+                        current = unit
+                else:
+                    chunks.append(unit)
+                    current = ""
+        if current and len(chunks) < 48:
+            chunks.append(current)
+
+        # Balance dangling markdown bold markers so chunk boundaries don't leak half-opened ** tokens.
+        sanitized: list[str] = []
+        for ch in chunks:
+            fixed = ch.strip()
+            if fixed.count("**") % 2 == 1:
+                fixed = re.sub(r"^\*\*|\*\*$", "", fixed).strip()
+            if len(fixed) >= 40:
+                sanitized.append(fixed)
+        return sanitized[:48]
+
+    def _upsert_chunks_to_embedded_qdrant(self, doc_records: list[dict[str, Any]], *, recreate: bool = True) -> dict[str, Any]:
         sub_dir = self.base_dir / "dream_subcortex"
         all_chunks: list[dict[str, Any]] = []
         for doc in doc_records:
@@ -758,11 +823,24 @@ class AutonomousErpAndDocHarvester:
 
         qdrant_native_indexed = False
         try:
+            import shutil
+
             from qdrant_client import QdrantClient, models
 
+            if recreate and self.qdrant_path.exists():
+                col_dir = self.qdrant_path / "collection" / QDRANT_COLLECTION_NAME
+                if col_dir.exists():
+                    shutil.rmtree(col_dir, ignore_errors=True)
+                meta_file = self.qdrant_path / "meta.json"
+                if meta_file.is_file():
+                    shutil.rmtree(self.qdrant_path, ignore_errors=True)
+            self.qdrant_path.mkdir(parents=True, exist_ok=True)
             client = QdrantClient(path=str(self.qdrant_path))
             try:
                 existing = {c.name for c in client.get_collections().collections}
+                if recreate and QDRANT_COLLECTION_NAME in existing:
+                    client.delete_collection(collection_name=QDRANT_COLLECTION_NAME)
+                    existing.discard(QDRANT_COLLECTION_NAME)
                 if QDRANT_COLLECTION_NAME not in existing:
                     client.create_collection(
                         collection_name=QDRANT_COLLECTION_NAME,
@@ -1010,7 +1088,7 @@ class AutonomousErpAndDocHarvester:
 
         def _add_native(task: str, p_body: str, comp: str, tag: str) -> None:
             full_p = f"<TASK={task}> <INPUT> {p_body} <OUTPUT>"
-            key = hashlib.sha256(f"{full_p}\n{comp.strip()}".encode("utf-8")).hexdigest()[:20]
+            key = hashlib.sha256(f"{full_p}\n{comp.strip()}".encode()).hexdigest()[:20]
             if key in seen:
                 return
             seen.add(key)
