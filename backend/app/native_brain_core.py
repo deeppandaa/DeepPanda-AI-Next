@@ -655,6 +655,30 @@ def build_multitask_dataset(
                         records.append(dict(telem_rec))
                     telemetry_added += 1
 
+    sft_path = bdir / "device_pipeline_sft.jsonl"
+    if sft_path.is_file():
+        sft_replay = max(1, repeat // 2)
+        with sft_path.open("r", encoding="utf-8") as sfh:
+            for raw_line in sfh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("instruction") and obj.get("output"):
+                    scen = str(obj.get("scenario", ""))
+                    sft_task = "CHAT" if "translation" in scen else "PURECODE"
+                    sft_rec = {
+                        "task": sft_task,
+                        "prompt": f"<TASK={sft_task}> <INPUT> gorev={obj['instruction']} | bulgu={obj.get('input', '')} <OUTPUT>",
+                        "completion": str(obj["output"]),
+                    }
+                    for _ in range(sft_replay):
+                        records.append(dict(sft_rec))
+                    telemetry_added += 1
+
     github_added = 0
     for ext_corpus in (
         bdir / "github_datasets" / "github_corpus.jsonl",
