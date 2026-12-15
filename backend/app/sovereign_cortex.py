@@ -2431,11 +2431,13 @@ _TASK_BLEED_OR_NOISE_MARKERS: tuple[str, ...] = (
 
 
 def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
-    """Verify that a `<TASK=CHAT>` completion is coherent prose matching the user's language."""
-    from app.persona import detect_language
+    """Verify that a `<TASK=CHAT>` completion is coherent prose strictly addressing the user's topic."""
+    from app.persona import detect_language, is_incoherent_text
 
     reply = str(reply_text or "").strip()
     if len(reply) < 28:
+        return False
+    if is_incoherent_text(reply):
         return False
     user_lang = detect_language(user_message)
     if user_lang == "en" and (
@@ -2464,7 +2466,7 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     msg_low = normalize_chat_prompt_key(user_message).lower()
     if any(g in msg_low for g in ("selam", "merhaba", "nasılsın", "nasilsin", "naber", "keyifler")) and not any(
         ok_w in reply_low
-        for ok_w in ("selam", "merhaba", "harika", "iyiyim", "yerinde", "hazır", "aktif", "hoş", "yardımcı")
+        for ok_w in ("selam", "merhaba", "harika", "iyiyim", "keyif", "teşekkür", "tesekkur", "hoş", "yardımcı", "süper")
     ):
         return False
     if any(k in msg_low for k in ("kimsin", "tanıt", "tanit")) and "sovereign cortex" not in reply_low:
@@ -2476,9 +2478,27 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     if any(k in msg_low for k in ("öğrendin", "ogrendin")) and "öğrendim" not in reply_low and "taradım" not in reply_low:
         return False
     if any(k in msg_low for k in ("yetenek", "özellik", "ozellik", "neler yapabil")) and not any(
-         marker in reply_low for marker in ("eklenti", "purecode", "exe", "scada", "sovereign")
+        marker in reply_low for marker in ("eklenti", "purecode", "exe", "scada", "sovereign")
     ):
         return False
+
+    # Any non-generic topic nouns (e.g. 'üretim', 'vergi', 'muhasebe', 'fatura') MUST appear in the reply!
+    generic_chat_fillers = {
+        "selam", "merhaba", "nasılsın", "nasilsin", "naber", "peki", "neler", "nedir",
+        "yetenek", "yeteneğin", "yeteneklerin", "özellik", "özelliklerin", "ozellik",
+        "yapabiliyorsun", "yapabilirsin", "yapabilir", "yazabilir", "edebilir",
+        "söylesem", "soylesem", "söyler", "soyler", "anlatsan", "desem",
+        "sohbet", "sohbette", "hakkında", "biraz", "bana", "kısaca", "uzun", "detaylı", "misin", "musun", "acaba",
+    }
+    topic_stems = [
+        _fold_tr_ascii(w[:5])
+        for w in re.findall(r"[A-Za-zçğıöşüÇĞİÖŞÜ0-9]{4,}", msg_low)
+        if w not in _TR_STOPWORDS and w not in generic_chat_fillers
+    ]
+    folded_reply = _fold_tr_ascii(reply_low)
+    if topic_stems and not all(st in folded_reply for st in topic_stems[:3]):
+        return False
+
     if (
         is_generic_coding_capability_question(user_message)
         or any(
@@ -2517,11 +2537,24 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
     )
     if any(k in msg_low for k in known_conversational):
         return True
-    folded_reply = _fold_tr_ascii(reply_low)
     stems = [_fold_tr_ascii(w[:5]) for w in msg_low.split() if len(w) >= 4 and w not in _TR_STOPWORDS]
     if not stems:
         return True
     return any(st in folded_reply for st in stems)
+
+
+_CANONICAL_NATIVE_GREETING_RE = re.compile(
+    r"^\s*(?:selam(?:\s+usta|\s+kanka)?|merhaba|slm|hey|nbr|naber|günaydın|gunaydin|iyi\s+(?:akşamlar|geceler)|"
+    r"nasılsın(?:\s+peki)?|nasilsin(?:\s+peki)?|keyifler\s+nasıl|kimsin|kendini\s+tanıt|neler\s+yapabiliyorsun|"
+    r"özelliklerin\s+neler|yeteneklerin\s+neler|tarzın\s+nedir|kaç\s+parametresin)\s*[?!.:dD\)]*\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_canonical_native_greeting_or_identity(message: str) -> bool:
+    """Return True ONLY for short single-turn greetings/identity checks safe for offline canned core replies."""
+    clean = re.sub(r"\s+", " ", str(message or "").strip())
+    return bool(_CANONICAL_NATIVE_GREETING_RE.fullmatch(clean))
 
 
 def _fold_tr_ascii(text: str) -> str:
@@ -2950,16 +2983,20 @@ def select_sovereign_compute_lane(
     has_client_tools: bool = False,
     translation_target: str | None = None,
     is_followup_or_transform: bool = False,
+    has_prior_turns: bool = False,
+    is_open_topical_chat: bool = False,
     has_deterministic_proposal: bool = False,
     has_deterministic_tools: bool = False,
     conversational_only: bool = False,
     is_capability_or_facts: bool = False,
 ) -> str:
-    """Route non-token CPU/tool/translation work to `cpu_light` so the GPU is never loaded unnecessarily."""
+    """Route non-token CPU/tool/translation & multi-turn open chat work to `cpu_light`."""
     if (
         has_client_tools
         or translation_target
         or is_followup_or_transform
+        or has_prior_turns
+        or is_open_topical_chat
         or has_deterministic_proposal
         or has_deterministic_tools
         or is_capability_or_facts

@@ -36,7 +36,13 @@ from app.chat_streaming import (
     stream_sink_active,
 )
 from app.chat_tools import complete_with_read_only_tools
-from app.data_paths import load_ai_routing_policy, resolve_ai_data_dir
+from app.data_paths import (
+    load_ai_routing_policy,
+    load_persistent_config,
+    reset_runtime_state,
+    resolve_ai_data_dir,
+    update_runtime_state,
+)
 from app.dream_subcortex import DreamSubcortexManager
 from app.legacy_memory_browser import LegacyMemoryNotFound, LegacyMemoryUnavailable
 from app.live_model_arena import (
@@ -66,6 +72,7 @@ from app.mutant_engine import (
 from app.openai_compat import build_openai_compat_router
 from app.parallel_orchestrator import resolve_workspace_out_dir, safe_trace_output_path
 from app.persona import (
+    APP_VERSION,
     build_live_facts,
     build_persona_prompt,
     build_turn_language_guard,
@@ -386,6 +393,7 @@ from app.sovereign_cortex import (
     has_file_save_or_exe_intent,
     has_mandatory_save_or_tool_intent,
     has_token_stutter_or_gibberish,
+    is_canonical_native_greeting_or_identity,
     is_generic_coding_capability_question,
     is_open_ended_action_approval,
     normalize_chat_prompt_key,
@@ -641,6 +649,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        load_persistent_config(APP_VERSION)
+        reset_runtime_state()
         worker = (
             asyncio.create_task(repo_watch_plugin.polling_worker(), name="repo-watch-polling")
             if repo_watch_plugin is not None else None
@@ -683,7 +693,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
     pub_web_mode = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
     application = FastAPI(
         title="DeepPanda AI",
-        version="2.1.7",
+        version=APP_VERSION,
         lifespan=lifespan,
         docs_url=None if pub_web_mode else "/docs",
         redoc_url=None if pub_web_mode else "/redoc",
@@ -2398,12 +2408,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     and not det_tool_plan
                 )
                 turn_count = int(request.current_turn_tool_results or 0)
+                has_prior_chat_turns = bool(prior_msgs and sov_intent == "chat")
+                is_open_topical_chat = bool(sov_intent == "chat" and not is_canonical_native_greeting_or_identity(clean_msg))
                 compute_lane = select_sovereign_compute_lane(
                     intent=sov_intent,
                     language=sov_lang,
                     has_client_tools=bool(turn_count > 0 and request.tool_results),
                     translation_target=translation_target,
                     is_followup_or_transform=is_followup_or_transform,
+                    has_prior_turns=has_prior_chat_turns,
+                    is_open_topical_chat=is_open_topical_chat,
                     has_deterministic_proposal=det_proposal is not None,
                     has_deterministic_tools=bool(det_tool_plan),
                     conversational_only=early_conv_only,
@@ -2830,12 +2844,21 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
                     native_chat_ok = (
                         not is_followup_or_transform
+                        and not has_prior_chat_turns
+                        and not is_open_topical_chat
                         and verify_native_chat_relevance(effective_msg, raw_chat)
                         and not is_incoherent_text(raw_chat)
                     )
                     subcortex_reply = (
                         None
-                        if (is_followup_or_transform or native_chat_ok or auto_tool_summary or force_tool_or_save)
+                        if (
+                            is_followup_or_transform
+                            or has_prior_chat_turns
+                            or is_open_topical_chat
+                            or native_chat_ok
+                            or auto_tool_summary
+                            or force_tool_or_save
+                        )
                         else await asyncio.to_thread(DreamSubcortexManager().query_chat_if_trusted, effective_msg)
                     )
                     if isinstance(subcortex_reply, str) and (
@@ -2918,7 +2941,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     else (
                                         "أنت طبقة التركيب التنفيذية لـ DeepPanda Sovereign Cortex؛ أجب بالعربية الفصحى فقط."
                                         if sov_lang == "ar"
-                                        else "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver."
+                                        else (
+                                        "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver. "
+                                        "Önceki turlardaki tanıtım/selam kalıplarını tekrarlama; doğrudan kullanıcının yeni sorusuna odaklan."
+                                    )
                                     )
                                 )
                                 delegate_system = "\n\n".join(
@@ -3028,6 +3054,16 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     exec_content = (
                         f"### ⚡ DeepPanda Sovereign Cortex ({route_badge}){rag_badge}\n\n"
                         f"{reply_body}{auto_tool_summary}{live_footer}"
+                    )
+                    update_runtime_state(
+                        session_id=request.session_id,
+                        service_status="idle",
+                        active_model=request.model or "deeppanda-sovereign",
+                        active_language=sov_lang,
+                        total_steps=len(sov_tools),
+                        completed_steps=len(sov_tools),
+                        current_step=None,
+                        last_error=None,
                     )
 
                 elif sov_intent == "plan":

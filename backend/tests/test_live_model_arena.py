@@ -241,6 +241,16 @@ class LiveArenaTests(unittest.TestCase):
         self.assertEqual(resolve_turn_language("bunu açıkla", "en"), "en")
         self.assertEqual(resolve_turn_language("Türkçe cevap ver: what is this", "en"), "tr")
 
+        # Canned boilerplate / garbled subcortex answers MUST fail relevance on real questions (no repetitive loop!)
+        self.assertFalse(verify_native_chat_relevance(
+            "sohbette nasılsın peki",
+            "Ben DeepPanda Sovereign Cortex! Hazır bir modelin kopyası değilim; diğer yapay zekaları izleyen yönetici yapay zekayım.",
+        ))
+        self.assertFalse(verify_native_chat_relevance(
+            "üretim de yeteneklerin neler peki",
+            "otonom radar boşta kaldığında Rüyaere! RTX 4060 GPU üzerinde tüm yerel eklenti ornek otonomdiğim dersleri hafızama işlerim.",
+        ))
+
         with tempfile.TemporaryDirectory() as tmp:
             master_dir = Path(tmp)
             tel = master_dir / "live_telemetry.jsonl"

@@ -292,3 +292,44 @@ class NvidiaProviderTests(unittest.TestCase):
                         self.assertNotIn("Webiselren", cl4.last_payload.get("message", ""))
                         self.assertIn("FINAL LANGUAGE LOCK", cl4.last_payload.get("system_prompt", ""))
                         self.assertIn("PRIORITY_ADVISOR", res_en.json()["message"]["content"])
+
+                # Case E: Persistent config.json vs volatile runtime_state.json separation and startup reset
+                cfg_p = Path(tmp) / "config.json"
+                rs_p = Path(tmp) / "runtime_state.json"
+                with patch.dict(os.environ, {"DEEPPANDA_CONFIG_PATH": str(cfg_p), "DEEPPANDA_RUNTIME_STATE_PATH": str(rs_p)}):
+                    from app.data_paths import (
+                        load_persistent_config,
+                        reset_runtime_state,
+                        update_runtime_state,
+                    )
+
+                    loaded_cfg = load_persistent_config("2.1.8")
+                    self.assertEqual(loaded_cfg["version"], "2.1.8")
+                    self.assertTrue(loaded_cfg["localization"]["disable_rag_on_translation"])
+                    dirty = update_runtime_state(session_id="s1", service_status="running", total_steps=4, completed_steps=2, last_error="timeout")
+                    self.assertEqual(dirty["service_status"], "running")
+                    clean_rs = reset_runtime_state()
+                    self.assertEqual(clean_rs["service_status"], "idle")
+                    self.assertIsNone(clean_rs["last_error"])
+                    self.assertEqual(clean_rs["multi_task"]["total_steps"], 0)
+                    # Persistent config.json must stay clean of runtime errors/session fields
+                    persisted_cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+                    self.assertNotIn("last_error", persisted_cfg)
+                    self.assertNotIn("session_id", persisted_cfg)
+
+                # Case F: Normal topical / multi-turn questions skip DreamSubcortex canned loop and route to Advisor
+                with TestClient(create_app(gw3)) as client_loop:
+                    s_a = client_loop.post("/api/chat", json={"message": "sohbette nasılsın peki"}).json()
+                    self.assertIn("English summary", s_a["message"]["content"])  # routed via cl3 advisor, NOT DreamSubcortex
+                    sid_loop = s_a["session_id"]
+                    with patch(
+                        "app.dream_subcortex.DreamSubcortexManager.query_chat_if_trusted",
+                        side_effect=AssertionError("DreamSubcortex must NOT trap follow-up normal questions"),
+                    ):
+                        s_b = client_loop.post(
+                            "/api/chat",
+                            json={"message": "üretim de yeteneklerin neler peki", "session_id": sid_loop},
+                        )
+                    self.assertEqual(s_b.status_code, 200, s_b.text)
+                    self.assertIn("English summary", s_b.json()["message"]["content"])
+                    self.assertNotIn("Rüyaere", s_b.json()["message"]["content"])

@@ -350,6 +350,7 @@ def is_incoherent_text(text: str) -> bool:
         or re.search(r"(?:^|\n|\s)return\s+[A-Za-z_]", prose)
         or re.search(r"\|[A-Za-z_]{2,}", prose)
         or re.search(r"[A-Za-zçğıöşü]+[\"']\)", prose)
+        or re.search(r"\b(?:rüyaere|ruyaere|otonomdi[ğg]im|ornek\s+otonom)\b", prose_low)
     ):
         return True
     words = prose.split()

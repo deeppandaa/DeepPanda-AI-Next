@@ -176,6 +176,123 @@ def save_ai_routing_policy(updates: dict[str, Any]) -> dict[str, Any]:
     return _write_per_user_json(ai_routing_policy_config_path(), payload)
 
 
+def config_file_path() -> Path:
+    """Return path to permanent user configuration (`config.json`) separated from runtime state."""
+    return _per_user_config_path("config.json", "DEEPPANDA_CONFIG_PATH")
+
+
+def runtime_state_file_path() -> Path:
+    """Return path to volatile execution telemetry (`runtime_state.json`), reset cleanly at startup."""
+    return _per_user_config_path("runtime_state.json", "DEEPPANDA_RUNTIME_STATE_PATH")
+
+
+def load_persistent_config(app_version: str = "2.1.8") -> dict[str, Any]:
+    """Load or initialize permanent `config.json` (server, localization, models, RAG) without volatile state."""
+    import sys as _sys
+
+    routing = load_ai_routing_policy()
+    defaults: dict[str, Any] = {
+        "version": str(app_version or "2.1.8"),
+        "server": {
+            "host": "127.0.0.1",
+            "port": int(os.getenv("DEEPPANDA_API_PORT", "8787") or 8787),
+            "request_timeout_sec": 120,
+        },
+        "localization": {
+            "default_language": "tr",
+            "enforce_requested_language": True,
+            "disable_rag_on_translation": True,
+        },
+        "models": {
+            "primary": routing.get("primary_model", "deeppanda-sovereign"),
+            "priority_advisor": routing.get("priority_advisor", "gemini"),
+            "fallback_order": [
+                str(routing.get("priority_advisor") or "gemini"),
+                str(routing.get("fallback_local_model") or "qwen2.5-coder:7b"),
+            ],
+            "routing_mode": routing.get("default_mode", "own_models_first"),
+        },
+        "rag": {
+            "enabled": True,
+            "collection": "QdrantKB",
+            "max_chunks": 2,
+            "min_score": 0.044,
+            "sanitize_noisy_chunks": True,
+        },
+    }
+    if (os.getenv("PYTEST_CURRENT_TEST") or "pytest" in _sys.modules) and not os.getenv("DEEPPANDA_CONFIG_PATH"):
+        return defaults
+    existing = _load_per_user_json(config_file_path, "DEEPPANDA_CONFIG_PATH")
+    if isinstance(existing, dict) and existing:
+        merged = dict(defaults)
+        for sec in ("server", "localization", "models", "rag"):
+            if isinstance(existing.get(sec), dict):
+                merged[sec] = {**defaults[sec], **existing[sec]}
+        merged["version"] = str(app_version or existing.get("version") or "2.1.8")
+        if existing.get("version") != merged["version"] or not config_file_path().is_file():
+            _write_per_user_json(config_file_path(), merged)
+        return merged
+    return _write_per_user_json(config_file_path(), defaults)
+
+
+def reset_runtime_state(*, active_language: str = "tr") -> dict[str, Any]:
+    """Reset volatile `runtime_state.json` cleanly to idle on startup so stale errors/tasks never persist."""
+    import sys as _sys
+
+    clean_state: dict[str, Any] = {
+        "session_id": None,
+        "service_status": "idle",
+        "active_model": None,
+        "active_language": (active_language or "tr").strip().lower()[:2] or "tr",
+        "multi_task": {
+            "total_steps": 0,
+            "completed_steps": 0,
+            "current_step": None,
+        },
+        "last_error": None,
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    if (os.getenv("PYTEST_CURRENT_TEST") or "pytest" in _sys.modules) and not os.getenv(
+        "DEEPPANDA_RUNTIME_STATE_PATH"
+    ):
+        return clean_state
+    return _write_per_user_json(runtime_state_file_path(), clean_state)
+
+
+def update_runtime_state(
+    *,
+    session_id: str | None = None,
+    service_status: str = "idle",
+    active_model: str | None = None,
+    active_language: str | None = None,
+    total_steps: int = 0,
+    completed_steps: int = 0,
+    current_step: str | None = None,
+    last_error: str | None = None,
+) -> dict[str, Any]:
+    """Persist volatile runtime turn progress (`runtime_state.json`) outside permanent `config.json`."""
+    import sys as _sys
+
+    state: dict[str, Any] = {
+        "session_id": session_id,
+        "service_status": service_status,
+        "active_model": active_model,
+        "active_language": (active_language or "tr").strip().lower()[:2] or "tr",
+        "multi_task": {
+            "total_steps": max(0, int(total_steps)),
+            "completed_steps": max(0, int(completed_steps)),
+            "current_step": current_step,
+        },
+        "last_error": str(last_error)[:400] if last_error else None,
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    if (os.getenv("PYTEST_CURRENT_TEST") or "pytest" in _sys.modules) and not os.getenv(
+        "DEEPPANDA_RUNTIME_STATE_PATH"
+    ):
+        return state
+    return _write_per_user_json(runtime_state_file_path(), state)
+
+
 def _validate_user_storage_dir(
     raw_path: str | Path,
     *,
