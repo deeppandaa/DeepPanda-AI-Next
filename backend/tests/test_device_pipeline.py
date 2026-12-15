@@ -178,3 +178,38 @@ def test_version_219_gemini_lite_migration_and_false_refusal_guard() -> None:
     _, flags2 = grade_answer("3d yazıcı keşfet", "Benim yeteneklerimle 3D yazıcıyı keşfetme yeteneğim yok.", "chat")
     assert "false_refusal" in flags1
     assert "false_refusal" in flags2
+
+
+def test_followup_txt_save_and_prior_note_continuity(tmp_path: Path, monkeypatch) -> None:
+    from unittest.mock import patch
+
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "ai_data"))
+    app = create_app()
+    gw = app.state.plugin_gateway
+
+    # Seed Turn 1 discovery + short recommendation note in a real session, then request .txt save on follow-up
+    with TestClient(app) as client:
+        sess_id = client.post("/api/plugins/sessions/actions/create", json={"payload": {"title": "3d yazıcı testi"}}).json()["session_id"]
+        with patch.dict("os.environ", {"DEEPPANDA_FORCE_AI_POLICY": "0"}):
+            r1 = client.post(
+                "/api/chat",
+                json={"message": "3d yazıcıyı keşfet ve protokol analizi yap", "session_id": sess_id, "model": "deeppanda-sovereign"},
+            )
+            assert r1.status_code == 200
+            body1 = r1.json()["message"]["content"]
+            assert "device_pipeline_discover" in body1
+            assert "Kısa Öneri" in body1 or "Short Recommendation" in body1
+
+            r2 = client.post(
+                "/api/chat",
+                json={
+                    "message": "önceki öneriye göre güvenli kurulum ve test listesini .txt olarak kaydet",
+                    "session_id": sess_id,
+                    "model": "deeppanda-sovereign",
+                },
+            )
+            assert r2.status_code == 200
+            b2 = r2.json()
+            assert "workspace_out.single_file_bundle" in {t["name"] for t in (b2.get("tools_used") or [])}
+            assert ".txt" in b2["message"]["content"]
+            _ = gw

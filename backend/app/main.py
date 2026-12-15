@@ -2416,7 +2416,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "çevir", "cevir", "tercüme", "tercume", "translate",
                     "ingilizce", "i̇ngilizce", "türkçe", "turkce", "arapça", "arapca",
                     "özetle", "ozetle", "bunu", "bunları", "bunlari", "bu cevabı", "bu kodu",
-                    "yukarıdaki", "yukaridaki", "this", "that", "ترجم", "هذا",
+                    "yukarıdaki", "yukaridaki", "önceki", "onceki", "öneriye", "oneriye",
+                    "buna göre", "buna gore", "listeyi", "kayıt et", "kayit et", "kaydet",
+                    ".txt", ".md", "this", "that", "ترجم", "هذا",
                 )
                 open_approval = is_open_ended_action_approval(clean_msg)
                 translation_target = extract_translation_target_lang(clean_msg)
@@ -2449,11 +2451,11 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         re.IGNORECASE,
                     )
                 )
-                det_proposal = None if explicit_python_code_request else detect_sovereign_synthesis_proposal(effective_msg)
+                det_proposal = None if (explicit_python_code_request or is_followup_or_transform) else detect_sovereign_synthesis_proposal(clean_msg)
                 det_tool_plan = (
                     []
                     if (det_proposal is not None or explicit_python_code_request or is_followup_or_transform)
-                    else detect_sovereign_autonomous_tool_plan(effective_msg)
+                    else detect_sovereign_autonomous_tool_plan(clean_msg)
                 )
                 early_conv_only = bool(
                     (_CAPABILITY_QUESTION.search(effective_msg) or re.search(
@@ -2878,6 +2880,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     {
                                         "provider": priority_advisor_id,
                                         "model": str(advisor_entry_tool.get("model") or ""),
+                                        "format": "json",
                                         "message": (
                                             f"User request: {clean_msg}\n\n"
                                             f"Executed tools: {executed_auto_tool_name}\n\n"
@@ -2887,7 +2890,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                         "messages": prior_msgs[-4:],
                                     },
                                 ),
-                                timeout=6.0,
+                                timeout=12.0,
                             )
                             note_txt = str((tool_sum_res.get("message") or {}).get("content") or "").strip()
                             if note_txt and not is_incoherent_text(note_txt):
@@ -2895,6 +2898,15 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 sov_tools.append({"name": f"sovereign.advisor_review.{priority_advisor_id}", "status": "completed"})
                         except Exception as exc:  # noqa: BLE001
                             logger.debug("Tool output advisor note skipped: %s", exc)
+                    if not advisor_tool_note and "device_pipeline_discover" in executed_auto_tool_name:
+                        advisor_tool_note = (
+                            "\n\n💡 **Kısa Öneri / Not:** Bağlı bir COM/USB portu veya Moonraker servisi saptanırsa "
+                            "`MAX_NOZZLE_TEMP_C=260` / `MAX_BED_TEMP_C=110` / `M112` emniyet sınırlarıyla doğrudan kontrol arayüzü ve `.exe` derlemek için "
+                            "`3d yazıcı kontrol arayüzü ve exe üret` komutunu verebilirsiniz."
+                            if sov_lang != "en"
+                            else "\n\n💡 **Short Recommendation / Note:** Once a live COM/USB port or Moonraker service is present, "
+                            "ask `build 3d printer control UI and exe` to generate and package a bounded controller (`MAX_NOZZLE_TEMP_C=260`, `M112`)."
+                        )
                     next_step_line = (
                         f"\n\n*Predicted Next Step:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                         if sov_lang == "en"
