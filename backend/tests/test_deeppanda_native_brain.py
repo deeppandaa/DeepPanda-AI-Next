@@ -143,11 +143,10 @@ def test_sovereign_dp_purecode_shadow_harvester_and_workflow_sensor(tmp_path: Pa
 
 
 def test_local_ai_radar_and_metadata_inspector(tmp_path: Path) -> None:
+    import struct
     import sys
 
     from app.ai_radar_and_curiosity import inspect_pe_binary_static
-
-    import struct
 
     pe_buf = bytearray(0x200)
     pe_buf[0:2] = b"MZ"
@@ -819,5 +818,16 @@ def test_native_brain_ram_optimizer_offload(tmp_path: Path) -> None:
     assert ram_res["optimizer_device"] == "cpu_ram"
     assert ram_res["effective_seq_cap"] == 128
     assert (ram_dir / "deeppanda_brain_core.pt").is_file()
+
+    from app.sovereign_cortex import detect_sovereign_synthesis_proposal
+
+    rw_prop = detect_sovereign_synthesis_proposal("github repo deeppandaa/DeepPanda-AI-Next watch'a ekle")
+    assert rw_prop is not None
+    assert rw_prop["plugin"] == "repo_watch" and rw_prop["action"] == "add"
+    assert rw_prop["args"]["repository"] == "deeppandaa/DeepPanda-AI-Next"
+    rep_prop = detect_sovereign_synthesis_proposal("sistem durum raporunu pdf olarak dışa aktar")
+    assert rep_prop is not None
+    assert rep_prop["plugin"] == "reports" and rep_prop["action"] == "export"
+    assert rep_prop["args"]["format"] == "pdf"
 
 

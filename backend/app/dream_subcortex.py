@@ -513,7 +513,7 @@ class DreamSubcortexManager:
             "vocab_size": 4096,
             "resume_weights": resume_weights,
             "allow_downgrade": True,
-            "offload_optimizer_to_ram": True,
+            "offload_optimizer_to_ram": False,
             "max_seq_cap": 2048,
         }
         if torch_and_tokenizers_available():
@@ -824,13 +824,14 @@ class DreamSubcortexManager:
         mentorship_lessons_written = 0
         retrain_summary: dict[str, Any] | None = None
 
-        if not trusted and failed_probes:
+        if failed_probes:
             mentorship_lessons_written = self._queue_gap_curriculum(
                 failed_probes, source_tag="master_core_mentorship_gap"
             )
             if auto_retrain_on_fail:
+                retrain_epochs = 4 if trusted else 10
                 retrain_summary = self._train_subcortex_dir(
-                    profile=UPGRADED_DREAM_PROFILE, epochs=10, repeat_factor=28, lr=0.0005
+                    profile=UPGRADED_DREAM_PROFILE, epochs=retrain_epochs, repeat_factor=20, lr=0.0005
                 )
                 answers2 = self._batch_infer_on_dir(self.sub_dir, batch_items)
                 probe_results = []

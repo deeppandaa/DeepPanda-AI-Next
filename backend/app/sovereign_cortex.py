@@ -2960,6 +2960,30 @@ def detect_sovereign_synthesis_proposal(message: str) -> dict[str, Any] | None:
     if not clean or is_generic_coding_capability_question(clean):
         return None
     low = clean.lower()
+    repo_slug = _extract_github_repo_slug(clean)
+    if repo_slug and re.search(r"\b(?:ekle|takip\s+et|izlemeye\s+al|add)\b", low):
+        return {
+            "plugin": "repo_watch",
+            "action": "add",
+            "args": {"repository": repo_slug},
+            "preview_plugin": "repo_watch",
+            "preview_action": "list",
+            "preview_args": {},
+            "title_tr": f"GitHub Watch Ekleme (`{repo_slug}`)",
+        }
+    if any(k in low for k in ("pdf", "dışa aktar", "disa aktar", "export")) and any(
+        v in low for v in ("çıkar", "cikar", "üret", "uret", "oluştur", "olustur", "dışa aktar", "disa aktar", "export", "rapor")
+    ):
+        fmt = "pdf" if "pdf" in low else "md"
+        return {
+            "plugin": "reports",
+            "action": "export",
+            "args": {"title": clean[:120], "format": fmt, "content": clean[:1000]},
+            "preview_plugin": "reports",
+            "preview_action": "status",
+            "preview_args": {},
+            "title_tr": f"Rapor Dışa Aktarma (`reports.export` · `{fmt.upper()}`)",
+        }
     synth_verb = any(
         v in low
         for v in ("sentezle", "oluştur", "olustur", "üret", "uret", "kur", "inşa et", "insa et", "hazırla", "hazirla", "paketle")
@@ -3014,30 +3038,6 @@ def detect_sovereign_synthesis_proposal(message: str) -> dict[str, Any] | None:
             "preview_action": "autonomous_erp_kb_status",
             "preview_args": {},
             "title_tr": "Gömülü Qdrant 768-D Mühendislik Doküman İndeksleme & Eğitim Hasadı",
-        }
-    repo_slug = _extract_github_repo_slug(clean)
-    if repo_slug and any(v in low for v in ("ekle", "izle", "takip", "add", "watch", "kur")):
-        return {
-            "plugin": "repo_watch",
-            "action": "add",
-            "args": {"repository": repo_slug},
-            "preview_plugin": "repo_watch",
-            "preview_action": "list",
-            "preview_args": {},
-            "title_tr": f"GitHub Watch Ekleme (`{repo_slug}`)",
-        }
-    if any(k in low for k in ("rapor", "pdf", "dışa aktar", "disa aktar", "export")) and any(
-        v in low for v in ("çıkar", "cikar", "üret", "uret", "oluştur", "olustur", "dışa aktar", "disa aktar", "export")
-    ):
-        fmt = "pdf" if "pdf" in low else "md"
-        return {
-            "plugin": "reports",
-            "action": "export",
-            "args": {"title": clean[:120], "format": fmt, "content": clean[:1000]},
-            "preview_plugin": "reports",
-            "preview_action": "status",
-            "preview_args": {},
-            "title_tr": f"Rapor Dışa Aktarma (`reports.export` · `{fmt.upper()}`)",
         }
     return None
 

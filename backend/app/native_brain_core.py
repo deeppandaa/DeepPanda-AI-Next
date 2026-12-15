@@ -1378,7 +1378,27 @@ def train_from_scratch_inprocess(
     if lock_path.is_file():
         try:
             age_s = time.time() - lock_path.stat().st_mtime
-            if age_s < 900:
+            pid_alive = True
+            try:
+                lock_pid = int(lock_path.read_text(encoding="utf-8", errors="ignore").strip())
+                if lock_pid <= 0:
+                    pid_alive = False
+                elif os.name == "nt":
+                    import ctypes
+
+                    handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, lock_pid)
+                    if not handle:
+                        pid_alive = False
+                    else:
+                        exit_code = ctypes.c_ulong(0)
+                        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))
+                        ctypes.windll.kernel32.CloseHandle(handle)
+                        pid_alive = exit_code.value == 259
+                else:
+                    os.kill(lock_pid, 0)
+            except (OSError, ValueError, TypeError):
+                pid_alive = False
+            if pid_alive and age_s < 900:
                 return {
                     "status": "training_already_in_progress",
                     "lock_age_seconds": round(age_s, 1),
