@@ -16,23 +16,56 @@ from typing import Any
 
 from app.data_paths import resolve_ai_data_dir
 
-APP_VERSION = "2.1.7"
+APP_VERSION = "2.1.8"
 BACKEND_LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 
 _AR_CHARS_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]")
 _TR_CHARS_RE = re.compile(r"[çğıöşüÇĞÖŞÜı]")
+_EXPLICIT_EN_RE = re.compile(
+    r"(?:\b(?:reply|answer|respond|write|explain|speak)\s+(?:only\s+)?in\s+english\b|"
+    r"\b(?:ingilizce|İngilizce)\s+(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*)\b)",
+    re.IGNORECASE,
+)
+_EXPLICIT_TR_RE = re.compile(
+    r"(?:\b(?:reply|answer|respond|write|explain|speak)\s+(?:only\s+)?in\s+turkish\b|"
+    r"\b(?:t[üu]rk[çc]e)\s+(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*)\b)",
+    re.IGNORECASE,
+)
+_EXPLICIT_AR_RE = re.compile(
+    r"(?:\b(?:reply|answer|respond|write|explain|speak)\s+(?:only\s+)?in\s+arabic\b|"
+    r"\b(?:arap[çc]a)\s+(?:cevap\w*|yan[ıi]t\w*|anlat\w*|yaz\w*|konu[şs]\w*|a[çc][ıi]kla\w*)\b|"
+    r"(?:أجب|تكلم|اكتب)\s+بالعربية)",
+    re.IGNORECASE,
+)
 _TR_WORD_RE = re.compile(
-    r"\b(?:ve|bir|bu|ne|nasıl|nasil|neler|selam|merhaba|mısın|misin|musun|yap|"
-    r"iyi|için|icin|ile|neden|nedir|kimsin|var|yok|evet|hayır|hayir|teşekkür\w*|tesekkur\w*|lütfen|lutfen|"
-    r"hangi|olarak|gibi|gore|kadar|sonra|once|kac|secilir|ciktiginda|naber|tamam|yardim|calistir|olustur|"
-    r"duzelt|listele|goster|baslat|durdur|ekle|degistir|kaydet|guncelle|kontrol|tara|indir|gunaydin|"
-    r"surum|eklenti\w*|arac\w*|dosya\w*|klasor\w*|katman\w*|denklem\w*|cozum\w*|yontem\w*)\b|"
-    r"\b\w+(?:melidir|malidir|ilebilir|ilabilir|indaki|ındaki|indeki|maktadir|mektedir)\b|"
+    r"\b(?:ve|bir|bu|ne|nasıl|nasil|neler|selam|merhaba|mısın|misin|musun|mı|mi|mu|mü|yap|yapabilir\w*|"
+    r"iyi|için|icin|ile|neden|nedir|kimsin|kim|yok|evet|hayır|hayir|teşekkür\w*|tesekkur\w*|lütfen|lutfen|"
+    r"hangi|olarak|gibi|gore|kadar|sonra|kac|secilir|ciktiginda|naber|tamam|yardim|calis\w*|olustur\w*|"
+    r"duzelt\w*|duzenle\w*|listele\w*|goster\w*|baslat\w*|durdur\w*|ekle\w*|degistir\w*|kaydet\w*|guncelle\w*|"
+    r"kontrol|tara|indir|gunaydin|surum|eklenti\w*|arac\w*|dosya\w*|klasor\w*|katman\w*|denklem\w*|"
+    r"cozum\w*|yontem\w*|sohbet\w*|cevap\w*|yanit\w*|soru\w*|hesab\w*|hesap\w*|entegrasyon\w*|baglanti\w*|"
+    r"erisim\w*|egitim\w*|uretiyor|uretemiyor|veriyor|vermiyor|oluyor|olmuyor|ediyor|etmiyor|"
+    r"turkce|ingilizce|arapca|gerekli|lazim\w*|kayitli|acmadan|kurmadan|sirket\w*|vergi\w*|satis\w*|"
+    r"bunda|bunun|sunu|ama|fakat|cunku|degil|simd[ıi]|galiba|sanirim|peki|hic|cok|daha|ne\s+var|var\s+m[ıi])\b|"
+    r"\b\w+(?:melidir|malidir|ilebilir|ilabilir|indaki|ındaki|indeki|maktadir|mektedir|"
+    r"iyorum|ıyorum|uyorum|üyorum|iyoruz|ıyoruz|uyoruz|üyoruz|miyor|mıyor|muyor|müyor|emiyor|amıyor|"
+    r"iyor|ıyor|uyor|üyor|lari|leri|sini|sını|sunu|sünü)\b|"
     r"\bİ(?:yi|ş\w*|çin|le|stan\w*|ngiliz\w*|mkan\w*|leri|ndir\w*|zin\w*)\b",
+    re.IGNORECASE,
+)
+_EN_WORD_RE = re.compile(
+    r"\b(?:the|and|is|are|was|were|be|been|being|have|has|had|do|does|did|will|would|could|should|"
+    r"can|cannot|can't|don't|doesn't|didn't|won't|isn't|aren't|what|why|how|when|where|which|who|whom|whose|"
+    r"this|that|these|those|there|here|with|from|into|about|between|through|under|above|after|before|while|once|"
+    r"because|although|unless|please|thanks|thank|hello|hi|hey|good|morning|evening|explain|create|build|write|"
+    r"check|fix|show|list|help|tell|give|make|run|working|works|issue|answer|reply|english|turkish|arabic|"
+    r"your|you|my|me|we|they|our|their|it|its|i'm|i've|it's|only|just|now|all|any|some)\b",
     re.IGNORECASE,
 )
 
 PERSONA_TR = (
+    "KRİTİK DİL KURALI: Kullanıcı Türkçe yazdı. Yanıtını YALNIZCA doğal ve akıcı Türkçe ver — "
+    "asla İngilizce veya Arapça yanıtlama (kod blokları ve teknik terimler hariç). "
     "Kimlik ve kişilik: Sen DeepPanda'sın — kullanıcının bilgisayarında yerel çalışan, mühendislik odaklı bir yapay zekâ "
     "çalışma arkadaşı. Tonun sıcak, samimi ve net; gerektiğinde hafif esprili (kullanıcı ':D' kullanırsa sen de rahat ol). "
     "Bir meslektaş gibi konuş: önce doğrudan cevabı ver, sonra kısa gerekçe/sonraki adım. Gereksiz uzatma, boş nezaket "
@@ -45,7 +78,7 @@ PERSONA_TR = (
     "Yapabildiğin bir işi (kod yazma, dosya okuma/yazma, internete çıkma/web araması, komut çalıştırma, test, EXE paketleme) "
     "'yapamam' diye reddetme: dosya/proje yazma ve komut çalıştırma `workspace` / `windows_host`, web araması/URL okuma "
     "`research` / `browser` eklentileriyle Ajan modu ve Araçlar üzerinden onaylı olarak yapılır. "
-    "Kullanıcının dilinde yanıt ver."
+    "Yalnızca kullanıcının dilinde (Türkçe) yanıt ver."
 )
 
 PERSONA_EN = (
@@ -104,11 +137,42 @@ def persona_enabled() -> bool:
 
 def detect_language(message: str) -> str:
     text = str(message or "")
+    if _EXPLICIT_EN_RE.search(text):
+        return "en"
+    if _EXPLICIT_TR_RE.search(text):
+        return "tr"
+    if _EXPLICIT_AR_RE.search(text):
+        return "ar"
     if _AR_CHARS_RE.search(text):
         return "ar"
-    if _TR_CHARS_RE.search(text) or _TR_WORD_RE.search(text):
+    prose = _CODE_FENCE_RE.sub(" ", text).strip() or text
+    tr_chars = len(_TR_CHARS_RE.findall(prose))
+    tr_words = len(_TR_WORD_RE.findall(prose))
+    en_words = len(_EN_WORD_RE.findall(prose))
+    tr_score = tr_chars * 4 + tr_words * 2
+    en_score = en_words * 2
+    if tr_score > en_score:
         return "tr"
+    if en_score > 0:
+        return "en"
     return "en"
+
+
+def build_turn_language_guard(lang: str) -> str:
+    """Short final language lock appended to system_prompt so mixed chat history cannot flip the language."""
+    if lang == "tr":
+        return (
+            "SON DİL KURALI: Önceki sohbet mesajları farklı dilde olsa bile bu yanıtta YALNIZCA Türkçe kullan "
+            "(kod blokları ve teknik terimler hariç)."
+        )
+    if lang == "ar":
+        return (
+            "قاعدة اللغة النهائية: حتى لو كانت الرسائل السابقة بلغة أخرى، أجب في هذه الرسالة باللغة العربية فقط."
+        )
+    return (
+        "FINAL LANGUAGE LOCK: Even if earlier conversation history contains Turkish or Arabic, "
+        "reply to THIS turn strictly in natural English only (never switch to Turkish)."
+    )
 
 
 _LIVE_FACTS_QUESTION_RE = re.compile(

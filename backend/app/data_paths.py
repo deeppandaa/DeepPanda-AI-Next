@@ -104,6 +104,11 @@ def models_location_config_path() -> Path:
     return _per_user_config_path("models_location.json", "DEEPPANDA_MODELS_LOCATION_CONFIG")
 
 
+def cloud_providers_shared_config_path() -> Path:
+    """Return path to the per-user shared JSON file storing Cloud API keys across Windows installs."""
+    return _per_user_config_path("cloud-providers.json", "DEEPPANDA_CLOUD_STORE")
+
+
 def _validate_user_storage_dir(
     raw_path: str | Path,
     *,

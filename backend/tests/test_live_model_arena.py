@@ -197,6 +197,25 @@ class LiveArenaTests(unittest.TestCase):
             self.assertEqual(by_model["good:7b"]["correct"], 1.0)
             self.assertEqual(by_model["bad:7b"]["correct"], 0.0)
 
+    def test_ascii_turkish_english_traps_and_explicit_language_directives(self) -> None:
+        from app.persona import build_turn_language_guard
+
+        self.assertEqual(detect_language("normal sohbet de cevap uretemiyor"), "tr")
+        self.assertEqual(detect_language("saas hesabi entegrasyonlari calisiyor mu"), "tr")
+        self.assertEqual(detect_language("gemini baglantisi neden calismiyor"), "tr")
+        self.assertEqual(detect_language("explain it once"), "en")
+        self.assertEqual(detect_language("check the env var in portal.js"), "en")
+        self.assertEqual(detect_language("run this script once"), "en")
+        self.assertEqual(detect_language("Reply in English: bu ne demek?"), "en")
+        self.assertEqual(detect_language("Türkçe cevap ver: how does this work?"), "tr")
+        self.assertIn("FINAL LANGUAGE LOCK", build_turn_language_guard("en"))
+        self.assertIn("SON DİL KURALI", build_turn_language_guard("tr"))
+        en_fb = build_sovereign_offline_chat_fallback("vergi acmadan satis nasil yapilir", language="en")
+        self.assertIn("DeepPanda Sovereign Cortex", en_fb)
+        self.assertNotIn("Selam!", en_fb)
+        tr_fb = build_sovereign_offline_chat_fallback("vergi acmadan satis nasil yapilir", language="tr")
+        self.assertIn("Ollama modeli", tr_fb)
+
 
 if __name__ == "__main__":
     unittest.main()

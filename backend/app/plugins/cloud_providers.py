@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 from app.chat_streaming import completion_streaming, emit
-from app.data_paths import resolve_ai_data_dir
+from app.data_paths import cloud_providers_shared_config_path, resolve_ai_data_dir
 from app.plugins.contracts import PluginManifest
 
 
@@ -213,26 +213,61 @@ class CloudProvidersPlugin:
         self.transport = transport
         self._lock = asyncio.Lock()
 
-    def _read_store(self) -> dict[str, dict[str, str]]:
+    def _shared_store_path(self) -> Path | None:
+        if not self._default_store or os.getenv("PYTEST_CURRENT_TEST"):
+            return None
+        import sys as _sys
+
+        if "pytest" in _sys.modules:
+            return None
+        shared = cloud_providers_shared_config_path()
+        return None if shared == self.store_path else shared
+
+    @staticmethod
+    def _read_store_file(path: Path) -> dict[str, dict[str, str]]:
         try:
-            data = json.loads(self.store_path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as exc:
             raise CloudProviderError("Bulut sağlayıcı ayar dosyası okunamadı.") from exc
         return data if isinstance(data, dict) else {}
 
-    def _write_store(self, data: dict[str, dict[str, str]]) -> None:
-        self.store_path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(dir=self.store_path.parent, prefix=".cloud-providers-")
+    def _read_store(self) -> dict[str, dict[str, str]]:
+        shared = self._shared_store_path()
+        merged: dict[str, dict[str, str]] = {}
+        if shared is not None and shared.is_file():
+            try:
+                merged.update(self._read_store_file(shared))
+            except CloudProviderError:
+                pass
+        local_data = self._read_store_file(self.store_path)
+        for pid, entry in local_data.items():
+            if isinstance(entry, dict) and (entry.get("api_key") or pid not in merged):
+                merged[pid] = entry
+        return merged
+
+    @staticmethod
+    def _write_store_file(path: Path, data: dict[str, dict[str, str]]) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=".cloud-providers-")
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(data, handle, ensure_ascii=False, indent=2)
             os.chmod(temp_name, 0o600)
-            os.replace(temp_name, self.store_path)
+            os.replace(temp_name, path)
         except BaseException:
             Path(temp_name).unlink(missing_ok=True)
             raise
+
+    def _write_store(self, data: dict[str, dict[str, str]]) -> None:
+        self._write_store_file(self.store_path, data)
+        shared = self._shared_store_path()
+        if shared is not None:
+            try:
+                self._write_store_file(shared, data)
+            except OSError:
+                pass
 
     @staticmethod
     def _provider(provider_id: Any) -> CloudProvider:

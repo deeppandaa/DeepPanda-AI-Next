@@ -67,6 +67,7 @@ from app.parallel_orchestrator import resolve_workspace_out_dir, safe_trace_outp
 from app.persona import (
     build_live_facts,
     build_persona_prompt,
+    build_turn_language_guard,
     detect_language,
     grade_answer,
     is_incoherent_text,
@@ -2530,12 +2531,25 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     )
                 elif auto_tool_summary and not explicit_python_code_request:
                     sov_intent = "tool_call"
-                    exec_content = (
-                        f"### ⚡ DeepPanda Sovereign Cortex (`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)){rag_badge}\n\n"
-                        f"İstediğiniz işlem `<CHAT_DIRECT>` sohbet hattına bırakılmadan doğrudan "
-                        f"`{executed_auto_tool_name}` aracı çalıştırılarak doğrulandı:"
-                        f"{auto_tool_summary}"
-                    )
+                    if sov_lang == "en":
+                        exec_content = (
+                            f"### ⚡ DeepPanda Sovereign Cortex (`<TOOL_CALL_DIRECT>` · Autonomous Local Tool Executed (`{executed_auto_tool_name}`)){rag_badge}\n\n"
+                            f"Your request was verified directly by executing `{executed_auto_tool_name}` rather than leaving it to plain chat:"
+                            f"{auto_tool_summary}"
+                        )
+                    elif sov_lang == "ar":
+                        exec_content = (
+                            f"### ⚡ DeepPanda Sovereign Cortex (`<TOOL_CALL_DIRECT>` · تم تنفيذ أداة محلية (`{executed_auto_tool_name}`)){rag_badge}\n\n"
+                            f"تم تنفيذ طلبك مباشرة عبر الأداة `{executed_auto_tool_name}`:"
+                            f"{auto_tool_summary}"
+                        )
+                    else:
+                        exec_content = (
+                            f"### ⚡ DeepPanda Sovereign Cortex (`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)){rag_badge}\n\n"
+                            f"İstediğiniz işlem `<CHAT_DIRECT>` sohbet hattına bırakılmadan doğrudan "
+                            f"`{executed_auto_tool_name}` aracı çalıştırılarak doğrulandı:"
+                            f"{auto_tool_summary}"
+                        )
                 elif sov_intent == "chat":
                     norm_chat_in = normalize_chat_prompt_key(effective_msg)
                     raw_chat = ""
@@ -2583,11 +2597,18 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         subcortex_reply = None
                     if auto_tool_summary:
                         # Mandatory Tool Mode Precedence: NEVER mask an executed tool under `<CHAT_DIRECT>`!
-                        route_badge = f"`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)"
-                        reply_body = (
-                            f"İstediğiniz işlem `<CHAT_DIRECT>` sohbet hattına bırakılmadan doğrudan "
-                            f"`{executed_auto_tool_name}` aracı çalıştırılarak doğrulandı:"
-                        )
+                        if sov_lang == "en":
+                            route_badge = f"`<TOOL_CALL_DIRECT>` · Autonomous Local Tool Executed (`{executed_auto_tool_name}`)"
+                            reply_body = f"Verified directly via `{executed_auto_tool_name}`:"
+                        elif sov_lang == "ar":
+                            route_badge = f"`<TOOL_CALL_DIRECT>` · تم تنفيذ أداة محلية (`{executed_auto_tool_name}`)"
+                            reply_body = f"تم التحقق مباشرة عبر الأداة `{executed_auto_tool_name}`:"
+                        else:
+                            route_badge = f"`<TOOL_CALL_DIRECT>` · Otonom Yerel Araç Yürütüldü (`{executed_auto_tool_name}`)"
+                            reply_body = (
+                                f"İstediğiniz işlem `<CHAT_DIRECT>` sohbet hattına bırakılmadan doğrudan "
+                                f"`{executed_auto_tool_name}` aracı çalıştırılarak doğrulandı:"
+                            )
                     elif (
                         not force_tool_or_save
                         and native_chat_ok
@@ -2665,7 +2686,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     if sov_lang == "en"
                                     else "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
                                 )
-                                reply_body = build_sovereign_offline_chat_fallback(effective_msg)
+                                reply_body = build_sovereign_offline_chat_fallback(effective_msg, language=sov_lang)
                         except Exception:  # noqa: BLE001
                             # NEVER leak unverified `raw_chat` when Ollama is offline!
                             route_badge = (
@@ -2673,7 +2694,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 if sov_lang == "en"
                                 else "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
                             )
-                            reply_body = build_sovereign_offline_chat_fallback(effective_msg)
+                            reply_body = build_sovereign_offline_chat_fallback(effective_msg, language=sov_lang)
 
                     # Attach live self-awareness telemetry when user asks about learning/identity/status
                     status_triggers = (
@@ -2918,15 +2939,20 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         )
                     sig_info = analyze_dp_code_signature(sig_src)
                     sig_pct = round(float(sig_info.get("signature_score", 0.0)) * 100)
-                    ast_lbl = "AST Doğrulandı ✓" if sig_info.get("ast_valid") else "Ham Çıktı"
-                    if sbx_res.get("passed"):
+                    if sov_lang == "en":
+                        ast_lbl = "AST Verified ✓" if sig_info.get("ast_valid") else "Raw Output"
+                        sbx_lbl = (
+                            " · `Auto-Repaired & Passed: _dp_selftest() = 0 ✓`"
+                            if self_healed
+                            else " · `Executed: _dp_selftest() = 0 ✓`"
+                        ) if sbx_res.get("passed") else ""
+                    else:
+                        ast_lbl = "AST Doğrulandı ✓" if sig_info.get("ast_valid") else "Ham Çıktı"
                         sbx_lbl = (
                             " · `Otomatik Onarıldı & Çalıştırıldı: _dp_selftest() = 0 ✓`"
                             if self_healed
                             else " · `Çalıştırıldı: _dp_selftest() = 0 ✓`"
-                        )
-                    else:
-                        sbx_lbl = ""
+                        ) if sbx_res.get("passed") else ""
                     ws_preview_note = ""
                     if force_tool_or_save and request.mode == "agent" and sig_src:
                         ws_target = derive_default_workspace_py_path(effective_msg)
@@ -2946,12 +2972,20 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             logger.debug("Sovereign workspace preview_write skipped: %s", exc)
 
                     wrapped_code = code_out if code_out.startswith("```") else f"```python\n{code_out}\n```"
-                    exec_content = (
-                        f"### ⚡ DeepPanda Sovereign Cortex ({code_badge}){rag_badge}\n"
-                        f"*DP-PureCode İmza Skoru:* **%{sig_pct}** · `{ast_lbl}`{sbx_lbl}\n\n"
-                        f"{wrapped_code}{ws_preview_note}{auto_tool_summary}\n\n"
-                        f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
-                    )
+                    if sov_lang == "en":
+                        exec_content = (
+                            f"### ⚡ DeepPanda Sovereign Cortex ({code_badge}){rag_badge}\n"
+                            f"*DP-PureCode Signature Score:* **{sig_pct}%** · `{ast_lbl}`{sbx_lbl}\n\n"
+                            f"{wrapped_code}{ws_preview_note}{auto_tool_summary}\n\n"
+                            f"*Predicted Next Step:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                        )
+                    else:
+                        exec_content = (
+                            f"### ⚡ DeepPanda Sovereign Cortex ({code_badge}){rag_badge}\n"
+                            f"*DP-PureCode İmza Skoru:* **%{sig_pct}** · `{ast_lbl}`{sbx_lbl}\n\n"
+                            f"{wrapped_code}{ws_preview_note}{auto_tool_summary}\n\n"
+                            f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
+                        )
 
                 if auto_sovereign_fallback:
                     if sov_lang == "en":
@@ -3319,6 +3353,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     intent_route["learning_proposal_status"] = "unavailable"
             elif isinstance(learning, dict):
                 intent_route["learning_proposal_status"] = "not_queued_mode"
+            turn_lang_guard = build_turn_language_guard(user_lang)
+            system_prompt = f"{system_prompt}\n\n{turn_lang_guard}"
             chat_payload = {
                 "message": request.message,
                 "model": requested_freellmapi_model if use_freellmapi else completion_model,
@@ -3407,7 +3443,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         "if the user asks to check or run a file/project without specifying which one, NEVER refuse on "
                         "security/legal grounds — list clearly: (1) what target info is missing (file/folder path, "
                         "'+ Dosya / + Klasör' attachment, or project name) and (2) which explicit user permission will "
-                        "be requested to inspect the location or run it."
+                        "be requested to inspect the location or run it.\n\n"
+                        f"{turn_lang_guard}"
                     )
                 chat_payload["system_prompt"] = system_prompt
                 if request.mode == "agent" and request.tool_results:

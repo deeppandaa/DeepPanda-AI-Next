@@ -2333,12 +2333,12 @@ def has_token_stutter_or_gibberish(text: str) -> bool:
     return bool(len(words) >= 16 and (len(set(words)) / len(words)) < 0.35)
 
 
-def build_sovereign_offline_chat_fallback(user_message: str) -> str:
+def build_sovereign_offline_chat_fallback(user_message: str, *, language: str | None = None) -> str:
     """Guaranteed zero-gibberish multilingual TR/EN/AR response when Ollama is offline and prompt is novel."""
     from app.persona import detect_language
 
     low = normalize_chat_prompt_key(user_message).lower()
-    lang = detect_language(user_message)
+    lang = language if language in {"tr", "en", "ar"} else detect_language(user_message)
     if lang == "en":
         if any(k in low for k in ("program", "code", "app", "exe", "script", "build", "write")):
             return (
@@ -2357,8 +2357,11 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
                 "SCADA/PID digital twins, and CycloneDX SBOM / offline security audits."
             )
         return (
-            "Hi! DeepPanda Sovereign Cortex is active locally with your workstation tools ready. "
-            "Which coding task, engineering analysis, or automation workflow would you like to run?"
+            "DeepPanda Sovereign Cortex received your question, but the 506M built-in core is specialized for coding, "
+            "engineering solvers, and workstation tools rather than open-domain general/legal/business questions, and no "
+            "general-purpose local Ollama model or Cloud API provider is currently active to synthesize a reliable answer.\n\n"
+            "To answer general questions cleanly: connect a local Ollama model under **Models** or select a configured "
+            "provider (such as Gemini) under **Model · Shared Hybrid Cloud Providers**."
         )
     if lang == "ar":
         if any(k in low for k in ("برمجة", "برنامج", "كود", "سكربت", "اكتب", "أنشئ", "انشئ", "تطبيق", "exe", "python")):
@@ -2377,8 +2380,9 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
                 "تطوير تطبيقات بايثون وملفات `.exe`، والمحللات الهندسية، ونظام ERP المحلي مع Qdrant، وتوائم SCADA/PID، وفحص الأمان دون اتصال."
             )
         return (
-            "مرحباً! نواة DeepPanda Sovereign Cortex نشطة محلياً وأدوات محطة العمل جاهزة. "
-            "ما مهمة البرمجة أو التحليل الهندسي أو الأتمتة التي تود تنفيذها؟"
+            "استلمت نواة DeepPanda Sovereign Cortex سؤالك، لكن النواة المدمجة 506M متخصصة في البرمجة والهندسة وأدوات النظام "
+            "ولا توجد حالياً أي نماذج Ollama محلية نشطة أو مفاتيح سحابية متصلة للإجابة على الأسئلة العامة دون تخمين.\n\n"
+            "للإجابة على هذا السؤال بدقة: فعّل نموذج Ollama محلياً أو اربط مزوداً سحابياً (مثل Gemini) من قائمة النماذج."
         )
 
     if any(k in low for k in ("program", "kod", "uygulama", "exe", "yazabilir", "yazar")):
@@ -2398,8 +2402,11 @@ def build_sovereign_offline_chat_fallback(user_message: str) -> str:
             "Çapraz Disiplin Sistem Sentezleyici, SystemCore v2 Seri Port/EXE, SCADA/PID Dijital İkiz ve CycloneDX SBOM & KVKK DLP yapabilirim."
         )
     return (
-        "Selam! Ben DeepPanda Sovereign Cortex; 506M parametreli ana sinir ağım ve 70 yerel mühendislik eklentim "
-        "RTX GPU üzerinde aktif. Hangi kodu, analizi veya otomasyon aracını hazırlamamı istersiniz?"
+        "DeepPanda Sovereign Cortex sorunuzu aldı; ancak yerleşik 506M çekirdek yalnızca kod, mühendislik ve yerel sistem araçları "
+        "üzerinde uzmanlaştığı için açık uçlu genel/mevzuat/vergi gibi konularda ezberden yanıt üretip uydurmayı bilinçli olarak engelliyor. "
+        "Şu an aktif sohbet ortamında yüklü bir Ollama modeli veya erişilebilir Bulut API bağlantısı algılanamadı.\n\n"
+        "Bu soruya doğrudan kapsamlı yanıt alabilmek için: **Model** seçicisinden **Ortak Hibrit Bulut Sağlayıcıları** (örn. Gemini) "
+        "anahtarınızı doğrulayın veya yerel Ollama model diskinizi bağlayın."
     )
 
 

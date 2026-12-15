@@ -4,7 +4,7 @@ import json
 import os
 from typing import Literal
 
-from app.data_paths import resolve_ai_data_dir
+from app.data_paths import cloud_providers_shared_config_path, resolve_ai_data_dir
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 _TRUE_VALUES = {"1", "true", "on", "yes"}
@@ -42,13 +42,23 @@ class DeepPandaLLMSettings(BaseModel):
             )
         stored: dict[str, dict[str, str]] = {}
         try:
+            import sys as _sys
+
+            if not os.getenv("PYTEST_CURRENT_TEST") and "pytest" not in _sys.modules:
+                shared_file = cloud_providers_shared_config_path()
+                if shared_file.is_file():
+                    raw_shared = json.loads(shared_file.read_text(encoding="utf-8"))
+                    if isinstance(raw_shared, dict):
+                        stored.update(raw_shared)
             store_file = resolve_ai_data_dir() / "cloud-providers.json"
             if store_file.is_file():
                 raw_store = json.loads(store_file.read_text(encoding="utf-8"))
                 if isinstance(raw_store, dict):
-                    stored = raw_store
+                    for pid, entry in raw_store.items():
+                        if isinstance(entry, dict) and (entry.get("api_key") or pid not in stored):
+                            stored[pid] = entry
         except (OSError, ValueError):
-            stored = {}
+            pass
 
         def _key_for(pid: str, env_name: str) -> str | None:
             return os.getenv(env_name) or (stored.get(pid) or {}).get("api_key") or None
