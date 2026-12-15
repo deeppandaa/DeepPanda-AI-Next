@@ -422,6 +422,7 @@ class ChatRequest(ChatContextRequest):
     workflow: str = Field(default="standard", max_length=40)
     session_id: str | None = Field(default=None, max_length=80)
     ui_language: str | None = Field(default=None, max_length=16)
+    execution_host: str | None = Field(default=None, max_length=32)
 
 
 class LiveEvaluateRequest(BaseModel):
@@ -2308,7 +2309,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         None,
                     )
                     advisor_fail_reason = ""
-                    if advisor_entry is not None and not sov_has_supplied_ctx:
+                    if advisor_entry is not None and (not sov_has_supplied_ctx or request.context_cloud_approved):
                         try:
                             await progress(
                                 "provider",
@@ -2451,10 +2452,22 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         re.IGNORECASE,
                     )
                 )
-                det_proposal = None if (explicit_python_code_request or is_followup_or_transform) else detect_sovereign_synthesis_proposal(clean_msg)
+                exec_host_raw = str(request.execution_host or "").strip().lower()
+                pub_web_active = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+                exec_host = (
+                    exec_host_raw
+                    if exec_host_raw in {"agent-host", "sandbox", "chat-only"}
+                    else ("sandbox" if pub_web_active else "agent-host")
+                )
+
+                det_proposal = (
+                    None
+                    if (explicit_python_code_request or is_followup_or_transform or exec_host in {"chat-only", "sandbox"})
+                    else detect_sovereign_synthesis_proposal(clean_msg)
+                )
                 det_tool_plan = (
                     []
-                    if (det_proposal is not None or explicit_python_code_request or is_followup_or_transform)
+                    if (det_proposal is not None or explicit_python_code_request or is_followup_or_transform or exec_host == "chat-only")
                     else detect_sovereign_autonomous_tool_plan(clean_msg)
                 )
                 early_conv_only = bool(
@@ -2485,7 +2498,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     if sov_intent == "chat"
                     else ("mimari_plan" if sov_intent == "plan" else "python_cli_araci")
                 )
-                sov_tools: list[dict[str, str]] = [{"name": f"sovereign.compute_lane.{compute_lane}", "status": "completed"}]
+                sov_tools: list[dict[str, str]] = [
+                    {"name": f"sovereign.compute_lane.{compute_lane}", "status": "completed"},
+                    {"name": f"sovereign.execution_host.{exec_host.replace('-', '_')}", "status": "completed"},
+                ]
                 if compute_lane == "gpu_token":
                     try:
                         exec_route = await plugin_gateway.invoke(
@@ -3102,6 +3118,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                             language=sov_lang,
                                         ),
                                         prior_notes_block,
+                                        supplied_context(request).strip(),
                                         synth_role,
                                         build_hardware_scope_guard() if hw_scope_request else "",
                                         build_turn_language_guard(sov_lang),
@@ -3510,6 +3527,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "intent_route": {
                         "intent": f"sovereign_{sov_intent}",
                         "executive_decision": str(exec_route.get("output") or ""),
+                        "execution_host": exec_host,
                         "confidence": 1.0,
                         "routing_status": "native_sovereign",
                     },

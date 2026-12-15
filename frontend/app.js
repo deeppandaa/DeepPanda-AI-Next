@@ -50,6 +50,17 @@ const shopifyLiveContent = document.querySelector('#shopify-live-content');
 const form = document.querySelector('#chat-form');
 const messageInput = document.querySelector('#message');
 const sendButton = document.querySelector('#send');
+const agentHostSelect = document.querySelector('#agent-host-select');
+const agentToolbar = document.querySelector('#agent-toolbar');
+const slashCommandMenu = document.querySelector('#slash-command-menu');
+const modelSelectorPanel = document.querySelector('.model-selector');
+const openModelPickerBtn = document.querySelector('#open-model-picker-btn');
+const openAttachmentPickerBtn = document.querySelector('#open-attachment-picker-btn');
+const attachmentPickerPopover = document.querySelector('#attachment-picker-popover');
+const attachmentSearchInput = document.querySelector('#attachment-search');
+const attachmentBackBtn = document.querySelector('#attachment-back-btn');
+const attachmentList = document.querySelector('#attachment-list');
+const attachedContextBar = document.querySelector('#attached-context-bar');
 const intentPanel = document.querySelector('#intent-panel');
 const closeIntentButton = document.querySelector('#close-intent');
 const intentName = document.querySelector('#intent-name');
@@ -3412,6 +3423,648 @@ memorySourcePreviewForm.addEventListener('submit', async (event) => {
 let chatInFlight = false;
 const queuedChatMessages = [];
 
+const EXECUTION_HOST_KEY = 'dp_execution_host';
+const RECENT_ATTACHMENTS_KEY = 'dp_recent_attachments';
+const attachedContexts = [];
+let attachmentCloudApproved = false;
+let attachmentMode = 'root'; // 'root' | 'files' | 'folders' | 'sessions' | 'issues' | 'codegraph'
+let attachmentSubItems = [];
+let attachmentActiveIdx = 0;
+
+function loadRecentAttachments() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(RECENT_ATTACHMENTS_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed.slice(0, 6) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentAttachment(item) {
+  const prev = loadRecentAttachments().filter((x) => x.id !== item.id);
+  const next = [{ id: item.id, icon: item.icon, label: item.label, detail: item.detail || '', content: item.content }, ...prev].slice(0, 6);
+  localStorage.setItem(RECENT_ATTACHMENTS_KEY, JSON.stringify(next));
+}
+
+function addAttachmentContext(item) {
+  if (!item || !item.content) return;
+  const existsIdx = attachedContexts.findIndex((x) => x.id === item.id);
+  if (existsIdx >= 0) attachedContexts.splice(existsIdx, 1);
+  attachedContexts.push({
+    id: item.id,
+    icon: item.icon || '📄',
+    label: item.label,
+    detail: item.detail || '',
+    content: String(item.content).slice(0, 12000),
+  });
+  if (attachmentTriggeredByHash && /(?:^|\s)#$/.test(messageInput.value)) {
+    messageInput.value = messageInput.value.replace(/(^|\s)#$/, '$1');
+  }
+  attachmentTriggeredByHash = false;
+  saveRecentAttachment(item);
+  renderAttachedContextBar();
+  if (attachmentPickerPopover) attachmentPickerPopover.hidden = true;
+  messageInput.focus();
+}
+
+function renderAttachedContextBar() {
+  if (!attachedContextBar) return;
+  if (!attachedContexts.length) {
+    attachedContextBar.hidden = true;
+    attachedContextBar.replaceChildren();
+    return;
+  }
+  attachedContextBar.replaceChildren();
+  attachedContexts.forEach((ctxItem, idx) => {
+    const chip = document.createElement('span');
+    chip.className = 'ctx-chip';
+    chip.title = ctxItem.detail || ctxItem.label;
+    const lbl = document.createElement('span');
+    lbl.textContent = `${ctxItem.icon} ${ctxItem.label}`;
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'ctx-chip-remove';
+    rm.textContent = '×';
+    rm.setAttribute('aria-label', `${ctxItem.label} ekini kaldır`);
+    rm.addEventListener('click', () => {
+      attachedContexts.splice(idx, 1);
+      renderAttachedContextBar();
+    });
+    chip.append(lbl, rm);
+    attachedContextBar.append(chip);
+  });
+
+  const cloudLbl = document.createElement('label');
+  cloudLbl.className = 'ctx-cloud-toggle';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = attachmentCloudApproved;
+  cb.addEventListener('change', () => {
+    attachmentCloudApproved = cb.checked;
+  });
+  const cbTxt = document.createElement('span');
+  cbTxt.textContent = '☁️ Bulut danışmanına paylaş';
+  cloudLbl.append(cb, cbTxt);
+
+  const clrBtn = document.createElement('button');
+  clrBtn.type = 'button';
+  clrBtn.className = 'ctx-clear-btn';
+  clrBtn.textContent = 'Temizle';
+  clrBtn.addEventListener('click', () => {
+    attachedContexts.splice(0);
+    renderAttachedContextBar();
+  });
+  attachedContextBar.append(cloudLbl, clrBtn);
+  attachedContextBar.hidden = false;
+}
+
+const ATTACHMENT_CATEGORIES = [
+  { id: 'files', icon: '📄', label: 'Dosyalar...', meta: 'Çalışma alanı dosyaları' },
+  { id: 'folders', icon: '📁', label: 'Klasörler ve Ağaç...', meta: 'Klasör ağacı ve proje yapısı' },
+  { id: 'sessions', icon: '💬', label: 'Geçmiş Oturumlar...', meta: 'Önceki sohbet ve bağlam kayıtları' },
+  { id: 'issues', icon: '🎯', label: 'Teşhis ve Uyarılar...', meta: 'Tanılama ve sistem uyarıları' },
+  { id: 'codegraph', icon: '🔀', label: 'Kod Grafiği ve QdrantKB...', meta: 'Sembol dizini ve bilgi deposu' },
+];
+let attachmentTriggeredByHash = false;
+
+async function invokePluginActionSafe(pluginId, action, payload = {}) {
+  const res = await fetch(`/api/plugins/${encodeURIComponent(pluginId)}/actions/${encodeURIComponent(action)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ payload }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function openAttachmentCategory(catId, query = '') {
+  attachmentMode = catId;
+  attachmentActiveIdx = 0;
+  if (attachmentBackBtn) attachmentBackBtn.hidden = false;
+  if (attachmentList) attachmentList.innerHTML = '<div class="attachment-empty">Yükleniyor...</div>';
+  try {
+    if (catId === 'files' || catId === 'folders') {
+      const ws = await invokePluginActionSafe('workspace', 'list', { path: '.' });
+      const entries = ws.entries || ws.items || ws.files || [];
+      if (catId === 'folders') {
+        const dirs = entries.filter((e) => (typeof e === 'object' ? e.type === 'dir' || e.is_dir : false));
+        const treeSummary = entries.slice(0, 60).map((e) => (typeof e === 'string' ? e : `${e.is_dir || e.type === 'dir' ? '[DIR]' : '[FILE]'} ${e.name || e.path}`)).join('\n');
+        attachmentSubItems = [
+          {
+            icon: '📁',
+            label: 'Tüm Kök Klasör Özeti (.)',
+            meta: `${entries.length} öğe`,
+            onPick: async () => addAttachmentContext({
+              id: 'folder:.',
+              icon: '📁',
+              label: 'Workspace (.)',
+              detail: 'Kök klasör yapısı',
+              content: treeSummary || JSON.stringify(ws, null, 2),
+            }),
+          },
+          ...dirs.slice(0, 20).map((d) => {
+            const name = d.path || d.name || String(d);
+            return {
+              icon: '📁',
+              label: name,
+              meta: 'Klasör',
+              onPick: async () => {
+                const sub = await invokePluginActionSafe('workspace', 'list', { path: name });
+                addAttachmentContext({
+                  id: `folder:${name}`,
+                  icon: '📁',
+                  label: name,
+                  detail: `Klasör (${name})`,
+                  content: JSON.stringify(sub, null, 2),
+                });
+              },
+            };
+          }),
+        ];
+      } else {
+        const files = entries.filter((e) => (typeof e === 'object' ? !(e.is_dir || e.type === 'dir') : true));
+        attachmentSubItems = files.slice(0, 35).map((f) => {
+          const path = typeof f === 'string' ? f : (f.path || f.name || '');
+          return {
+            icon: '📄',
+            label: path,
+            meta: typeof f === 'object' && f.size ? `${f.size} B` : 'Dosya',
+            onPick: async () => {
+              const rd = await invokePluginActionSafe('workspace', 'read', { path });
+              addAttachmentContext({
+                id: `file:${path}`,
+                icon: '📄',
+                label: path.split(/[\\/]/).pop() || path,
+                detail: path,
+                content: `Dosya: ${path}\n\n${rd.content || JSON.stringify(rd, null, 2)}`,
+              });
+            },
+          };
+        });
+      }
+    } else if (catId === 'sessions') {
+      const resp = await fetch('/api/chat/sessions?limit=15');
+      const data = await resp.json();
+      const sessions = data.sessions || [];
+      attachmentSubItems = sessions.map((s) => ({
+        icon: '💬',
+        label: s.title || s.session_id,
+        meta: `${s.message_count || 0} mesaj`,
+        onPick: async () => {
+          const ctxRes = await invokePluginActionSafe('sessions', 'context', { session_id: s.session_id, limit: 8 });
+          const summary = (ctxRes.messages || []).map((m) => `${m.role}: ${String(m.content || '').slice(0, 600)}`).join('\n\n');
+          addAttachmentContext({
+            id: `session:${s.session_id}`,
+            icon: '💬',
+            label: String(s.title || s.session_id).slice(0, 36),
+            detail: `Oturum ${s.session_id}`,
+            content: summary || JSON.stringify(ctxRes, null, 2),
+          });
+        },
+      }));
+    } else if (catId === 'issues') {
+      const [diag, watch] = await Promise.allSettled([
+        invokePluginActionSafe('diagnostics', 'scan', {}),
+        invokePluginActionSafe('repo_watch', 'list', {}),
+      ]);
+      const diagVal = diag.status === 'fulfilled' ? diag.value : {};
+      const watchVal = watch.status === 'fulfilled' ? watch.value : {};
+      attachmentSubItems = [
+        {
+          icon: '🎯',
+          label: 'Aktif Diagnostics Raporu',
+          meta: 'diagnostics.scan',
+          onPick: async () => addAttachmentContext({
+            id: 'issue:diagnostics',
+            icon: '🎯',
+            label: 'Diagnostics Scan',
+            detail: 'Yerel teşhis bulguları',
+            content: JSON.stringify(diagVal, null, 2),
+          }),
+        },
+        {
+          icon: '👁️',
+          label: 'İzlenen GitHub Depoları (repo_watch)',
+          meta: `${(watchVal.repositories || watchVal.watched || []).length || 0} depo`,
+          onPick: async () => addAttachmentContext({
+            id: 'issue:repo_watch',
+            icon: '👁️',
+            label: 'Repo Watch',
+            detail: 'İzlenen depolar',
+            content: JSON.stringify(watchVal, null, 2),
+          }),
+        },
+      ];
+    } else if (catId === 'codegraph') {
+      const q = (query || '').trim() || 'device';
+      const [cg, kb] = await Promise.allSettled([
+        invokePluginActionSafe('codegraph', 'search', { query: q, limit: 8 }),
+        invokePluginActionSafe('deeppanda_native_brain', 'search_qdrant_engineering_kb', { query: q, limit: 4 }),
+      ]);
+      const cgRes = cg.status === 'fulfilled' ? (cg.value.results || []) : [];
+      const kbRes = kb.status === 'fulfilled' ? (kb.value.results || []) : [];
+      attachmentSubItems = [
+        ...cgRes.map((r) => ({
+          icon: '🔀',
+          label: `${r.kind || 'sym'} ${r.name}`,
+          meta: String(r.path || '').split(/[\\/]/).slice(-2).join('/'),
+          onPick: async () => addAttachmentContext({
+            id: `cg:${r.name}:${r.path}`,
+            icon: '🔀',
+            label: r.name,
+            detail: r.path || 'CodeGraph',
+            content: JSON.stringify(r, null, 2),
+          }),
+        })),
+        ...kbRes.map((k) => ({
+          icon: '📚',
+          label: k.title || k.source_id || 'QdrantKB',
+          meta: 'Qdrant 768-D',
+          onPick: async () => addAttachmentContext({
+            id: `kb:${k.source_id || k.title}`,
+            icon: '📚',
+            label: String(k.title || 'QdrantKB').slice(0, 36),
+            detail: k.source_url || 'QdrantKB',
+            content: `${k.title || ''}\n\n${k.text || ''}`,
+          }),
+        })),
+      ];
+    }
+  } catch (err) {
+    attachmentSubItems = [{ icon: '⚠️', label: `Yüklenemedi: ${err.message}`, meta: '', onPick: async () => {} }];
+  }
+  renderAttachmentList();
+}
+
+function renderAttachmentList() {
+  if (!attachmentList) return;
+  const q = String(attachmentSearchInput?.value || '').trim().toLowerCase();
+  const rows = [];
+  if (attachmentMode === 'root') {
+    if (attachmentBackBtn) attachmentBackBtn.hidden = true;
+    for (const cat of ATTACHMENT_CATEGORIES) {
+      if (!q || cat.label.toLowerCase().includes(q) || cat.meta.toLowerCase().includes(q)) {
+        rows.push({
+          icon: cat.icon,
+          label: cat.label,
+          meta: cat.meta,
+          onPick: () => openAttachmentCategory(cat.id, q),
+        });
+      }
+    }
+    const recents = loadRecentAttachments().filter((r) => !q || r.label.toLowerCase().includes(q) || (r.detail || '').toLowerCase().includes(q));
+    if (recents.length) {
+      rows.push({ isDivider: true });
+      for (const r of recents) {
+        rows.push({
+          icon: r.icon === '📄' ? '!' : r.icon,
+          label: r.label,
+          meta: `${r.detail ? `${r.detail} · ` : ''}son kullanılan`,
+          onPick: async () => addAttachmentContext(r),
+        });
+      }
+    }
+  } else {
+    const filtered = attachmentSubItems.filter((it) => !q || it.label.toLowerCase().includes(q) || (it.meta || '').toLowerCase().includes(q));
+    rows.push(...filtered);
+  }
+
+  const actionable = rows.filter((r) => !r.isDivider);
+  attachmentActiveIdx = Math.max(0, Math.min(attachmentActiveIdx, Math.max(0, actionable.length - 1)));
+  attachmentList.replaceChildren();
+  if (!actionable.length) {
+    const empty = document.createElement('div');
+    empty.className = 'attachment-empty';
+    empty.textContent = 'Eşleşen öğe bulunamadı';
+    attachmentList.append(empty);
+    return;
+  }
+  let actionCounter = 0;
+  for (const row of rows) {
+    if (row.isDivider) {
+      const hr = document.createElement('div');
+      hr.className = 'attachment-divider';
+      attachmentList.append(hr);
+      continue;
+    }
+    const idx = actionCounter++;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = idx === attachmentActiveIdx ? 'attachment-item is-active' : 'attachment-item';
+    btn.setAttribute('role', 'option');
+    const ic = document.createElement('span');
+    ic.className = row.icon === '!' ? 'att-icon is-recent' : 'att-icon';
+    ic.textContent = row.icon;
+    const lbl = document.createElement('strong');
+    lbl.textContent = row.label;
+    const meta = document.createElement('span');
+    meta.className = 'att-meta';
+    meta.textContent = row.meta || '';
+    btn.append(ic, lbl, meta);
+    btn.addEventListener('click', () => void row.onPick());
+    btn._onPick = row.onPick;
+    attachmentList.append(btn);
+  }
+  const activeBtn = attachmentList.querySelector('.attachment-item.is-active');
+  if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+    activeBtn.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function openAttachmentPicker(fromHashTrigger = false) {
+  if (!evaluateWhenClause('chatIsEnabled') || !attachmentPickerPopover) return;
+  const willOpen = fromHashTrigger ? true : attachmentPickerPopover.hidden;
+  attachmentTriggeredByHash = Boolean(fromHashTrigger && willOpen);
+  if (slashCommandMenu) slashCommandMenu.hidden = true;
+  attachmentPickerPopover.hidden = !willOpen;
+  if (willOpen) {
+    attachmentMode = 'root';
+    attachmentActiveIdx = 0;
+    if (attachmentSearchInput) attachmentSearchInput.value = '';
+    renderAttachmentList();
+    attachmentSearchInput?.focus();
+  } else {
+    attachmentTriggeredByHash = false;
+    messageInput.focus();
+  }
+}
+
+if (openAttachmentPickerBtn) {
+  openAttachmentPickerBtn.addEventListener('click', () => openAttachmentPicker(false));
+}
+if (attachmentBackBtn) {
+  attachmentBackBtn.addEventListener('click', () => {
+    attachmentMode = 'root';
+    attachmentActiveIdx = 0;
+    if (attachmentSearchInput) attachmentSearchInput.value = '';
+    renderAttachmentList();
+    attachmentSearchInput?.focus();
+  });
+}
+if (attachmentSearchInput) {
+  attachmentSearchInput.addEventListener('input', () => {
+    attachmentActiveIdx = 0;
+    renderAttachmentList();
+  });
+  attachmentSearchInput.addEventListener('keydown', (event) => {
+    const items = [...(attachmentList?.querySelectorAll('.attachment-item') || [])];
+    if (event.key === 'ArrowDown' && items.length) {
+      event.preventDefault();
+      attachmentActiveIdx = (attachmentActiveIdx + 1) % items.length;
+      renderAttachmentList();
+    } else if (event.key === 'ArrowUp' && items.length) {
+      event.preventDefault();
+      attachmentActiveIdx = (attachmentActiveIdx - 1 + items.length) % items.length;
+      renderAttachmentList();
+    } else if (event.key === 'Enter' && items.length) {
+      event.preventDefault();
+      const targetBtn = items[attachmentActiveIdx];
+      if (targetBtn && typeof targetBtn._onPick === 'function') void targetBtn._onPick();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      if (attachmentMode !== 'root') {
+        attachmentMode = 'root';
+        attachmentSearchInput.value = '';
+        renderAttachmentList();
+      } else {
+        attachmentPickerPopover.hidden = true;
+        messageInput.focus();
+      }
+    }
+  });
+}
+
+const SLASH_COMMANDS = [
+  { cmd: '/discover', desc: 'COM/USB & 3D yazıcı keşfi ve protokol analizi', template: '3d yazıcıyı keşfet ve protokol analizi yap', autoSubmit: true, when: "chatIsEnabled && chatSessionType == 'agent-host'" },
+  { cmd: '/build-exe', desc: 'Cihaz kontrol arayüzü & .EXE üretim hattı', template: '3d yazıcı kontrol arayüzü ve exe üret: ', autoSubmit: false, when: "chatIsEnabled && chatSessionType == 'agent-host'" },
+  { cmd: '/scan', desc: 'Çalışma alanı diagnostics ve sağlık taraması', template: 'çalışma alanı diagnostics taraması yap', autoSubmit: true, when: "chatIsEnabled && chatSessionType != 'chat-only'" },
+  { cmd: '/codegraph', desc: 'Kod grafiğinde fonksiyon/sınıf ara', template: 'kod grafiğinde ara: ', autoSubmit: false, when: "chatIsEnabled && chatSessionType != 'chat-only'" },
+  { cmd: '/qdrant', desc: 'Qdrant 768-D mühendislik bilgi tabanında ara', template: 'qdrant mühendislik bilgi tabanında ara: ', autoSubmit: false, when: "chatIsEnabled && chatSessionType != 'chat-only'" },
+  { cmd: '/watch-dos-rag', desc: 'Watch, DOS ve RAG durumunu tek dosyada raporla', template: 'watch dos ve rag durumunu tek dosya olarak raporla', autoSubmit: true, when: "chatIsEnabled && chatSessionType != 'chat-only'" },
+  { cmd: '/host', desc: 'Windows host ve donanım durumunu göster', template: 'windows host ve sistem donanım durumunu göster', autoSubmit: true, when: "chatIsEnabled && chatSessionType == 'agent-host'" },
+  { cmd: '/translate', desc: 'Son yanıtı izole çeviri kapısıyla İngilizceye çevir', template: 'bunu ingilizce çevir', autoSubmit: true, when: 'chatIsEnabled && !isArchiveView' },
+  { cmd: '/save-txt', desc: 'Önceki öneri ve listeyi gerçek .txt dosyasına kaydet', template: 'önceki öneriye göre güvenli kurulum ve test listesini .txt olarak kaydet', autoSubmit: true, when: "chatIsEnabled && chatSessionType != 'chat-only'" },
+];
+let slashActiveIndex = 0;
+
+function getUiContext() {
+  const hostVal = agentHostSelect?.value || 'agent-host';
+  return {
+    chatIsEnabled: !chatInFlight,
+    inChatInput: document.activeElement === messageInput,
+    chatIsAgentHostSession: hostVal === 'agent-host',
+    chatSessionType: hostVal,
+    isSessionsWindow: false,
+    isArchiveView: false,
+  };
+}
+
+function evaluateWhenClause(expr, ctx = getUiContext()) {
+  if (!expr) return true;
+  return expr.split('||').some((orBranch) => {
+    return orBranch.split('&&').every((rawTerm) => {
+      const term = rawTerm.trim();
+      if (!term) return true;
+      const eqMatch = term.match(/^([A-Za-z0-9_]+)\s*(==|!=)\s*['"]([^'"]+)['"]$/);
+      if (eqMatch) {
+        const val = String(ctx[eqMatch[1]] ?? '');
+        return eqMatch[2] === '==' ? val === eqMatch[3] : val !== eqMatch[3];
+      }
+      if (term.startsWith('!')) return !ctx[term.slice(1).trim()];
+      return Boolean(ctx[term]);
+    });
+  });
+}
+
+function syncUiWhenContexts() {
+  const ctx = getUiContext();
+  if (agentToolbar) {
+    for (const btn of agentToolbar.querySelectorAll('.tool-chip[data-when]')) {
+      const allowed = evaluateWhenClause(btn.dataset.when, ctx);
+      btn.disabled = !allowed;
+    }
+  }
+}
+
+function openModelPicker() {
+  const ctx = getUiContext();
+  if (!evaluateWhenClause('chatIsEnabled', ctx) || !modelSelectorPanel) return;
+  modelSelectorPanel.open = !modelSelectorPanel.open;
+  if (modelSelectorPanel.open) {
+    (modelSearch || modelSelect)?.focus();
+  } else {
+    messageInput.focus();
+  }
+}
+
+function openAgentHostModePicker() {
+  const ctx = getUiContext();
+  if (!evaluateWhenClause("chatIsAgentHostSession && chatIsEnabled || chatIsEnabled && !isSessionsWindow", ctx) || !agentHostSelect) return;
+  const order = ['agent-host', 'sandbox', 'chat-only'];
+  const next = order[(order.indexOf(agentHostSelect.value) + 1) % order.length];
+  agentHostSelect.value = next;
+  localStorage.setItem(EXECUTION_HOST_KEY, next);
+  syncUiWhenContexts();
+  const label = agentHostSelect.options[agentHostSelect.selectedIndex]?.textContent || next;
+  modelStatus.textContent = `Yürütme ortamı: ${label}`;
+}
+
+function expandSlashCommandText(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean.startsWith('/')) return clean;
+  const [head, ...rest] = clean.split(/\s+/);
+  const tail = rest.join(' ').trim();
+  const found = SLASH_COMMANDS.find((item) => item.cmd.toLowerCase() === head.toLowerCase());
+  if (!found) return clean;
+  return tail ? `${found.template.replace(/:\s*$/, '')}: ${tail}` : found.template;
+}
+
+function renderSlashMenu(filterText) {
+  if (!slashCommandMenu) return;
+  const raw = String(filterText || '').trimStart();
+  if (!raw.startsWith('/') || raw.includes(' ')) {
+    slashCommandMenu.hidden = true;
+    slashCommandMenu.replaceChildren();
+    return;
+  }
+  const ctx = getUiContext();
+  const query = raw.toLowerCase();
+  const matches = SLASH_COMMANDS.filter(
+    (item) => item.cmd.startsWith(query) && evaluateWhenClause(item.when, ctx),
+  );
+  if (!matches.length) {
+    slashCommandMenu.hidden = true;
+    slashCommandMenu.replaceChildren();
+    return;
+  }
+  slashActiveIndex = Math.max(0, Math.min(slashActiveIndex, matches.length - 1));
+  slashCommandMenu.replaceChildren();
+  matches.forEach((item, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = idx === slashActiveIndex ? 'slash-item is-active' : 'slash-item';
+    btn.setAttribute('role', 'option');
+    btn.dataset.cmd = item.cmd;
+    const cmdSpan = document.createElement('strong');
+    cmdSpan.textContent = item.cmd;
+    const descSpan = document.createElement('span');
+    descSpan.textContent = item.desc;
+    btn.append(cmdSpan, descSpan);
+    btn.addEventListener('click', () => applySlashItem(item));
+    slashCommandMenu.append(btn);
+  });
+  slashCommandMenu.hidden = false;
+  const activeSlash = slashCommandMenu.querySelector('.slash-item.is-active');
+  if (activeSlash && typeof activeSlash.scrollIntoView === 'function') {
+    activeSlash.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function applySlashItem(item) {
+  if (!item) return;
+  if (slashCommandMenu) slashCommandMenu.hidden = true;
+  if (item.autoSubmit) {
+    messageInput.value = item.template;
+    if (typeof form.requestSubmit === 'function') {
+      form.requestSubmit();
+    } else {
+      form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+    }
+  } else {
+    messageInput.value = item.template;
+    messageInput.focus();
+  }
+}
+
+if (agentHostSelect) {
+  const savedHost = localStorage.getItem(EXECUTION_HOST_KEY);
+  if (savedHost && ['agent-host', 'sandbox', 'chat-only'].includes(savedHost)) {
+    agentHostSelect.value = savedHost;
+  }
+  agentHostSelect.addEventListener('change', () => {
+    localStorage.setItem(EXECUTION_HOST_KEY, agentHostSelect.value);
+    syncUiWhenContexts();
+  });
+}
+
+if (openModelPickerBtn) {
+  openModelPickerBtn.addEventListener('click', openModelPicker);
+}
+
+if (agentToolbar) {
+  for (const chip of agentToolbar.querySelectorAll('.tool-chip[data-slash]')) {
+    chip.addEventListener('click', () => {
+      const slash = chip.dataset.slash || '';
+      const shouldRun = chip.dataset.run === '1';
+      const item = SLASH_COMMANDS.find((c) => c.cmd === slash.trim());
+      if (item && shouldRun) {
+        applySlashItem(item);
+      } else {
+        messageInput.value = item ? item.template : slash;
+        messageInput.focus();
+      }
+    });
+  }
+}
+
+document.addEventListener('keydown', (event) => {
+  const isPeriod = event.code === 'Period' || event.key === '.';
+  if (event.ctrlKey && event.altKey && isPeriod) {
+    if (evaluateWhenClause('chatIsEnabled && inChatInput')) {
+      event.preventDefault();
+      openModelPicker();
+    }
+    return;
+  }
+  if (event.ctrlKey && event.altKey && (event.code === 'KeyA' || event.key.toLowerCase() === 'a')) {
+    if (evaluateWhenClause('chatIsEnabled')) {
+      event.preventDefault();
+      openAttachmentPicker(false);
+    }
+    return;
+  }
+  if (event.ctrlKey && event.altKey && (event.code === 'KeyM' || event.key.toLowerCase() === 'm')) {
+    if (evaluateWhenClause("chatIsAgentHostSession && chatIsEnabled || chatIsEnabled && !isSessionsWindow")) {
+      event.preventDefault();
+      openAgentHostModePicker();
+    }
+    return;
+  }
+  if (event.key === 'Escape') {
+    if (attachmentPickerPopover && !attachmentPickerPopover.hidden) {
+      attachmentPickerPopover.hidden = true;
+      messageInput.focus();
+      return;
+    }
+    if (slashCommandMenu && !slashCommandMenu.hidden) {
+      slashCommandMenu.hidden = true;
+      messageInput.focus();
+      return;
+    }
+    if (modelSelectorPanel?.open && document.activeElement?.closest('.model-selector')) {
+      modelSelectorPanel.open = false;
+      messageInput.focus();
+    }
+  }
+});
+
+messageInput.addEventListener('input', () => {
+  renderSlashMenu(messageInput.value);
+  if (/(?:^|\s)#$/.test(messageInput.value) && attachmentPickerPopover?.hidden) {
+    openAttachmentPicker(true);
+  }
+});
+messageInput.addEventListener('focus', syncUiWhenContexts);
+messageInput.addEventListener('blur', () => {
+  setTimeout(() => {
+    if (slashCommandMenu && document.activeElement && !slashCommandMenu.contains(document.activeElement)) {
+      slashCommandMenu.hidden = true;
+    }
+  }, 150);
+});
+
+syncUiWhenContexts();
+
 function updateWebSendButton() {
   sendButton.disabled = false;
   // Keep the square 36x36 icon button compact; expose the state via tooltip / aria-label instead of long text.
@@ -3425,6 +4078,28 @@ function updateWebSendButton() {
 }
 
 messageInput.addEventListener('keydown', (event) => {
+  if (slashCommandMenu && !slashCommandMenu.hidden) {
+    const items = [...slashCommandMenu.querySelectorAll('.slash-item')];
+    if (event.key === 'ArrowDown' && items.length) {
+      event.preventDefault();
+      slashActiveIndex = (slashActiveIndex + 1) % items.length;
+      renderSlashMenu(messageInput.value);
+      return;
+    }
+    if (event.key === 'ArrowUp' && items.length) {
+      event.preventDefault();
+      slashActiveIndex = (slashActiveIndex - 1 + items.length) % items.length;
+      renderSlashMenu(messageInput.value);
+      return;
+    }
+    if ((event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey)) && items.length) {
+      event.preventDefault();
+      const chosenCmd = items[slashActiveIndex]?.dataset.cmd;
+      const item = SLASH_COMMANDS.find((c) => c.cmd === chosenCmd);
+      if (item) applySlashItem(item);
+      return;
+    }
+  }
   if (
     event.key === 'Enter' &&
     !event.shiftKey &&
@@ -3444,9 +4119,10 @@ messageInput.addEventListener('keydown', (event) => {
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
-  const message = messageInput.value.trim();
+  const message = expandSlashCommandText(messageInput.value);
   if (!message) return;
   messageInput.value = '';
+  if (slashCommandMenu) slashCommandMenu.hidden = true;
   if (chatInFlight) {
     if (queuedChatMessages.length < 10) {
       queuedChatMessages.push({ message, model: modelSelect.value || null });
@@ -3465,6 +4141,7 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
   welcome.hidden = true;
   if (echo) addMessage(message, 'user');
   chatInFlight = true;
+  syncUiWhenContexts();
   updateWebSendButton();
   modelStatus.textContent = queuedChatMessages.length
     ? `Yanıt hazırlanıyor · ${queuedChatMessages.length} mesaj sırada`
@@ -3481,6 +4158,9 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
         workflow: workflowSelect.value || 'standard',
         session_id: activeSessionId || null,
         ui_language: window.DeepPandaI18n?.getLang?.() || document.documentElement.lang || null,
+        execution_host: agentHostSelect?.value || 'agent-host',
+        context: attachedContexts.map((c) => `[${c.icon} ${c.label}]\n${c.content}`).join('\n\n---\n\n'),
+        context_cloud_approved: attachmentCloudApproved,
       }),
     });
     const result = await response.json();
@@ -3527,6 +4207,7 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
       void sendChatMessage(next.message, next.model);
     } else {
       chatInFlight = false;
+      syncUiWhenContexts();
       updateWebSendButton();
       messageInput.focus();
     }

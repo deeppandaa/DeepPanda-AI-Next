@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f8fafc" />
     <title>DeepPanda Studio</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="stylesheet" href="/styles.css?v=2026-11-23-studio" />
+    <link rel="stylesheet" href="/styles.css?v=2.1.9d" />
   </head>
   <body>
     <main class="workspace">
@@ -420,8 +420,38 @@
           <button id="delete-session" class="session-action danger" type="button" title="Seçili sohbeti sil" disabled>Sil</button>
           <span id="session-status" class="session-status" role="status"></span>
         </div>
+        <div id="agent-toolbar" class="agent-toolbar" role="toolbar" aria-label="Ajan yürütme ortamı ve hızlı araçlar">
+          <label class="host-picker" for="agent-host-select" title="Yürütme ortamı değiştir (Ctrl+Alt+M)">
+            <span>ORTAM</span>
+            <select id="agent-host-select" aria-label="Ajan yürütme ortamı">
+              <option value="agent-host">🖥️ Yerel Host (COM/EXE)</option>
+              <option value="sandbox">🧪 İzole Sandbox (-I)</option>
+              <option value="chat-only">💬 Salt Sohbet</option>
+            </select>
+          </label>
+          <div class="tool-chips">
+            <button type="button" class="tool-chip" data-slash="/discover" data-run="1" data-when="chatIsEnabled && chatSessionType == 'agent-host'" title="Bağlı COM/USB ve 3D yazıcıyı keşfet">🔍 Keşfet</button>
+            <button type="button" class="tool-chip" data-slash="/build-exe " data-run="0" data-when="chatIsEnabled && chatSessionType == 'agent-host'" title="5 aşamalı kontrol arayüzü ve .exe üretimi">🧱 .EXE</button>
+            <button type="button" class="tool-chip" data-slash="/scan" data-run="1" data-when="chatIsEnabled && chatSessionType != 'chat-only'" title="Çalışma alanı diagnostics taraması">🛡️ Teşhis</button>
+            <button type="button" class="tool-chip" data-slash="/codegraph " data-run="0" data-when="chatIsEnabled && chatSessionType != 'chat-only'" title="Kod grafiğinde sembol ara">🧭 Kod Grafiği</button>
+            <button type="button" class="tool-chip" data-slash="/qdrant " data-run="0" data-when="chatIsEnabled && chatSessionType != 'chat-only'" title="Qdrant mühendislik bilgi tabanında ara">📚 QdrantKB</button>
+            <button type="button" class="tool-chip" data-slash="/translate" data-run="1" data-when="chatIsEnabled && !isArchiveView" title="Son yanıtı İngilizceye çevir">🌐 EN Çevir</button>
+            <button type="button" class="tool-chip" data-slash="/save-txt" data-run="1" data-when="chatIsEnabled && chatSessionType != 'chat-only'" title="Önceki öneri ve listeyi .txt kaydet">💾 .TXT</button>
+            <button type="button" id="open-attachment-picker-btn" class="tool-chip" data-when="chatIsEnabled" title="Bağlam ve Ek Yöneticisi (Ctrl+Alt+A)">📎 Bağlam</button>
+            <button type="button" id="open-model-picker-btn" class="tool-chip" data-when="chatIsEnabled" title="Model seçiciyi aç (Ctrl+Alt+.)">⚡ Model</button>
+          </div>
+        </div>
+        <div id="attachment-picker-popover" class="attachment-popover" role="dialog" aria-label="Araç ve Bağlam Yöneticisi" hidden>
+          <div class="attachment-search-row">
+            <input id="attachment-search" type="search" placeholder="Bağlam ve Ek Ara... (Dosya, Oturum, Teşhis, Sembol)" autocomplete="off" />
+            <button type="button" id="attachment-back-btn" class="attachment-back-btn" hidden>← Geri</button>
+          </div>
+          <div id="attachment-list" class="attachment-list" role="listbox"></div>
+        </div>
+        <div id="slash-command-menu" class="slash-menu" role="listbox" aria-label="Sohbet araç komutları" hidden></div>
+        <div id="attached-context-bar" class="attached-context-bar" hidden></div>
         <div class="input-row">
-          <textarea id="message" rows="1" maxlength="20000" placeholder="Mesajını yaz..." required></textarea>
+          <textarea id="message" rows="1" maxlength="20000" placeholder="Mesajını yaz... (/ araçlar · Ctrl+Alt+. model · Ctrl+Alt+M ortam)" required></textarea>
           <button id="send" class="send-button" type="submit" title="Mesajı gönder" aria-label="Mesajı gönder">
             <span aria-hidden="true">↑</span>
           </button>
@@ -509,7 +539,7 @@
       <div id="alerts-drawer-body"></div>
     </aside>
     <script src="/i18n.js?v=2.1.5" defer></script>
-    <script src="/app.js?v=2.1.9a" defer></script>
+    <script src="/app.js?v=2.1.9d" defer></script>
     <script src="/cloud.js?v=2.1.9a" defer></script>
     <script src="/legacy-history.js?v=2026-11-24-hybrid" defer></script>
     <script src="/legacy-memory.js?v=2026-11-24-hybrid" defer></script>

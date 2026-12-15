@@ -213,3 +213,61 @@ def test_followup_txt_save_and_prior_note_continuity(tmp_path: Path, monkeypatch
             assert "workspace_out.single_file_bundle" in {t["name"] for t in (b2.get("tools_used") or [])}
             assert ".txt" in b2["message"]["content"]
             _ = gw
+
+
+def test_execution_host_gating_and_deeppanda_context_bar(tmp_path: Path, monkeypatch) -> None:
+    from unittest.mock import patch
+
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "ai_data"))
+    app = create_app()
+    with TestClient(app) as client, patch.dict("os.environ", {"DEEPPANDA_FORCE_AI_POLICY": "0"}):
+        # chat-only suppresses device discovery tool execution
+        rc = client.post(
+            "/api/chat",
+            json={
+                "message": "3d yazıcıyı keşfet ve protokol analizi yap",
+                "model": "deeppanda-sovereign",
+                "execution_host": "chat-only",
+            },
+        )
+        assert rc.status_code == 200
+        jc = rc.json()
+        assert jc["intent_route"]["execution_host"] == "chat-only"
+        tools_c = {t["name"] for t in (jc.get("tools_used") or [])}
+        assert "sovereign.execution_host.chat_only" in tools_c
+        assert "deeppanda_native_brain.device_pipeline_discover" not in tools_c
+
+        # sandbox allows read-only discovery while blocking host-mutating .exe build proposals
+        rs = client.post(
+            "/api/chat",
+            json={
+                "message": "3d yazıcı kontrol arayüzü ve exe üret",
+                "model": "deeppanda-sovereign",
+                "execution_host": "sandbox",
+            },
+        )
+        assert rs.status_code == 200
+        js = rs.json()
+        assert js["intent_route"]["execution_host"] == "sandbox"
+        tools_s = {t["name"] for t in (js.get("tools_used") or [])}
+        assert "sovereign.execution_host.sandbox" in tools_s
+        assert "deeppanda_native_brain.device_pipeline_build_exe" not in tools_s
+
+    repo_root = Path(__file__).resolve().parents[2]
+    idx_html = (repo_root / "frontend" / "index.html").read_text(encoding="utf-8")
+    app_js = (repo_root / "frontend" / "app.js").read_text(encoding="utf-8")
+    assert 'id="agent-host-select"' in idx_html
+    assert 'id="slash-command-menu"' in idx_html
+    assert 'id="attachment-picker-popover"' in idx_html
+    assert 'id="open-attachment-picker-btn"' in idx_html
+    assert "openModelPicker" in app_js
+    assert "openAgentHostModePicker" in app_js
+    assert "openAttachmentPicker" in app_js
+    assert "evaluateWhenClause" in app_js
+    assert "SLASH_COMMANDS" in app_js
+    assert "ATTACHMENT_CATEGORIES" in app_js
+
+    styles_css = (repo_root / "frontend" / "styles.css").read_text(encoding="utf-8")
+    combined_ui = f"{idx_html}\n{app_js}\n{styles_css}"
+    for forbidden in ("Search attachments", "recently opened", "Pull Request", "VS Code", "Files & Folders"):
+        assert forbidden not in combined_ui, f"Found unexpected external UI string: {forbidden}"

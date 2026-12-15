@@ -1323,3 +1323,260 @@ h1 em {
   display: grid;
   gap: 4px;
 }
+
+/* ---------- DeepPanda Yürütme Ortamı Araç Çubuğu ve Eğik Çizgi Komutları ---------- */
+.agent-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.host-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.host-picker select {
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.55));
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.tool-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 1;
+}
+
+.tool-chip {
+  background: var(--surface-subtle, rgba(30, 41, 59, 0.6));
+  color: var(--ink-secondary);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+
+.tool-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+
+.tool-chip:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.slash-menu {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 6px;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 10px;
+  background: var(--surface, #0f172a);
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.slash-menu[hidden] {
+  display: none;
+}
+
+.slash-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.slash-item strong {
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--accent);
+}
+
+.slash-item span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.slash-item:hover,
+.slash-item.is-active {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+/* ---------- DeepPanda Bağlam ve Ek Yöneticisi Penceresi ---------- */
+.attachment-popover {
+  margin-bottom: 8px;
+  padding: 8px;
+  border: 1px solid #0284c7;
+  border-radius: 10px;
+  background: var(--surface, #0b1322);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.attachment-popover[hidden] {
+  display: none;
+}
+
+.attachment-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.attachment-search-row input {
+  flex: 1;
+  background: var(--surface-subtle, #08101e);
+  color: var(--ink, #e2e8f0);
+  border: 1px solid #0369a1;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.attachment-back-btn {
+  background: transparent;
+  color: var(--accent, #38bdf8);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.attachment-list {
+  display: grid;
+  gap: 2px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.attachment-item {
+  display: grid;
+  grid-template-columns: 22px auto 1fr;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink, #e2e8f0);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.attachment-item.is-active,
+.attachment-item:hover {
+  background: rgba(14, 116, 144, 0.55);
+  color: #ffffff;
+}
+
+.attachment-item .att-icon.is-recent {
+  color: #a855f7;
+  font-weight: 800;
+  text-align: center;
+}
+
+.attachment-item .att-meta {
+  justify-self: end;
+  font-size: 11px;
+  color: var(--muted, #94a3b8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.attachment-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--line, rgba(148, 163, 184, 0.25));
+}
+
+.attachment-empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--muted, #94a3b8);
+}
+
+.attached-context-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: var(--surface-subtle, rgba(15, 23, 42, 0.45));
+  border: 1px solid var(--line);
+}
+
+.attached-context-bar[hidden] {
+  display: none;
+}
+
+.ctx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(14, 116, 144, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-size: 11.5px;
+  color: var(--ink);
+}
+
+.ctx-chip-remove,
+.ctx-clear-btn {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 3px;
+}
+
+.ctx-chip-remove:hover,
+.ctx-clear-btn:hover {
+  color: #f87171;
+}
+
+.ctx-cloud-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+}
