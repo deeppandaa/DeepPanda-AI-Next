@@ -18,6 +18,7 @@
     nvidia: 'meta/llama-3.1-8b-instruct',
   };
   let providers = [];
+  let priorityAdvisor = 'gemini';
 
   async function postAction(action, payload) {
     const response = await fetch(`/api/plugins/cloud_providers/actions/${action}`, {
@@ -36,8 +37,18 @@
 
   async function loadCatalog() {
     try {
-      const catalog = await postAction('catalog', {});
+      const [catalog, polRes] = await Promise.all([
+        postAction('catalog', {}),
+        fetch('/api/plugins/system/actions/get_ai_routing_policy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ payload: {} }),
+        }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
       providers = Array.isArray(catalog.providers) ? catalog.providers : [];
+      if (polRes?.policy?.priority_advisor) {
+        priorityAdvisor = String(polRes.policy.priority_advisor);
+      }
     } catch {
       providers = [];
     }
@@ -45,10 +56,21 @@
     renderManager();
   }
 
+  function sortedProvidersForAdvisor() {
+    return [...providers].sort((a, b) => {
+      const aPrio = a.id === priorityAdvisor ? 0 : 1;
+      const bPrio = b.id === priorityAdvisor ? 0 : 1;
+      if (aPrio !== bPrio) return aPrio - bPrio;
+      const aConf = a.configured ? 0 : 1;
+      const bConf = b.configured ? 0 : 1;
+      return aConf - bConf;
+    });
+  }
+
   function modelOptions() {
-    return providers.map((provider) => ({
+    return sortedProvidersForAdvisor().map((provider) => ({
       value: `cloud:${provider.id}`,
-      label: `☁ ${provider.name} (${provider.model || RECOMMENDED_MODELS[provider.id] || 'varsayılan'}) · ${provider.configured ? 'oturum açık' : 'oturum yok'}${provider.free_tier ? ' · ücretsiz katman' : ''}`,
+      label: `☁ ${provider.name}${provider.id === priorityAdvisor ? ' ★ öncelikli danışman' : ''} (${provider.model || RECOMMENDED_MODELS[provider.id] || 'varsayılan'}) · ${provider.configured ? 'oturum açık' : 'oturum yok'}${provider.free_tier ? ' · ücretsiz katman' : ''}`,
     }));
   }
 
@@ -172,16 +194,19 @@
 
   function consultForm(question, previousAnswer, suggested) {
     const form = element('form', 'cloud-consult-form');
-    form.append(element('strong', '', 'Başka yapay zekâya sor (Claude · GPT · Gemini)'));
+    form.append(element('strong', '', 'Başka yapay zekâya sor (Öncelikli Danışman: Gemini)'));
     const list = element('div', 'cloud-provider-list');
-    for (const provider of providers) {
+    const ordered = sortedProvidersForAdvisor();
+    const effectiveSuggested = Array.isArray(suggested) && suggested.length ? suggested : [priorityAdvisor];
+    for (const provider of ordered) {
       const label = element('label', 'cloud-provider-option');
       const input = element('input');
       input.type = 'checkbox';
       input.name = 'cloud-provider';
       input.value = provider.id;
-      input.checked = suggested.includes(provider.id) && provider.configured;
-      label.append(input, ` ${provider.name}${provider.configured ? ' ✓' : ' · oturum yok'}`);
+      input.checked = effectiveSuggested.includes(provider.id) && provider.configured;
+      const advisorTag = provider.id === priorityAdvisor ? ' · ★ öncelikli danışman' : '';
+      label.append(input, ` ${provider.name}${provider.configured ? ' ✓' : ' · oturum yok'}${advisorTag}`);
       list.append(label);
     }
     const task = element('select');

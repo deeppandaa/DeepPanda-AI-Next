@@ -97,3 +97,112 @@ class NvidiaProviderTests(unittest.TestCase):
         self.assertEqual(detect_requested_provider("nvidia'ya sor bunu"), "nvidia")
         self.assertEqual(detect_requested_provider("nim kullan"), "nvidia")
         self.assertIsNone(detect_requested_provider("nvidia GPU sürücüsü nedir"))
+
+    def test_ai_routing_policy_defaults_priority_advisor_gemini_and_qwen_fallback(self) -> None:
+        import os
+        import tempfile
+        from pathlib import Path
+
+        from app.data_paths import load_ai_routing_policy
+        from app.main import cloud_suggestion, create_app
+        from app.plugins.contracts import PluginManifest
+        from app.plugins.gateway import PluginGateway
+        from app.plugins.sessions import SessionsPlugin
+        from app.plugins.system import SystemApprovalRequired, SystemPlugin
+        from app.plugins.workflows import WorkflowsPlugin
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "ai_routing_policy.json"
+            with patch.dict(os.environ, {"DEEPPANDA_AI_ROUTING_POLICY_CONFIG": str(cfg), "AI_DATA_DIR": str(Path(tmp) / "data"), "DEEPPANDA_FORCE_AI_POLICY": "1"}):
+                pol = load_ai_routing_policy()
+                self.assertEqual(pol["default_mode"], "own_models_first")
+                self.assertEqual(pol["priority_advisor"], "gemini")
+                self.assertEqual(pol["fallback_local_model"], "qwen2.5-coder:7b")
+
+                sys_p = SystemPlugin(PluginGateway(), data_dir=Path(tmp) / "data")
+                with self.assertRaises(SystemApprovalRequired):
+                    asyncio.run(sys_p.invoke("set_ai_routing_policy", {"priority_advisor": "anthropic"}))
+                saved = asyncio.run(sys_p.invoke("set_ai_routing_policy", {
+                    "approved": True,
+                    "default_mode": "own_models_first",
+                    "priority_advisor": "gemini",
+                    "fallback_local_model": "qwen2.5-coder:7b",
+                }))
+                self.assertEqual(saved["policy"]["priority_advisor"], "gemini")
+
+                sugg = cloud_suggestion(
+                    "Normal yanıt",
+                    [
+                        {"id": "openai", "name": "OpenAI GPT", "configured": True},
+                        {"id": "gemini", "name": "Google Gemini", "configured": True},
+                    ],
+                    priority_advisor="gemini",
+                    force_advisor=True,
+                )
+                self.assertIsNotNone(sugg)
+                self.assertEqual(sugg["providers"][0]["id"], "gemini")
+
+                class _FakeOllama:
+                    manifest = PluginManifest("ollama", "Ollama", "test", ("models", "chat"))
+                    def __init__(self) -> None:
+                        self.models_called: list[str] = []
+                    async def invoke(self, action: str, payload: dict) -> dict:
+                        if action == "models":
+                            return {"models": [{"name": "qwen2.5-fast:7b"}, {"name": "qwen2.5-coder:7b"}]}
+                        self.models_called.append(str(payload.get("model")))
+                        return {"message": {"content": "Qwen 2.5 7B yedek yanıtı başarıyla üretti."}}
+
+                class _FakeCloud:
+                    manifest = PluginManifest("cloud_providers", "Cloud", "test", ("catalog", "chat"))
+                    def __init__(self, fail: bool) -> None:
+                        self.fail = fail
+                        self.calls = 0
+                    async def invoke(self, action: str, payload: dict) -> dict:
+                        if action == "catalog":
+                            return {"providers": [{"id": "gemini", "name": "Google Gemini", "configured": True, "model": "gemini-2.5-flash"}]}
+                        self.calls += 1
+                        if self.fail:
+                            raise CloudProviderError("Gemini geçici ağ hatası")
+                        return {"model": "gemini:gemini-2.5-flash", "message": {"role": "assistant", "content": "Gemini öncelikli danışman yanıtı hazır."}}
+
+                class _FakeNativeBrain:
+                    manifest = PluginManifest("deeppanda_native_brain", "Native", "test", ("infer", "predict_next", "status", "dataset_stats"))
+                    async def invoke(self, action: str, payload: dict) -> dict:
+                        if action == "infer":
+                            return {"output": ""}
+                        if action == "predict_next":
+                            return {"predicted_next_category": "general", "proactive_recommendation": "ok"}
+                        return {}
+
+                # Case A: Gemini priority advisor succeeds first under default Own->Gemini->Qwen flow
+                gw1 = PluginGateway()
+                ol1 = _FakeOllama()
+                cl1 = _FakeCloud(fail=False)
+                gw1.register(ol1)
+                gw1.register(cl1)
+                gw1.register(_FakeNativeBrain())
+                gw1.register(WorkflowsPlugin())
+                gw1.register(SessionsPlugin(Path(tmp) / "s1.db"))
+                with TestClient(create_app(gw1)) as client:
+                    res1 = client.post("/api/chat", json={"message": "Türkiye şirket kurmadan satış nasıl yapılır?"})
+                    self.assertEqual(res1.status_code, 200, res1.text)
+                    self.assertIn("ÖNCELİKLİ_DANIŞMAN", res1.json()["message"]["content"])
+                    self.assertEqual(cl1.calls, 1)
+                    self.assertEqual(ol1.models_called, [])
+
+                # Case B: Gemini fails -> automatic fallback to qwen2.5-coder:7b
+                gw2 = PluginGateway()
+                ol2 = _FakeOllama()
+                cl2 = _FakeCloud(fail=True)
+                gw2.register(ol2)
+                gw2.register(cl2)
+                gw2.register(_FakeNativeBrain())
+                gw2.register(WorkflowsPlugin())
+                gw2.register(SessionsPlugin(Path(tmp) / "s2.db"))
+                with TestClient(create_app(gw2)) as client:
+                    res2 = client.post("/api/chat", json={"message": "Türkiye şirket kurmadan satış nasıl yapılır?"})
+                    self.assertEqual(res2.status_code, 200, res2.text)
+                    self.assertEqual(cl2.calls, 1)
+                    self.assertIn("qwen2.5-coder:7b", ol2.models_called)
+                    self.assertIn("Qwen 2.5 7B yedek", res2.json()["message"]["content"])

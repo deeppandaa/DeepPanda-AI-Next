@@ -261,6 +261,46 @@
         </div>
       </section>
 
+      <section class="portal-card" style="margin-bottom: 22px;" aria-labelledby="ai-policy-heading">
+        <h2 id="ai-policy-heading">Yapay Zekâ Yanıt Sırası &amp; Entegrasyon Politikası</h2>
+        <p class="portal-meta">
+          Varsayılan sohbet akışı: önce kendi modellerimiz (Sovereign Cortex 506M), açık/yeni sorularda Öncelikli Danışman (Gemini), sorun olursa güncelleme gelene kadar otomatik Qwen 2.5 7B.
+        </p>
+        <span id="ai-policy-badge" class="portal-badge">Yükleniyor…</span>
+        <div class="portal-grid" style="margin-top: 14px; margin-bottom: 10px;">
+          <div>
+            <label class="portal-meta" for="ai-policy-default-mode" style="display:block;margin-bottom:4px;font-weight:600;">Varsayılan Yanıt Modu</label>
+            <select id="ai-policy-default-mode" class="portal-input" style="margin-bottom:0;">
+              <option value="own_models_first">Kendi Modellerimiz (Sovereign Cortex 506M)</option>
+              <option value="mutant_first">Mutant Hibrit (Çoklu Uzman + Denetçi)</option>
+              <option value="ollama_first">Doğrudan Yerel Ollama / Arena</option>
+            </select>
+          </div>
+          <div>
+            <label class="portal-meta" for="ai-policy-advisor" style="display:block;margin-bottom:4px;font-weight:600;">Öncelikli Danışman (Bulut)</label>
+            <select id="ai-policy-advisor" class="portal-input" style="margin-bottom:0;">
+              <option value="gemini">Google Gemini (Öncelikli Danışman)</option>
+              <option value="anthropic">Anthropic Claude</option>
+              <option value="openai">OpenAI GPT</option>
+              <option value="groq">Groq</option>
+              <option value="deepseek">DeepSeek</option>
+            </select>
+          </div>
+          <div>
+            <label class="portal-meta" for="ai-policy-fallback" style="display:block;margin-bottom:4px;font-weight:600;">Otomatik Yedek Model</label>
+            <input id="ai-policy-fallback" class="portal-input" type="text" value="qwen2.5-coder:7b" style="margin-bottom:0;" />
+          </div>
+        </div>
+        <label class="portal-meta" style="display:flex;align-items:center;gap:8px;margin:8px 0 12px;cursor:pointer;">
+          <input id="ai-policy-harvest" type="checkbox" checked />
+          <span>Danışman ve yedek model yanıtlarını bir sonraki güncellemeye kadar otomatik öğrenme telemetrisine kaydet</span>
+        </label>
+        <div class="portal-actions">
+          <button id="save-ai-policy-btn" class="portal-btn" type="button">Entegrasyon Ayarını Kaydet</button>
+        </div>
+        <div id="ai-policy-output" class="portal-output" hidden></div>
+      </section>
+
       <section class="portal-card" aria-labelledby="verify-heading">
         <h2 id="verify-heading">Lisans Anahtarı (LICENSE_KEY) Doğrula veya Etkinleştir</h2>
         <p class="portal-meta">
@@ -300,6 +340,6 @@
       </section>
     </div>
     <script src="/i18n.js?v=2.1.5" defer></script>
-    <script src="/portal.js?v=2.1.8b"></script>
+    <script src="/portal.js?v=2.1.8c"></script>
   </body>
 </html>

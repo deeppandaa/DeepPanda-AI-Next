@@ -109,6 +109,73 @@ def cloud_providers_shared_config_path() -> Path:
     return _per_user_config_path("cloud-providers.json", "DEEPPANDA_CLOUD_STORE")
 
 
+def ai_routing_policy_config_path() -> Path:
+    """Return path to the per-user JSON file storing default AI routing & advisor integration policy."""
+    return _per_user_config_path("ai_routing_policy.json", "DEEPPANDA_AI_ROUTING_POLICY_CONFIG")
+
+
+DEFAULT_AI_ROUTING_POLICY: dict[str, Any] = {
+    "default_mode": "own_models_first",
+    "primary_model": "deeppanda-sovereign",
+    "priority_advisor": "gemini",
+    "fallback_local_model": "qwen2.5-coder:7b",
+    "auto_harvest_advisor_lessons": True,
+}
+
+
+def load_ai_routing_policy() -> dict[str, Any]:
+    """Load persisted AI routing policy (Own Models -> Priority Advisor -> Local Fallback)."""
+    import sys as _sys
+
+    policy = dict(DEFAULT_AI_ROUTING_POLICY)
+    if (os.getenv("PYTEST_CURRENT_TEST") or "pytest" in _sys.modules) and not os.getenv(
+        "DEEPPANDA_AI_ROUTING_POLICY_CONFIG"
+    ):
+        return policy
+    raw = _load_per_user_json(ai_routing_policy_config_path, "DEEPPANDA_AI_ROUTING_POLICY_CONFIG")
+    if not raw:
+        return policy
+    mode = str(raw.get("default_mode") or "").strip()
+    if mode in {"own_models_first", "mutant_first", "ollama_first"}:
+        policy["default_mode"] = mode
+    advisor = str(raw.get("priority_advisor") or "").strip().lower()
+    if advisor and re.fullmatch(r"[a-z0-9_-]{1,40}", advisor):
+        policy["priority_advisor"] = advisor
+    fb_model = str(raw.get("fallback_local_model") or "").strip()
+    if fb_model and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}(?::[A-Za-z0-9._-]{1,40})?", fb_model):
+        policy["fallback_local_model"] = fb_model
+    if isinstance(raw.get("auto_harvest_advisor_lessons"), bool):
+        policy["auto_harvest_advisor_lessons"] = raw["auto_harvest_advisor_lessons"]
+    policy["updated_at"] = str(raw.get("updated_at") or "")
+    return policy
+
+
+def save_ai_routing_policy(updates: dict[str, Any]) -> dict[str, Any]:
+    """Validate and persist AI routing & priority advisor integration settings."""
+    current = load_ai_routing_policy()
+    mode = str(updates.get("default_mode") or current["default_mode"]).strip()
+    if mode not in {"own_models_first", "mutant_first", "ollama_first"}:
+        raise ValueError("default_mode 'own_models_first', 'mutant_first' veya 'ollama_first' olmalıdır.")
+    advisor = str(updates.get("priority_advisor") or current["priority_advisor"]).strip().lower()
+    if not re.fullmatch(r"[a-z0-9_-]{1,40}", advisor):
+        raise ValueError("priority_advisor geçersiz sağlayıcı adı.")
+    fb_model = str(updates.get("fallback_local_model") or current["fallback_local_model"]).strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,100}(?::[A-Za-z0-9._-]{1,40})?", fb_model):
+        raise ValueError("fallback_local_model geçersiz yerel model adı.")
+    harvest = updates.get("auto_harvest_advisor_lessons", current["auto_harvest_advisor_lessons"])
+    if not isinstance(harvest, bool):
+        raise TypeError("auto_harvest_advisor_lessons true/false olmalıdır.")
+    payload: dict[str, Any] = {
+        "default_mode": mode,
+        "primary_model": "deeppanda-mutant" if mode == "mutant_first" else "deeppanda-sovereign",
+        "priority_advisor": advisor,
+        "fallback_local_model": fb_model,
+        "auto_harvest_advisor_lessons": harvest,
+        "updated_at": datetime.now(UTC).isoformat(),
+    }
+    return _write_per_user_json(ai_routing_policy_config_path(), payload)
+
+
 def _validate_user_storage_dir(
     raw_path: str | Path,
     *,

@@ -82,6 +82,59 @@
     }
 
     await checkAppUpdate();
+    await loadAiRoutingPolicy();
+  }
+
+  async function loadAiRoutingPolicy() {
+    const badge = document.getElementById("ai-policy-badge");
+    const modeSel = document.getElementById("ai-policy-default-mode");
+    const advSel = document.getElementById("ai-policy-advisor");
+    const fbInput = document.getElementById("ai-policy-fallback");
+    const harvestCb = document.getElementById("ai-policy-harvest");
+    if (!badge || !modeSel || !advSel || !fbInput) return;
+    try {
+      const res = await callPlugin("system", "get_ai_routing_policy", {});
+      const p = res.policy || {};
+      modeSel.value = p.default_mode || "own_models_first";
+      advSel.value = p.priority_advisor || "gemini";
+      fbInput.value = p.fallback_local_model || "qwen2.5-coder:7b";
+      if (harvestCb) harvestCb.checked = p.auto_harvest_advisor_lessons !== false;
+      setBadge(
+        badge,
+        "ok",
+        `Aktif: ${modeSel.value === "own_models_first" ? "Kendi Modellerimiz" : modeSel.value} · Danışman: ${advSel.value} · Yedek: ${fbInput.value}`
+      );
+    } catch (err) {
+      setBadge(badge, "warn", "Varsayılan politika aktif");
+    }
+  }
+
+  const saveAiPolicyBtn = document.getElementById("save-ai-policy-btn");
+  if (saveAiPolicyBtn) {
+    saveAiPolicyBtn.addEventListener("click", async () => {
+      const out = document.getElementById("ai-policy-output");
+      const modeSel = document.getElementById("ai-policy-default-mode");
+      const advSel = document.getElementById("ai-policy-advisor");
+      const fbInput = document.getElementById("ai-policy-fallback");
+      const harvestCb = document.getElementById("ai-policy-harvest");
+      if (out) {
+        out.hidden = false;
+        out.textContent = "Kaydediliyor…";
+      }
+      try {
+        const res = await callPlugin("system", "set_ai_routing_policy", {
+          approved: true,
+          default_mode: modeSel.value,
+          priority_advisor: advSel.value,
+          fallback_local_model: fbInput.value.trim() || "qwen2.5-coder:7b",
+          auto_harvest_advisor_lessons: Boolean(harvestCb ? harvestCb.checked : true),
+        });
+        if (out) out.textContent = JSON.stringify(res.policy || res, null, 2);
+        await loadAiRoutingPolicy();
+      } catch (err) {
+        if (out) out.textContent = `Kaydetme hatası: ${err.message || err}`;
+      }
+    });
   }
 
   async function checkAppUpdate() {

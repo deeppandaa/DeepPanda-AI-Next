@@ -20,9 +20,11 @@ import httpx
 from app.data_paths import (
     _is_linux_container,
     describe_models_location,
+    load_ai_routing_policy,
     reset_models_location_settings,
     resolve_ai_data_dir,
     resolve_ollama_models_dir,
+    save_ai_routing_policy,
     save_models_location_settings,
 )
 from app.intel_igpu_coprocessor import (
@@ -168,6 +170,8 @@ class SystemPlugin:
             "get_models_location",
             "set_models_location",
             "reset_models_location",
+            "get_ai_routing_policy",
+            "set_ai_routing_policy",
             "readiness",
             "runtime_profiles",
             "select_runtime_profile",
@@ -208,6 +212,10 @@ class SystemPlugin:
             return await run_thread(partial(self.set_models_location, payload), logger)
         if action == "reset_models_location":
             return await run_thread(partial(self.reset_models_location, payload), logger)
+        if action == "get_ai_routing_policy":
+            return await run_thread(partial(self.get_ai_routing_policy), logger)
+        if action == "set_ai_routing_policy":
+            return await run_thread(partial(self.set_ai_routing_policy, payload), logger)
         if action == "readiness":
             return await self.readiness()
         if action == "runtime_profiles":
@@ -408,6 +416,17 @@ class SystemPlugin:
             "status": "models_location_reset_to_default",
             "had_custom_override": res["had_custom_override"],
         }
+
+    def get_ai_routing_policy(self) -> dict[str, Any]:
+        """Return active default model -> priority advisor -> automatic fallback routing settings."""
+        return {"policy": load_ai_routing_policy()}
+
+    def set_ai_routing_policy(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist AI routing policy & priority advisor selection (requires approved=true)."""
+        if payload.get("approved") is not True:
+            raise SystemApprovalRequired("Yapay zekâ entegrasyon politikasını kaydetmek için approved=true gereklidir.")
+        saved = save_ai_routing_policy(payload)
+        return {"status": "ai_routing_policy_updated", "policy": saved}
 
     @staticmethod
     def _sync_windows_user_models_env(models_root: str, ollama_root: str) -> None:

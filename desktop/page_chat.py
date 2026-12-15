@@ -1533,7 +1533,7 @@ class ChatPage(QWidget):
     def refresh_models(self) -> None:
         current = self.model_box.currentData()
         self.model_box.clear()
-        self.model_box.addItem("Otomatik (en uygun yerel model)", None)
+        self.model_box.addItem("Otomatik (Kendi Modellerimiz → Gemini → Qwen 2.5 7B)", None)
         self.model_box.addItem("⚡ Sovereign Cortex (Sıfırdan Kendi Beyni · GPU)", SOVEREIGN_BRAIN)
         self.model_box.addItem("🧬 Mutant Hibrit (Özdüşünümlü · Halüsinasyon Kalkanlı)", MUTANT_BRAIN)
 

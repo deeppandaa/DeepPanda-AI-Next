@@ -594,7 +594,7 @@ function renderModelOptions() {
   const query = modelSearch.value.trim().toLocaleLowerCase('tr-TR');
   modelSelect.replaceChildren(
     new Option(
-      defaultModel ? `Varsayılan · ${defaultModel}` : 'Varsayılan model',
+      '⚡ Varsayılan · Kendi Modellerimiz (Sovereign → Gemini → Qwen 2.5 7B)',
       '',
     ),
     new Option('⚡ Sovereign Cortex (Sıfırdan Kendi Beyni · GPU)', 'deeppanda-sovereign'),
@@ -631,9 +631,11 @@ function updateModelDetails() {
   const details = selectedModel?.details || {};
   const modelName = selectedValue || defaultModel;
 
-  selectedModelName.textContent = modelName || 'Varsayılan model';
+  selectedModelName.textContent = modelName || 'Varsayılan · Kendi Modellerimiz';
   if (modelSettingsSummary) {
-    modelSettingsSummary.textContent = `Model · ${modelName || 'Varsayılan model'}`;
+    modelSettingsSummary.textContent = selectedValue
+      ? `Model · ${selectedValue}`
+      : 'Model · Varsayılan (Sovereign → Gemini → Qwen 2.5 7B)';
   }
   defaultBadge.hidden = Boolean(selectedValue);
   modelFamily.textContent = details.family || details.families?.[0] || '-';
@@ -642,7 +644,14 @@ function updateModelDetails() {
   modelSize.textContent = selectedModel ? formatBytes(selectedModel.size) : '-';
 
   const privacySpan = document.querySelector('.composer-footer > span:first-child');
-  if (selectedValue === 'deeppanda-sovereign') {
+  if (!selectedValue) {
+    modelFamily.textContent = 'Sovereign 506M → Danışman: Gemini → Yedek: qwen2.5-coder:7b';
+    modelParameters.textContent = '506M + Hibrit Akış';
+    modelQuantization.textContent = 'Kahan-BF16 + Otomatik Danışman & Yedek';
+    modelSize.textContent = '985.2 MB (+ Qwen 2.5 7B)';
+    modelStatus.textContent = '⚡ Varsayılan: Kendi modelimiz · Danışman: Gemini · Yedek: qwen2.5-coder:7b';
+    if (privacySpan) privacySpan.textContent = 'Varsayılan · Önce Kendi Modellerimiz, sorun/ihtiyaçta Gemini → Qwen 2.5 7B';
+  } else if (selectedValue === 'deeppanda-sovereign') {
     modelFamily.textContent = 'Sovereign Cortex 500M (28L 5:1 GQA · 2048 Ctx)';
     modelParameters.textContent = '506.0M (Native)';
     modelQuantization.textContent = 'Kahan-BF16 Tensor Core + 5:1 GQA';

@@ -35,7 +35,7 @@ from app.chat_streaming import (
     stream_sink_active,
 )
 from app.chat_tools import complete_with_read_only_tools
-from app.data_paths import resolve_ai_data_dir
+from app.data_paths import load_ai_routing_policy, resolve_ai_data_dir
 from app.dream_subcortex import DreamSubcortexManager
 from app.legacy_memory_browser import LegacyMemoryNotFound, LegacyMemoryUnavailable
 from app.live_model_arena import (
@@ -502,18 +502,38 @@ def capabilities_prompt(model_label: str, configured_cloud: list[str], *, langua
     )
 
 
-def cloud_suggestion(answer: str, catalog: list[dict[str, Any]]) -> dict[str, Any] | None:
-    if not _UNCERTAIN_ANSWER.search(answer[:4000]):
+def cloud_suggestion(
+    answer: str,
+    catalog: list[dict[str, Any]],
+    *,
+    priority_advisor: str = "gemini",
+    force_advisor: bool = False,
+) -> dict[str, Any] | None:
+    uncertain = bool(_UNCERTAIN_ANSWER.search(answer[:4000]))
+    if not uncertain and not force_advisor:
         return None
     configured = [entry for entry in catalog if entry.get("configured")]
     candidates = configured or [entry for entry in catalog if entry.get("free_tier")]
     if not candidates:
         return None
+    ordered = sorted(
+        candidates,
+        key=lambda e: (
+            0 if str(e.get("id") or "") == priority_advisor else 1,
+            0 if e.get("configured") else 1,
+        ),
+    )
+    top_name = str(ordered[0].get("name") or ordered[0].get("id") or "Gemini")
+    reason = (
+        f"Yerel model kesin bir yanıt veremedi; öncelikli danışmana ({top_name}) sorabilirsiniz."
+        if uncertain
+        else f"Öncelikli Danışman hazır: {top_name}"
+    )
     return {
-        "reason": "Yerel model kesin bir yanıt veremedi; başka bir yapay zekâya danışabilirsiniz.",
+        "reason": reason,
         "providers": [
             {"id": entry["id"], "name": entry["name"], "configured": bool(entry.get("configured"))}
-            for entry in candidates[:6]
+            for entry in ordered[:6]
         ],
     }
 
@@ -791,6 +811,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ("deeppanda_native_brain", "reset_brain_location"),
         ("system", "set_models_location"),
         ("system", "reset_models_location"),
+        ("system", "set_ai_routing_policy"),
         ("deeppanda_native_brain", "harvest_github_datasets"),
         ("deeppanda_native_brain", "harvest_huggingface_datasets"),
         ("deeppanda_native_brain", "audit_and_curate_dataset"),
@@ -2188,11 +2209,22 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             workflow = await plugin_gateway.invoke(
                 "workflows", "get", {"mode": "plan" if request.mode == "plan" else request.workflow},
             )
+            ai_policy = load_ai_routing_policy()
+            priority_advisor_id = str(ai_policy.get("priority_advisor") or "gemini")
+            fallback_local_mdl = str(ai_policy.get("fallback_local_model") or "qwen2.5-coder:7b")
+            auto_harvest_lessons = bool(ai_policy.get("auto_harvest_advisor_lessons", True))
+
             auto_sovereign_fallback = False
+            no_external_models = False
+            policy_mutant_default = False
             if request.model is None:
                 import sys as _sys
 
-                if "pytest" not in _sys.modules and not os.getenv("PYTEST_CURRENT_TEST"):
+                is_prod_chat = (
+                    ("pytest" not in _sys.modules and not os.getenv("PYTEST_CURRENT_TEST"))
+                    or os.getenv("DEEPPANDA_FORCE_AI_POLICY") == "1"
+                )
+                if is_prod_chat:
                     has_ollama_mdl = False
                     try:
                         cat_probe = await plugin_gateway.invoke("ollama", "models", {})
@@ -2200,16 +2232,87 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     except Exception:  # noqa: BLE001
                         has_ollama_mdl = False
                     has_cloud_mdl = False
-                    if not has_ollama_mdl:
-                        try:
-                            cl_probe = await plugin_gateway.invoke("cloud_providers", "catalog", {})
-                            has_cloud_mdl = any(p.get("configured") for p in (cl_probe.get("providers") or []))
-                        except Exception:  # noqa: BLE001
-                            has_cloud_mdl = False
-                    if not has_ollama_mdl and not has_cloud_mdl:
+                    try:
+                        cl_probe = await plugin_gateway.invoke("cloud_providers", "catalog", {})
+                        has_cloud_mdl = any(p.get("configured") for p in (cl_probe.get("providers") or []))
+                    except Exception:  # noqa: BLE001
+                        has_cloud_mdl = False
+                    no_external_models = not has_ollama_mdl and not has_cloud_mdl
+                    def_mode = str(ai_policy.get("default_mode") or "own_models_first")
+                    if def_mode == "mutant_first" and not no_external_models:
+                        policy_mutant_default = True
+                    elif def_mode == "own_models_first" or no_external_models:
                         auto_sovereign_fallback = True
 
             if request.model in {"deeppanda-sovereign", "native-brain"} or auto_sovereign_fallback:
+                sov_has_supplied_ctx = bool(request.context or request.tool_results)
+                sov_cloud_catalog: list[dict[str, Any]] = []
+                try:
+                    sov_cloud_catalog = (await plugin_gateway.invoke("cloud_providers", "catalog", {}))["providers"]
+                except Exception:  # noqa: BLE001
+                    sov_cloud_catalog = []
+
+                async def _delegate_advisor_or_fallback(
+                    prompt_msg: str,
+                    sys_prompt: str,
+                    *,
+                    prior_hist: list[dict[str, str]],
+                    domain_hint: str,
+                ) -> tuple[str, str, bool]:
+                    """Consult Priority Advisor (Gemini) first, then fall back to Qwen 2.5 7B if needed."""
+                    advisor_entry = next(
+                        (p for p in sov_cloud_catalog if p.get("id") == priority_advisor_id and p.get("configured")),
+                        None,
+                    )
+                    if advisor_entry is not None and not sov_has_supplied_ctx:
+                        try:
+                            await progress("provider", f"Öncelikli danışmana ({advisor_entry.get('name', priority_advisor_id)}) danışılıyor...")
+                            adv_res = await plugin_gateway.invoke(
+                                "cloud_providers",
+                                "chat",
+                                {
+                                    "provider": priority_advisor_id,
+                                    "model": str(advisor_entry.get("model") or ""),
+                                    "message": prompt_msg,
+                                    "system_prompt": sys_prompt,
+                                    "messages": prior_hist,
+                                },
+                            )
+                            adv_txt = str((adv_res.get("message") or {}).get("content") or "").strip()
+                            if adv_txt and not is_incoherent_text(adv_txt):
+                                return adv_txt, str(adv_res.get("model") or priority_advisor_id), True
+                        except Exception as exc:  # noqa: BLE001
+                            logger.info("Priority advisor %s unavailable (%s); falling back to %s.", priority_advisor_id, type(exc).__name__, fallback_local_mdl)
+
+                    cat = await plugin_gateway.invoke("ollama", "models", {})
+                    installed_names = {
+                        str(item.get("name") or item.get("model") or "")
+                        for item in (cat.get("models") or [])
+                        if isinstance(item, dict)
+                    }
+                    area_for_domain = "code_change" if domain_hint == "code" else ("planning" if domain_hint == "plan" else "answer")
+                    if fallback_local_mdl in installed_names:
+                        chosen_local = fallback_local_mdl
+                    else:
+                        pick = choose_model_for_question(prompt_msg, model_routing, cat) if live_routing_enabled() else None
+                        chosen_local = pick["model"] if pick else model_routing.choose(area_for_domain, None, cat)
+                    await progress("provider", f"Otomatik yerel yedek modele ({chosen_local}) geçildi...")
+                    delegate_started = time.monotonic()
+                    ol_res = await plugin_gateway.invoke(
+                        "ollama",
+                        "chat",
+                        {
+                            "model": chosen_local,
+                            "message": prompt_msg,
+                            "system_prompt": sys_prompt,
+                            "messages": prior_hist,
+                        },
+                    )
+                    ol_txt = str((ol_res.get("message") or {}).get("content") or "").strip()
+                    if ol_txt and domain_hint in {"chat", "code"}:
+                        s_val, s_flg = grade_answer(prompt_msg, ol_txt, domain_hint)
+                        get_live_arena().record(str(chosen_local), domain_hint, time.monotonic() - delegate_started, s_val, s_flg)
+                    return ol_txt, str(chosen_local), False
                 prior_msgs: list[dict[str, str]] = []
                 prev_user_topic = ""
                 if request.session_id:
@@ -2595,6 +2698,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         or (sov_lang == "en" and detect_language(subcortex_reply) == "tr")
                     ):
                         subcortex_reply = None
+                    sov_used_advisor = False
                     if auto_tool_summary:
                         # Mandatory Tool Mode Precedence: NEVER mask an executed tool under `<CHAT_DIRECT>`!
                         if sov_lang == "en":
@@ -2620,65 +2724,66 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         route_badge = "`<DREAM_SUBCORTEX_VERIFIED>` · Ana Çekirdek Onaylı Rüya Alt-Beyni"
                         reply_body = subcortex_reply
                     else:
-                        # Executive Delegation for novel/RAG-grounded questions + instant self-learning
-                        route_badge = (
-                            "`<DELEGATE_AND_HARVEST>` · Executive Synthesis"
-                            if sov_lang == "en"
-                            else "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez + Hafızaya Öğrenildi"
-                        )
+                        # Executive Delegation: Priority Advisor (Gemini) -> Local Fallback (qwen2.5-coder:7b)
                         try:
-                            cat = await plugin_gateway.invoke("ollama", "models", {})
-                            pick = (
-                                choose_model_for_question(effective_msg, model_routing, cat)
-                                if live_routing_enabled() else None
-                            )
-                            teacher_mdl = pick["model"] if pick else model_routing.choose("answer", None, cat)
+                            cat = {"models": []}
+                            try:
+                                cat = await plugin_gateway.invoke("ollama", "models", {})
+                            except Exception:  # noqa: BLE001
+                                cat = {"models": []}
                             rag_label = "Local RAG Context:\n" if sov_lang == "en" else "Yerel RAG Bağlamı:\n"
                             rag_ctx_block = (f"\n\n{rag_label}" + "\n".join(rag_snippets)) if rag_snippets else ""
                             synth_role = (
                                 "You are the executive synthesis layer of DeepPanda Sovereign Cortex; reply only in natural, concise, friendly English."
                                 if sov_lang == "en"
-                                else "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver."
+                                else (
+                                    "أنت طبقة التركيب التنفيذية لـ DeepPanda Sovereign Cortex؛ أجب بالعربية الفصحى فقط."
+                                    if sov_lang == "ar"
+                                    else "Sen DeepPanda Sovereign Cortex'in yönetici sentez katmanısın; Türkçe, net, özlü ve samimi yanıt ver."
+                                )
                             )
                             delegate_system = "\n\n".join(
                                 part for part in (
                                     build_persona_prompt(request.message),
                                     build_live_facts(
                                         plugin_gateway.list_plugins(), cat,
-                                        answering_model=f"DeepPanda Sovereign ({teacher_mdl})",
-                                        selection_reason=pick["reason"] if pick else None,
+                                        answering_model=f"DeepPanda Sovereign + {priority_advisor_id}",
+                                        cloud_configured=[str(e.get("name") or e.get("id")) for e in sov_cloud_catalog if e.get("configured")],
                                         language=sov_lang,
                                     ),
                                     synth_role,
+                                    build_turn_language_guard(sov_lang),
                                 ) if part
                             )
-                            delegate_started = time.monotonic()
-                            delegated = await plugin_gateway.invoke(
-                                "ollama",
-                                "chat",
-                                {
-                                    "model": teacher_mdl,
-                                    "message": f"{request.message}{rag_ctx_block}",
-                                    "system_prompt": delegate_system,
-                                    "messages": prior_msgs[-4:],
-                                },
+                            cand_reply, teacher_mdl, used_advisor = await _delegate_advisor_or_fallback(
+                                f"{request.message}{rag_ctx_block}",
+                                delegate_system,
+                                prior_hist=prior_msgs[-4:],
+                                domain_hint="chat",
                             )
-                            cand_reply = str((delegated.get("message") or {}).get("content") or "").strip()
-                            d_flags: list[str] = []
-                            if pick:
-                                d_score, d_flags = grade_answer(effective_msg, cand_reply, pick["domain"])
-                                get_live_arena().record(
-                                    teacher_mdl, pick["domain"], time.monotonic() - delegate_started, d_score, d_flags
-                                )
                             lang_ok = not (
                                 (sov_lang == "en" and detect_language(cand_reply) == "tr")
-                                or "language_mismatch" in d_flags
+                                or (sov_lang == "tr" and detect_language(cand_reply) == "en" and len(cand_reply) > 60)
                             )
                             if cand_reply and lang_ok and not has_token_stutter_or_gibberish(cand_reply) and not is_incoherent_text(cand_reply):
+                                sov_used_advisor = used_advisor
                                 reply_body = cand_reply
-                                append_direct_lesson_to_telemetry(
-                                    task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
-                                )
+                                if used_advisor:
+                                    route_badge = (
+                                        f"`<PRIORITY_ADVISOR>` · {teacher_mdl} (Learned for Next Update)"
+                                        if sov_lang == "en"
+                                        else f"`<ÖNCELİKLİ_DANIŞMAN>` · {teacher_mdl} · Hafızaya Öğrenildi"
+                                    )
+                                else:
+                                    route_badge = (
+                                        f"`<AUTO_FALLBACK_LOCAL>` · {teacher_mdl}"
+                                        if sov_lang == "en"
+                                        else f"`<OTOMATİK_YEDEK>` · {teacher_mdl} + Hafızaya Öğrenildi"
+                                    )
+                                if auto_harvest_lessons:
+                                    append_direct_lesson_to_telemetry(
+                                        task="CHAT", prompt_body=norm_chat_in[:150], completion=reply_body[:500]
+                                    )
                                 sov_tools.append({"name": "sovereign.delegate_and_learn", "status": "completed"})
                             else:
                                 route_badge = (
@@ -2688,7 +2793,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 )
                                 reply_body = build_sovereign_offline_chat_fallback(effective_msg, language=sov_lang)
                         except Exception:  # noqa: BLE001
-                            # NEVER leak unverified `raw_chat` when Ollama is offline!
+                            # NEVER leak unverified `raw_chat` when both Advisor and Ollama are offline!
                             route_badge = (
                                 "`<SOVEREIGN_OFFLINE_GUARD>` · Zero-Hallucination Core Guard"
                                 if sov_lang == "en"
@@ -2757,23 +2862,19 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         plan_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Plan Sentezi + Hafızaya Öğrenildi"
                         plan_body = ""
                         try:
-                            cat = await plugin_gateway.invoke("ollama", "models", {})
-                            planner_mdl = model_routing.choose("planning", None, cat)
-                            delegated = await plugin_gateway.invoke(
-                                "ollama",
-                                "chat",
-                                {
-                                    "model": planner_mdl,
-                                    "message": f"Yazılım mühendisliği görevi: {effective_msg}\n\nYalnızca 4-6 maddelik numaralı (1. ... 2. ...), somut yazılım/sistem mimarisi planı yaz.",
-                                    "system_prompt": "Sen DeepPanda Sovereign Cortex yazılım mimarisi planlayıcısısın.",
-                                    "messages": prior_msgs[-4:],
-                                },
+                            plan_body, _p_mdl, p_adv = await _delegate_advisor_or_fallback(
+                                f"Yazılım mühendisliği görevi: {effective_msg}\n\nYalnızca 4-6 maddelik numaralı (1. ... 2. ...), somut yazılım/sistem mimarisi planı yaz.",
+                                f"{build_persona_prompt(effective_msg)}\n\n{build_turn_language_guard(sov_lang)}",
+                                prior_hist=prior_msgs[-4:],
+                                domain_hint="plan",
                             )
-                            plan_body = str((delegated.get("message") or {}).get("content") or "").strip()
                             if plan_body:
-                                append_direct_lesson_to_telemetry(
-                                    task="PLAN", prompt_body=effective_msg[:150], completion=plan_body[:600]
-                                )
+                                if p_adv:
+                                    plan_badge = f"`<ÖNCELİKLİ_DANIŞMAN>` · {_p_mdl} · Plan"
+                                if auto_harvest_lessons:
+                                    append_direct_lesson_to_telemetry(
+                                        task="PLAN", prompt_body=effective_msg[:150], completion=plan_body[:600]
+                                    )
                                 sov_tools.append({"name": "sovereign.delegate_and_learn_plan", "status": "completed"})
                         except Exception:  # noqa: BLE001
                             plan_body = ""
@@ -2801,47 +2902,27 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         code_badge = "`<DELEGATE_AND_HARVEST>` · Yönetici Sentez → DP-PureCode + Hafızaya Öğrenildi"
                         dp_styled = ""
                         try:
-                            cat = await plugin_gateway.invoke("ollama", "models", {})
-                            code_pick = (
-                                choose_model_for_question(effective_msg, model_routing, cat)
-                                if live_routing_enabled() else None
+                            teacher_reply, c_mdl, c_adv = await _delegate_advisor_or_fallback(
+                                (
+                                    f"Görev: {effective_msg}\n\n"
+                                    "Kurallar:\n"
+                                    "1. Yalnızca tek bir ```python ... ``` kod bloğu döndür.\n"
+                                    "2. Mümkün olduğunca Python standart kütüphanesini (stdlib) kullan, tip dönüşlerini belirt, çıplak `except:` kullanma.\n"
+                                    "3. Dosyanın sonuna gerçek bir test çalıştıran `def _dp_selftest() -> int:` ekle."
+                                ),
+                                "\n\n".join(part for part in (
+                                    build_persona_prompt(effective_msg),
+                                    (
+                                        "Sen DeepPanda Sovereign Cortex kod sentez motorusun. Temiz, deterministik, hatasız Python üret. "
+                                        "Görevi reddetme; yalnızca kod döndür."
+                                    ),
+                                    build_turn_language_guard(sov_lang),
+                                ) if part),
+                                prior_hist=prior_msgs[-4:],
+                                domain_hint="code",
                             )
-                            coder_candidates = [r["model"] for r in (code_pick or {}).get("ranking", [])][:2] or [
-                                model_routing.choose("code_change", None, cat)
-                            ]
-                            teacher_reply = ""
-                            for coder_mdl in coder_candidates:
-                                coder_started = time.monotonic()
-                                delegated = await plugin_gateway.invoke(
-                                    "ollama",
-                                    "chat",
-                                    {
-                                        "model": coder_mdl,
-                                        "message": (
-                                            f"Görev: {effective_msg}\n\n"
-                                            "Kurallar:\n"
-                                            "1. Yalnızca tek bir ```python ... ``` kod bloğu döndür.\n"
-                                            "2. Mümkün olduğunca Python standart kütüphanesini (stdlib) kullan, tip dönüşlerini belirt, çıplak `except:` kullanma.\n"
-                                            "3. Dosyanın sonuna gerçek bir test çalıştıran `def _dp_selftest() -> int:` ekle."
-                                        ),
-                                        "system_prompt": "\n\n".join(part for part in (
-                                            build_persona_prompt(effective_msg),
-                                            (
-                                                "Sen DeepPanda Sovereign Cortex kod sentez motorusun. Temiz, deterministik, hatasız Python üret. "
-                                                "Görevi reddetme; yalnızca kod döndür."
-                                            ),
-                                        ) if part),
-                                        "messages": prior_msgs[-4:],
-                                    },
-                                )
-                                teacher_reply = str((delegated.get("message") or {}).get("content") or "")
-                                c_score, c_flags = grade_answer(effective_msg, teacher_reply, "code")
-                                if code_pick:
-                                    get_live_arena().record(
-                                        coder_mdl, "code", time.monotonic() - coder_started, c_score, c_flags
-                                    )
-                                if c_score >= 0.6:
-                                    break
+                            if c_adv and teacher_reply:
+                                code_badge = f"`<ÖNCELİKLİ_DANIŞMAN>` · {c_mdl} → DP-PureCode"
                             if "false_refusal" in grade_answer(effective_msg, teacher_reply, "code")[1] or (
                                 "```" not in teacher_reply and "def " not in teacher_reply
                             ):
@@ -2849,14 +2930,15 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             converted = canonicalize_to_dp_purecode(teacher_reply, task_hint=effective_msg[:80])
                             if converted:
                                 dp_styled = converted
-                                append_direct_lesson_to_telemetry(
-                                    task="PURECODE", prompt_body=effective_msg[:150], completion=converted
-                                )
-                                append_direct_lesson_to_telemetry(
-                                    task="CODE",
-                                    prompt_body=f"<TASK=CODE> <INPUT> gorev={effective_msg[:140]} | hata=yok <OUTPUT>",
-                                    completion=converted,
-                                )
+                                if auto_harvest_lessons:
+                                    append_direct_lesson_to_telemetry(
+                                        task="PURECODE", prompt_body=effective_msg[:150], completion=converted
+                                    )
+                                    append_direct_lesson_to_telemetry(
+                                        task="CODE",
+                                        prompt_body=f"<TASK=CODE> <INPUT> gorev={effective_msg[:140]} | hata=yok <OUTPUT>",
+                                        completion=converted,
+                                    )
                                 sov_tools.append({"name": "sovereign.delegate_and_learn_purecode", "status": "completed"})
                             elif teacher_reply.strip():
                                 dp_styled = teacher_reply.strip()
@@ -2987,7 +3069,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             f"*Tahmin Edilen Sonraki Adımınız:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                         )
 
-                if auto_sovereign_fallback:
+                if no_external_models:
                     if sov_lang == "en":
                         exec_content += (
                             "\n\n---\n"
@@ -3024,7 +3106,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 )
                 return {
                     "provider": "deeppanda_native_brain",
-                    "model": request.model,
+                    "model": request.model or "deeppanda-sovereign",
                     "message": {"role": "assistant", "content": exec_content},
                     "session_id": created_sid,
                     "intent_route": {
@@ -3036,9 +3118,18 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     "tools_used": sov_tools,
                     "context_used": context_usage(request),
                     "judge_review": None,
-                    "cloud_suggestion": None,
+                    "cloud_suggestion": (
+                        None
+                        if (sov_intent == "chat" and "sov_used_advisor" in locals() and sov_used_advisor)
+                        else cloud_suggestion(
+                            exec_content,
+                            sov_cloud_catalog,
+                            priority_advisor=priority_advisor_id,
+                            force_advisor=any(e.get("id") == priority_advisor_id and e.get("configured") for e in sov_cloud_catalog),
+                        )
+                    ),
                 }
-            if request.model == MUTANT_MODEL_ID:
+            if request.model == MUTANT_MODEL_ID or policy_mutant_default:
                 prior_msgs = []
                 if request.session_id:
                     try:
@@ -3365,19 +3456,52 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             }
             if use_cloud:
                 await progress("provider", "Streaming response from cloud provider.")
-                with completion_scope():
-                    response = await plugin_gateway.invoke(
-                        "cloud_providers",
-                        "chat",
-                        {
-                            "provider": cloud_provider_id,
-                            "model": cloud_model,
-                            "message": request.message,
-                            "system_prompt": system_prompt,
-                            "messages": context["messages"],
-                        },
+                try:
+                    with completion_scope():
+                        response = await plugin_gateway.invoke(
+                            "cloud_providers",
+                            "chat",
+                            {
+                                "provider": cloud_provider_id,
+                                "model": cloud_model,
+                                "message": request.message,
+                                "system_prompt": system_prompt,
+                                "messages": context["messages"],
+                            },
+                        )
+                    tools_used: list[dict[str, str]] = []
+                except (CloudProviderError, httpx.HTTPError) as cloud_exc:
+                    fb_cat = None
+                    try:
+                        fb_cat = await plugin_gateway.invoke("ollama", "models", {})
+                    except Exception:  # noqa: BLE001
+                        fb_cat = None
+                    fb_names = {
+                        str(it.get("name") or it.get("model") or "")
+                        for it in ((fb_cat or {}).get("models") or [])
+                        if isinstance(it, dict)
+                    }
+                    fb_target = (
+                        fallback_local_mdl
+                        if fallback_local_mdl in fb_names
+                        else (next(iter(sorted(fb_names)), "") if fb_names else "")
                     )
-                tools_used: list[dict[str, str]] = []
+                    if not fb_target or stream_sink_active():
+                        raise
+                    logger.info("Cloud provider %s failed (%s); falling back to %s.", cloud_provider_id, type(cloud_exc).__name__, fb_target)
+                    await progress("provider", f"Bulut sağlayıcı hatası ({cloud_provider_id}); {fb_target} otomatik devreye giriyor.")
+                    use_cloud = False
+                    completion_model = fb_target
+                    intent_route["completion_model"] = fb_target
+                    intent_route["completion_provider"] = "ollama"
+                    intent_route["cloud_fallback_reason"] = str(cloud_exc)[:200]
+                    with completion_scope():
+                        response = await plugin_gateway.invoke(
+                            "ollama",
+                            "chat",
+                            {**chat_payload, "model": fb_target},
+                        )
+                    tools_used = []
             elif use_freellmapi:
                 await progress("provider", "Waiting for FreeLLMAPI response (non-streaming provider).")
                 response = await plugin_gateway.invoke("freellmapi", "chat", chat_payload)
@@ -3724,7 +3848,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 "context_used": context_usage(request),
                 "judge_review": judge_review,
                 "cloud_suggestion": (
-                    None if use_cloud else cloud_suggestion(assistant_message, cloud_catalog)
+                    None
+                    if use_cloud
+                    else cloud_suggestion(
+                        assistant_message,
+                        cloud_catalog,
+                        priority_advisor=priority_advisor_id,
+                        force_advisor=any(e.get("id") == priority_advisor_id and e.get("configured") for e in cloud_catalog),
+                    )
                 ),
             }
         except WorkflowNotFoundError as exc:
