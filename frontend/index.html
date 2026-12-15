@@ -28,7 +28,7 @@
           </button>
           <details class="more-tools-menu" style="position:relative;display:inline-block">
             <summary class="tools-trigger" style="list-style:none;cursor:pointer">Gelişmiş ▾</summary>
-            <div style="position:absolute;right:0;top:115%;z-index:60;min-width:190px;padding:8px;border-radius:10px;background:#0f172a;border:1px solid #334155;display:flex;flex-direction:column;gap:6px;box-shadow:0 12px 28px rgba(0,0,0,0.35)">
+            <div style="position:absolute;right:0;top:115%;z-index:60;min-width:190px;padding:8px;border-radius:10px;background:var(--surface,#ffffff);color:var(--ink,#0f172a);border:1px solid var(--line-strong,#cbd5e1);display:flex;flex-direction:column;gap:6px;box-shadow:0 12px 28px rgba(0,0,0,0.22)">
               <a class="pe-lab-link" href="/engineering-hub.html">Mühendislik Hub</a>
               <a class="pe-lab-link" href="/pe-lab.html">PE Lab</a>
               <button id="open-research" class="research-trigger" type="button" aria-label="Kaynak araştırması">
@@ -501,7 +501,7 @@
       <p id="document-preview-status" class="memory-status"></p>
       <pre id="document-preview-content" class="document-preview-content"></pre>
     </dialog>
-    <aside id="alerts-drawer" style="position:fixed;top:64px;right:18px;width:min(420px,92vw);max-height:78vh;overflow:auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;padding:16px;box-shadow:0 12px 32px rgba(15,23,42,0.16);z-index:90;" hidden aria-label="Canlı uyarılar ve onay kuyruğu">
+    <aside id="alerts-drawer" style="position:fixed;top:64px;right:18px;width:min(420px,92vw);max-height:78vh;overflow:auto;background:var(--surface,#ffffff);color:var(--ink,#0f172a);border:1px solid var(--line-strong,#cbd5e1);border-radius:12px;padding:16px;box-shadow:0 12px 32px rgba(15,23,42,0.16);z-index:90;" hidden aria-label="Canlı uyarılar ve onay kuyruğu">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
         <strong>Canlı Uyarılar &amp; Onay Kuyruğu</strong>
         <button id="close-alerts" class="close-diagnostics" type="button" aria-label="Kapat">×</button>
