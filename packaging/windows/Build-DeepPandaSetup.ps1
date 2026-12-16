@@ -51,7 +51,12 @@ foreach ($relative in $requiredFiles) {
 if (-not $SkipCanary) {
     $canaryPy = Join-Path $root 'tools\release_canary.py'
     $canaryPython = Join-Path $root '.venv\Scripts\python.exe'
+    $canaryDepsReady = $false
     if ((Test-Path -LiteralPath $canaryPy) -and (Test-Path -LiteralPath $canaryPython)) {
+        & $canaryPython -c "import fastapi, httpx" 2>$null | Out-Null
+        $canaryDepsReady = ($LASTEXITCODE -eq 0)
+    }
+    if ($canaryDepsReady) {
         Write-Host 'Running 20-item Pre-Build Release Canary Gate...'
         & $canaryPython $canaryPy
         if ($LASTEXITCODE -ne 0) {
@@ -59,7 +64,7 @@ if (-not $SkipCanary) {
         }
     }
     elseif (Test-Path -LiteralPath $canaryPy) {
-        Write-Host 'Skipping Release Canary Gate (.venv not bootstrapped; keeping bundled runtime clean).'
+        Write-Host 'Skipping Release Canary Gate (.venv backend dependencies not installed on this runner).'
     }
 }
 

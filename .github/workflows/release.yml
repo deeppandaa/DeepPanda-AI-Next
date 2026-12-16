@@ -25,6 +25,8 @@ jobs:
         shell: pwsh
         run: |
           .\setup-python.ps1
+          .\.venv\Scripts\python.exe -m pip install --upgrade pip
+          .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 
       - name: Import optional Authenticode certificate
         id: cert
