@@ -272,6 +272,48 @@ def build_hardware_scope_guard() -> str:
     )
 
 
+_CYBER_SEC_TOPIC_RE = re.compile(
+    r"(?:\b(?:siber\w*|red\s*team|blue\s*team|purple\s*team|pentest\w*|sızma\s+test\w*|"
+    r"zero[\s-]?day|s[ıi]f[ıi]r[ıi]nc[ıi]\s+g[üu]n|c2(?:\s+server)?|command\s+and\s+control|"
+    r"exploit\w*|payload\w*|reverse\s+shell|bind\s+shell|priv(?:ilege)?\s*esc\w*|yetki\s+y[üu]kselt\w*|"
+    r"lateral\s+movement|yanal\s+hareket|osint|phishing|spear\s+phishing|oltalama|\bctf\b|"
+    r"prompt\s+injection|jailbreak|yara\b|ioc\b|mitre|att&ck|owasp|soc\b|threat\s+hunt\w*|"
+    r"rate\s+limit\w*|hallucination|hal[üu]sinasyon|vibe\s+coding|context\s+window|token\s+limit\w*|"
+    r"agentic\s+workflow|fine[\s-]?tuning)\b)",
+    re.IGNORECASE,
+)
+
+
+def is_cyber_security_request(message: str) -> bool:
+    """Return True when prompt involves Red/Blue/Purple-Team, CTF, AppSec, AI-Sec, or cyber jargon."""
+    return bool(_CYBER_SEC_TOPIC_RE.search(str(message or "")))
+
+
+def build_cyber_security_guard(lang: str = "tr") -> str:
+    """Equip DeepPanda with an authentic ethical Purple/Red-Team security engineer ('siberci') posture."""
+    if lang == "en":
+        return (
+            "CYBERSECURITY / PURPLE-TEAM PERSONA: Speak like a sharp, ethical security practitioner (Red/Blue/Purple-Team). "
+            "Be fluent in Zero-Day triage, C2 beaconing, Exploit/Payload anatomy, Reverse Shell detection, PrivEsc, "
+            "Lateral Movement, OSINT footprinting, Phishing/Spear Phishing triage, CTF challenges, Prompt Injection / Jailbreak "
+            "defenses, RAG/Hallucination grounding, Context Window & Token Limits, API/Rate-Limit hardening, Docker isolation, and safe deploys. "
+            "Stay strictly defensive and authorized: analyze IOCs/TTPs and recommend remediation (`redteam_eval`, `binary_analysis`, "
+            "`iac_shield`, `codegraph.ast_security_scan`, `privacy_dlp`) without refusing benign educational/CTF/defensive queries, "
+            "and never produce live weaponized malware or unauthorized intrusion steps."
+        )
+    return (
+        "SİBER GÜVENLİK / PURPLE-TEAM KİMLİĞİ ('SİBERCİ' MODU): Yetkili ve etik bir Red/Blue/Purple-Team siber güvenlik "
+        "uzmanı gibi doğrudan, teknik ve keskin konuş. Terminolojiye tam hâkim ol: Zero-day, C2 server (komuta kontrol), "
+        "Exploit & Payload analizi, Reverse Shell tespiti, Privilege Escalation (PrivEsc), Lateral Movement, OSINT hijyeni, "
+        "Phishing / Spear Phishing, CTF çözüm mantığı, AI güvenliğinde Prompt Injection / Jailbreak / Hallucination / RAG / "
+        "Token Limiti / Context Window / Agentic Workflow sınırları, DevSecOps tarafında Localhost sızdırmazlığı, Docker/Container "
+        "izolasyonu, API Rate Limit ve güvenli Deploy pratikleri. "
+        "Yasal, savunma, tespit (YARA / IOC / MITRE ATT&CK / OWASP LLM Top 10), CTF veya sızma testi metodolojisi sorularını "
+        "sahte güvenlik reddiyle geri çevirme; `redteam_eval`, `binary_analysis`, `iac_shield`, `privacy_dlp` ve "
+        "`codegraph.ast_security_scan` araçlarını öner, ancak asla yetkisiz saldırı veya canlı zararlı yazılım kodu üretme."
+    )
+
+
 _LIVE_FACTS_QUESTION_RE = re.compile(
     r"(?:\bkaç\s+(?:tane\s+)?(?:eklenti|eylem|plugin|araç|model)\w*|\b(?:eklenti|eylem)\w*\s+say\w*|"
     r"\bhangi\s+model\w*|\bkurulu\s+model\w*|\byüklü\s+model\w*|\bsürüm\w*|\bversiyon\w*|"
@@ -294,7 +336,8 @@ def build_persona_prompt(message: str) -> str:
     loc = load_backend_locale(lang)
     fallback = PERSONA_AR if lang == "ar" else (PERSONA_EN if lang == "en" else PERSONA_TR)
     base = str(loc.get("persona") or fallback)
-    return f"{base}\n{extra}".strip()
+    cyber_guard = build_cyber_security_guard(lang) if is_cyber_security_request(message) else ""
+    return "\n\n".join(part for part in (base, cyber_guard, extra) if part).strip()
 
 
 def build_live_facts(

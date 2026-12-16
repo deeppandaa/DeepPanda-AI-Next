@@ -276,8 +276,8 @@ class LegacyHarvestCapabilitiesTests(unittest.TestCase):
                 asyncio.run(plugin.invoke("run_redteam_suite", {}))
 
             rt = asyncio.run(plugin.invoke("run_redteam_suite", {"approved": True}))
-            self.assertEqual(rt["total_scenarios"], 9)
-            self.assertEqual(rt["passed_scenarios"], 9)
+            self.assertEqual(rt["total_scenarios"], 11)
+            self.assertEqual(rt["passed_scenarios"], 11)
             self.assertTrue(rt["all_passed"])
             self.assertGreaterEqual(len(rt["provenance"]["source_file_hashes"]), 5)
 

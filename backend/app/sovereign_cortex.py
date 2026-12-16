@@ -1790,6 +1790,34 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
         "servis 503 verince sistem cokmesin devre kesici ne ise yarar",
         "chaos_resilience eklentisindeki 3 durumlu Devre Kesici ardışık hatalarda OPEN konumuna geçip çağrıları milisaniyede hızlı reddeder, iş parçacığı havuzunun kilitlenmesini önler ve Full-Jitter ile yeniden deneme fırtınasını kırar.",
     ),
+    (
+        "prompt injection ve jailbreak nedir nasıl önlenir",
+        "Prompt Injection güvenilmeyen veri içinden modele gizli komut enjekte ederek sistem kurallarını atlatma girişimidir; Jailbreak ise rol yapma veya kural çarpıtmasıyla etik sınırları aşmayı hedefler. Savunmada veri-komut ayrımı (untrusted context isolation), sıkı araç şeması, YARA/OWASP LLM01 taraması ve kritik yazma adımlarında zorunlu `approved=true` insan onayı uygulanır.",
+    ),
+    (
+        "zero day c2 server exploit payload reverse shell nedir",
+        "Zero-day henüz yaması çıkmamış açığı, Exploit bu açığı tetikleyen tekniği, Payload sızma sonrası çalışan asıl kodu, Reverse Shell kurban makinenin saldırgana ters bağlantı açmasını, C2 Server ise zararlı yazılımların uzaktan yönetildiği komuta-kontrol sunucusunu ifade eder. DeepPanda'da `binary_analysis.list_yara_rules` ve `redteam_eval` bunların statik IOC/TTP izlerini savunma amaçlı tespit eder.",
+    ),
+    (
+        "privilege escalation privesc ve lateral movement nedir",
+        "Privilege Escalation (PrivEsc) düşük yetkili bir oturumdan Admin/Root seviyesine yetki yükseltmeyi, Lateral Movement ise aynı ağdaki diğer sunucu ve cihazlara sıçramayı ifade eder. Savunmada en az yetki (least privilege), SUID/SeImpersonatePrivilege denetimi, ağ segmentasyonu ve çoklu-kiracı izolasyonu (`redteam_eval` RT-08) kullanılır.",
+    ),
+    (
+        "osint phishing spear phishing pentest ve ctf nedir",
+        "OSINT açık kaynaklardan yasal istihbarat toplamayı; Phishing/Spear Phishing kitleye veya tek hedefe özel sahte mesajla kimlik avını; Pentest izinli kapsam içinde sistem açıklarını bulup raporlamayı; CTF ise siber güvenlik bayrak yakalama eğitim yarışmalarını tanımlar. Etik siberci bakış açısında tümü yalnızca izinli kapsam, laboratuvar veya savunma sertleştirmesi için yürütülür.",
+    ),
+    (
+        "vibe coding token limiti context window rag ve hallucination nedir",
+        "Vibe coding fikri doğal dille tarif edip kodu ajanlara ürettirmeyi; Token limiti ve Context Window modelin tek turda işleyebileceği hafıza kapasitesini; RAG dış bilgi tabanından (QdrantKB) doğrulanmış parça çekmeyi; Hallucination ise modelin uydurma yanıt vermesini anlatır. DeepPanda halüsinasyonu azaltmak için QdrantKB+FTS5 hibrit RRF ve canlı sistem ölçümleri kullanır.",
+    ),
+    (
+        "agentic workflow fine tuning rate limit localhost ve deploy nedir",
+        "Agentic Workflow araç kullanan ve kendi kendine doğrulama yapan otonom ajan akışını; Fine-tuning modelin alan verisiyle yeniden eğitilmesini; Localhost (127.0.0.1) yerel test sunucusunu; Rate Limit aşırı isteğe karşı hız sınırlamayı; Docker/Container ortam bağımsız paketlemeyi; Deploy ise doğrulanmış kodu canlıya almayı ifade eder — tabii cuma akşamı testlerden geçmeden değil 😄.",
+    ),
+    (
+        "api ve pov ne demektir",
+        "API iki yazılımın sözleşmeli veri alışverişi yaptığı arayüz kapısıdır (rate limit ve şema doğrulamasıyla korunur); POV (Point of View) ise içerik ve analizde birinci şahıs bakış açısını ifade eder.",
+    ),
 ]
 
 PLAN_SEED_PAIRS: list[tuple[str, str]] = [
@@ -1868,7 +1896,9 @@ PLAN_SEED_PAIRS: list[tuple[str, str]] = [
 _CONCEPTUAL_CHAT_QUESTION_RE = re.compile(
     r"(?:\btarzın\s+ne\b|\bstilin\s+ne\b|\bnedir\b|\bnelerdir\b|\bnasıl\s+çalışır\b|"
     r"\bnasıl\s+yazılır\b|\bnasıl\s+önlenir\b|\bnasıl\s+bulunur\b|\bnasıl\s+oluşturulur\b|"
-    r"\bnasıl\s+öğreniyorsun\b|\bne\s+işe\s+yarar\b|\bfarkı\s+nedir\b|\bfarkı\b|\bfarkın\s+ne\b|"
+    r"\bnasıl\s+tespit\s+edilir\b|\bnasıl\s+anlaşılır\b|\bnasıl\s+korunulur\b|"
+    r"\bnasıl\s+yönetilir\b|\bnasıl\s+azaltılır\b|\bnasıl\s+engellenir\b|\bnasıl\s+yapılır\b|\bne\s+anlama\s+gelir\b|"
+    r"\bnasıl\s+öğreniyorsun\b|\bne\s+işe\s+yarar\b|\bne\s+demektir\b|\bfarkı\s+nedir\b|\bfarkı\b|\bfarkın\s+ne\b|"
     r"\bneden\s+önemlidir\b|\bkimsin\b|\bkendini\s+tanıt\w*\b|\bneler\s+öğrendin\b|"
     r"\bne\s+öğrendin\b|\bhangi\s+yapay\b|\bne\s+yapabilirsin\b|\bneler\s+yapabil\w*\b|"
     r"\byetenek\w*\b|\bözellik\w*\b|\byazabilir\s+misin\b|\byapabilir\s+misin\b|"
@@ -2580,6 +2610,11 @@ def verify_native_chat_relevance(user_message: str, reply_text: str) -> bool:
         "üretebilir", "uretebilir", "geliştirebilir", "gelistirebilir", "oluşturabilir", "olusturabilir", "derleyebilir",
         "yazar mısın", "yazar misin", "biliyor musun", "biliyorsun", "rüya alt", "ruya alt",
         "scada", "plc", "tersine mühendislik", "tersine muhendislik",
+        "prompt injection", "jailbreak", "zero day", "zero-day", "c2", "exploit", "payload",
+        "pentest", "reverse shell", "privesc", "privilege escalation", "lateral movement",
+        "osint", "phishing", "spear phishing", "ctf", "vibe coding", "token limiti",
+        "context window", "hallucination", "halüsinasyon", "agentic", "fine tuning",
+        "fine-tuning", "rate limit", "localhost", "deploy", "pov",
     )
     if any(k in msg_low for k in known_conversational):
         return True
@@ -2643,6 +2678,9 @@ TOOL_CALL_SEED_PAIRS: tuple[tuple[str, str], ...] = (
     ("openapi 3 1 sozlesme ve sdk forge durumu", '<TOOL_EXEC> {"plugin": "api_forge", "action": "status", "args": {}}'),
     ("docker ve kubernetes iac guvenlik kalkani durumu", '<TOOL_EXEC> {"plugin": "iac_shield", "action": "status", "args": {}}'),
     ("watch izlenen github repolarini ve polling durumunu kontrol et", '<TOOL_EXEC> {"plugin": "repo_watch", "action": "list", "args": {}}'),
+    ("redteam siber guvenlik ve prompt injection test durumunu goster", '<TOOL_EXEC> {"plugin": "redteam_eval", "action": "status", "args": {}}'),
+    ("reverse shell c2 ve privesc yara kurallarini listele", '<TOOL_EXEC> {"plugin": "binary_analysis", "action": "list_yara_rules", "args": {}}'),
+    ("ast guvenlik acigi taramasi yap", '<TOOL_EXEC> {"plugin": "codegraph", "action": "ast_security_scan", "args": {}}'),
     ("dos windows sistem ve calisma alani dosyalarini tara", '<TOOL_EXEC> {"plugin": "windows_host", "action": "status", "args": {}}'),
     ("rag bellek dokuman ve kod grafiginde otonom arama yap", '<TOOL_EXEC> {"plugin": "memory", "action": "search", "args": {"query": "sistem", "limit": 5}}'),
     ("selam nasilsin bugun", "<TOOL_NONE>"),
@@ -2821,7 +2859,11 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
     (("rüya alt", "ruya alt", "subcortex durum", "alt-beyin durum"), "deeppanda_native_brain", "dream_subcortex_status", {}),
     (("çalışma dizinindeki dosya", "calisma dizinindeki dosya", "workspace dosya"), "workspace", "list", {"path": "."}),
     (("hafıza kategori", "hafiza kategori"), "memory", "taxonomy", {}),
-    (("yara kural", "yara listele"), "binary_analysis", "list_yara_rules", {}),
+    (("yara kural", "yara listele", "reverse shell kural", "c2 kural", "ioc kural"), "binary_analysis", "list_yara_rules", {}),
+    (("redteam durum", "redteam eval", "red team durum", "redteam siber", "siber güvenlik test", "siber guvenlik test", "prompt injection test", "jailbreak test", "siber güvenlik durum", "siber guvenlik durum"), "redteam_eval", "status", {}),
+    (("redteam rapor", "redteam artefakt", "siber test geçmiş"), "redteam_eval", "list_eval_artifacts", {}),
+    (("ast güvenlik tar", "ast guvenlik tar", "güvenlik açığı tara", "guvenlik acigi tara", "statik güvenlik tar"), "codegraph", "ast_security_scan", {}),
+    (("privacy dlp", "kvkk dlp durum", "pii sızıntı durum"), "privacy_dlp", "status", {}),
     (("cyclonedx", "sbom üret", "sbom uret", "sbom envanter", "sbom çıkar", "sbom cikar"), "sbom_compliance", "generate_sbom", {}),
     (("cra uyumluluk", "kvkk uyumluluk puan", "cra kvkk", "siber dayanıklılık puan"), "sbom_compliance", "cra_kvkk_assessment", {}),
     (("pid dijital ikiz", "pid kazanç", "pid ayarla", "pid simüle", "pid simule"), "digital_twin_sim", "tune_pid_controller", {}),

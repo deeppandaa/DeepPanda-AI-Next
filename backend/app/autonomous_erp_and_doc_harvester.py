@@ -213,6 +213,43 @@ CANONICAL_ENGINEERING_DOC_SOURCES: tuple[dict[str, str], ...] = (
             "assertions, deterministic seeds, and zero hardcoded secrets."
         ),
     },
+    {
+        "source_id": "redteam_ttp_and_yara_detection",
+        "category": "cybersecurity_redteam",
+        "title": "Red Team & Purple Team TTPs: Zero-Day, C2 Server, Exploit, Payload, Reverse Shell, PrivEsc, Lateral Movement, OSINT, Phishing & CTF",
+        "url": "https://attack.mitre.org",
+        "license_policy": "apache_2_mitre_framework",
+        "core_pattern": (
+            "Model authorized Pentest & CTF methodologies across Zero-day triage, Exploit-to-Payload delivery, C2 Server "
+            "command-and-control beaconing, outbound Reverse Shell channels, Privilege Escalation (PrivEsc), Lateral Movement, "
+            "OSINT footprinting, and Phishing/Spear Phishing triage; map IOCs directly to deterministic YARA rules and "
+            "isolate multi-tenant host escalation via RedTeamEval."
+        ),
+    },
+    {
+        "source_id": "ai_sec_llm_jargon_and_guardrails",
+        "category": "cybersecurity_aisec",
+        "title": "LLM Security & AI Architecture: Prompt Injection, Jailbreak, Token Limit, Context Window, RAG, Hallucination, Vibe Coding & Fine-Tuning",
+        "url": "https://genai.owasp.org",
+        "license_policy": "cc_by_sa_security_guide",
+        "core_pattern": (
+            "Bound Context Window and Token Limits against overflow truncation, ground responses via RAG (QdrantKB + FTS5) "
+            "to curb Hallucination, supervise Vibe Coding outputs with AST + _dp_selftest sandboxing, enforce Fine-tuning "
+            "hygiene, govern Agentic Workflows with approved=true human gates, and block Prompt Injection / Jailbreak overrides."
+        ),
+    },
+    {
+        "source_id": "devsecops_container_localhost_ratelimit_deploy",
+        "category": "cybersecurity_devsecops",
+        "title": "DevSecOps Foundations: Docker/Container Isolation, Localhost Binding, API Rate Limit & Safe Deploy Pipelines",
+        "url": "https://cheatsheetseries.owasp.org",
+        "license_policy": "cc_by_sa_owasp_docs",
+        "core_pattern": (
+            "Package deterministic runtimes in Docker Containers, bind internal development/daemon APIs to Localhost (127.0.0.1) "
+            "instead of 0.0.0.0, enforce API Rate Limits against abuse and DoS bursts, preserve clear POV / telemetry logs, "
+            "and gate Production Deploy steps behind automated canary tests instead of risky Friday-night pushes."
+        ),
+    },
 )
 
 

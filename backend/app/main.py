@@ -2672,7 +2672,9 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         logger.debug("Sovereign memory RAG skipped: %s", exc)
                     _kb_domain_explicit = bool(
                         re.search(
-                            r"\b(?:qdrant|rag|bilgi\s+bank|kb|erp|scada|modbus|sbom|mlflow|sql|mimari|rehber|hafıza|hafiza)\b",
+                            r"\b(?:qdrant|rag|bilgi\s+bank|kb|erp|scada|modbus|sbom|mlflow|sql|mimari|rehber|hafıza|hafiza|"
+                            r"siber\w*|red\s*team|pentest|ctf|osint|zero[\s-]?day|c2|exploit|payload|reverse\s+shell|"
+                            r"privesc|lateral\s+movement|phishing|jailbreak|prompt\s+injection|yara|rate\s+limit|devsecops)\b",
                             clean_msg,
                             re.IGNORECASE,
                         )

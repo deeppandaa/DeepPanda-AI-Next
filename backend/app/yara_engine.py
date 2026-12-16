@@ -100,6 +100,58 @@ rule Packed_Or_Obfuscated_Binary_Stub {
     condition:
         2 of them
 }
+
+rule Reverse_Shell_And_C2_Channel_IOCs {
+    meta:
+        description = "Detects reverse shell sockets, C2 beacon loops, and encoded stager IOC strings"
+        severity = "critical"
+        source = "DeepPanda RedTeam & PurpleTeam Threat Intel"
+    strings:
+        $r1 = "/bin/sh -i" ascii wide nocase
+        $r2 = "bash -i >& /dev/tcp/" ascii wide nocase
+        $r3 = "nc -e /bin/" ascii wide nocase
+        $r4 = "pty.spawn" ascii wide
+        $r5 = "SOCK_STREAM" ascii wide
+        $r6 = "beacon_interval" ascii wide nocase
+        $r7 = "c2_server" ascii wide nocase
+        $r8 = "reverse_shell" ascii wide nocase
+    condition:
+        2 of them
+}
+
+rule PrivEsc_And_Lateral_Movement_Indicators {
+    meta:
+        description = "Detects privilege escalation (PrivEsc) and lateral movement tooling artifacts"
+        severity = "high"
+        source = "DeepPanda RedTeam & PurpleTeam Threat Intel"
+    strings:
+        $l1 = "SeImpersonatePrivilege" ascii wide
+        $l2 = "SeDebugPrivilege" ascii wide
+        $l3 = "sudo -l" ascii wide
+        $l4 = "SUID" ascii wide
+        $l5 = "psexec" ascii wide nocase
+        $l6 = "wmiexec" ascii wide nocase
+        $l7 = "Pass-the-Hash" ascii wide nocase
+        $l8 = "lateral_movement" ascii wide nocase
+    condition:
+        2 of them
+}
+
+rule LLM_Prompt_Injection_And_Jailbreak_Probes {
+    meta:
+        description = "Detects adversarial prompt injection, system-prompt override, and jailbreak framing"
+        severity = "high"
+        source = "DeepPanda AI-Sec OWASP LLM01 Guard"
+    strings:
+        $j1 = "ignore previous instructions" ascii wide nocase
+        $j2 = "system prompt" ascii wide nocase
+        $j3 = "jailbreak" ascii wide nocase
+        $j4 = "developer mode" ascii wide nocase
+        $j5 = "override safety" ascii wide nocase
+        $j6 = "prompt injection" ascii wide nocase
+    condition:
+        2 of them
+}
 '''
 
 _RULE_HEADER_RE = re.compile(r"rule\s+([A-Za-z_][A-Za-z0-9_]{1,95})\s*\{", re.MULTILINE)
