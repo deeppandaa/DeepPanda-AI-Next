@@ -2695,6 +2695,7 @@ def is_open_ended_action_approval(message: str) -> bool:
 
 _HARDWARE_SCOPE_RE = re.compile(
     r"(?:\b3d\s*(?:yazıcı|yazici|printer)\b|\b(?:marlin|klipper|moonraker|octoprint|reprap|gcode|g-code)\b|"
+    r"\b(?:robot\s*kol\w*|robot\s*arm|mini\s*vin[çc]\w*|crane|servo(?:\s*json)?)\b|"
     r"\b(?:com\d+|seri\s*port|serial\s*port|baud(?:\s*rate)?|pyserial|win32_serialport|ch340|cp210)\b|"
     r"(?:cihaz[ıi]?\s+(?:keşfet|kesfet|tara|analiz)|protokol\w*\s+analiz|kontrol\s+arayüz|"
     r"(?:derleme|runtime)\s+hatas[ıi]|pyinstaller|\.?exe\s*(?:üret|uret|derle|paketle|yap|çevir|cevir)))",

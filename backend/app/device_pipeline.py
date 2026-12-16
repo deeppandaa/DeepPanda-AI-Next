@@ -131,21 +131,34 @@ def _scan_serial_ports_windows() -> list[dict[str, Any]]:
     return ports
 
 
-def _probe_local_printer_ports(ports_to_check: tuple[int, ...] = (7125, 5000, 8080)) -> list[dict[str, Any]]:
-    """Non-blocking probe for local Moonraker/OctoPrint HTTP listeners without fabricating endpoints."""
+def _probe_local_printer_ports(ports_to_check: tuple[int, ...] = (7125, 5000, 7135, 8080)) -> list[dict[str, Any]]:
+    """Non-blocking probe for local Moonraker/OctoPrint/RobotArm HTTP or TCP listeners without fabricating endpoints."""
     found: list[dict[str, Any]] = []
-    service_hints = {7125: "moonraker_candidate", 5000: "octoprint_candidate", 8080: "local_bridge_candidate"}
+    service_hints = {
+        7125: "moonraker_candidate",
+        5000: "octoprint_candidate",
+        7135: "robot_arm_crane_candidate",
+        8080: "local_bridge_candidate",
+    }
     for port in ports_to_check:
         sock = None
         try:
-            sock = socket.create_connection(("127.0.0.1", port), timeout=0.12)
-            found.append(
-                {
-                    "host": "127.0.0.1",
-                    "port": port,
-                    "service_hint": service_hints.get(port, "tcp_listener"),
-                }
-            )
+            sock = socket.create_connection(("127.0.0.1", port), timeout=0.25)
+            entry: dict[str, Any] = {
+                "host": "127.0.0.1",
+                "port": port,
+                "service_hint": service_hints.get(port, "tcp_listener"),
+            }
+            if port == 7135:
+                try:
+                    sock.settimeout(0.25)
+                    sock.sendall(b"M115\n")
+                    banner = sock.recv(512).decode("utf-8", errors="replace").strip()
+                    if banner:
+                        entry["banner"] = banner
+                except OSError:
+                    pass
+            found.append(entry)
         except OSError:
             continue
         finally:
@@ -177,6 +190,11 @@ def discover_environment(
         for p in serial_ports
         if any(k in f"{p.get('description', '')} {p.get('hwid', '')}".lower() for k in printer_keywords)
     ]
+    robot_arm_services = [
+        s
+        for s in net_services
+        if int(s.get("port") or 0) == 7135 or "robot" in str(s.get("service_hint") or "").lower()
+    ]
 
     return {
         "stage": "1_discovery",
@@ -185,6 +203,7 @@ def discover_environment(
         "serial_ports": serial_ports,
         "likely_printer_ports": likely_printer_ports or serial_ports,
         "network_services": net_services,
+        "robot_arm_services": robot_arm_services,
         "toolchain": {
             "python": sys.executable,
             "pyinstaller": pyinstaller_bin,
@@ -207,8 +226,49 @@ def analyze_protocol_and_app(
 
     moonraker_svc = next((s for s in net_services if int(s.get("port") or 0) == 7125), None)
     octoprint_svc = next((s for s in net_services if int(s.get("port") or 0) == 5000), None)
+    robot_svc = next(
+        (s for s in net_services if int(s.get("port") or 0) == 7135 or "robot" in str(s.get("service_hint") or "").lower()),
+        None,
+    )
 
-    if moonraker_svc or "moonraker" in combined_evidence or "klipper" in combined_evidence:
+    if robot_svc or any(
+        k in combined_evidence for k in ("robot kol", "robot arm", "mini vinç", "mini vinc", "crane", "servo json", "servo_json", "3dof_arm_winch")
+    ):
+        host = str((robot_svc or {}).get("host") or "127.0.0.1")
+        port = int((robot_svc or {}).get("port") or 7135)
+        return {
+            "stage": "2_protocol_analysis",
+            "protocol": "robot_arm_crane_tcp",
+            "transport": "tcp_gcode_and_servo_json",
+            "endpoint": f"{host}:{port}",
+            "banner": str((robot_svc or {}).get("banner") or ""),
+            "baud_rates": [],
+            "endpoints_or_commands": [
+                "M115 / {\"cmd\":\"status\"} (Telemetry)",
+                "M114 (Cartesian XYZ + Joints)",
+                "G28 / {\"cmd\":\"home\"} (Home Pose)",
+                "G1 YAW.. SHOULDER.. ELBOW.. W.. F.. / {\"cmd\":\"move_joints\"}",
+                "M3 / M5 / {\"cmd\":\"magnet\"}",
+                "M112 / {\"cmd\":\"estop\"} (Emergency Stop)",
+                "M999 / {\"cmd\":\"reset_estop\"}",
+            ],
+            "safety_bounds": {
+                "min_yaw_deg": -180.0,
+                "max_yaw_deg": 180.0,
+                "min_shoulder_deg": -15.0,
+                "max_shoulder_deg": 115.0,
+                "min_elbow_deg": -120.0,
+                "max_elbow_deg": 120.0,
+                "max_winch_mm": 400.0,
+                "max_payload_kg": 5.0,
+                "max_moment_nm": 25.0,
+                "max_feedrate": 3000.0,
+                "emergency_stop_command": "M112",
+                "requires_verified_connection": True,
+            },
+            "evidence_basis": "discovered_port_7135" if robot_svc else "supplied_log_or_hint",
+        }
+    elif moonraker_svc or "moonraker" in combined_evidence or "klipper" in combined_evidence:
         host = str((moonraker_svc or {}).get("host") or "127.0.0.1")
         port = int((moonraker_svc or {}).get("port") or 7125)
         protocol = "moonraker_http"
@@ -284,6 +344,435 @@ def validate_printer_gcode_command(command: str, *, connected: bool) -> tuple[bo
     return True, "ok"
 
 
+ROBOT_ALLOWED_GCODE = ("G0", "G1", "G28", "M3", "M5", "M112", "M114", "M115", "M999")
+ROBOT_ALLOWED_JSON_CMDS = ("status", "move_joints", "set_load", "magnet", "home", "estop", "reset_estop")
+ROBOT_AXIS_RE = re.compile(r"\b(J1|YAW|J2|SHOULDER|J3|ELBOW|W|WINCH|F)(-?\d+(?:\.\d+)?)\b", re.IGNORECASE)
+
+
+def validate_robot_arm_command(command: str | dict[str, Any], *, connected: bool) -> tuple[bool, str]:
+    """Enforce 3-DOF Robot Arm / Mini Crane kinematic bounds, payload limits, and connection guard."""
+    if not connected:
+        return False, "No verified TCP connection; blocked robot arm command."
+    if isinstance(command, dict) or (isinstance(command, str) and command.strip().startswith("{")):
+        try:
+            obj = command if isinstance(command, dict) else json.loads(str(command))
+        except json.JSONDecodeError as exc:
+            return False, f"Invalid Servo JSON command: {exc}"
+        if not isinstance(obj, dict):
+            return False, "Servo JSON command must be an object."
+        cmd_name = str(obj.get("cmd") or "").strip().lower()
+        if cmd_name not in ROBOT_ALLOWED_JSON_CMDS:
+            return False, f"Servo JSON cmd '{cmd_name}' outside whitelist."
+        if cmd_name == "set_load":
+            kg = float(obj.get("kg", 0.0))
+            if not (0.0 <= kg <= 5.0):
+                return False, f"Safety lock: payload {kg} kg exceeds 0..5.0 kg."
+        if cmd_name == "move_joints":
+            yaw = float(obj.get("yaw", 0.0))
+            sh = float(obj.get("shoulder", 45.0))
+            el = float(obj.get("elbow", -30.0))
+            win = float(obj.get("winch_mm", 50.0))
+            spd = float(obj.get("speed", 600.0))
+            if not (-180.0 <= yaw <= 180.0):
+                return False, f"Safety lock: yaw={yaw} outside -180..180 deg."
+            if not (-15.0 <= sh <= 115.0):
+                return False, f"Safety lock: shoulder={sh} outside -15..115 deg."
+            if not (-120.0 <= el <= 120.0):
+                return False, f"Safety lock: elbow={el} outside -120..120 deg."
+            if not (0.0 <= win <= 400.0):
+                return False, f"Safety lock: winch_mm={win} outside 0..400 mm."
+            if not (0.0 <= spd <= 3000.0):
+                return False, f"Safety lock: speed={spd} exceeds 3000."
+        return True, "ok"
+
+    raw = str(command or "").strip()
+    if not raw:
+        return False, "Empty robot command rejected."
+    clean = raw.split(";", 1)[0].strip().upper()
+    head_m = _CMD_HEAD_RE.match(clean)
+    if not head_m:
+        return False, f"Unrecognized robot G-Code: {raw[:40]}"
+    head = head_m.group(1)
+    if head not in ROBOT_ALLOWED_GCODE:
+        return False, f"Robot command {head} is outside safe whitelist."
+    if head in {"G0", "G1"}:
+        for ax, val_s in ROBOT_AXIS_RE.findall(clean):
+            ax_u = ax.upper()
+            v = float(val_s)
+            if ax_u in {"J1", "YAW"} and not (-180.0 <= v <= 180.0):
+                return False, f"Safety lock: yaw={v} outside -180..180 deg."
+            if ax_u in {"J2", "SHOULDER"} and not (-15.0 <= v <= 115.0):
+                return False, f"Safety lock: shoulder={v} outside -15..115 deg."
+            if ax_u in {"J3", "ELBOW"} and not (-120.0 <= v <= 120.0):
+                return False, f"Safety lock: elbow={v} outside -120..120 deg."
+            if ax_u in {"W", "WINCH"} and not (0.0 <= v <= 400.0):
+                return False, f"Safety lock: winch={v} outside 0..400 mm."
+            if ax_u == "F" and not (0.0 <= v <= 3000.0):
+                return False, f"Safety lock: feedrate={v} exceeds 3000."
+    return True, "ok"
+
+
+def _generate_robot_arm_control_app(
+    output_dir: Path,
+    *,
+    safe_app: str,
+    analysis: dict[str, Any],
+    inject_broken_import_for_test: bool = False,
+) -> dict[str, Any]:
+    """Generate dedicated TCP G-Code + Servo JSON Robot Arm / Mini Crane controller & tests."""
+    endpoint = str(analysis.get("endpoint") or "127.0.0.1:7135")
+    backend_py = f'''"""Frozen-safe 3-DOF Robot Arm / Mini Crane TCP controller with hardware guards."""
+from __future__ import annotations
+
+import json
+import math
+import re
+import socket
+import sys
+from pathlib import Path
+from typing import Any
+
+DEFAULT_ENDPOINT = {endpoint!r}
+DEFAULT_PROTOCOL = "robot_arm_crane_tcp"
+LIMITS = {{
+    "min_yaw_deg": -180.0,
+    "max_yaw_deg": 180.0,
+    "min_shoulder_deg": -15.0,
+    "max_shoulder_deg": 115.0,
+    "min_elbow_deg": -120.0,
+    "max_elbow_deg": 120.0,
+    "min_winch_mm": 0.0,
+    "max_winch_mm": 400.0,
+    "max_payload_kg": 5.0,
+    "max_moment_nm": 25.0,
+    "max_feedrate": 3000.0,
+}}
+ALLOWED_GCODE = ("G0", "G1", "G28", "M3", "M5", "M112", "M114", "M115", "M999")
+ALLOWED_JSON = ("status", "move_joints", "set_load", "magnet", "home", "estop", "reset_estop")
+_CMD_RE = re.compile(r"^\\s*([GM]\\d+)", re.IGNORECASE)
+_AXIS_RE = re.compile(r"\\b(J1|YAW|J2|SHOULDER|J3|ELBOW|W|WINCH|F)(-?\\d+(?:\\.\\d+)?)\\b", re.IGNORECASE)
+
+
+def resource_path(relative_path: str) -> Path:
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return (base / relative_path).resolve()
+
+
+def validate_robot_command(command: str | dict[str, Any], *, connected: bool) -> tuple[bool, str]:
+    if not connected:
+        return False, "Blocked: TCP robot endpoint is not connected."
+    if isinstance(command, dict) or (isinstance(command, str) and command.strip().startswith("{{")):
+        try:
+            obj = command if isinstance(command, dict) else json.loads(str(command))
+        except json.JSONDecodeError as exc:
+            return False, f"Invalid JSON: {{exc}}"
+        if not isinstance(obj, dict):
+            return False, "JSON command must be an object."
+        cmd = str(obj.get("cmd") or "").strip().lower()
+        if cmd not in ALLOWED_JSON:
+            return False, f"Blocked JSON cmd: {{cmd}}"
+        if cmd == "set_load":
+            kg = float(obj.get("kg", 0.0))
+            if not (0.0 <= kg <= LIMITS["max_payload_kg"]):
+                return False, f"Safety lock: load {{kg}}kg exceeds {{LIMITS['max_payload_kg']}}kg"
+        if cmd == "move_joints":
+            yaw = float(obj.get("yaw", 0.0))
+            sh = float(obj.get("shoulder", 45.0))
+            el = float(obj.get("elbow", -30.0))
+            win = float(obj.get("winch_mm", 50.0))
+            spd = float(obj.get("speed", 600.0))
+            if not (LIMITS["min_yaw_deg"] <= yaw <= LIMITS["max_yaw_deg"]):
+                return False, f"Safety lock: yaw={{yaw}} out of range"
+            if not (LIMITS["min_shoulder_deg"] <= sh <= LIMITS["max_shoulder_deg"]):
+                return False, f"Safety lock: shoulder={{sh}} out of range"
+            if not (LIMITS["min_elbow_deg"] <= el <= LIMITS["max_elbow_deg"]):
+                return False, f"Safety lock: elbow={{el}} out of range"
+            if not (LIMITS["min_winch_mm"] <= win <= LIMITS["max_winch_mm"]):
+                return False, f"Safety lock: winch={{win}} out of range"
+            if not (0.0 <= spd <= LIMITS["max_feedrate"]):
+                return False, f"Safety lock: speed={{spd}} exceeds limit"
+            reach_m = max(0.0, 0.32 * math.cos(math.radians(sh)) + 0.28 * math.cos(math.radians(sh + el)))
+            if obj.get("kg") is not None and float(obj["kg"]) * 9.81 * reach_m > LIMITS["max_moment_nm"]:
+                return False, "Safety lock: overturn moment ceiling exceeded"
+        return True, "ok"
+
+    raw = str(command or "").strip()
+    if not raw:
+        return False, "Empty command rejected."
+    clean = raw.split(";", 1)[0].strip().upper()
+    m = _CMD_RE.match(clean)
+    if not m:
+        return False, f"Invalid G-Code: {{raw[:40]}}"
+    head = m.group(1)
+    if head not in ALLOWED_GCODE:
+        return False, f"Blocked G-Code outside whitelist: {{head}}"
+    if head in {{"G0", "G1"}}:
+        for ax, val_s in _AXIS_RE.findall(clean):
+            ax_u = ax.upper()
+            v = float(val_s)
+            if ax_u in {{"J1", "YAW"}} and not (LIMITS["min_yaw_deg"] <= v <= LIMITS["max_yaw_deg"]):
+                return False, f"Safety lock: yaw={{v}} out of range"
+            if ax_u in {{"J2", "SHOULDER"}} and not (LIMITS["min_shoulder_deg"] <= v <= LIMITS["max_shoulder_deg"]):
+                return False, f"Safety lock: shoulder={{v}} out of range"
+            if ax_u in {{"J3", "ELBOW"}} and not (LIMITS["min_elbow_deg"] <= v <= LIMITS["max_elbow_deg"]):
+                return False, f"Safety lock: elbow={{v}} out of range"
+            if ax_u in {{"W", "WINCH"}} and not (LIMITS["min_winch_mm"] <= v <= LIMITS["max_winch_mm"]):
+                return False, f"Safety lock: winch={{v}} out of range"
+            if ax_u == "F" and not (0.0 <= v <= LIMITS["max_feedrate"]):
+                return False, f"Safety lock: feedrate={{v}} exceeds limit"
+    return True, "ok"
+
+
+class RobotArmSession:
+    def __init__(self) -> None:
+        self.endpoint: str | None = None
+        self.connected: bool = False
+        self._sock: socket.socket | None = None
+        self._file: Any = None
+
+    def connect(self, endpoint: str = DEFAULT_ENDPOINT) -> dict[str, Any]:
+        host, _, port_s = str(endpoint or DEFAULT_ENDPOINT).partition(":")
+        port = int(port_s or 7135)
+        try:
+            sock = socket.create_connection((host.strip(), port), timeout=2.5)
+            self._sock = sock
+            self._file = sock.makefile("rw", encoding="utf-8", newline="\\n")
+            self.endpoint = f"{{host.strip()}}:{{port}}"
+            self.connected = True
+            return {{"ok": True, "endpoint": self.endpoint}}
+        except OSError as exc:
+            self.disconnect()
+            return {{"ok": False, "error": f"{{type(exc).__name__}}: {{exc}}"}}
+
+    def send_gcode(self, cmd: str) -> dict[str, Any]:
+        ok, reason = validate_robot_command(cmd, connected=self.connected)
+        if not ok:
+            return {{"ok": False, "blocked": True, "error": reason}}
+        assert self._file is not None
+        self._file.write(cmd.strip() + "\\n")
+        self._file.flush()
+        reply = self._file.readline().strip()
+        return {{"ok": reply.startswith("ok"), "sent": cmd.strip(), "reply": reply}}
+
+    def send_json(self, obj: dict[str, Any]) -> dict[str, Any]:
+        ok, reason = validate_robot_command(obj, connected=self.connected)
+        if not ok:
+            return {{"ok": False, "blocked": True, "error": reason}}
+        assert self._file is not None
+        line = json.dumps(obj, ensure_ascii=False)
+        self._file.write(line + "\\n")
+        self._file.flush()
+        raw_reply = self._file.readline().strip()
+        try:
+            parsed = json.loads(raw_reply)
+        except json.JSONDecodeError:
+            parsed = {{"raw": raw_reply}}
+        return {{"ok": bool(parsed.get("ok")), "sent": obj, "reply": parsed}}
+
+    def emergency_stop(self) -> dict[str, Any]:
+        return self.send_gcode("M112")
+
+    def disconnect(self) -> None:
+        for obj in (self._file, self._sock):
+            if obj is not None:
+                try:
+                    obj.close()
+                except Exception:
+                    pass
+        self._file = None
+        self._sock = None
+        self.connected = False
+'''
+
+    broken_line = "from __nonexistent_dp_pkg import missing_sym  # INJECTED_FAULT_FOR_SELF_CORRECTION\n" if inject_broken_import_for_test else ""
+    main_py = f'''"""Single-entry Tkinter & headless --self-check / --live-demo UI for {safe_app}."""
+from __future__ import annotations
+
+import argparse
+import json
+{broken_line}
+from device_backend import (
+    DEFAULT_ENDPOINT,
+    DEFAULT_PROTOCOL,
+    LIMITS,
+    RobotArmSession,
+    validate_robot_command,
+)
+
+
+def run_self_check() -> int:
+    bad_joint, _ = validate_robot_command("G1 SHOULDER175", connected=True)
+    bad_load, _ = validate_robot_command({{"cmd": "set_load", "kg": 12.0}}, connected=True)
+    bad_unconn, _ = validate_robot_command("M115", connected=False)
+    ok_move, _ = validate_robot_command("G1 YAW30 SHOULDER55 ELBOW-20 W100 F800", connected=True)
+    if bad_joint or bad_load or bad_unconn or not ok_move:
+        print(json.dumps({{"ok": False, "error": "Robot safety lock verification failed"}}, ensure_ascii=False))
+        return 2
+    print(
+        json.dumps(
+            {{
+                "ok": True,
+                "app": {safe_app!r},
+                "protocol": DEFAULT_PROTOCOL,
+                "default_endpoint": DEFAULT_ENDPOINT,
+                "limits": LIMITS,
+            }},
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+def run_live_demo(endpoint: str) -> int:
+    sess = RobotArmSession()
+    conn = sess.connect(endpoint)
+    if not conn.get("ok"):
+        print(json.dumps({{"ok": False, "connect": conn}}, ensure_ascii=False))
+        return 1
+    try:
+        info = sess.send_gcode("M115")
+        st0 = sess.send_json({{"cmd": "status"}})
+        homed = sess.send_gcode("G28")
+        gcode_mv = sess.send_gcode("G1 YAW25 SHOULDER60 ELBOW-25 W120 F900")
+        json_mv = sess.send_json({{"cmd": "move_joints", "yaw": -20.0, "shoulder": 45.0, "elbow": -15.0, "winch_mm": 80.0}})
+        blocked_joint = sess.send_gcode("G1 SHOULDER165")
+        blocked_load = sess.send_json({{"cmd": "set_load", "kg": 9.5}})
+        estop = sess.emergency_stop()
+        reset = sess.send_gcode("M999")
+        ok_all = bool(
+            info.get("ok")
+            and st0.get("ok")
+            and homed.get("ok")
+            and gcode_mv.get("ok")
+            and json_mv.get("ok")
+            and blocked_joint.get("blocked")
+            and blocked_load.get("blocked")
+            and estop.get("ok")
+            and reset.get("ok")
+        )
+        print(
+            json.dumps(
+                {{
+                    "ok": ok_all,
+                    "endpoint": endpoint,
+                    "info": info,
+                    "status_initial": st0.get("reply"),
+                    "homed": homed,
+                    "gcode_move": gcode_mv,
+                    "json_move": json_mv,
+                    "guard_blocked_joint": blocked_joint,
+                    "guard_blocked_load": blocked_load,
+                    "estop": estop,
+                    "reset": reset,
+                }},
+                ensure_ascii=False,
+            )
+        )
+        return 0 if ok_all else 2
+    finally:
+        sess.disconnect()
+
+
+def launch_ui() -> int:
+    import tkinter as tk
+    from tkinter import ttk
+
+    root = tk.Tk()
+    root.title(f"{safe_app} ({{DEFAULT_PROTOCOL}})")
+    root.geometry("680x480")
+    sess = RobotArmSession()
+
+    top = ttk.Frame(root, padding=10)
+    top.pack(fill="x")
+    ep_var = tk.StringVar(value=DEFAULT_ENDPOINT)
+    ttk.Label(top, text="TCP Adres:").pack(side="left")
+    ttk.Entry(top, textvariable=ep_var, width=22).pack(side="left", padx=6)
+    status_var = tk.StringVar(value="Bağlı değil · Güvenlik Kilidi Aktif")
+    ttk.Label(top, textvariable=status_var).pack(side="right")
+
+    ctrl = ttk.Frame(root, padding=10)
+    ctrl.pack(fill="x")
+    yaw_v = tk.DoubleVar(value=0.0)
+    sh_v = tk.DoubleVar(value=45.0)
+    el_v = tk.DoubleVar(value=-30.0)
+    win_v = tk.DoubleVar(value=50.0)
+    for row_i, (lbl, var, lo, hi) in enumerate([
+        ("Yaw (-180..180°):", yaw_v, -180, 180),
+        ("Omuz (-15..115°):", sh_v, -15, 115),
+        ("Dirsek (-120..120°):", el_v, -120, 120),
+        ("Vinç Halatı (0..400mm):", win_v, 0, 400),
+    ]):
+        ttk.Label(ctrl, text=lbl).grid(row=row_i, column=0, sticky="w")
+        ttk.Scale(ctrl, from_=lo, to=hi, variable=var, length=240).grid(row=row_i, column=1, padx=8, pady=3)
+
+    log_box = tk.Text(root, height=11)
+    log_box.pack(fill="both", expand=True, padx=10, pady=8)
+
+    def append(msg: str) -> None:
+        log_box.insert("end", msg + "\\n")
+        log_box.see("end")
+
+    btns = ttk.Frame(root, padding=10)
+    btns.pack(fill="x")
+    ttk.Button(btns, text="Bağlan", command=lambda: append(json.dumps(sess.connect(ep_var.get()), ensure_ascii=False))).pack(side="left", padx=4)
+    ttk.Button(
+        btns,
+        text="Konuma Taşı (JSON)",
+        command=lambda: append(json.dumps(sess.send_json({{"cmd": "move_joints", "yaw": yaw_v.get(), "shoulder": sh_v.get(), "elbow": el_v.get(), "winch_mm": win_v.get()}}), ensure_ascii=False)),
+    ).pack(side="left", padx=4)
+    ttk.Button(btns, text="ACİL DURDUR (M112)", command=lambda: append(json.dumps(sess.emergency_stop(), ensure_ascii=False))).pack(side="right", padx=4)
+    root.mainloop()
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="{safe_app}")
+    parser.add_argument("--self-check", action="store_true", help="Verify robot safety guards headlessly")
+    parser.add_argument("--live-demo", default="", help="Execute verified TCP demo against HOST:PORT")
+    args = parser.parse_args(argv)
+    if args.self_check:
+        return run_self_check()
+    if args.live_demo:
+        return run_live_demo(args.live_demo)
+    return launch_ui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+    test_py = '''"""Generated Robot Arm / Mini Crane safety & resource verification tests."""
+from device_backend import resource_path, validate_robot_command
+
+
+def test_robot_safety_guards() -> None:
+    assert validate_robot_command("G1 YAW20 SHOULDER45 ELBOW-20 W100", connected=True)[0] is True
+    assert validate_robot_command("G1 SHOULDER170", connected=True)[0] is False
+    assert validate_robot_command({"cmd": "set_load", "kg": 9.0}, connected=True)[0] is False
+    assert validate_robot_command("M115", connected=False)[0] is False
+
+
+def test_resource_path_resolves() -> None:
+    assert resource_path("device_backend.py").name == "device_backend.py"
+'''
+
+    backend_path = output_dir / "device_backend.py"
+    main_path = output_dir / "app_main.py"
+    test_path = output_dir / "test_device_app.py"
+    req_path = output_dir / "requirements.txt"
+    backend_path.write_text(backend_py, encoding="utf-8")
+    main_path.write_text(main_py, encoding="utf-8")
+    test_path.write_text(test_py, encoding="utf-8")
+    req_path.write_text("# Pure Python 3.12 stdlib + tkinter\n", encoding="utf-8")
+    return {
+        "stage": "3_generation",
+        "output_dir": str(output_dir),
+        "files": [str(backend_path), str(main_path), str(test_path), str(req_path)],
+        "entry_script": str(main_path),
+        "injected_fault": inject_broken_import_for_test,
+    }
+
+
 def _slug_name(raw: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_]+", "_", (raw or "DeepPandaDeviceController").strip()).strip("_")
     return cleaned[:48] or "DeepPandaDeviceController"
@@ -302,6 +791,13 @@ def generate_device_control_app(
     safe_app = _slug_name(app_name)
     discovered_ports = json.dumps([p.get("port") for p in (discovery.get("serial_ports") or []) if p.get("port")])
     protocol_name = str(analysis.get("protocol") or "marlin_reprap_gcode")
+    if protocol_name == "robot_arm_crane_tcp":
+        return _generate_robot_arm_control_app(
+            output_dir,
+            safe_app=safe_app,
+            analysis=analysis,
+            inject_broken_import_for_test=inject_broken_import_for_test,
+        )
 
     backend_py = f'''"""Frozen-safe device communication backend with hardware safety locks."""
 from __future__ import annotations

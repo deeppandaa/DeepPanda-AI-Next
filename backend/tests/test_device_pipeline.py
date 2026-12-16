@@ -273,3 +273,74 @@ def test_execution_host_gating_and_deeppanda_context_bar(tmp_path: Path, monkeyp
     combined_ui = f"{idx_html}\n{app_js}\n{styles_css}"
     for forbidden in ("Search attachments", "recently opened", "Pull Request", "VS Code", "Files & Folders"):
         assert forbidden not in combined_ui, f"Found unexpected external UI string: {forbidden}"
+
+
+def test_virtual_robot_arm_crane_5stage_exe_e2e(tmp_path: Path) -> None:
+    import importlib.util
+    import sys
+
+    from app.device_pipeline import validate_robot_arm_command
+
+    assert is_device_or_exe_pipeline_request("F diskindeki sanal robot kol ve mini vinci kesfet, exe uret") is True
+    assert validate_robot_arm_command("G1 YAW20 SHOULDER50 ELBOW-20 W100 F800", connected=True)[0] is True
+    assert validate_robot_arm_command("G1 SHOULDER175", connected=True)[0] is False
+    assert validate_robot_arm_command({"cmd": "set_load", "kg": 11.0}, connected=True)[0] is False
+    assert validate_robot_arm_command("M115", connected=False)[0] is False
+
+    sim_file = Path(r"F:\DeepPanda-Virtual-RobotArm-Sim\robot_arm_sim.py")
+    probe = {
+        "serial_ports": [],
+        "network_services": [
+            {
+                "host": "127.0.0.1",
+                "port": 7135,
+                "service_hint": "robot_arm_crane_candidate",
+                "banner": "ok FIRMWARE_NAME:DeepPanda-VirtualRobotCrane PROTOCOL_VERSION:1.0 MACHINE_TYPE:3DOF_ARM_WINCH",
+            }
+        ],
+    }
+    res = build_with_self_correction(
+        tmp_path / "robot_arm_build",
+        target_hint="DeepPandaRobotArmController",
+        brief="robot kol mini vinç TCP G-Code & Servo JSON kontrol arayüzü",
+        compile_exe=bool(find_pyinstaller_executable()),
+        inject_fault_once=True,
+        probe_override=probe,
+    )
+    assert res["ok"] is True
+    assert res["analysis"]["protocol"] == "robot_arm_crane_tcp"
+    assert res["analysis"]["transport"] == "tcp_gcode_and_servo_json"
+    assert any("Removed" in r for r in res["repairs_applied"])
+    assert len(res["attempts"]) == 2
+
+    if sim_file.is_file() and res["build"].get("exe_path"):
+        spec = importlib.util.spec_from_file_location("robot_arm_sim", sim_file)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["robot_arm_sim"] = mod
+        spec.loader.exec_module(mod)
+        srv = mod.ThreadedRobotTCPServer(("127.0.0.1", 0), mod.RobotArmState())
+        import threading
+
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            port = srv.server_address[1]
+            demo = subprocess.run(
+                [res["build"]["exe_path"], "--live-demo", f"127.0.0.1:{port}"],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=30,
+                check=False,
+            )
+            assert demo.returncode == 0, demo.stdout + demo.stderr
+            payload = json.loads(demo.stdout.strip())
+            assert payload["ok"] is True
+            assert payload["guard_blocked_joint"]["blocked"] is True
+            assert payload["guard_blocked_load"]["blocked"] is True
+            assert payload["estop"]["ok"] is True
+        finally:
+            srv.shutdown()
+            srv.server_close()
