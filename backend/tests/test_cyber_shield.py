@@ -26,6 +26,7 @@ def test_cyber_shield_clean_then_threat_detection_and_dedup(tmp_path: Path) -> N
     ]
     fake_procs: list[dict[str, Any]] = [
         {"ProcessId": 100, "Name": "python.exe", "ExecutablePath": r"C:\Python312\python.exe", "CommandLine": "python -m uvicorn app.main:app"},
+        {"ProcessId": 101, "Name": "powershell.exe", "ExecutablePath": r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", "CommandLine": "powershell -NoProfile -NonInteractive -Command Get-NetTCPConnection -ErrorAction SilentlyContinue"},
     ]
     fake_pers: list[dict[str, Any]] = [
         {"location": r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "name": "OneDrive", "value": r"C:\Program Files\OneDrive\OneDrive.exe /background"},

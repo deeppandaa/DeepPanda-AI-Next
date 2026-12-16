@@ -43,8 +43,8 @@ _LOOPBACK_ADDRS: frozenset[str] = frozenset({"127.0.0.1", "::1", "localhost"})
 _WILDCARD_ADDRS: frozenset[str] = frozenset({"0.0.0.0", "::", "*"})
 
 _LOLBIN_SUSPICIOUS_RE = re.compile(
-    r"(?:powershell[^\n]{0,120}(?:-e(?:nc(?:odedcommand)?)?|frombase64string|iex\b|invoke-expression|"
-    r"downloadstring|net\.webclient)|"
+    r"(?:powershell[^\n]{0,120}(?:\s-e(?:nc(?:odedcommand)?)?(?=\s|$)|\bfrombase64string\b|\biex\b|\binvoke-expression\b|"
+    r"\bdownloadstring\b|net\.webclient)|"
     r"cmd\.exe\s+/c[^\n]{0,120}(?:powershell|curl|bitsadmin|certutil\s+-urlcache)|"
     r"(?:nc|ncat|netcat)[^\n]{0,60}\s+-e\s+|"
     r"mshta(?:\.exe)?\s+https?://|"
@@ -391,7 +391,13 @@ class CyberShieldPlugin:
             combined = f"{name}\n{exe_path}\n{cmdline}".strip()
             if not cmdline and not exe_path:
                 continue
-            if "pytest" in cmdline.lower() or "deeppanda agentic al" in cmdline.lower():
+            cmd_low = cmdline.lower()
+            if (
+                "pytest" in cmd_low
+                or "deeppanda agentic al" in cmd_low
+                or "get-nettcpconnection -erroraction silentlycontinue" in cmd_low
+                or "get-ciminstance win32_process -erroraction silentlycontinue" in cmd_low
+            ):
                 continue
 
             yara_hits = scan_bytes_with_yara(combined.encode("utf-8", errors="ignore"), self._compiled_yara)
@@ -581,6 +587,8 @@ class CyberShieldPlugin:
         }
 
     async def _daemon_loop(self) -> None:
+        # Defer first sweep briefly so server startup and short-lived TestClients stay instantaneous.
+        await asyncio.sleep(5)
         while self._daemon_enabled:
             try:
                 await self._scan_now({"from_daemon": True})

@@ -3024,6 +3024,28 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 + (f" · Recommended Context: `{rec_ctx}` tokens" if rec_ctx else "")
                                 + ".\n💡 **Next Step:** Run `list installed models` or `check system readiness` to inspect active model capacity."
                             )
+                    elif not advisor_tool_note and "cyber_shield.scan_now" in executed_auto_tool_name:
+                        cs_out = next(
+                            (r.get("output") for r in ok_runs if r.get("plugin") == "cyber_shield" and r.get("action") == "scan_now"),
+                            None,
+                        )
+                        if isinstance(cs_out, dict):
+                            risk_lbl = str(cs_out.get("risk_level") or "clean").upper()
+                            c_cnt = int(cs_out.get("connections_checked") or 0)
+                            p_cnt = int(cs_out.get("processes_checked") or 0)
+                            k_cnt = int(cs_out.get("persistence_checked") or 0)
+                            f_cnt = int(cs_out.get("findings_count") or 0)
+                            a_cnt = int(cs_out.get("alerts_sent") or 0)
+                            ast_info = cs_out.get("ast_security_summary")
+                            ast_cnt = int(ast_info.get("finding_count") or 0) if isinstance(ast_info, dict) else 0
+                            advisor_tool_note = (
+                                f"\n\n🛡️ **Ultra Siber Kalkan Özeti:** `{c_cnt}` TCP bağlantısı, `{p_cnt}` çalışan süreç ve "
+                                f"`{k_cnt}` başlangıç kaydı tarandı · Risk: **`{risk_lbl}`** · Bulgu: `{f_cnt}` (yeni bildirim: `{a_cnt}`)"
+                                + (f" · `ast-grep`: `{ast_cnt}` statik kod bulgusu." if isinstance(ast_info, dict) else ".")
+                                + "\n💡 **Sonraki Adım:** Ayrıntılar için üst çubuktaki **🔔 Uyarılar** çekmecesinden *Ultra Siber Kalkan* panelini açabilir veya `siber kalkan durum` yazabilirsiniz."
+                                if sov_lang != "en"
+                                else f"\n\n🛡️ **Ultra Cyber Shield Summary:** Scanned `{c_cnt}` TCP sockets, `{p_cnt}` processes, and `{k_cnt}` persistence entries · Risk: **`{risk_lbl}`** · Findings: `{f_cnt}` (alerts sent: `{a_cnt}`)."
+                            )
                     next_step_line = (
                         f"\n\n*Predicted Next Step:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                         if sov_lang == "en"
