@@ -872,6 +872,25 @@ class AutonomousErpAndDocHarvester:
             "portable_mirror_path": str(mirror_path),
         }
 
+    _KB_LEX_STOPWORDS = frozenset(
+        {
+            "bir", "ve", "veya", "ile", "için", "icin", "olan", "eden", "olarak", "kadar", "nasıl", "nasil",
+            "nedir", "kısa", "kisa", "tek", "sonuç", "sonuc", "sonucu", "durum", "durumu", "durumunu",
+            "kontrol", "özet", "ozet", "öneri", "oneri", "önerisi", "onerisi", "adım", "adim", "sonraki",
+            "dosya", "rapor", "raporu", "kaydet", "yaz", "ver", "yap", "bul", "çalıştır", "calistir",
+            "doğrula", "dogrula", "görev", "gorev", "veriyorum", "bilgisayar", "bilgisayarın", "sistem",
+            "betik", "kod", "python", "test", "veri", "verisi", "model", "modül", "modul", "and", "the",
+            "for", "with", "check", "short", "summary", "report", "save", "file", "run", "verify", "task",
+        }
+    )
+
+    @classmethod
+    def _extract_meaningful_kb_terms(cls, query: str) -> set[str]:
+        return {
+            t for t in re.findall(r"[a-z0-9çğıöşü_]{3,}", query.lower())
+            if t not in cls._KB_LEX_STOPWORDS
+        }
+
     def search_qdrant_kb(self, query: str, *, limit: int = 5, category: str = "") -> dict[str, Any]:
         q_clean = str(query or "").strip()
         if not q_clean:
@@ -900,12 +919,12 @@ class AutonomousErpAndDocHarvester:
                         limit=max(32, top_k * 6),
                         with_payload=True,
                     )
-                    q_terms = set(re.findall(r"[a-z0-9çğıöşü_]{3,}", q_clean.lower()))
+                    q_terms = self._extract_meaningful_kb_terms(q_clean)
                     cands: list[dict[str, Any]] = []
                     for v_rank, pt in enumerate(res.points, start=1):
                         pl = pt.payload or {}
                         hay = f"{pl.get('title', '')} {pl.get('source_id', '')} {pl.get('text', '')}".lower()
-                        lex_hits = sum(1 for t in q_terms if t in hay)
+                        lex_hits = sum(1 for t in q_terms if re.search(rf"\b{re.escape(t)}", hay))
                         cands.append({"pt": pt, "pl": pl, "v_rank": v_rank, "lex_hits": lex_hits})
                     by_lex = sorted(range(len(cands)), key=lambda i: (-cands[i]["lex_hits"], cands[i]["v_rank"]))
                     lex_ranks = {idx: r for r, idx in enumerate(by_lex, start=1)}
@@ -942,7 +961,7 @@ class AutonomousErpAndDocHarvester:
         if not hits:
             mirror_path = self.kb_dir / "qdrant_points_mirror.jsonl"
             if mirror_path.is_file():
-                q_terms = set(re.findall(r"[a-z0-9çğıöşü_]{3,}", q_clean.lower()))
+                q_terms = self._extract_meaningful_kb_terms(q_clean)
                 scored: list[tuple[float, dict[str, Any]]] = []
                 for ln in mirror_path.read_text(encoding="utf-8").splitlines():
                     if not ln.strip():
@@ -952,7 +971,8 @@ class AutonomousErpAndDocHarvester:
                         continue
                     vec = obj.get("vector") or []
                     cos = sum(a * b for a, b in zip(q_vec, vec, strict=False)) if len(vec) == len(q_vec) else 0.0
-                    lex_bonus = 0.04 * sum(1 for t in q_terms if t in str(obj.get("text", "")).lower())
+                    hay_m = str(obj.get("text", "")).lower()
+                    lex_bonus = 0.04 * sum(1 for t in q_terms if re.search(rf"\b{re.escape(t)}", hay_m))
                     scored.append((cos + lex_bonus, obj))
                 scored.sort(key=lambda item: item[0], reverse=True)
                 for sc, obj in scored[:top_k]:

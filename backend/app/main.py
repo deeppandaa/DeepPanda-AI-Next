@@ -78,6 +78,7 @@ from app.persona import (
     build_persona_prompt,
     build_turn_language_guard,
     detect_language,
+    extract_inline_translation_source,
     extract_translation_target_lang,
     grade_answer,
     is_incoherent_text,
@@ -2406,36 +2407,74 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
 
                 clean_msg = re.sub(r"\s+", " ", request.message.strip())
                 followup_cues = (
-                    "bunu", "bu kodu", "test ekle", "açıkla", "acikla", "örnek ver", "ornek ver",
+                    "test ekle", "açıkla", "acikla", "örnek ver", "ornek ver",
                     "geliştir", "gelistir", "düzelt", "duzelt", "kaydet", "kayıt et", "kayit et",
                     "çevir", "cevir", "tercüme", "tercume", "ingilizce", "türkçe", "turkce", "arapça", "arapca",
-                    "özetle", "ozetle", "bunları", "bunlari", "yukarıdaki", "yukaridaki",
-                    "this", "this code", "translate", "add test", "explain", "example", "improve", "fix", "save",
-                    "هذا", "اشرح", "ترجم", "حسّن", "احفظ", "أضف اختبار", "مثال",
+                    "özetle", "ozetle", "add test", "explain", "example", "improve", "fix", "save",
+                    "اشرح", "حسّن", "احفظ", "أضف اختبار", "مثال",
                 )
                 transform_cues = (
                     "çevir", "cevir", "tercüme", "tercume", "translate",
                     "ingilizce", "i̇ngilizce", "türkçe", "turkce", "arapça", "arapca",
-                    "özetle", "ozetle", "bunu", "bunları", "bunlari", "bu cevabı", "bu kodu",
-                    "yukarıdaki", "yukaridaki", "önceki", "onceki", "öneriye", "oneriye",
-                    "buna göre", "buna gore", "listeyi", "kayıt et", "kayit et", "kaydet",
-                    ".txt", ".md", "this", "that", "ترجم", "هذا",
+                    "özetle", "ozetle", "listeyi", "kayıt et", "kayit et", "kaydet", "ترجم",
                 )
+                _self_contained_task_re = re.compile(
+                    r"^(?:g[öo]rev\s+veriyorum\b|yeni\s+g[öo]rev\b)|"
+                    r"(?:\bpython\b|\bscript\b|\bbetik\b|\bexe\b|\b3d\s+yazıcı\b|\bsens[öo]r\b|\bsim[üu]l)",
+                    re.IGNORECASE,
+                )
+                _anaphora_ref_re = re.compile(
+                    r"(?:\bbunu\b|\bbu\s+kodu\b|\bbu\s+cevab[ıi]\b|\bbunlar[ıi]\b|\byukar[ıi]daki\w*\b|"
+                    r"\b[öo]nceki\w*\b|\bbuna\s+g[öo]re\b|\bthis\s+code\b|\bthat\s+code\b|هذا)",
+                    re.IGNORECASE,
+                )
+                is_self_contained_task = bool(_self_contained_task_re.search(clean_msg))
+                has_anaphora_ref = bool(_anaphora_ref_re.search(clean_msg))
                 open_approval = is_open_ended_action_approval(clean_msg)
                 translation_target = extract_translation_target_lang(clean_msg)
                 is_followup_or_transform = bool(translation_target) or (
-                    bool(prior_msgs) and (
-                        open_approval or any(cue in clean_msg.lower() for cue in transform_cues)
+                    bool(prior_msgs)
+                    and (
+                        open_approval
+                        or has_anaphora_ref
+                        or (
+                            len(clean_msg) < 70
+                            and not is_self_contained_task
+                            and any(cue in clean_msg.lower() for cue in transform_cues)
+                        )
                     )
                 )
                 effective_msg = clean_msg
-                if prev_user_topic and not translation_target and (open_approval or any(cue in clean_msg.lower() for cue in followup_cues)):
+                if (
+                    prev_user_topic
+                    and not translation_target
+                    and (
+                        open_approval
+                        or (has_anaphora_ref and not is_self_contained_task)
+                        or (
+                            len(clean_msg) < 70
+                            and not is_self_contained_task
+                            and any(cue in clean_msg.lower() for cue in followup_cues)
+                        )
+                    )
+                ):
                     effective_msg = f"{prev_user_topic} — {clean_msg}"
                 sov_lang = translation_target or resolve_turn_language(clean_msg, request.ui_language)
 
+                exec_host_raw = str(request.execution_host or "").strip().lower()
+                pub_web_active = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+                exec_host = (
+                    exec_host_raw
+                    if exec_host_raw in {"agent-host", "sandbox", "chat-only"}
+                    else ("sandbox" if pub_web_active else "agent-host")
+                )
+                agent_save_allowed = bool(
+                    (request.mode == "agent" or exec_host == "agent-host")
+                    and exec_host != "chat-only"
+                )
                 force_tool_or_save = bool(
                     not translation_target
-                    and request.mode == "agent"
+                    and agent_save_allowed
                     and has_mandatory_save_or_tool_intent(clean_msg, prior_msgs)
                 )
                 sov_intent = "chat" if translation_target else classify_sovereign_intent(effective_msg, request.mode)
@@ -2451,13 +2490,6 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         effective_msg,
                         re.IGNORECASE,
                     )
-                )
-                exec_host_raw = str(request.execution_host or "").strip().lower()
-                pub_web_active = os.getenv("DEEPPANDA_PUBLIC_WEB_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
-                exec_host = (
-                    exec_host_raw
-                    if exec_host_raw in {"agent-host", "sandbox", "chat-only"}
-                    else ("sandbox" if pub_web_active else "agent-host")
                 )
 
                 det_proposal = (
@@ -2638,32 +2670,44 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     rag_snippets.append(f"[Hafıza: {m_item.get('title') or 'not'}] {clean_mem}")
                     except Exception as exc:
                         logger.debug("Sovereign memory RAG skipped: %s", exc)
-                    try:
-                        kb_res = await plugin_gateway.invoke(
-                            "deeppanda_native_brain",
-                            "search_qdrant_engineering_kb",
-                            {"query": clean_msg[:180], "limit": 4},
+                    _kb_domain_explicit = bool(
+                        re.search(
+                            r"\b(?:qdrant|rag|bilgi\s+bank|kb|erp|scada|modbus|sbom|mlflow|sql|mimari|rehber|hafıza|hafiza)\b",
+                            clean_msg,
+                            re.IGNORECASE,
                         )
-                        seen_kb_titles: set[str] = set()
-                        for q_item in kb_res.get("results") or []:
-                            if isinstance(q_item, dict) and q_item.get("text"):
-                                title_key = str(q_item.get("title") or q_item.get("source_id") or "").strip()
-                                if title_key in seen_kb_titles:
-                                    continue
-                                clean_q = _clean_rag_chunk(q_item["text"], 260)
-                                if not clean_q:
-                                    continue
-                                lex_m = int(q_item.get("lexical_matches") or 0)
-                                q_score = float(q_item.get("score") or 0.0)
-                                if lex_m >= 2 or (lex_m >= 1 and q_score >= 0.052):
-                                    seen_kb_titles.add(title_key)
-                                    if lex_m >= 3:
-                                        qdrant_strong_hit = True
-                                    rag_snippets.append(f"[QdrantKB: {title_key}] {clean_q}")
-                                    if len(seen_kb_titles) >= 2:
-                                        break
-                    except Exception as exc:
-                        logger.debug("Sovereign Qdrant KB RAG skipped: %s", exc)
+                    )
+                    _host_tool_only = bool(det_tool_plan) and all(
+                        (p, a) in {("system", "hardware"), ("system", "readiness"), ("ollama", "models"), ("jobs", "list"), ("windows_watchdog", "status")}
+                        for p, a, _ in det_tool_plan
+                    )
+                    if not (_host_tool_only and not _kb_domain_explicit) and not (is_self_contained_task and not _kb_domain_explicit):
+                        try:
+                            kb_res = await plugin_gateway.invoke(
+                                "deeppanda_native_brain",
+                                "search_qdrant_engineering_kb",
+                                {"query": clean_msg[:180], "limit": 4},
+                            )
+                            seen_kb_titles: set[str] = set()
+                            for q_item in kb_res.get("results") or []:
+                                if isinstance(q_item, dict) and q_item.get("text"):
+                                    title_key = str(q_item.get("title") or q_item.get("source_id") or "").strip()
+                                    if title_key in seen_kb_titles:
+                                        continue
+                                    clean_q = _clean_rag_chunk(q_item["text"], 260)
+                                    if not clean_q:
+                                        continue
+                                    lex_m = int(q_item.get("lexical_matches") or 0)
+                                    q_score = float(q_item.get("score") or 0.0)
+                                    if lex_m >= 2 or (_kb_domain_explicit and lex_m >= 1 and q_score >= 0.052):
+                                        seen_kb_titles.add(title_key)
+                                        if lex_m >= 3:
+                                            qdrant_strong_hit = True
+                                        rag_snippets.append(f"[QdrantKB: {title_key}] {clean_q}")
+                                        if len(seen_kb_titles) >= 2:
+                                            break
+                        except Exception as exc:
+                            logger.debug("Sovereign Qdrant KB RAG skipped: %s", exc)
                     if any(k in clean_msg.lower() for k in ("dosya", "fonksiyon", "sınıf", "sinif", "modül", "modul", "eklenti", "plugin", "proje", "graph")):
                         try:
                             cg_res = await plugin_gateway.invoke("codegraph", "search", {"query": clean_msg[:80], "limit": 3})
@@ -2817,13 +2861,18 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     if ok_runs:
                         executed_auto_tool_name = ", ".join(executed_tool_names)
                         preview_blocks: list[str] = []
-                        per_item_limit = 1400 if len(ok_runs) == 1 else 620
+                        per_item_limit = 2600 if len(ok_runs) == 1 else 780
                         for r in ok_runs:
                             fn = f"{r['plugin']}.{r['action']}"
                             arg_tag = f" · argümanlar: `{json.dumps(r['args'], ensure_ascii=False)}`" if r.get("args") else ""
+                            raw_json = json.dumps(r["output"], ensure_ascii=False, indent=2)
+                            if len(raw_json) > per_item_limit:
+                                # Trim strictly at line boundaries so JSON previews are never sliced mid-key.
+                                cut_lines = raw_json[:per_item_limit].splitlines()[:-1]
+                                raw_json = "\n".join(cut_lines) + "\n  ...\n}"
                             preview_blocks.append(
                                 f"\n\n**🔧 Otonom Yerel Araç Çıktısı (`{fn}`{arg_tag}):**\n"
-                                f"```json\n{json.dumps(r['output'], ensure_ascii=False, indent=2)[:per_item_limit]}\n```"
+                                f"```json\n{raw_json}\n```"
                             )
                         auto_tool_summary = "".join(preview_blocks)
 
@@ -2923,6 +2972,46 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             else "\n\n💡 **Short Recommendation / Note:** Once a live COM/USB port or Moonraker service is present, "
                             "ask `build 3d printer control UI and exe` to generate and package a bounded controller (`MAX_NOZZLE_TEMP_C=260`, `M112`)."
                         )
+                    elif not advisor_tool_note and "system.hardware" in executed_auto_tool_name:
+                        hw_out = next(
+                            (r.get("output") for r in ok_runs if r.get("plugin") == "system" and r.get("action") == "hardware"),
+                            None,
+                        )
+                        if isinstance(hw_out, dict):
+                            cpu_n = hw_out.get("cpu_count") or hw_out.get("cpu_logical") or "?"
+                            ram_tot_mb = hw_out.get("ram_total_mb")
+                            ram_avl_mb = hw_out.get("ram_available_mb")
+                            ram_gb = (
+                                round(float(ram_tot_mb) / 1024.0, 1)
+                                if isinstance(ram_tot_mb, (int, float)) and ram_tot_mb > 0
+                                else (hw_out.get("ram_total_gb") or hw_out.get("ram_gb") or "?")
+                            )
+                            ram_avl_note = (
+                                f" (`{round(float(ram_avl_mb) / 1024.0, 1)} GB` boş)"
+                                if isinstance(ram_avl_mb, (int, float)) and ram_avl_mb > 0
+                                else ""
+                            )
+                            gpu_obj = hw_out.get("gpu")
+                            if isinstance(gpu_obj, dict) and gpu_obj.get("available"):
+                                g_vram = round(float(gpu_obj.get("memory_mb") or 0) / 1024.0, 1)
+                                gpu_names = f"{gpu_obj.get('name', 'GPU')} (`{g_vram} GB VRAM`)"
+                            else:
+                                gpus_val = hw_out.get("gpus") or []
+                                gpu_names = ", ".join(
+                                    f"{g.get('name', 'GPU')} ({g.get('vram_gb', '?')} GB)" if isinstance(g, dict) else str(g)
+                                    for g in (gpus_val if isinstance(gpus_val, list) else [])
+                                ) or "Algılanamadı"
+                            rec_ctx = hw_out.get("recommended_context")
+                            ctx_note = f" · Önerilen Bağlam: `{rec_ctx}` token" if rec_ctx else ""
+                            advisor_tool_note = (
+                                f"\n\n📋 **Kısa Donanım Özeti:** `{cpu_n}` mantıksal CPU · `{ram_gb} GB` RAM{ram_avl_note} · GPU: {gpu_names}{ctx_note}.\n"
+                                f"💡 **Sonraki Adım Önerisi:** Model veya VRAM yükünü ölçmek için `kurulu modelleri listele` ya da "
+                                f"servis/bağımlılık doğrulaması için `sistem hazırlık taraması yap` isteğini çalıştırabilirsiniz."
+                                if sov_lang != "en"
+                                else f"\n\n📋 **Hardware Summary:** `{cpu_n}` logical CPUs · `{ram_gb} GB` RAM · GPU: {gpu_names}"
+                                + (f" · Recommended Context: `{rec_ctx}` tokens" if rec_ctx else "")
+                                + ".\n💡 **Next Step:** Run `list installed models` or `check system readiness` to inspect active model capacity."
+                            )
                     next_step_line = (
                         f"\n\n*Predicted Next Step:* `{pred_res.get('predicted_next_category')}` — {pred_res.get('proactive_recommendation')}"
                         if sov_lang == "en"
@@ -3049,11 +3138,8 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                         raw_src = re.sub(r"\n+\*(?:Tahmin Edilen|Predicted Next)[^\n]+$", "", raw_src).strip()
                                         last_assistant_src = raw_src[:3600]
                                         break
-                                iso_src = (
-                                    last_assistant_src
-                                    if (last_assistant_src and len(clean_msg) < 160)
-                                    else clean_msg
-                                )
+                                inline_src = extract_inline_translation_source(clean_msg)
+                                iso_src = inline_src if inline_src else (last_assistant_src or clean_msg)
                                 lang_name_map = {"en": "English", "tr": "Turkish", "ar": "Arabic"}
                                 target_name = lang_name_map.get(translation_target, "English")
                                 iso_prompt = (
@@ -3335,7 +3421,10 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 "```" not in teacher_reply and "def " not in teacher_reply
                             ):
                                 teacher_reply = ""
-                            converted = canonicalize_to_dp_purecode(teacher_reply, task_hint=effective_msg[:80])
+                            converted = canonicalize_to_dp_purecode(
+                                teacher_reply,
+                                task_hint=(clean_msg if is_self_contained_task else effective_msg)[:80],
+                            )
                             if converted:
                                 dp_styled = converted
                                 if auto_harvest_lessons:
@@ -3444,8 +3533,12 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             else " · `Çalıştırıldı: _dp_selftest() = 0 ✓`"
                         ) if sbx_res.get("passed") else ""
                     ws_preview_note = ""
-                    if force_tool_or_save and request.mode == "agent" and sig_src:
-                        ws_target = derive_default_workspace_py_path(effective_msg)
+                    sbx_stdout = str(sbx_res.get("stdout") or "").strip()
+                    if sbx_stdout:
+                        ws_preview_note += f"\n\n**▶ Doğrulanan Çalışma Çıktısı:**\n```text\n{sbx_stdout[:800]}\n```"
+                    code_task_msg = clean_msg if is_self_contained_task else effective_msg
+                    if force_tool_or_save and agent_save_allowed and sig_src:
+                        ws_target = derive_default_workspace_py_path(code_task_msg)
                         try:
                             ws_prev = await plugin_gateway.invoke(
                                 "workspace",
@@ -3454,23 +3547,37 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             )
                             sov_tools.append({"name": "workspace.preview_write", "status": "completed"})
                             exp_sha = str(ws_prev.get("expected_sha256") or "yeni_dosya")[:16]
-                            ws_preview_note = (
+                            ws_preview_note += (
                                 f"\n\n**📂 Varsayılan Kayıt Hedefi & Diff Önizlemesi (`workspace.preview_write`):** "
                                 f"`{ws_target}` · `expected_sha256={exp_sha}` *(Onaylı diske yazım için Qt Ajan modu veya `workspace.write` hazır)*"
                             )
                         except Exception as exc:
                             logger.debug("Sovereign workspace preview_write skipped: %s", exc)
-                        if should_emit_single_background_bundle(effective_msg, 1):
+                        if should_emit_single_background_bundle(code_task_msg, 1):
                             try:
-                                code_bundle_name = build_single_tool_bundle_filename(effective_msg)
-                                code_bundle_md = (
-                                    f"# DeepPanda Sovereign Tek Çıktı Paketi\n\n"
-                                    f"- **İstek:** {clean_msg}\n"
-                                    f"- **Önerilen Yol:** `{ws_target}`\n"
-                                    f"- **Sandbox Durumu:** `{ast_lbl}` · `_dp_selftest() = {sbx_res.get('passed')}`\n\n"
-                                    f"```python\n{sig_src}\n```\n"
-                                )
-                                ws_preview_note += await _persist_single_output_file(code_bundle_name, code_bundle_md)
+                                code_bundle_name = build_single_tool_bundle_filename(code_task_msg)
+                                if code_bundle_name.endswith(".txt"):
+                                    code_bundle_body = (
+                                        "DeepPanda Sovereign Tek Çıktı Raporu\n"
+                                        "====================================\n"
+                                        f"İstek: {clean_msg}\n"
+                                        f"Hedef Betik: {ws_target}\n"
+                                        f"Sandbox Durumu: {ast_lbl} | _dp_selftest() = {sbx_res.get('passed')}\n"
+                                        f"Doğrulanan Çıktı:\n{sbx_stdout or '(stdout üretilmedi; _dp_selftest() == 0 doğrulandı)'}\n\n"
+                                        "Doğrulanmış Python Kodu:\n"
+                                        "-------------------------\n"
+                                        f"{sig_src}\n"
+                                    )
+                                else:
+                                    code_bundle_body = (
+                                        f"# DeepPanda Sovereign Tek Çıktı Paketi\n\n"
+                                        f"- **İstek:** {clean_msg}\n"
+                                        f"- **Önerilen Yol:** `{ws_target}`\n"
+                                        f"- **Sandbox Durumu:** `{ast_lbl}` · `_dp_selftest() = {sbx_res.get('passed')}`\n"
+                                        + (f"\n## Doğrulanan Çıktı\n\n```text\n{sbx_stdout}\n```\n" if sbx_stdout else "\n")
+                                        + f"\n```python\n{sig_src}\n```\n"
+                                    )
+                                ws_preview_note += await _persist_single_output_file(code_bundle_name, code_bundle_body)
                             except Exception as exc:
                                 logger.debug("Sovereign code single bundle write skipped: %s", exc)
 

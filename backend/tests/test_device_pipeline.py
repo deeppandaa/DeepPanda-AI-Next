@@ -346,3 +346,130 @@ def test_virtual_robot_arm_crane_5stage_exe_e2e(tmp_path: Path) -> None:
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+def test_live_studio_bugfixes_regression(tmp_path: Path, monkeypatch) -> None:
+    from app.autonomous_erp_and_doc_harvester import AutonomousErpAndDocHarvester
+    from app.persona import extract_inline_translation_source
+    from app.sovereign_cortex import (
+        build_single_tool_bundle_filename,
+        classify_sovereign_intent,
+        execute_dp_purecode_sandbox,
+        should_emit_single_background_bundle,
+    )
+
+    # 1. Word-math with typo must stay 'chat', never route to DP-PureCode.
+    word_math = "Bşr atlyede 12 rfa var, her rafta 5 ktu ve her ktuda 4 sensr varsa toplm kaç sensr var? Kısca mantığını yaz."
+    assert classify_sovereign_intent(word_math, "chat") == "chat"
+    assert classify_sovereign_intent(word_math, "agent") == "chat"
+
+    # 2. Inline translation extraction (<160 chars) must preserve inline source, while anaphora returns ''.
+    inline_prompt = (
+        "Sadece şu metni İngilizceye çevir, ekstra açıklama ekleme: "
+        "DeepPanda artık 5 aşamalı donanım keşfi ve kendi kendini onaran EXE derleme hattıyla çalışıyor."
+    )
+    assert len(inline_prompt) < 160
+    extracted = extract_inline_translation_source(inline_prompt)
+    assert extracted.startswith("DeepPanda artık 5 aşamalı donanım keşfi")
+    assert extract_inline_translation_source("Bunu İngilizceye çevir") == ""
+
+    # 3. Single .txt background report detection & filename extension preservation.
+    prime_task = (
+        "Görev veriyorum: python ile 1'den 20'ye kadar asal sayıları bulan kısa bir betik yaz, "
+        "çalıştırıp çıktısını doğrula ve sonucu tek bir .txt raporu olarak kaydet."
+    )
+    assert should_emit_single_background_bundle(prime_task, 1) is True
+    bundle_name = build_single_tool_bundle_filename(prime_task)
+    assert bundle_name.endswith(".txt")
+
+    # 4. QdrantKB stopword extraction ignores generic prompt glue while keeping real domain tokens.
+    hw_terms = AutonomousErpAndDocHarvester._extract_meaningful_kb_terms(
+        "Bilgisayarın donanım ve GPU durumunu kontrol et, kısa bir özet ve sonraki adım önerisi ver."
+    )
+    assert "durumunu" not in hw_terms and "kontrol" not in hw_terms
+    scada_terms = AutonomousErpAndDocHarvester._extract_meaningful_kb_terms("Modbus SCADA PLC register analizi")
+    assert {"modbus", "scada"}.issubset(scada_terms)
+
+    # 5. Sandbox captures main() / __main__ stdout cleanly while passing _dp_selftest().
+    sbx = execute_dp_purecode_sandbox(
+        "def asal(n: int) -> list[int]:\n"
+        "    return [x for x in range(2, n + 1) if all(x % d for d in range(2, int(x ** 0.5) + 1))]\n\n"
+        "def main() -> None:\n"
+        "    print('Asal Sayılar (Doğrulama başarılı):', asal(20))\n\n"
+        "def _dp_selftest() -> int:\n"
+        "    assert asal(20) == [2, 3, 5, 7, 11, 13, 17, 19]\n"
+        "    return 0\n"
+    )
+    assert sbx["passed"] is True
+    assert "Asal Sayılar (Doğrulama başarılı): [2, 3, 5, 7, 11, 13, 17, 19]" in sbx["stdout"]
+
+    # 6. End-to-end multi-turn session test: Turn 4A hardware + Turn 4B self-contained prime .txt bundle.
+    monkeypatch.setenv("AI_DATA_DIR", str(tmp_path / "ai_data"))
+    monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("DEEPPANDA_WORKSPACE_OUT_DIR", str(tmp_path / "ws_out"))
+    monkeypatch.setattr("app.plugins.deeppanda_native_brain.resolve_gpu_worker_python", lambda _base_dir: None)
+    app = create_app()
+    gw = app.state.plugin_gateway
+    orig_invoke = gw.invoke
+
+    async def _mock_invoke(plugin_id: str, action: str, payload: dict | None = None, **kwargs):
+        if plugin_id == "ollama" and action == "models":
+            return {"models": [{"name": "qwen2.5:7b"}]}
+        if plugin_id == "ollama" and action == "chat":
+            return {
+                "message": {
+                    "role": "assistant",
+                    "content": (
+                        "```python\n"
+                        "def asal_bul(limit: int = 20) -> list[int]:\n"
+                        "    return [n for n in range(2, limit + 1) if all(n % d != 0 for d in range(2, int(n ** 0.5) + 1))]\n\n"
+                        "def main() -> None:\n"
+                        "    print('Asal Sayilar (1-20):', asal_bul(20))\n\n"
+                        "def _dp_selftest() -> int:\n"
+                        "    assert asal_bul(20) == [2, 3, 5, 7, 11, 13, 17, 19]\n"
+                        "    return 0\n"
+                        "```"
+                    ),
+                }
+            }
+        return await orig_invoke(plugin_id, action, payload, **kwargs)
+
+    monkeypatch.setattr(gw, "invoke", _mock_invoke)
+    with TestClient(app) as client:
+        r_hw = client.post(
+            "/api/chat",
+            json={
+                "provider": "deeppanda_native_brain",
+                "model": "deeppanda-sovereign",
+                "mode": "agent",
+                "ui_language": "tr",
+                "message": "Bilgisayarın donanım ve GPU durumunu kontrol et, kısa bir özet ve sonraki adım önerisi ver.",
+            },
+        )
+        assert r_hw.status_code == 200
+        hw_body = r_hw.json()["message"]["content"]
+        sid = r_hw.json()["session_id"]
+        assert "system.hardware" in hw_body
+        assert "Spider & BIRD-SQL" not in hw_body
+        assert "Kısa Donanım Özeti" in hw_body
+        assert "? GB RAM" not in hw_body
+
+        # Simulate Web Studio UI payload (execution_host='agent-host' even without explicit mode='agent')
+        r_prime = client.post(
+            "/api/chat",
+            json={
+                "provider": "deeppanda_native_brain",
+                "model": "deeppanda-sovereign",
+                "execution_host": "agent-host",
+                "ui_language": "tr",
+                "session_id": sid,
+                "message": prime_task,
+            },
+        )
+        assert r_prime.status_code == 200
+        prime_body = r_prime.json()["message"]["content"]
+        assert "Bilgisayarın donanım" not in prime_body
+        assert "Asal Sayilar (1-20): [2, 3, 5, 7, 11, 13, 17, 19]" in prime_body
+        assert ".txt" in prime_body
+        assert "/api/multi-agent/files/" in prime_body
+

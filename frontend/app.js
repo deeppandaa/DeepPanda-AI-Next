@@ -4159,6 +4159,7 @@ async function sendChatMessage(message, model, { echo = true } = {}) {
         message,
         model,
         workflow: workflowSelect.value || 'standard',
+        mode: (agentHostSelect?.value || 'agent-host') === 'agent-host' ? 'agent' : 'ask',
         session_id: activeSessionId || null,
         ui_language: window.DeepPandaI18n?.getLang?.() || document.documentElement.lang || null,
         execution_host: agentHostSelect?.value || 'agent-host',

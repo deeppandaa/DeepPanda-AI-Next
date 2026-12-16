@@ -181,6 +181,52 @@ def extract_translation_target_lang(message: str) -> str | None:
     return None
 
 
+_ANAPHORA_ONLY_TRANSLATE_RE = re.compile(
+    r"^(?:bunu|şunu|sunu|yukarıdaki(?:ni)?|yukaridaki(?:ni)?|önceki(?:ni)?|onceki(?:ni)?|son\s+yanıtı|"
+    r"this|that|above|previous|last\s+reply|هذا|السابق)[\s\.,!?:;]*$",
+    re.IGNORECASE,
+)
+
+
+def extract_inline_translation_source(message: str) -> str:
+    """Return inline source text embedded inside a translation request, or '' if referencing a prior turn."""
+    clean = str(message or "").strip()
+    if not clean:
+        return ""
+
+    # 1. Directive prefix followed by ':' outside URLs (e.g. "Sadece şu metni İngilizceye çevir: DeepPanda ...")
+    for m in re.finditer(r":(?!//)", clean):
+        idx = m.start()
+        head = clean[:idx].strip()
+        tail = clean[idx + 1 :].strip().strip("`\"'“”«»")
+        if head and (_TRANSLATE_KW_RE.search(head) or re.search(r"(?:çevir|cevir|terc[üu]me|translate|metni|text)", head, re.IGNORECASE)):
+            if len(tail) >= 6 and not _ANAPHORA_ONLY_TRANSLATE_RE.match(tail):
+                return tail
+
+    # 2. Explicitly quoted text span (if >= 6 chars)
+    q_m = re.search(r"[\"“«']([^\"”»']{6,})[\"”»']", clean)
+    if q_m:
+        quoted = q_m.group(1).strip()
+        if quoted and not _ANAPHORA_ONLY_TRANSLATE_RE.match(quoted):
+            return quoted
+
+    # 3. Strip leading/trailing translation boilerplate; keep payload if non-anaphoric
+    stripped = re.sub(
+        r"\b(?:sadece|yalnızca|yalnizca|ekstra\s+açıklama\s+ekleme\w*|açıklama\s+yapma\w*|"
+        r"rag\s+bağlamı\s+ekleme\w*|şu\s+metni|şunu|bunu|metni|"
+        r"ingilizceye|türkçeye|turkceye|arapçaya|arapcaya|english|turkish|arabic|"
+        r"çevir|cevir|tercüme\s+et|tercume\s+et|translate(?:\s+only)?(?:\s+to|\s+into)?|"
+        r"only|without\s+extra\s+explanation|text|ترجم)\b",
+        " ",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    stripped = re.sub(r"^[\s,.:;\-]+|[\s,.:;\-]+$", "", re.sub(r"\s+", " ", stripped)).strip()
+    if len(stripped) >= 12 and len(stripped.split()) >= 2 and not _ANAPHORA_ONLY_TRANSLATE_RE.match(stripped):
+        return stripped
+    return ""
+
+
 def resolve_turn_language(message: str, ui_language: str | None = None) -> str:
     """Resolve turn response language, enforcing explicit directives and non-default UI badge locks."""
     clean = str(message or "").strip()

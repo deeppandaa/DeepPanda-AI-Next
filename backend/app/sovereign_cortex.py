@@ -2237,6 +2237,21 @@ def ground_sovereign_tool_exec(input_text: str, raw_tool_exec: str) -> str:
     return f"<TOOL_EXEC> {json.dumps(rebuilt, ensure_ascii=False)}"
 
 
+_EXPLICIT_CODE_ARTIFACT_RE = re.compile(
+    r"(?:\b(?:python|kod\w*|betik|script|fonksiyon\w*|sınıf|sinif|class|cli|modül\w*|modul\w*|"
+    r"algoritma\w*|sqlite\w*|sha256|hmac|json\w*|sql|tcp|port|socket|http|api|regex|parser|"
+    r"arayüz\w*|arayuz\w*|gui|uygulama\w*|program\w*|sistemcore|systemcore|erp|qdrant|"
+    r"dijkstra|merkle|jaccard|pubsub|lru|ttl|circuit|breaker|def|import)\b|\.py\b|\.exe\b)",
+    re.IGNORECASE,
+)
+_WORD_MATH_OR_PROSE_LOGIC_RE = re.compile(
+    r"(?:\bkaç\s+(?:tane\s+)?\w+\s+var\b|\btoplam\b|\btoplm\b|\bmant[ıi][ğg][ıi]n[ıi]\b|"
+    r"\bk[ıi]sa(?:ca)?\s+(?:mant|açıkla|acikla|özet|ozet|yaz)\b|\bad[ıi]m\s+ad[ıi]m\s+açıkla\b|"
+    r"\bneden\s+(?:böyle|boyle|olur)\b)",
+    re.IGNORECASE,
+)
+
+
 def classify_sovereign_intent(message: str, mode: str = "agent") -> str:
     """Classify incoming Sovereign Cortex prompt into `'plan'`, `'code'`, or `'chat'`."""
     clean = str(message or "").strip()
@@ -2255,6 +2270,8 @@ def classify_sovereign_intent(message: str, mode: str = "agent") -> str:
     ):
         return "chat"
     if _CONCEPTUAL_CHAT_QUESTION_RE.search(clean) and not _IMPERATIVE_CODE_VERB_RE.search(clean):
+        return "chat"
+    if _WORD_MATH_OR_PROSE_LOGIC_RE.search(clean) and not _EXPLICIT_CODE_ARTIFACT_RE.search(clean):
         return "chat"
     if _CODE_INTENT_RE.search(clean):
         return "code"
@@ -2645,7 +2662,8 @@ _OPEN_ENDED_APPROVAL_RE = re.compile(
 _MANDATORY_FILE_SAVE_RE = re.compile(
     r"(?:\bkaydet\w*\b|\bkayded\w*\b|\bkayıt\s*e[td]\w*\b|\bkayit\s*e[td]\w*\b|\bdosyaya\s+yaz\w*\b|\bdiske\s+yaz\w*\b|"
     r"\bdosya\s+oluştur\w*\b|\bdosya\s+olustur\w*\b|\bklasör\s+oluştur\w*\b|\bklasor\s+olustur\w*\b|"
-    r"\bworkspace\b|\bagent_sandbox\b|(?<!\w)[\w-]+(?:\.py|\.json|\.md|\.csv|\.exe)\s+olarak\b|"
+    r"\bworkspace\b|\bagent_sandbox\b|\brapor[u]?\s+olarak\b|"
+    r"(?<!\w)[\w-]*(?:\.py|\.json|\.md|\.txt|\.csv|\.log|\.exe)(?!\w)|"
     r"(?<!\w)\.?exe(?:'[A-Za-zçğıöşüÇĞİÖŞÜ]+|\b)\s*(?:yap\w*|çevir\w*|cevir\w*|oluştur\w*|olustur\w*|üret\w*|uret\w*|çıkar\w*|cikar\w*|halinde|olarak))",
     re.IGNORECASE,
 )
@@ -3009,6 +3027,7 @@ def should_emit_single_background_bundle(message: str, tools_executed: int) -> b
     return tools_executed >= 1 and bool(
         re.search(
             r"tek\s+dosya|tek\s+çıktı|tek\s+cikti|dosya\s+olarak|dosyaya\s+yaz|rapor\s+dosya|"
+            r"rapor[u]?\s+olarak|olarak\s+kaydet|\.(?:txt|json|csv|md)\b|"
             r"arka\s+plan(?:da)?|single\s+file|export\s+report|\bbundle\b|\bwatch\b|\brag\b|\bdos\b",
             low,
         )
@@ -3016,11 +3035,18 @@ def should_emit_single_background_bundle(message: str, tools_executed: int) -> b
 
 
 def build_single_tool_bundle_filename(message: str) -> str:
-    """Derive a clean, safe single-file .md deliverable name inside workspace_out/<trace_id>/."""
-    folded = _fold_tr_ascii(message)
-    words = [w for w in re.findall(r"[a-z0-9]+", folded) if w not in _TR_STOPWORDS and len(w) >= 2][:4]
+    """Derive a clean, safe single-file deliverable name (.txt/.json/.csv/.md) inside workspace_out/<trace_id>/."""
+    raw_msg = str(message or "")
+    low_msg = raw_msg.lower()
+    ext = "md"
+    for candidate_ext in ("txt", "json", "csv", "md"):
+        if re.search(rf"(?<!\w)\.{candidate_ext}\b", low_msg):
+            ext = candidate_ext
+            break
+    folded = _fold_tr_ascii(raw_msg)
+    words = [w for w in re.findall(r"[a-z0-9]+", folded) if w not in _TR_STOPWORDS and w not in {"txt", "json", "csv", "md"} and len(w) >= 2][:4]
     slug = "_".join(words) if words else "sovereign_tool_bundle"
-    return f"{slug[:48]}.md"
+    return f"{slug[:48]}.{ext}"
 
 
 def select_sovereign_compute_lane(
@@ -3246,6 +3272,8 @@ def execute_dp_purecode_sandbox(code: str, timeout_s: float = 2.5) -> dict[str, 
     """Run AST-gated `DP-PureCode` module in isolated Python (`-I -B`) to verify `_dp_selftest() == 0`."""
     import tempfile
 
+    if not str(code or "").strip():
+        return {"executed": False, "passed": False, "reason": "EmptyCode", "stdout": "", "stderr": ""}
     safe, reason = is_safe_for_isolated_selftest(code)
     if not safe:
         return {"executed": False, "passed": False, "reason": reason, "stdout": "", "stderr": ""}
@@ -3258,7 +3286,7 @@ def execute_dp_purecode_sandbox(code: str, timeout_s: float = 2.5) -> dict[str, 
         script_path.write_text(harness, encoding="utf-8")
         try:
             proc = subprocess.run(  # nosec B603
-                [sys.executable, "-I", "-B", str(script_path), "--selftest"],
+                [sys.executable, "-X", "utf8", "-I", "-B", str(script_path), "--selftest"],
                 cwd=tmp_dir,
                 capture_output=True,
                 text=True,
@@ -3268,11 +3296,46 @@ def execute_dp_purecode_sandbox(code: str, timeout_s: float = 2.5) -> dict[str, 
                 env={"PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
                 check=False,
             )
+            out_txt = (proc.stdout or "").strip()[:1200]
+            if proc.returncode == 0 and not out_txt and "input(" not in code:
+                # Capture deterministic demo stdout when _dp_selftest() passes silently.
+                probe_target: Path | None = None
+                if "def main(" in code:
+                    probe_target = Path(tmp_dir) / "module_probe_run.py"
+                    probe_target.write_text(
+                        "import importlib.util, pathlib\n"
+                        "_sp = importlib.util.spec_from_file_location('_dp_mod', pathlib.Path(__file__).with_name('module_under_test.py'))\n"
+                        "_dp_mod = importlib.util.module_from_spec(_sp)\n"
+                        "_sp.loader.exec_module(_dp_mod)\n"
+                        "_rv = _dp_mod.main()\n"
+                        "if _rv is not None:\n"
+                        "    print(_rv)\n",
+                        encoding="utf-8",
+                    )
+                elif "if __name__" in code:
+                    probe_target = script_path
+                if probe_target is not None:
+                    try:
+                        probe_proc = subprocess.run(  # nosec B603
+                            [sys.executable, "-X", "utf8", "-I", "-B", str(probe_target)],
+                            cwd=tmp_dir,
+                            capture_output=True,
+                            text=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=min(timeout_s, 1.5),
+                            env={"PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"},
+                            check=False,
+                        )
+                        if probe_proc.returncode == 0 and (probe_proc.stdout or "").strip():
+                            out_txt = probe_proc.stdout.strip()[:1200]
+                    except (subprocess.TimeoutExpired, OSError):
+                        pass
             return {
                 "executed": True,
                 "passed": proc.returncode == 0,
                 "exit_code": proc.returncode,
-                "stdout": (proc.stdout or "").strip()[:300],
+                "stdout": out_txt,
                 "stderr": (proc.stderr or "").strip()[-360:],
             }
         except subprocess.TimeoutExpired:
