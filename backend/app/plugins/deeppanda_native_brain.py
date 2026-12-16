@@ -541,10 +541,14 @@ class DeepPandaNativeBrainPlugin:
         inp = str(payload.get("input", "")).strip()
         if not inp:
             raise ValueError("input alanı boş olamaz.")
-        max_tok = max(8, min(int(payload.get("max_new_tokens", 280)), 1200))
+        max_tok = max(8, min(int(payload.get("max_new_tokens", 320)), 1200))
         temp = max(0.0, min(float(payload.get("temperature", 0.0)), 1.5))
         top_k = max(0, min(int(payload.get("top_k", 0)), 100))
         rep_pen = max(1.0, min(float(payload.get("repetition_penalty", 1.0)), 1.5))
+        inc_think = bool(payload.get("include_thinking", False))
+        effort = str(payload.get("reasoning_effort", "medium")).strip().lower()
+        if effort not in {"low", "medium", "high"}:
+            effort = "medium"
         clean_payload = {
             "task": task,
             "input": inp,
@@ -552,23 +556,33 @@ class DeepPandaNativeBrainPlugin:
             "temperature": temp,
             "top_k": top_k,
             "repetition_penalty": rep_pen,
+            "include_thinking": inc_think,
+            "reasoning_effort": effort,
         }
 
         if torch_and_tokenizers_available():
             brain = _get_inprocess_brain(self.base_dir)
             loaded = brain.ensure_loaded()
-            out = brain.generate_text(
+            res = brain.generate_structured(
                 task,
                 inp,
                 max_new_tokens=max_tok,
                 temperature=temp,
                 top_k=top_k,
                 repetition_penalty=rep_pen,
+                include_thinking=inc_think,
+                reasoning_effort=effort,
             )
             return {
                 "task": task,
                 "input": inp,
-                "output": out,
+                "output": res.get("output"),
+                "thinking": res.get("thinking"),
+                "confidence": res.get("confidence", 0.0),
+                "avg_entropy_bits": res.get("avg_entropy_bits", 0.0),
+                "generated_tokens": res.get("generated_tokens", 0),
+                "reasoning_effort": res.get("reasoning_effort", effort),
+                "candidates_evaluated": res.get("candidates_evaluated", 1),
                 "model_loaded": loaded,
                 "device": brain._device_str,
                 "accelerators": configure_gpu_accelerators(),

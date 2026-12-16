@@ -949,6 +949,9 @@ class IntelIGPUDreamEngine:
 
         fp16_ir_size_mb = 0.0
         blobs_exported = False
+        # Always invalidate stale precompiled OpenVINO blobs before re-exporting new IR/ONNX graphs
+        self.prefill_blob.unlink(missing_ok=True)
+        self.kv_step_blob.unlink(missing_ok=True)
         try:
             import openvino as ov
 
@@ -1143,21 +1146,44 @@ class IntelIGPUDreamEngine:
         self,
         task_tag: str,
         input_text: str,
-        max_new_tokens: int = 200,
+        max_new_tokens: int = 240,
         temperature: float = 0.0,
         repetition_penalty: float = 1.15,
         auto_export: bool = False,
+        include_thinking: bool = False,
     ) -> str | None:
         """Autoregressive generation using 1-Pass Prefill + Static 1-Token KV-Cache Decode on Intel iGPU."""
         if not self.ensure_loaded(auto_export=auto_export):
             return None
         import numpy as np
 
-        from app.native_brain_core import SPECIAL_TOKENS
+        from app.native_brain_core import canonicalize_inference_input, parse_structured_brain_output
 
-        prompt = f"<TASK={task_tag}> <INPUT> {input_text} <OUTPUT>"
+        raw_str = str(input_text or "").strip()
+        if raw_str.startswith("<CONTEXT>") and "<INPUT>" in raw_str:
+            ctx_part, inp_part = raw_str.split("<INPUT>", 1)
+            canonical_in = canonicalize_inference_input(task_tag, inp_part.strip())
+            prompt = f"<TASK={task_tag}> {ctx_part.strip()} <INPUT> {canonical_in} <OUTPUT>"
+        else:
+            canonical_in = canonicalize_inference_input(task_tag, raw_str)
+            prompt = f"<TASK={task_tag}> <INPUT> {canonical_in} <OUTPUT>"
         bos_id = int(self._tokenizer.token_to_id("<BOS>"))
         eos_id = int(self._tokenizer.token_to_id("<EOS>"))
+        stop_ids: set[int] = {eos_id}
+        for sp in ("<PAD>", "<BOS>", "<INPUT>", "<OUTPUT>"):
+            sid = self._tokenizer.token_to_id(sp)
+            if sid is not None:
+                stop_ids.add(int(sid))
+        tag_up = str(task_tag or "").strip().upper()
+        if tag_up in {"CHAT", "QA"}:
+            ans_end = self._tokenizer.token_to_id("</ANSWER>")
+            if ans_end is not None:
+                stop_ids.add(int(ans_end))
+        elif tag_up in {"TOOL_CALL", "TOOL"}:
+            for sp in ("</TOOL_EXEC>", "<TOOL_NONE>"):
+                tid = self._tokenizer.token_to_id(sp)
+                if tid is not None:
+                    stop_ids.add(int(tid))
         enc_ids = list(self._tokenizer.encode(prompt).ids)
         eff_cap = min(self._max_seq_len, KV_CACHE_CAPACITY)
         max_prompt = max(16, eff_cap - max_new_tokens - 2)
@@ -1206,7 +1232,7 @@ class IntelIGPUDreamEngine:
 
         first_tok = _sample_next(p_logits[0, p_len - 1, :])
         seq.append(first_tok)
-        if first_tok != eos_id and max_new_tokens > 1:
+        if first_tok not in stop_ids and max_new_tokens > 1:
             kv_req = self._kv_step_compiled.create_infer_request() if self._kv_step_compiled is not None else None
             attn_mask = np.full((1, 1, 1, KV_CACHE_CAPACITY + 1), -10000.0, dtype=np.float32)
             attn_mask[0, 0, 0, :p_len] = 0.0
@@ -1256,21 +1282,14 @@ class IntelIGPUDreamEngine:
 
                 nxt = _sample_next(n_logits)
                 seq.append(nxt)
-                if nxt == eos_id:
+                if nxt in stop_ids:
                     break
 
         gen_only = seq[p_len:]
         decoded = str(self._tokenizer.decode(gen_only, skip_special_tokens=False))
-        keep_tags = {
-            "<APPROVE>", "<REVISE>", "<REJECT>", "<PASS>", "<FAIL>",
-            "<NATIVE_DIRECT>", "<CHAT_DIRECT>", "<PIPELINE_8_AGENT>",
-            "<DELEGATE_AND_HARVEST>", "<PREDICT_NEXT>", "<TOOL_EXEC>", "<TOOL_NONE>",
-        }
-        for sp in SPECIAL_TOKENS:
-            if sp not in keep_tags:
-                decoded = decoded.replace(sp, "")
-        cleaned = decoded.strip() or None
-        if cleaned and task_tag == "TOOL_CALL" and cleaned.startswith("<TOOL_EXEC>"):
+        parsed = parse_structured_brain_output(decoded, task_tag=tag_up, include_thinking=include_thinking)
+        cleaned = parsed["formatted"]
+        if cleaned and tag_up == "TOOL_CALL" and cleaned.startswith("<TOOL_EXEC>"):
             from app.sovereign_cortex import ground_sovereign_tool_exec
 
             cleaned = ground_sovereign_tool_exec(input_text, cleaned)

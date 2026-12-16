@@ -40,8 +40,122 @@ from app.sovereign_cortex import (
     PLAN_SEED_PAIRS,
     PURECODE_SEED_RECIPES,
     TOOL_CALL_SEED_PAIRS,
+    normalize_chat_prompt_key,
+    normalize_tool_prompt,
     record_self_reflection,
 )
+
+_COMMON_TYPO_FIXES: dict[str, str] = {
+    "tükrçe": "türkçe",
+    "tukrce": "turkce",
+    "tükrçeye": "türkçeye",
+    "inglizce": "ingilizce",
+    "ingilzce": "ingilizce",
+    "inglizceye": "ingilizceye",
+    "cevri": "çevir",
+    "cevr": "çevir",
+    "kotnrol": "kontrol",
+    "mğşteri": "müşteri",
+    "mgsteri": "musteri",
+    "lasım": "lazım",
+    "lasim": "lazim",
+    "gine": "yine",
+    "yazci": "yazıcı",
+    "yazciyi": "yazıcıyı",
+    "yaziciyi": "yaziciyi",
+    "ksefet": "keşfet",
+    "kesft": "kesfet",
+    "prtokol": "protokol",
+    "robt": "robot",
+    "donanm": "donanım",
+    "donanmna": "donanımına",
+    "eklnti": "eklenti",
+    "eklntsi": "eklentisi",
+    "yetenk": "yetenek",
+    "klidi": "kilidi",
+    "calstr": "çalıştır",
+    "calistir": "çalıştır",
+    "slm": "selam",
+    "mrhba": "merhaba",
+    "nslsn": "nasılsın",
+    "waht": "what",
+    "yuor": "your",
+    "capabilties": "capabilities",
+    "transalte": "translate",
+    "explian": "explain",
+    "diffrence": "difference",
+    "offlne": "offline",
+    "archtecture": "architecture",
+    "plugn": "plugin",
+    "prnter": "printer",
+}
+
+
+def normalize_common_typos(text: str, *, preserve_after_colon: bool = False) -> str:
+    """Repair common whole-word TR/EN command typos without altering code symbols, paths, or colon payloads."""
+    raw = str(text or "")
+    if preserve_after_colon and ":" in raw:
+        idx = raw.index(":")
+        head, tail = raw[:idx], raw[idx:]
+    else:
+        head, tail = raw, ""
+    parts = re.split(r"(\s+)", head)
+    out: list[str] = []
+    for tok in parts:
+        if (
+            not tok
+            or tok.isspace()
+            or "_" in tok
+            or "/" in tok
+            or "\\" in tok
+            or "." in tok
+            or any(c.isdigit() for c in tok)
+            or (len(tok) >= 2 and tok.isupper())
+        ):
+            out.append(tok)
+            continue
+        low = tok.lower()
+        repl = _COMMON_TYPO_FIXES.get(low)
+        out.append(repl if repl is not None else tok)
+    return "".join(out) + tail
+
+
+def canonicalize_inference_input(task_tag: str, input_text: str) -> str:
+    """Canonicalize raw inference inputs to match multitask training wrappers cleanly and typo-safely."""
+    tag = str(task_tag or "").strip().upper()
+    raw = str(input_text or "").strip()
+    if not raw or tag in {"CODE", "DECIDE"}:
+        return raw
+
+    if tag == "CHAT":
+        body = raw[6:] if raw.startswith("mesaj=") else raw
+        body = normalize_common_typos(body, preserve_after_colon=True)
+        norm = normalize_chat_prompt_key(body)
+        return f"mesaj={norm}" if norm else raw
+
+    if tag == "TOOL_CALL":
+        if " | " in raw:
+            return raw
+        body = raw[6:] if raw.startswith("istek=") else raw
+        body = normalize_common_typos(body, preserve_after_colon=False)
+        norm = normalize_tool_prompt(body).lower()
+        return f"istek={norm}" if norm else raw
+
+    if tag == "EXECUTIVE":
+        body = raw[6:] if raw.startswith("istek=") else raw
+        body = normalize_common_typos(body, preserve_after_colon=True)
+        norm = normalize_tool_prompt(body).lower()
+        return f"istek={norm}" if norm else raw
+
+    if tag in {"PLAN", "PURECODE"}:
+        if " | " in raw:
+            return raw
+        body = raw[6:] if raw.startswith("gorev=") else raw
+        body = normalize_common_typos(body, preserve_after_colon=False)
+        norm = normalize_tool_prompt(body).lower()
+        return f"gorev={norm}" if norm else raw
+
+    return raw
 
 SPECIAL_TOKENS: list[str] = [
     "<PAD>",
@@ -73,6 +187,229 @@ SPECIAL_TOKENS: list[str] = [
     "<TOOL_EXEC>",
     "<TOOL_NONE>",
 ]
+
+EXTENDED_CONTROL_TOKENS: tuple[str, ...] = (
+    "<THINK>",
+    "</THINK>",
+    "</TOOL_EXEC>",
+    "<ANSWER>",
+    "</ANSWER>",
+)
+ALL_CONTROL_TOKENS: tuple[str, ...] = tuple(SPECIAL_TOKENS) + EXTENDED_CONTROL_TOKENS
+
+_KEEP_OUTPUT_TAGS: frozenset[str] = frozenset(
+    {
+        "<APPROVE>",
+        "<REVISE>",
+        "<REJECT>",
+        "<PASS>",
+        "<FAIL>",
+        "<NATIVE_DIRECT>",
+        "<CHAT_DIRECT>",
+        "<PIPELINE_8_AGENT>",
+        "<DELEGATE_AND_HARVEST>",
+        "<PREDICT_NEXT>",
+        "<TOOL_EXEC>",
+        "<TOOL_NONE>",
+    }
+)
+
+
+def parse_structured_brain_output(
+    decoded: str,
+    *,
+    task_tag: str = "CHAT",
+    include_thinking: bool = False,
+) -> dict[str, str | None]:
+    """Parse `<THINK>...</THINK>`, `<TOOL_EXEC>...</TOOL_EXEC>`, and `<ANSWER>...</ANSWER>` cleanly."""
+    raw = str(decoded or "")
+    # Stop at any leaked sequence/record boundary marker rather than merely erasing it
+    earliest = len(raw)
+    for boundary in ("<EOS>", "<BOS>", "<PAD>", "<TASK=", "<INPUT>", "<OUTPUT>"):
+        pos = raw.find(boundary)
+        if pos != -1 and pos < earliest:
+            earliest = pos
+    raw = raw[:earliest].strip()
+
+    tag = str(task_tag or "CHAT").strip().upper()
+    if tag in {"TOOL_CALL", "TOOL"}:
+        if "</TOOL_EXEC>" in raw:
+            raw = raw.split("</TOOL_EXEC>", 1)[0].strip()
+        if "<TOOL_NONE>" in raw and (not raw.startswith("<TOOL_EXEC>") or raw.find("<TOOL_NONE>") < raw.find("<TOOL_EXEC>")):
+            return {"thinking": None, "answer": "<TOOL_NONE>", "formatted": "<TOOL_NONE>"}
+
+    thinking: str | None = None
+    body = raw
+    if "<THINK>" in body:
+        if "</THINK>" in body:
+            before, after_open = body.split("<THINK>", 1)
+            think_part, rest = after_open.split("</THINK>", 1)
+            thinking = think_part.strip() or None
+            body = f"{before.strip()} {rest.strip()}".strip()
+        elif "<ANSWER>" in body:
+            before, after_open = body.split("<THINK>", 1)
+            think_part, rest = after_open.split("<ANSWER>", 1)
+            thinking = think_part.strip() or None
+            body = f"{before.strip()} <ANSWER> {rest.strip()}".strip()
+        else:
+            body = body.replace("<THINK>", "").strip()
+
+    if "</ANSWER>" in body:
+        body = body.split("</ANSWER>", 1)[0]
+    if "<ANSWER>" in body:
+        body = body.split("<ANSWER>", 1)[1]
+
+    for sp in ALL_CONTROL_TOKENS:
+        if sp not in _KEEP_OUTPUT_TAGS:
+            body = body.replace(sp, "")
+        if thinking and sp not in _KEEP_OUTPUT_TAGS:
+            thinking = thinking.replace(sp, "")
+
+    clean_answer = body.strip() or None
+    clean_thinking = thinking.strip() if isinstance(thinking, str) and thinking.strip() else None
+    formatted = (
+        f"<THINK>\n{clean_thinking}\n</THINK>\n{clean_answer}"
+        if (include_thinking and clean_thinking and clean_answer)
+        else (clean_answer or (f"<THINK>\n{clean_thinking}\n</THINK>" if (include_thinking and clean_thinking) else None))
+    )
+    return {"thinking": clean_thinking, "answer": clean_answer, "formatted": formatted}
+
+
+def upgrade_checkpoint_control_tokens_and_bytes(base_dir: Path | None = None) -> dict[str, Any]:
+    """Append missing UTF-8 ByteLevel bytes and atomic control tokens without shifting IDs `0..V_old-1`."""
+    from tokenizers import Tokenizer
+    from tokenizers.pre_tokenizers import ByteLevel
+
+    bdir = base_dir or native_brain_data_dir()
+    tok_path = bdir / "tokenizer.json"
+    cfg_path = bdir / "brain_config.json"
+    ckpt_path = bdir / "deeppanda_brain_core.pt"
+    if not (tok_path.is_file() and cfg_path.is_file() and ckpt_path.is_file()):
+        raise FileNotFoundError(f"Missing checkpoint artifacts in {bdir}")
+
+    tok_json = json.loads(tok_path.read_text(encoding="utf-8"))
+    model_obj = tok_json.get("model") or {}
+    vocab: dict[str, int] = dict(model_obj.get("vocab") or {})
+    added_tokens: list[dict[str, Any]] = list(tok_json.get("added_tokens") or [])
+    v_old = len(vocab)
+    if max(vocab.values(), default=-1) + 1 != v_old:
+        raise ValueError(f"Non-contiguous vocabulary in {tok_path}")
+
+    existing_added = {str(item.get("content")) for item in added_tokens if isinstance(item, dict)}
+    added_bytes = 0
+    for ch in ByteLevel.alphabet():
+        if ch not in vocab:
+            vocab[ch] = len(vocab)
+            added_bytes += 1
+
+    added_controls = 0
+    for sp in EXTENDED_CONTROL_TOKENS:
+        if sp not in vocab:
+            new_id = len(vocab)
+            vocab[sp] = new_id
+            added_controls += 1
+        else:
+            new_id = vocab[sp]
+        if sp not in existing_added:
+            added_tokens.append(
+                {
+                    "id": int(new_id),
+                    "content": sp,
+                    "single_word": False,
+                    "lstrip": False,
+                    "rstrip": False,
+                    "normalized": False,
+                    "special": True,
+                }
+            )
+            existing_added.add(sp)
+
+    pad_idx = 0
+    pad_tokens_added = 0
+    while len(vocab) % 8 != 0:
+        tok_pad = f"<|dp_align_{pad_idx}|>"
+        pad_idx += 1
+        if tok_pad not in vocab:
+            pid = len(vocab)
+            vocab[tok_pad] = pid
+            added_tokens.append(
+                {
+                    "id": int(pid),
+                    "content": tok_pad,
+                    "single_word": False,
+                    "lstrip": False,
+                    "rstrip": False,
+                    "normalized": False,
+                    "special": True,
+                }
+            )
+            pad_tokens_added += 1
+
+    v_new = len(vocab)
+    tok_json["model"]["vocab"] = vocab
+    tok_json["added_tokens"] = sorted(added_tokens, key=lambda x: int(x.get("id", 0)))
+
+    tok_tmp = bdir / "tokenizer.json.tmp"
+    tok_tmp.write_text(json.dumps(tok_json, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Verify round-trip parse and 0 ID drift on 0..V_old-1
+    verified_tok = Tokenizer.from_file(str(tok_tmp))
+    for k, old_id in list(model_obj.get("vocab", {}).items()):
+        if verified_tok.token_to_id(k) != old_id:
+            tok_tmp.unlink(missing_ok=True)
+            raise RuntimeError(f"ID permutation detected on {k!r}")
+
+    if v_new != v_old:
+        import torch
+
+        sd = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        old_emb = sd["tok_emb.weight"]
+        d_model = int(old_emb.shape[1])
+        emb_dtype = old_emb.dtype
+        new_emb = torch.empty((v_new, d_model), dtype=emb_dtype)
+        new_emb[:v_old].copy_(old_emb)
+
+        anchor_ids = [
+            vocab[s]
+            for s in ("<OUTPUT>", "<TASK=PLAN>", "<TOOL_EXEC>", "<EOS>")
+            if s in vocab and vocab[s] < v_old
+        ] or [0]
+        anchor_vec = old_emb[anchor_ids].float().mean(dim=0)
+        target_norm = float(old_emb[: min(v_old, 256)].float().norm(dim=-1).mean().item())
+        cur_norm = float(anchor_vec.norm().item()) or 1.0
+        init_vec = (anchor_vec * (target_norm / cur_norm)).to(dtype=emb_dtype)
+        for row_idx in range(v_old, v_new):
+            new_emb[row_idx].copy_(init_vec)
+
+        sd["tok_emb.weight"] = new_emb
+        if "lm_head.weight" in sd:
+            sd["lm_head.weight"] = new_emb
+
+        meta = json.loads(cfg_path.read_text(encoding="utf-8"))
+        old_params = int(meta.get("parameters") or 0)
+        delta_params = (v_new - v_old) * d_model
+        meta["vocab_size"] = v_new
+        if isinstance(meta.get("model_config"), dict):
+            meta["model_config"]["vocab_size"] = v_new
+        if old_params > 0:
+            meta["parameters"] = old_params + delta_params
+
+        ckpt_tmp = bdir / "deeppanda_brain_core.pt.tmp"
+        cfg_tmp = bdir / "brain_config.json.tmp"
+        torch.save(sd, ckpt_tmp)
+        cfg_tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(ckpt_tmp, ckpt_path)
+        os.replace(cfg_tmp, cfg_path)
+
+    os.replace(tok_tmp, tok_path)
+    return {
+        "base_dir": str(bdir),
+        "v_old": v_old,
+        "v_new": v_new,
+        "added_bytes": added_bytes,
+        "added_controls": added_controls,
+        "pad_tokens_added": pad_tokens_added,
+        "think_token_ids": [verified_tok.token_to_id(t) for t in EXTENDED_CONTROL_TOKENS],
+    }
 
 PIPELINE_SEQUENCE: tuple[str, ...] = (
     "agent_01_planner",
@@ -670,9 +1007,16 @@ def build_multitask_dataset(
                 if isinstance(obj, dict) and obj.get("instruction") and obj.get("output"):
                     scen = str(obj.get("scenario", ""))
                     sft_task = "CHAT" if "translation" in scen else "PURECODE"
+                    inst = str(obj["instruction"]).strip()
+                    inp = str(obj.get("input") or "").strip()
+                    if sft_task == "CHAT":
+                        joined = f"{inst} {inp}".strip() if inp else inst
+                        sft_prompt = f"<TASK=CHAT> <INPUT> mesaj={normalize_chat_prompt_key(joined)} <OUTPUT>"
+                    else:
+                        sft_prompt = f"<TASK=PURECODE> <INPUT> gorev={normalize_tool_prompt(inst).lower()} <OUTPUT>"
                     sft_rec = {
                         "task": sft_task,
-                        "prompt": f"<TASK={sft_task}> <INPUT> gorev={obj['instruction']} | bulgu={obj.get('input', '')} <OUTPUT>",
+                        "prompt": sft_prompt,
                         "completion": str(obj["output"]),
                     }
                     for _ in range(sft_replay):
@@ -863,6 +1207,33 @@ def build_multitask_dataset(
                         records.append(dict(sc_rec))
                     sc_added += 1
 
+    cap_added = 0
+    cap_candidates = (
+        bdir / "capability_expansion" / "capability_expansion_corpus.jsonl",
+        bdir.parent / "capability_expansion" / "capability_expansion_corpus.jsonl",
+    )
+    cap_path = next((p for p in cap_candidates if p.is_file()), None)
+    if cap_path is not None:
+        cap_replay = max(3, min(6, max(3, repeat)))
+        with cap_path.open("r", encoding="utf-8") as cfh:
+            for raw_line in cfh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    obj = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(obj, dict) and obj.get("prompt") and obj.get("completion"):
+                    cap_rec = {
+                        "task": str(obj.get("task", "CHAT")),
+                        "prompt": str(obj["prompt"]),
+                        "completion": str(obj["completion"]),
+                    }
+                    for _ in range(cap_replay):
+                        records.append(dict(cap_rec))
+                    cap_added += 1
+
     rng.shuffle(records)
     val_count = max(1, len(records) // 10)
     val_records = records[:val_count]
@@ -895,6 +1266,7 @@ def build_multitask_dataset(
         "autonomous_erp_kb_samples_merged": erp_kb_added,
         "cross_domain_synthesis_samples_merged": syn_added,
         "systemcore_hardware_samples_merged": sc_added,
+        "capability_expansion_records_loaded": cap_added,
         "task_distribution": task_counts,
         "merged_path": str(merged_path),
     }
@@ -1209,12 +1581,15 @@ def _build_torch_classes() -> tuple[Any, Any]:
             temperature: float = 0.0,
             top_k: int = 0,
             repetition_penalty: float = 1.0,
+            stop_ids: set[int] | None = None,
         ) -> torch.Tensor:
             self.eval()
             idx_cond = input_ids[:, -self.cfg.max_seq_len :]
             prompt_len = input_ids.size(1)
             use_amp = idx_cond.device.type == "cuda" and torch.cuda.is_bf16_supported()
             past_kvs: list[tuple[torch.Tensor, torch.Tensor]] | None = None
+            step_logprobs: list[float] = []
+            step_entropies: list[float] = []
 
             for _step in range(max_new_tokens):
                 if past_kvs is not None and past_kvs[0][0].size(2) >= self.cfg.max_seq_len - 1:
@@ -1229,6 +1604,10 @@ def _build_torch_classes() -> tuple[Any, Any]:
                     logits, _, past_kvs = self(step_in, past_kvs=past_kvs, use_cache=True)
 
                 next_logits = logits[:, -1, :].float()
+                raw_log_probs = F.log_softmax(next_logits, dim=-1)
+                raw_probs = raw_log_probs.exp()
+                ent_bits = float((-(raw_probs * raw_log_probs).sum(dim=-1) / math.log(2.0)).item())
+
                 if repetition_penalty > 1.0 and input_ids.size(1) > prompt_len:
                     gen_start = max(prompt_len, input_ids.size(1) - 64)
                     recent = input_ids[0, gen_start:].unique()
@@ -1247,9 +1626,18 @@ def _build_torch_classes() -> tuple[Any, Any]:
                 else:
                     next_tok = torch.argmax(next_logits, dim=-1, keepdim=True)
 
+                tok_val = int(next_tok.item())
+                step_logprobs.append(float(raw_log_probs[0, tok_val].item()))
+                step_entropies.append(ent_bits)
                 input_ids = torch.cat([input_ids, next_tok], dim=1)
-                if int(next_tok.item()) == eos_id:
+                if tok_val == eos_id or (stop_ids and tok_val in stop_ids):
                     break
+            mean_lp = sum(step_logprobs) / max(1, len(step_logprobs))
+            self.last_gen_stats = {
+                "confidence": round(math.exp(max(-10.0, mean_lp)), 4) if step_logprobs else 0.0,
+                "avg_entropy_bits": round(sum(step_entropies) / max(1, len(step_entropies)), 4) if step_entropies else 0.0,
+                "generated_tokens": len(step_logprobs),
+            }
             return input_ids
 
     return DeepPandaBrainCore, torch
@@ -1305,22 +1693,24 @@ class InProcessNativeBrain:
         self._mtime = cur_mtime
         return True
 
-    def generate_text(
+    def _single_generate_pass(
         self,
+        *,
         task_tag: str,
-        input_text: str,
-        max_new_tokens: int = 240,
-        temperature: float = 0.0,
-        top_k: int = 0,
-        repetition_penalty: float = 1.0,
-    ) -> str | None:
-        if not self.ensure_loaded():
-            return None
+        raw_str: str,
+        prompt: str,
+        tag_up: str,
+        max_new_tokens: int,
+        temperature: float,
+        top_k: int,
+        repetition_penalty: float,
+        include_thinking: bool,
+        stop_ids: set[int],
+        bos_id: int,
+        eos_id: int,
+    ) -> dict[str, Any]:
         import torch
 
-        prompt = f"<TASK={task_tag}> <INPUT> {input_text} <OUTPUT>"
-        bos_id = self._tokenizer.token_to_id("<BOS>")
-        eos_id = self._tokenizer.token_to_id("<EOS>")
         enc_ids = self._tokenizer.encode(prompt).ids
         max_prompt = self._model.cfg.max_seq_len - max_new_tokens - 2
         if max_prompt > 16 and len(enc_ids) > max_prompt:
@@ -1334,32 +1724,179 @@ class InProcessNativeBrain:
             temperature=temperature,
             top_k=top_k,
             repetition_penalty=repetition_penalty,
+            stop_ids=stop_ids,
         )[0].tolist()
         gen_only = out_ids[len(enc_ids) + 1 :]
         decoded = self._tokenizer.decode(gen_only, skip_special_tokens=False)
-        keep_tags = {
-            "<APPROVE>",
-            "<REVISE>",
-            "<REJECT>",
-            "<PASS>",
-            "<FAIL>",
-            "<NATIVE_DIRECT>",
-            "<CHAT_DIRECT>",
-            "<PIPELINE_8_AGENT>",
-            "<DELEGATE_AND_HARVEST>",
-            "<PREDICT_NEXT>",
-            "<TOOL_EXEC>",
-            "<TOOL_NONE>",
-        }
-        for sp in SPECIAL_TOKENS:
-            if sp not in keep_tags:
-                decoded = decoded.replace(sp, "")
-        cleaned_out = decoded.strip() or None
-        if cleaned_out and task_tag == "TOOL_CALL" and cleaned_out.startswith("<TOOL_EXEC>"):
+        parsed = parse_structured_brain_output(decoded, task_tag=tag_up, include_thinking=include_thinking)
+        cleaned_out = parsed["formatted"]
+        if cleaned_out and tag_up == "TOOL_CALL" and cleaned_out.startswith("<TOOL_EXEC>"):
             from app.sovereign_cortex import ground_sovereign_tool_exec
 
-            cleaned_out = ground_sovereign_tool_exec(input_text, cleaned_out)
-        return cleaned_out
+            cleaned_out = ground_sovereign_tool_exec(raw_str, cleaned_out)
+        stats = dict(getattr(self._model, "last_gen_stats", {}) or {})
+        return {
+            "thinking": parsed["thinking"],
+            "answer": parsed["answer"],
+            "output": cleaned_out,
+            "confidence": float(stats.get("confidence", 0.0)),
+            "avg_entropy_bits": float(stats.get("avg_entropy_bits", 0.0)),
+            "generated_tokens": int(stats.get("generated_tokens", len(gen_only))),
+        }
+
+    def generate_structured(
+        self,
+        task_tag: str,
+        input_text: str,
+        max_new_tokens: int = 320,
+        temperature: float = 0.0,
+        top_k: int = 0,
+        repetition_penalty: float = 1.0,
+        include_thinking: bool = False,
+        reasoning_effort: str = "medium",
+    ) -> dict[str, Any]:
+        eff = str(reasoning_effort or "medium").strip().lower()
+        if eff not in {"low", "medium", "high"}:
+            eff = "medium"
+        if not self.ensure_loaded():
+            return {
+                "thinking": None,
+                "output": None,
+                "confidence": 0.0,
+                "avg_entropy_bits": 0.0,
+                "generated_tokens": 0,
+                "reasoning_effort": eff,
+                "candidates_evaluated": 0,
+            }
+
+        raw_str = str(input_text or "").strip()
+        if raw_str.startswith("<CONTEXT>") and "<INPUT>" in raw_str:
+            ctx_part, inp_part = raw_str.split("<INPUT>", 1)
+            canonical_in = canonicalize_inference_input(task_tag, inp_part.strip())
+            prompt = f"<TASK={task_tag}> {ctx_part.strip()} <INPUT> {canonical_in} <OUTPUT>"
+        else:
+            canonical_in = canonicalize_inference_input(task_tag, raw_str)
+            prompt = f"<TASK={task_tag}> <INPUT> {canonical_in} <OUTPUT>"
+        bos_id = self._tokenizer.token_to_id("<BOS>")
+        eos_id = self._tokenizer.token_to_id("<EOS>")
+        stop_ids: set[int] = {int(eos_id)}
+        for sp in ("<PAD>", "<BOS>", "<INPUT>", "<OUTPUT>"):
+            sid = self._tokenizer.token_to_id(sp)
+            if sid is not None:
+                stop_ids.add(int(sid))
+        tag_up = str(task_tag or "").strip().upper()
+        if tag_up in {"CHAT", "QA"}:
+            ans_end = self._tokenizer.token_to_id("</ANSWER>")
+            if ans_end is not None:
+                stop_ids.add(int(ans_end))
+        elif tag_up in {"TOOL_CALL", "TOOL"}:
+            for sp in ("</TOOL_EXEC>", "<TOOL_NONE>"):
+                tid = self._tokenizer.token_to_id(sp)
+                if tid is not None:
+                    stop_ids.add(int(tid))
+
+        eff_max_tok = min(max_new_tokens, 220) if eff == "low" else (max(max_new_tokens, 384) if eff == "high" else max_new_tokens)
+        if eff != "high":
+            cand = self._single_generate_pass(
+                task_tag=task_tag,
+                raw_str=raw_str,
+                prompt=prompt,
+                tag_up=tag_up,
+                max_new_tokens=eff_max_tok,
+                temperature=temperature,
+                top_k=top_k,
+                repetition_penalty=repetition_penalty,
+                include_thinking=include_thinking,
+                stop_ids=stop_ids,
+                bos_id=bos_id,
+                eos_id=eos_id,
+            )
+            return {
+                "thinking": cand["thinking"],
+                "output": cand["output"],
+                "confidence": cand["confidence"],
+                "avg_entropy_bits": cand["avg_entropy_bits"],
+                "generated_tokens": cand["generated_tokens"],
+                "reasoning_effort": eff,
+                "candidates_evaluated": 1,
+            }
+
+        from app.dream_subcortex import DreamSubcortexManager
+        from app.sovereign_cortex import execute_dp_purecode_sandbox
+
+        schedules = [
+            (temperature, top_k, repetition_penalty),
+            (0.25, 16, max(1.08, repetition_penalty)),
+            (0.40, 24, max(1.14, repetition_penalty)),
+        ]
+        best_cand: dict[str, Any] | None = None
+        best_score = -1.0
+        evaluated = 0
+        for s_temp, s_topk, s_rep in schedules:
+            cand = self._single_generate_pass(
+                task_tag=task_tag,
+                raw_str=raw_str,
+                prompt=prompt,
+                tag_up=tag_up,
+                max_new_tokens=eff_max_tok,
+                temperature=s_temp,
+                top_k=s_topk,
+                repetition_penalty=s_rep,
+                include_thinking=include_thinking,
+                stop_ids=stop_ids,
+                bos_id=bos_id,
+                eos_id=eos_id,
+            )
+            evaluated += 1
+            out_txt = str(cand.get("output") or "")
+            valid = False
+            if out_txt:
+                if tag_up == "PURECODE":
+                    valid = bool(execute_dp_purecode_sandbox(out_txt, timeout_s=2.5).get("passed"))
+                else:
+                    valid, _ = DreamSubcortexManager.control_verify_candidate(raw_str, out_txt, task=tag_up)
+            score = (2.0 if valid else 0.0) + (0.5 if cand.get("thinking") else 0.0) + float(cand.get("confidence", 0.0))
+            if best_cand is None or score > best_score:
+                best_score = score
+                best_cand = cand
+            conf_now = float(cand.get("confidence", 0.0))
+            if valid and ((tag_up == "PURECODE" and conf_now >= 0.90) or (tag_up != "PURECODE" and conf_now >= 0.92)):
+                break
+
+        assert best_cand is not None
+        return {
+            "thinking": best_cand["thinking"],
+            "output": best_cand["output"],
+            "confidence": best_cand["confidence"],
+            "avg_entropy_bits": best_cand["avg_entropy_bits"],
+            "generated_tokens": best_cand["generated_tokens"],
+            "reasoning_effort": eff,
+            "candidates_evaluated": evaluated,
+        }
+
+    def generate_text(
+        self,
+        task_tag: str,
+        input_text: str,
+        max_new_tokens: int = 320,
+        temperature: float = 0.0,
+        top_k: int = 0,
+        repetition_penalty: float = 1.0,
+        include_thinking: bool = False,
+        reasoning_effort: str = "medium",
+    ) -> str | None:
+        res = self.generate_structured(
+            task_tag=task_tag,
+            input_text=input_text,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
+            include_thinking=include_thinking,
+            reasoning_effort=reasoning_effort,
+        )
+        out = res.get("output")
+        return str(out) if out else None
 
 
 _LOCAL_BRAIN_SINGLETON: InProcessNativeBrain | None = None
@@ -1490,7 +2027,7 @@ def train_from_scratch_inprocess(
             tok.pre_tokenizer = ByteLevel(add_prefix_space=False)
             tok.decoder = ByteLevelDecoder()
             clean_vocab = max(512, min(int(vocab_size), 16384))
-            trainer = BpeTrainer(vocab_size=clean_vocab, special_tokens=SPECIAL_TOKENS)
+            trainer = BpeTrainer(vocab_size=clean_vocab, special_tokens=list(ALL_CONTROL_TOKENS))
             tok.train_from_iterator(
                 [f"{r['prompt']} {r['completion']}" for r in (*train_records, *val_records)],
                 trainer=trainer,
@@ -1522,7 +2059,8 @@ def train_from_scratch_inprocess(
                 for row in rows:
                     p_ids = tok.encode(row["prompt"]).ids
                     c_ids = tok.encode(row["completion"]).ids
-                    full = [bos, *p_ids, *c_ids, eos][:seq_cap]
+                    full_raw = [bos, *p_ids, *c_ids, eos]
+                    full = [*full_raw[: seq_cap - 1], eos] if len(full_raw) > seq_cap else full_raw
                     if len(full) < 4:
                         continue
                     p_len = min(len(full), 1 + len(p_ids))
@@ -1906,8 +2444,17 @@ def train_from_scratch_inprocess(
         tok_tmp_path.replace(tok_path)
         cfg_tmp_path.replace(cfg_path)
 
+        # Release training tensors & optimizer states from GPU VRAM before hot-reloading inference instance
+        import gc
+
+        del model, optimizer, scheduler, scaler, raw_sd, best_sd
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
+
         brain = _get_inprocess_brain(bdir)
-        brain._loaded = False
+        brain._model = None
+        brain._mtime = 0.0
         hot_loaded = brain.ensure_loaded()
 
         return {
@@ -2330,17 +2877,32 @@ def _handle_worker_request(action: str, payload: dict[str, Any], bdir: Path) -> 
         loaded = brain.ensure_loaded()
         task = str(payload.get("task", "CODE")).strip().upper()
         inp = str(payload.get("input", "")).strip()
-        max_tok = max(8, min(int(payload.get("max_new_tokens", 240)), 700))
+        max_tok = max(8, min(int(payload.get("max_new_tokens", 320)), 1200))
         temp = max(0.0, min(float(payload.get("temperature", 0.0)), 1.5))
         top_k = max(0, min(int(payload.get("top_k", 0)), 100))
         rep_pen = max(1.0, min(float(payload.get("repetition_penalty", 1.0)), 1.5))
-        gen = brain.generate_text(
-            task, inp, max_new_tokens=max_tok, temperature=temp, top_k=top_k, repetition_penalty=rep_pen
+        inc_think = bool(payload.get("include_thinking", False))
+        eff = str(payload.get("reasoning_effort", "medium"))
+        res = brain.generate_structured(
+            task,
+            inp,
+            max_new_tokens=max_tok,
+            temperature=temp,
+            top_k=top_k,
+            repetition_penalty=rep_pen,
+            include_thinking=inc_think,
+            reasoning_effort=eff,
         )
         return {
             "task": task,
             "input": inp,
-            "output": gen,
+            "output": res.get("output"),
+            "thinking": res.get("thinking"),
+            "confidence": res.get("confidence", 0.0),
+            "avg_entropy_bits": res.get("avg_entropy_bits", 0.0),
+            "generated_tokens": res.get("generated_tokens", 0),
+            "reasoning_effort": res.get("reasoning_effort", eff),
+            "candidates_evaluated": res.get("candidates_evaluated", 1),
             "model_loaded": loaded,
             "device": brain._device_str,
         }

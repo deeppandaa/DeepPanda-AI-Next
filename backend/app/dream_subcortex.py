@@ -34,6 +34,7 @@ from app.persona import detect_language, grade_answer, is_incoherent_text
 from app.sovereign_cortex import (
     PURECODE_SEED_RECIPES,
     execute_dp_purecode_sandbox,
+    extract_tool_exec_json,
     has_token_stutter_or_gibberish,
     normalize_chat_prompt_key,
     normalize_tool_prompt,
@@ -284,14 +285,20 @@ class DreamSubcortexManager:
             if txt == "<TOOL_NONE>":
                 return True, "ok"
             if txt.startswith("<TOOL_EXEC>"):
-                try:
-                    obj = json.loads(txt.replace("<TOOL_EXEC>", "", 1).strip())
-                    return bool(isinstance(obj, dict) and obj.get("plugin") and obj.get("action")), "ok"
-                except ValueError:
-                    return False, "invalid_tool_json"
+                obj = extract_tool_exec_json(txt)
+                if obj and obj.get("plugin") and obj.get("action"):
+                    return True, "ok"
+                return False, "invalid_tool_json"
             return False, "missing_tool_tag"
         if tag in {"PLAN", "PREDICT", "EXECUTIVE"}:
             return (len(txt) >= 4, "ok" if len(txt) >= 4 else "too_short")
+
+        # CHAT prose strict checks: unwrap optional <THINK>...</THINK><ANSWER>...</ANSWER> tags first
+        from app.native_brain_core import parse_structured_brain_output
+
+        txt = parse_structured_brain_output(txt, task_tag="CHAT", include_thinking=False)["answer"] or ""
+        if not txt:
+            return False, "empty"
 
         # CHAT prose strict checks: incoherence, false refusal, and strict language lock
         if is_incoherent_text(txt):
@@ -565,17 +572,16 @@ class DreamSubcortexManager:
         if task == "TOOL_CALL":
             if not answer.startswith("<TOOL_EXEC>"):
                 return False, "missing_tool_exec_tag"
-            try:
-                obj = json.loads(answer.replace("<TOOL_EXEC>", "", 1).strip())
-                exp_p = probe.get("expected_plugin")
-                exp_a = probe.get("expected_action")
-                if exp_p and obj.get("plugin") != exp_p:
-                    return False, f"wrong_plugin:{obj.get('plugin')}!={exp_p}"
-                if exp_a and obj.get("action") != exp_a:
-                    return False, f"wrong_action:{obj.get('action')}!={exp_a}"
-                return bool(obj.get("plugin") and obj.get("action")), "ok"
-            except ValueError:
+            obj = extract_tool_exec_json(answer)
+            if not obj:
                 return False, "invalid_tool_json"
+            exp_p = probe.get("expected_plugin")
+            exp_a = probe.get("expected_action")
+            if exp_p and obj.get("plugin") != exp_p:
+                return False, f"wrong_plugin:{obj.get('plugin')}!={exp_p}"
+            if exp_a and obj.get("action") != exp_a:
+                return False, f"wrong_action:{obj.get('action')}!={exp_a}"
+            return bool(obj.get("plugin") and obj.get("action")), "ok"
         return False, "unknown_task"
 
     def _format_probe_input(self, probe: dict[str, str]) -> str:
@@ -914,13 +920,10 @@ class DreamSubcortexManager:
         candidates = [folded_t] if folded_t == norm_t else [folded_t, norm_t]
         batch = [{"task": "TOOL_CALL", "input": f"istek={t[:160]}", "max_tok": 120} for t in candidates]
         for ans in self._batch_infer_on_dir(self.sub_dir, batch):
-            if ans.startswith("<TOOL_EXEC>"):
-                try:
-                    obj = json.loads(ans.replace("<TOOL_EXEC>", "", 1).strip())
-                    if isinstance(obj, dict) and obj.get("plugin") and obj.get("action"):
-                        return obj
-                except ValueError:
-                    continue
+            if ans and ans.startswith("<TOOL_EXEC>"):
+                obj = extract_tool_exec_json(ans)
+                if obj and obj.get("plugin") and obj.get("action"):
+                    return obj
         return None
 
     def reset_subcortex(self) -> None:

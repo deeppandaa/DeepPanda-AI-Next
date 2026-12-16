@@ -1983,6 +1983,24 @@ def normalize_tool_prompt(message: str) -> str:
     return cleaned.rstrip("?! ").strip()
 
 
+def extract_tool_exec_json(raw_tool_exec: str) -> dict[str, Any] | None:
+    """Safely parse `<TOOL_EXEC> {...} [</TOOL_EXEC>]` ignoring any trailing boundary tokens."""
+    txt = str(raw_tool_exec or "").strip()
+    if not txt.startswith("<TOOL_EXEC>"):
+        return None
+    body = txt.replace("<TOOL_EXEC>", "", 1).strip()
+    if "</TOOL_EXEC>" in body:
+        body = body.split("</TOOL_EXEC>", 1)[0].strip()
+    brace = body.find("{")
+    if brace < 0:
+        return None
+    try:
+        parsed, _ = json.JSONDecoder().raw_decode(body[brace:])
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def ground_sovereign_tool_exec(input_text: str, raw_tool_exec: str) -> str:
     """Neuro-symbolic schema & span grounder for `<TASK=TOOL_CALL>` `<TOOL_EXEC>` outputs.
 
@@ -1991,14 +2009,8 @@ def ground_sovereign_tool_exec(input_text: str, raw_tool_exec: str) -> str:
     grounding literal numbers, decimals, hex frames, file paths, commands, incident IDs, and Python
     exception strings directly from `input_text` so unseen values never suffer BPE token drift.
     """
-    if not raw_tool_exec.startswith("<TOOL_EXEC>"):
-        return raw_tool_exec
-    raw_json_str = raw_tool_exec.replace("<TOOL_EXEC>", "", 1).strip()
-    try:
-        parsed = json.loads(raw_json_str)
-    except ValueError:
-        return raw_tool_exec
-    if not (isinstance(parsed, dict) and isinstance(parsed.get("plugin"), str) and isinstance(parsed.get("action"), str)):
+    parsed = extract_tool_exec_json(raw_tool_exec)
+    if not parsed or not (isinstance(parsed.get("plugin"), str) and isinstance(parsed.get("action"), str)):
         return raw_tool_exec
 
     plugin = parsed["plugin"]
@@ -2034,6 +2046,21 @@ def ground_sovereign_tool_exec(input_text: str, raw_tool_exec: str) -> str:
             args.setdefault("limit", 5)
         elif action == "analyze_job_or_interview" and not str(args.get("text") or "").strip():
             args["text"] = prompt[:1200]
+        elif action == "device_pipeline_discover":
+            args["target_hint"] = prompt[:180]
+        elif action == "device_pipeline_build_exe":
+            args["target_hint"] = str(args.get("target_hint") or prompt[:180])[:180]
+            args.setdefault("compile_exe", True)
+    elif plugin in {"codegraph", "memory", "documents"} and action == "search":
+        cur_q = str(args.get("query") or "").strip().lower()
+        if not cur_q or cur_q in {"sistem", "device_pipeline", "deeppanda architecture"}:
+            extracted_q = _extract_tool_query_from_message(prompt)
+            if extracted_q:
+                args["query"] = extracted_q[:160]
+    elif plugin == "workspace" and action == "read":
+        ws_p = _extract_workspace_path_from_message(prompt)
+        if ws_p:
+            args["path"] = ws_p
 
     if plugin == "scada_studio":
         if action in {"generate_firmware", "validate_io_map", "stage_project"}:

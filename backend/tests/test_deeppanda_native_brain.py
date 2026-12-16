@@ -849,3 +849,38 @@ def test_native_brain_ram_optimizer_offload(tmp_path: Path) -> None:
     assert (ram_dir / "deeppanda_brain_core.pt").is_file()
 
 
+def test_structured_control_tokens_typo_canonicalizer_and_tool_json_extraction() -> None:
+    from app.native_brain_core import (
+        ALL_CONTROL_TOKENS,
+        EXTENDED_CONTROL_TOKENS,
+        canonicalize_inference_input,
+        parse_structured_brain_output,
+    )
+    from app.sovereign_cortex import extract_tool_exec_json
+
+    assert "<THINK>" in EXTENDED_CONTROL_TOKENS and "</ANSWER>" in ALL_CONTROL_TOKENS
+    # Colon preserves translation payload while repairing typos in command prefix
+    c_chat = canonicalize_inference_input("CHAT", "mesaj=Sadece şu metni inglizceye cevri: Keep snake_case_id intact")
+    assert "ingilizceye çevir:" in c_chat
+    assert "snake_case_id" in c_chat
+
+    # TOOL_CALL lowercases cleanly without mutating plugin IDs
+    c_tool = canonicalize_inference_input("TOOL_CALL", "istek=sbom_compliance eklentisini kotnrol et")
+    assert c_tool == "istek=sbom_compliance eklentisini kontrol et"
+
+    # Thinking + Answer parsing truncates leaked boundaries and keeps <THINK> separated
+    parsed = parse_structured_brain_output(
+        "<THINK> Öncül 1 -> Sonuç </THINK> <ANSWER> Net cevap </ANSWER> <TASK=CHAT> sızıntı",
+        task_tag="CHAT",
+        include_thinking=False,
+    )
+    assert parsed["thinking"] == "Öncül 1 -> Sonuç"
+    assert parsed["answer"] == "Net cevap"
+    assert parsed["formatted"] == "Net cevap"
+
+    # Trailing boundary-safe JSON extraction
+    obj = extract_tool_exec_json('<TOOL_EXEC> {"plugin": "system", "action": "hardware", "args": {}} </TOOL_EXEC> extra')
+    assert obj == {"plugin": "system", "action": "hardware", "args": {}}
+
+
+
