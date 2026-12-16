@@ -50,16 +50,16 @@ foreach ($relative in $requiredFiles) {
 
 if (-not $SkipCanary) {
     $canaryPy = Join-Path $root 'tools\release_canary.py'
-    $canaryPython = @(
-        (Join-Path $root '.venv\Scripts\python.exe'),
-        (Join-Path $root 'runtimes\python-3.12.10\tools\python.exe')
-    ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    if ((Test-Path -LiteralPath $canaryPy) -and $canaryPython) {
+    $canaryPython = Join-Path $root '.venv\Scripts\python.exe'
+    if ((Test-Path -LiteralPath $canaryPy) -and (Test-Path -LiteralPath $canaryPython)) {
         Write-Host 'Running 20-item Pre-Build Release Canary Gate...'
         & $canaryPython $canaryPy
         if ($LASTEXITCODE -ne 0) {
             throw "Release Canary Gate failed with exit code $LASTEXITCODE; setup build aborted."
         }
+    }
+    elseif (Test-Path -LiteralPath $canaryPy) {
+        Write-Host 'Skipping Release Canary Gate (.venv not bootstrapped; keeping bundled runtime clean).'
     }
 }
 
