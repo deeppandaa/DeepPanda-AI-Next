@@ -1818,6 +1818,10 @@ CHAT_SEED_PAIRS: list[tuple[str, str]] = [
         "api ve pov ne demektir",
         "API iki yazılımın sözleşmeli veri alışverişi yaptığı arayüz kapısıdır (rate limit ve şema doğrulamasıyla korunur); POV (Point of View) ise içerik ve analizde birinci şahıs bakış açısını ifade eder.",
     ),
+    (
+        "ultra siber kalkan nasıl çalışır",
+        "Ultra Siber Kalkan (`cyber_shield`) eklentim arka planda ağ soketlerini (C2/reverse shell portları ve `0.0.0.0` açık dinleyicileri), süreç komut satırlarını + YARA IOC imzalarını ve başlangıç kalıcılık kayıtlarını sürekli izler; şüpheli bir bulgu yakaladığında `notifications` bildirim merkezine tekilleştirilmiş uyarı düşer ve üst bardaki 🔔 rozetini yakar.",
+    ),
 ]
 
 PLAN_SEED_PAIRS: list[tuple[str, str]] = [
@@ -2681,6 +2685,9 @@ TOOL_CALL_SEED_PAIRS: tuple[tuple[str, str], ...] = (
     ("redteam siber guvenlik ve prompt injection test durumunu goster", '<TOOL_EXEC> {"plugin": "redteam_eval", "action": "status", "args": {}}'),
     ("reverse shell c2 ve privesc yara kurallarini listele", '<TOOL_EXEC> {"plugin": "binary_analysis", "action": "list_yara_rules", "args": {}}'),
     ("ast guvenlik acigi taramasi yap", '<TOOL_EXEC> {"plugin": "codegraph", "action": "ast_security_scan", "args": {}}'),
+    ("bilgisayari siber guvenlik ve supheli baglanti icin tara", '<TOOL_EXEC> {"plugin": "cyber_shield", "action": "scan_now", "args": {"include_code_scan": true}}'),
+    ("ultra siber kalkan durumunu goster", '<TOOL_EXEC> {"plugin": "cyber_shield", "action": "status", "args": {}}'),
+    ("okunmamis siber guvenlik uyarilarini listele", '<TOOL_EXEC> {"plugin": "notifications", "action": "list_alerts", "args": {"unread_only": true, "limit": 15}}'),
     ("dos windows sistem ve calisma alani dosyalarini tara", '<TOOL_EXEC> {"plugin": "windows_host", "action": "status", "args": {}}'),
     ("rag bellek dokuman ve kod grafiginde otonom arama yap", '<TOOL_EXEC> {"plugin": "memory", "action": "search", "args": {"query": "sistem", "limit": 5}}'),
     ("selam nasilsin bugun", "<TOOL_NONE>"),
@@ -2727,6 +2734,8 @@ SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS: frozenset[tuple[str, str]] = frozenset(
         ("scada_studio", "list_projects"), ("scada_studio", "simulate_live_telemetry"),
         ("scada_studio", "generate_engineering_report"), ("scada_studio", "generate_renode_emulation"),
         ("windows_watchdog", "status"), ("windows_watchdog", "incidents"),
+        ("cyber_shield", "status"), ("cyber_shield", "scan_now"), ("cyber_shield", "findings"), ("cyber_shield", "inspect_text"),
+        ("notifications", "status"), ("notifications", "list_alerts"),
         ("windows_host", "status"),
         ("repo_watch", "list"), ("repo_watch", "polling_status"), ("repo_watch", "check"),
         ("binary_analysis", "list_yara_rules"),
@@ -2864,6 +2873,10 @@ _SAFE_READONLY_AUTO_TOOLS: tuple[tuple[tuple[str, ...], str, str, dict[str, Any]
     (("redteam rapor", "redteam artefakt", "siber test geçmiş"), "redteam_eval", "list_eval_artifacts", {}),
     (("ast güvenlik tar", "ast guvenlik tar", "güvenlik açığı tara", "guvenlik acigi tara", "statik güvenlik tar"), "codegraph", "ast_security_scan", {}),
     (("privacy dlp", "kvkk dlp durum", "pii sızıntı durum"), "privacy_dlp", "status", {}),
+    (("siber kalkan tara", "bilgisayarı güvenlik tara", "bilgisayari guvenlik tara", "şüpheli bağlantı tara", "supheli baglanti tara", "şüpheli süreç tara", "supheli surec tara", "ultra siber kalkan tara", "bilgisayarı siber takip", "bilgisayari siber takip", "ağ ve süreç tara", "ag ve surec tara"), "cyber_shield", "scan_now", {"include_code_scan": True}),
+    (("siber kalkan durum", "siber güvenlik katmanı", "siber guvenlik katmani", "ultra siber güvenlik durum", "ultra siber guvenlik durum"), "cyber_shield", "status", {}),
+    (("siber bulgu", "şüpheli bulgu", "supheli bulgu"), "cyber_shield", "findings", {"limit": 15}),
+    (("uyarıları listele", "uyarilari listele", "okunmamış uyarı", "bildirimleri kontrol", "güvenlik bildirim"), "notifications", "list_alerts", {"unread_only": True, "limit": 15}),
     (("cyclonedx", "sbom üret", "sbom uret", "sbom envanter", "sbom çıkar", "sbom cikar"), "sbom_compliance", "generate_sbom", {}),
     (("cra uyumluluk", "kvkk uyumluluk puan", "cra kvkk", "siber dayanıklılık puan"), "sbom_compliance", "cra_kvkk_assessment", {}),
     (("pid dijital ikiz", "pid kazanç", "pid ayarla", "pid simüle", "pid simule"), "digital_twin_sim", "tune_pid_controller", {}),

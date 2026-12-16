@@ -52,7 +52,7 @@ READ_ONLY_ACTIONS: frozenset[str] = frozenset({
     "match_playbook", "list_triggers", "list_schedules", "vector_status", "hardware_plan",
     "prefix_cache_benchmark", "event_log", "policy_matrix", "evaluate_policy", "list_alerts",
     "check_stock", "automation_report", "hardware", "summary", "query", "neighbors",
-    "shortest_path", "report", "scan",
+    "shortest_path", "report", "scan", "scan_now", "findings", "inspect_text",
     "list_yara_rules", "list_capsules", "verify_capsule",
     "list_eval_artifacts", "verify_artifact_provenance",
     "list_decision_cards", "arc_primitives", "arc_analyze_grid",

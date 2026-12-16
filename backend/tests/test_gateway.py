@@ -23,7 +23,7 @@ class PluginGatewayTests(unittest.TestCase):
         plugin_actions = {plugin["id"]: plugin["actions"] for plugin in gateway.list_plugins()}
 
         self.assertEqual(set(plugin_actions), {
-            "agent_harness", "agentic_core", "analysis", "api_forge", "arc_lan", "assets", "autonomous_runner", "binary_analysis", "browser", "byox", "chaos_resilience", "chat_attachments", "cleanup", "cloud_providers", "codegraph",
+            "agent_harness", "agentic_core", "analysis", "api_forge", "arc_lan", "assets", "autonomous_runner", "binary_analysis", "browser", "byox", "chaos_resilience", "chat_attachments", "cleanup", "cloud_providers", "codegraph", "cyber_shield",
             "database", "deeppanda_native_brain", "diagnostics", "digital_twin_sim", "documents", "edge_export", "evaluation", "finops_observatory", "formal_verifier", "freellmapi", "gemini_cli", "graphify", "iac_shield", "instagram",
             "intent_router", "jobs", "knowledge", "ktransformers", "legacy_history", "licensing", "lora_studio", "mcp", "media", "memory",
             "multi_agent", "notifications", "ocr", "ollama", "poc_lab", "privacy_dlp", "prompt_library", "redteam_eval", "repair_capsules", "reports", "repo_watch", "research",

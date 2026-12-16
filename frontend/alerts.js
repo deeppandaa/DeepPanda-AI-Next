@@ -19,6 +19,8 @@
     return data;
   }
 
+  let lastKnownTotal = 0;
+
   async function refreshBadge() {
     try {
       const [notif, core] = await Promise.all([
@@ -30,9 +32,15 @@
         badge.textContent = String(total);
         badge.hidden = false;
         badge.style.background = Number(notif.unread_critical || 0) > 0 ? '#dc2626' : '#d97706';
+        if (total > lastKnownTotal && Number(notif.unread_critical || 0) > 0 && 'Notification' in window && Notification.permission === 'granted') {
+          new Notification('DeepPanda Ultra Siber Kalkan Uyarısı', {
+            body: `${notif.unread_critical} kritik, toplam ${total} okunmamış güvenlik/onay uyarısı var.`,
+          });
+        }
       } else {
         badge.hidden = true;
       }
+      lastKnownTotal = total;
     } catch {
       badge.hidden = true;
     }
@@ -41,12 +49,71 @@
   async function renderDrawer() {
     body.textContent = 'Yükleniyor…';
     try {
-      const [alertsRes, triggersRes, schedRes] = await Promise.all([
+      const [alertsRes, triggersRes, schedRes, shieldRes] = await Promise.all([
         callPlugin('notifications', 'list_alerts', { unread_only: true, limit: 15 }),
         callPlugin('agentic_core', 'list_triggers', {}),
         callPlugin('agentic_core', 'list_schedules', {}),
+        callPlugin('cyber_shield', 'status', {}).catch(() => null),
       ]);
       body.replaceChildren();
+
+      if (shieldRes) {
+        const shieldCard = document.createElement('div');
+        shieldCard.id = 'cyber-shield-panel';
+        shieldCard.style.cssText = 'padding:10px 12px;border:1px solid #334155;border-radius:10px;margin-bottom:14px;background:rgba(15,23,42,0.08);';
+        const riskColor = shieldRes.last_risk_level === 'critical' ? '#dc2626' : shieldRes.last_risk_level === 'warning' ? '#d97706' : '#16a34a';
+        const shieldTitle = document.createElement('div');
+        shieldTitle.style.cssText = 'display:flex;align-items:center;justify-content:space-between;font-weight:700;';
+        shieldTitle.textContent = `🛡️ Ultra Siber Kalkan (${shieldRes.daemon_enabled ? 'Sürekli Aktif' : 'Beklemede'})`;
+        const shieldMeta = document.createElement('p');
+        shieldMeta.style.cssText = 'margin:6px 0 8px;font-size:0.85rem;opacity:0.9;';
+        const riskStrong = document.createElement('strong');
+        riskStrong.style.color = riskColor;
+        riskStrong.textContent = String(shieldRes.last_risk_level || 'clean').toUpperCase();
+        shieldMeta.append(
+          `Tarama: ${Number(shieldRes.sweep_count || 0)} · YARA: ${Number(shieldRes.yara_rules_loaded || 0)} kural · Bulgu: ${Number(shieldRes.total_findings || 0)} · Risk: `,
+          riskStrong,
+        );
+        const btnWrap = document.createElement('div');
+        btnWrap.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+        const scanBtn = document.createElement('button');
+        scanBtn.id = 'cyber-shield-scan-btn';
+        scanBtn.type = 'button';
+        scanBtn.className = 'task-step-action';
+        scanBtn.textContent = 'Şimdi Tara';
+        scanBtn.addEventListener('click', async () => {
+          scanBtn.disabled = true;
+          scanBtn.textContent = 'Taranıyor…';
+          try {
+            const sr = await callPlugin('cyber_shield', 'scan_now', { include_code_scan: true });
+            await refreshBadge();
+            await renderDrawer();
+            shieldMeta.textContent = `Son tarama tamamlandı: ${sr.processes_checked} süreç, ${sr.connections_checked} bağlantı · Risk: ${sr.risk_level}`;
+          } catch (err) {
+            scanBtn.disabled = false;
+            scanBtn.textContent = 'Şimdi Tara';
+            shieldMeta.textContent = `Tarama hatası: ${err.message || err}`;
+          }
+        });
+        const toggleBtn = document.createElement('button');
+        toggleBtn.id = 'cyber-shield-toggle-btn';
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'secondary-action';
+        toggleBtn.textContent = shieldRes.daemon_enabled ? 'Otomatik İzlemeyi Duraklat' : 'Sürekli İzlemeyi Başlat';
+        toggleBtn.addEventListener('click', async () => {
+          toggleBtn.disabled = true;
+          try {
+            await callPlugin('cyber_shield', 'configure_daemon', { enabled: !shieldRes.daemon_enabled, interval_sec: 90 });
+            await renderDrawer();
+          } catch (err) {
+            toggleBtn.disabled = false;
+            shieldMeta.textContent = `Hata: ${err.message || err}`;
+          }
+        });
+        btnWrap.append(scanBtn, toggleBtn);
+        shieldCard.append(shieldTitle, shieldMeta, btnWrap);
+        body.append(shieldCard);
+      }
 
       const hAlerts = document.createElement('h3');
       hAlerts.textContent = 'Okunmamış Uyarılar';

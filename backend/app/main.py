@@ -166,6 +166,7 @@ from app.plugins.edge_export import (
     EdgeExportValidationError,
 )
 from app.plugins.evaluation import EvaluationApprovalRequired, EvaluationPlugin
+from app.plugins.cyber_shield import CyberShieldApprovalRequired, CyberShieldPlugin
 from app.plugins.finops_observatory import (
     FinOpsApprovalRequired,
     FinOpsObservatoryPlugin,
@@ -636,6 +637,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         plugin_gateway.register(IacShieldPlugin())
         plugin_gateway.register(EdgeExportPlugin())
         plugin_gateway.register(PrivacyDlpPlugin())
+        plugin_gateway.register(CyberShieldPlugin(plugin_gateway))
         # Register SelfEvolutionPlugin last so all core built-in plugin IDs (including
         # saas_platform, agent_harness, agentic_core, repair_capsules) are protected.
         plugin_gateway.register(SelfEvolutionPlugin(plugin_gateway))
@@ -687,6 +689,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     start_fn()
                 except Exception as exc:
                     logger.debug("Handsfree daemon startup skipped: %s", exc)
+            cs_plugin = plugin_gateway._plugins.get("cyber_shield")
+            cs_start = getattr(cs_plugin, "start_daemon_sync", None)
+            if callable(cs_start):
+                try:
+                    cs_start(interval_sec=90)
+                except Exception as exc:
+                    logger.debug("CyberShield daemon startup skipped: %s", exc)
         try:
             yield
         finally:
@@ -705,7 +714,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     except asyncio.CancelledError:
                         pass
             finally:
-                for daemon_pid in ("agentic_core", "windows_watchdog", "deeppanda_native_brain"):
+                for daemon_pid in ("agentic_core", "windows_watchdog", "deeppanda_native_brain", "cyber_shield"):
                     daemon_plugin = plugin_gateway._plugins.get(daemon_pid)
                     stop_fn = getattr(daemon_plugin, "stop_daemon", None)
                     if callable(stop_fn):
@@ -1603,6 +1612,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             IacShieldApprovalRequired,
             EdgeExportApprovalRequired,
             PrivacyDlpApprovalRequired,
+            CyberShieldApprovalRequired,
             WorkerBridgeApprovalRequired,
         ) as exc:
             raise HTTPException(status_code=403, detail=str(exc)) from exc
