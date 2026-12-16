@@ -675,7 +675,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     stale = (not cg_file.is_file()) or (main_py.stat().st_mtime - cg_file.stat().st_mtime > 3600)
                     if stale and plugin_gateway._plugins.get("codegraph") is not None:
                         await plugin_gateway.invoke("codegraph", "build", {"max_files": 450})
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     logger.debug("Background codegraph auto-refresh skipped: %s", exc)
 
             codegraph_task = asyncio.create_task(_auto_refresh_codegraph_if_stale(), name="codegraph-auto-refresh")
@@ -684,7 +684,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             if callable(start_fn):
                 try:
                     start_fn()
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     logger.debug("Handsfree daemon startup skipped: %s", exc)
         try:
             yield
@@ -1888,14 +1888,14 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     try:
                         cat_probe = await plugin_gateway.invoke("ollama", "models", {})
                         has_ollama_mdl = bool(cat_probe and cat_probe.get("models"))
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         has_ollama_mdl = False
                     has_cloud_mdl = False
                     if not has_ollama_mdl:
                         try:
                             cl_probe = await plugin_gateway.invoke("cloud_providers", "catalog", {})
                             has_cloud_mdl = any(p.get("configured") for p in (cl_probe.get("providers") or []))
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             has_cloud_mdl = False
                     if not has_ollama_mdl and not has_cloud_mdl:
                         auto_sovereign_fallback = True
@@ -2093,7 +2093,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             if matched_tool is None and f"api:{plugin_id}" in tool_names:
                                 matched_tool = f"api:{plugin_id}"
                                 matched_args = {}
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Sovereign tool-plan neural parse skipped: %s", exc)
                     if matched_tool is None:
                         ro_hit = detect_sovereign_readonly_tool(request.message)
@@ -2130,7 +2130,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             + str(delegated.get("reason") or "")
                         )[:500]
                         return delegated
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Sovereign executive tool planner fallback: %s", exc)
                         if is_page_selection:
                             first_page = next(iter(tool_names))
@@ -2206,7 +2206,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
         ):
             try:
                 prior = model_routing._area_priorities(area, model_routing.report())
-            except Exception:  # noqa: BLE001
+            except Exception:
                 prior = []
             rankings[domain] = arena.rank(domain, installed, list(prior), fits)
         return {
@@ -2268,13 +2268,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     try:
                         cat_probe = await plugin_gateway.invoke("ollama", "models", {})
                         has_ollama_mdl = bool(cat_probe and cat_probe.get("models"))
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         has_ollama_mdl = False
                     has_cloud_mdl = False
                     try:
                         cl_probe = await plugin_gateway.invoke("cloud_providers", "catalog", {})
                         has_cloud_mdl = any(p.get("configured") for p in (cl_probe.get("providers") or []))
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         has_cloud_mdl = False
                     no_external_models = not has_ollama_mdl and not has_cloud_mdl
                     def_mode = str(ai_policy.get("default_mode") or "own_models_first")
@@ -2288,7 +2288,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                 sov_cloud_catalog: list[dict[str, Any]] = []
                 try:
                     sov_cloud_catalog = (await plugin_gateway.invoke("cloud_providers", "catalog", {}))["providers"]
-                except Exception:  # noqa: BLE001
+                except Exception:
                     sov_cloud_catalog = []
 
                 async def _delegate_advisor_or_fallback(
@@ -2335,7 +2335,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         except TimeoutError:
                             advisor_fail_reason = f"{priority_advisor_id} timeout ({advisor_timeout_sec:.0f}s)"
                             logger.warning("Priority advisor %s timed out after %.1fs; switching to local fallback.", priority_advisor_id, advisor_timeout_sec)
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             advisor_fail_reason = f"{priority_advisor_id} unavailable ({type(exc).__name__})"
                             logger.info("Priority advisor %s unavailable (%s); falling back to %s.", priority_advisor_id, type(exc).__name__, fallback_local_mdl)
 
@@ -2365,7 +2365,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 active_language=detect_language(prompt_msg),
                                 last_error=f"{advisor_fail_reason} -> {chosen_local}",
                             )
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             logger.debug("Runtime state update skipped: %s", exc)
                         await progress("provider", f"Öncelikli danışman yanıt vermedi ({advisor_fail_reason}); yerel {chosen_local} devraldı.")
                     else:
@@ -2401,7 +2401,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 prior_msgs.append({"role": r_role, "content": r_cnt[:4000]})
                                 if r_role == "user":
                                     prev_user_topic = re.sub(r"\s+", " ", r_cnt)[:100]
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         prior_msgs = []
 
                 clean_msg = re.sub(r"\s+", " ", request.message.strip())
@@ -2514,7 +2514,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             },
                         )
                         sov_tools.append({"name": "deeppanda_native_brain.infer", "status": "completed"})
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Sovereign EXECUTIVE neural infer unavailable, using offline gate: %s", exc)
                         exec_route = {"output": "<CHAT_DIRECT>" if sov_intent == "chat" else "<DELEGATE_AND_HARVEST>"}
                 else:
@@ -2526,7 +2526,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         {"allow_gpu": compute_lane == "gpu_token"},
                     )
                     sov_tools.append({"name": "deeppanda_native_brain.predict_next", "status": "completed"})
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pred_res = {
                         "predicted_next_category": "general_workspace",
                         "proactive_recommendation": "Çalışma dizini değişikliklerini izle ve DP-PureCode önerisi üret",
@@ -2636,7 +2636,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 clean_mem = _clean_rag_chunk(m_item["content"], 220)
                                 if clean_mem:
                                     rag_snippets.append(f"[Hafıza: {m_item.get('title') or 'not'}] {clean_mem}")
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Sovereign memory RAG skipped: %s", exc)
                     try:
                         kb_res = await plugin_gateway.invoke(
@@ -2662,7 +2662,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     rag_snippets.append(f"[QdrantKB: {title_key}] {clean_q}")
                                     if len(seen_kb_titles) >= 2:
                                         break
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Sovereign Qdrant KB RAG skipped: %s", exc)
                     if any(k in clean_msg.lower() for k in ("dosya", "fonksiyon", "sınıf", "sinif", "modül", "modul", "eklenti", "plugin", "proje", "graph")):
                         try:
@@ -2672,7 +2672,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     rag_snippets.append(
                                         f"[KodGrafiği: {c_item.get('kind', 'sym')} `{c_item['name']}` @ `{c_item.get('path', '')}`]"
                                     )
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             logger.debug("Sovereign codegraph RAG skipped: %s", exc)
                 if rag_snippets:
                     sov_tools.append({"name": "sovereign.rag_context", "status": "completed"})
@@ -2744,7 +2744,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 da_args.pop("approved", None)
                                 if (dp_id, da_id) in SOVEREIGN_SAFE_AUTO_TOOL_ACTIONS and not explicit_python_code_request:
                                     planned_auto_tools.append((dp_id, da_id, da_args))
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Sovereign live TOOL_CALL check skipped: %s", exc)
 
                 synth_preview_summary = ""
@@ -2766,7 +2766,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             f"\n\n**🔍 Canlı Mühendislik Önizlemesi (`{prev_name}`):**\n"
                             f"```json\n{json.dumps(prev_out, ensure_ascii=False, indent=2)[:1200]}\n```"
                         )
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Sovereign synthesis preview skipped: %s", exc)
 
                 async def _persist_single_output_file(filename: str, body_text: str) -> str:
@@ -2798,7 +2798,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         try:
                             res_obj = await plugin_gateway.invoke(p_id, a_id, a_args)
                             return {"plugin": p_id, "action": a_id, "args": a_args, "ok": True, "output": res_obj}
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             return {"plugin": p_id, "action": a_id, "args": a_args, "ok": False, "error": str(exc)}
 
                     await progress(
@@ -2854,7 +2854,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 auto_tool_summary += await _persist_single_output_file(
                                     bundle_filename, "\n".join(bundle_content_lines)
                                 )
-                            except Exception as exc:  # noqa: BLE001
+                            except Exception as exc:
                                 logger.debug("Sovereign single bundle write skipped: %s", exc)
 
                 if synth_proposal is not None:
@@ -2912,7 +2912,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             if note_txt and not is_incoherent_text(note_txt):
                                 advisor_tool_note = f"\n\n{note_txt}"
                                 sov_tools.append({"name": f"sovereign.advisor_review.{priority_advisor_id}", "status": "completed"})
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             logger.debug("Tool output advisor note skipped: %s", exc)
                     if not advisor_tool_note and "device_pipeline_discover" in executed_auto_tool_name:
                         advisor_tool_note = (
@@ -3037,7 +3037,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             cat = {"models": []}
                             try:
                                 cat = await plugin_gateway.invoke("ollama", "models", {})
-                            except Exception:  # noqa: BLE001
+                            except Exception:
                                 cat = {"models": []}
                             if translation_target:
                                 last_assistant_src = ""
@@ -3169,7 +3169,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     else "`<SOVEREIGN_OFFLINE_GUARD>` · Sıfır-Saçmalama Çekirdek Koruması"
                                 )
                                 reply_body = build_sovereign_offline_chat_fallback(effective_msg, language=sov_lang)
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             # NEVER leak unverified `raw_chat` when both Advisor and Ollama are offline!
                             route_badge = (
                                 "`<SOVEREIGN_OFFLINE_GUARD>` · Zero-Hallucination Core Guard"
@@ -3212,7 +3212,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 f"GitHub+HF derlemi: **{open_total}** · "
                                 f"İncelenen AI ikilisi: **{nb_st.get('cataloged_binaries_count', 0)}**"
                             )
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             live_footer = ""
 
                     saved_chat_bundle = ""
@@ -3227,7 +3227,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 f"{base_slug}{ext}",
                                 f"# {clean_msg}\n\n{reply_body}\n",
                             )
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             logger.debug("Chat file export skipped: %s", exc)
 
                     exec_content = (
@@ -3281,7 +3281,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                         task="PLAN", prompt_body=effective_msg[:150], completion=plan_body[:600]
                                     )
                                 sov_tools.append({"name": "sovereign.delegate_and_learn_plan", "status": "completed"})
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             plan_body = ""
                         if not plan_body:
                             plan_body = "1. Gereksinimleri doğrula\n2. DP-PureCode modülünü tasarla\n3. _dp_selftest() ile kanıtla"
@@ -3350,7 +3350,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 sov_tools.append({"name": "sovereign.delegate_and_learn_purecode", "status": "completed"})
                             elif teacher_reply.strip():
                                 dp_styled = teacher_reply.strip()
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             dp_styled = ""
 
                         if not dp_styled:
@@ -3383,7 +3383,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     code_out = fix_cand
                                     sbx_res = sbx_try
                                     self_healed = True
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             logger.debug("Native self-heal step skipped: %s", exc)
 
                         if not sbx_res.get("passed"):
@@ -3417,7 +3417,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                         append_direct_lesson_to_telemetry(
                                             task="PURECODE", prompt_body=effective_msg[:150], completion=rep_pure
                                         )
-                            except Exception as exc:  # noqa: BLE001
+                            except Exception as exc:
                                 logger.debug("Specialist self-heal skipped: %s", exc)
 
                     if sbx_res.get("executed"):
@@ -3458,7 +3458,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                 f"\n\n**📂 Varsayılan Kayıt Hedefi & Diff Önizlemesi (`workspace.preview_write`):** "
                                 f"`{ws_target}` · `expected_sha256={exp_sha}` *(Onaylı diske yazım için Qt Ajan modu veya `workspace.write` hazır)*"
                             )
-                        except Exception as exc:  # noqa: BLE001
+                        except Exception as exc:
                             logger.debug("Sovereign workspace preview_write skipped: %s", exc)
                         if should_emit_single_background_bundle(effective_msg, 1):
                             try:
@@ -3471,7 +3471,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     f"```python\n{sig_src}\n```\n"
                                 )
                                 ws_preview_note += await _persist_single_output_file(code_bundle_name, code_bundle_md)
-                            except Exception as exc:  # noqa: BLE001
+                            except Exception as exc:
                                 logger.debug("Sovereign code single bundle write skipped: %s", exc)
 
                     wrapped_code = code_out if code_out.startswith("```") else f"```python\n{code_out}\n```"
@@ -3563,13 +3563,13 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                             r_cnt = str(m.get("content") or "").strip()
                             if r_role in {"user", "assistant"} and r_cnt:
                                 prior_msgs.append({"role": r_role, "content": r_cnt[:4000]})
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         prior_msgs = []
                 cloud_names: list[str] = []
                 try:
                     c_cat = (await plugin_gateway.invoke("cloud_providers", "catalog", {}))["providers"]
                     cloud_names = [str(e.get("name") or e.get("id")) for e in c_cat if e.get("configured")]
-                except Exception:  # noqa: BLE001
+                except Exception:
                     cloud_names = []
                 sup_ctx = supplied_context(request)
                 mutant_out = await run_mutant_turn(
@@ -3789,7 +3789,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
             ):
                 try:
                     model_selection = choose_model_for_question(request.message, model_routing, model_catalog)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     logger.debug("Live model selection skipped: %s", exc)
                     model_selection = None
                 if model_selection and model_selection.get("model"):
@@ -3837,7 +3837,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         cloud_configured=[str(entry.get("name") or entry.get("id")) for entry in configured_cloud],
                         language=user_lang,
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:
                     facts_block = ""
                 system_prompt = "\n\n".join(part for part in (persona_block, facts_block, system_prompt) if part)
             completion_started = time.monotonic()
@@ -3896,7 +3896,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                     fb_cat = None
                     try:
                         fb_cat = await plugin_gateway.invoke("ollama", "models", {})
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         fb_cat = None
                     fb_names = {
                         str(it.get("name") or it.get("model") or "")
@@ -4218,7 +4218,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                                     exc,
                                     comparison.judge.model,
                                 )
-                            except Exception as fb_exc:  # noqa: BLE001
+                            except Exception as fb_exc:
                                 logger.debug("Fallback local judge also unavailable: %s", fb_exc)
 
                         if not fallback_done:
@@ -4247,7 +4247,7 @@ def create_app(gateway: PluginGateway | None = None) -> FastAPI:
                         assistant_reply=assistant_message,
                     )
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("Shadow harvester skipped: %s", exc)
             await plugin_gateway.invoke(
                 "sessions",

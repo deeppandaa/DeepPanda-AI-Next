@@ -163,8 +163,11 @@
     'Hazır — yukarıdaki 14 mühendislik stüdyosundan birini çalıştırın.':
       'Ready — run any of the 14 engineering studios above.',
     'DeepPanda Mühendislik Hub v2.1.5': 'DeepPanda Engineering Hub v2.1.5',
+    'DeepPanda Mühendislik Hub v2.1.9': 'DeepPanda Engineering Hub v2.1.9',
     '· v2.1.5 (70 Kilitli Eklenti · 14 Mühendislik Stüdyosu · System-One + Çift-GPU · 80/80 Sentez)':
       '· v2.1.5 (70 Locked Plugins · 14 Engineering Studios · System-One + Dual-GPU · 80/80 Synthesis)',
+    '· v2.1.9 (70 Kilitli Eklenti · 14 Mühendislik Stüdyosu · System-One + Çift-GPU · 80/80 Sentez)':
+      '· v2.1.9 (70 Locked Plugins · 14 Engineering Studios · System-One + Dual-GPU · 80/80 Synthesis)',
     '🎓 9-Dal Doktora & 11-Alan Kurumsal Sınav': '🎓 9-Discipline PhD & 11-Domain Enterprise Exams',
     'DARE LQR, Newmark-Beta, Newton-Raphson AC akış, Erlang-C çözücüleri ve 80/80 mezuniyet sınav raporları.':
       'DARE LQR, Newmark-Beta, Newton-Raphson AC power flow, Erlang-C solvers & 80/80 graduation exam reports.',

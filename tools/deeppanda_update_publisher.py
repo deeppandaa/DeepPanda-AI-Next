@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import argparse
 import base64
-from datetime import datetime, timezone
 import hashlib
 import json
-from pathlib import Path
 import sys
-from typing import Any, Sequence
+from collections.abc import Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -93,7 +94,7 @@ def build_signed_update_manifest(
 
     payload: dict[str, Any] = {
         "format": UPDATE_MANIFEST_FORMAT,
-        "published_utc": datetime.now(timezone.utc).isoformat(),
+        "published_utc": datetime.now(UTC).isoformat(),
         "channel": channel,
         "mandatory": bool(mandatory),
         "release_notes": release_notes,

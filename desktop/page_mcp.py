@@ -28,8 +28,8 @@ from desktop.tasks import run_background
 from desktop.widgets import ResultView, StatusLabel, mono_font
 
 ensure_backend_importable()
-from app.plugins import mcp_bridge  # noqa: E402
-from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
+from app.plugins import mcp_bridge
+from app.plugins.integration_errors import IntegrationUnavailableError
 
 _CACHED_GH_TOKEN: str | None = None
 

@@ -432,7 +432,7 @@ class WindowsWatchdogPlugin:
                             "metadata": {"incident_id": inc["id"], "restarted": restarted},
                         },
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.debug("Watchdog alert could not be recorded for %s.", name)
             missing.append({"name": name, "incident_id": inc["id"], "restarted": restarted})
 

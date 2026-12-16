@@ -511,7 +511,7 @@ class GitHubDatasetHarvester:
                         "samples_harvested": src_added,
                     }
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 harvest_reports.append(
                     {
                         "source_id": src["id"],
@@ -771,7 +771,7 @@ class GitHubDatasetHarvester:
                         "samples_harvested": src_added,
                     }
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 harvest_reports.append(
                     {
                         "source_id": src["id"],

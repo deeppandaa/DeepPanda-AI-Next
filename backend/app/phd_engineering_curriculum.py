@@ -39,17 +39,17 @@ Strict License Firewall:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import UTC, datetime
 import hashlib
 import json
-from pathlib import Path
 import re
-from typing import Any
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from app.data_paths import resolve_native_brain_dir
 from app.github_dataset_harvester import ALLOWED_SPDX_LICENSES
@@ -2804,7 +2804,7 @@ class PhDEngineeringCurriculumEngine:
 
         def _add_record(task: str, prompt_body: str, completion: str, discipline: str, thesis_id: str) -> None:
             full_prompt = f"<TASK={task}> <INPUT> {prompt_body} <OUTPUT>"
-            digest = hashlib.sha256(f"{full_prompt}\n{completion}".encode("utf-8")).hexdigest()[:20]
+            digest = hashlib.sha256(f"{full_prompt}\n{completion}".encode()).hexdigest()[:20]
             if digest in seen_hashes:
                 return
             seen_hashes.add(digest)
@@ -2918,16 +2918,20 @@ class PhDEngineeringCurriculumEngine:
         synthesis_pairs = (
             (
                 "doktora seviyesinde bir muhendislik dusunme modeli problemi hangi dort adimla cozer",
-                "(1) Yönetici Yasalar: Kütle, enerji, momentum, KCL/KVL ve entropi korunumunu yazar. "
-                "(2) Boyutsuz Ölçekleme: Peclet, Damköhler, Thiele, Rollett K ve koşul sayısı kappa ile rejimi teşhis eder. "
-                "(3) Sayısal Kararlılık: Sertlik veya tekillik varsa SUPG, sönümlü MNA Newton, örtük Jakobiyen veya Riccati seçer. "
-                "(4) Matematiksel İspat: Çözümü _dp_selftest() içinde 1e-10 rezidüel altında doğrular.",
+                (
+                    "(1) Yönetici Yasalar: Kütle, enerji, momentum, KCL/KVL ve entropi korunumunu yazar. "
+                    "(2) Boyutsuz Ölçekleme: Peclet, Damköhler, Thiele, Rollett K ve koşul sayısı kappa ile rejimi teşhis eder. "
+                    "(3) Sayısal Kararlılık: Sertlik veya tekillik varsa SUPG, sönümlü MNA Newton, örtük Jakobiyen veya Riccati seçer. "
+                    "(4) Matematiksel İspat: Çözümü _dp_selftest() içinde 1e-10 rezidüel altında doğrular."
+                ),
             ),
             (
                 "matematik kimya ve elektronik muhendisligini birlestiren cok fizikli elektrokimyasal batarya veya reaktor problemi nasil cozulur",
-                "Çok fizikli doktora problemlerinde elektronik MNA devre denklemleri (V_crit sönümlü potansiyel), "
-                "kimya mühendisliği Arrhenius-Fick reaksiyon-difüzyon kütle/enerji dengesi ve matematik mühendisliği "
-                "örtük blok-Jakobiyen Krylov çözücüsü tek bir kuple sistemde birleştirilerek kütle, yük ve enerji korunumu eşzamanlı kanıtlanır.",
+                (
+                    "Çok fizikli doktora problemlerinde elektronik MNA devre denklemleri (V_crit sönümlü potansiyel), "
+                    "kimya mühendisliği Arrhenius-Fick reaksiyon-difüzyon kütle/enerji dengesi ve matematik mühendisliği "
+                    "örtük blok-Jakobiyen Krylov çözücüsü tek bir kuple sistemde birleştirilerek kütle, yük ve enerji korunumu eşzamanlı kanıtlanır."
+                ),
             ),
         )
         for q_syn, a_syn in synthesis_pairs:
@@ -2975,7 +2979,7 @@ class PhDEngineeringCurriculumEngine:
         evolve_epochs: int = 10,
     ) -> dict[str, Any]:
         """Administer the 9-Discipline PhD Engineering Qualifying Exam (First-Principles CHAT + Live Sandbox Solvers)."""
-        from app.dream_subcortex import DreamSubcortexManager, UPGRADED_DREAM_PROFILE
+        from app.dream_subcortex import UPGRADED_DREAM_PROFILE, DreamSubcortexManager
 
         mgr = DreamSubcortexManager(self.base_dir)
         eval_dir = mgr.sub_dir if target == "dream_subcortex" else self.base_dir

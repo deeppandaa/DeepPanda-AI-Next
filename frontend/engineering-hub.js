@@ -83,7 +83,7 @@
       statusEl.textContent = 'CycloneDX 1.5 SBOM ve AB CRA / KVKK uyumluluğu taranıyor…';
       const appName = document.querySelector('#sbom-app').value || 'DeepPanda-AI-Next';
       const [sbom, cra] = await Promise.all([
-        callPlugin('sbom_compliance', 'generate_sbom', { application_name: appName, application_version: '2.1.5' }),
+        callPlugin('sbom_compliance', 'generate_sbom', { application_name: appName, application_version: '2.1.9' }),
         callPlugin('sbom_compliance', 'cra_kvkk_assessment', {}),
       ]);
       showOutput(
@@ -259,7 +259,7 @@
           },
         },
         clean_signed_release: {
-          state: 'Release v2.1.5: all tests pass, 0 errors, CycloneDX SBOM clean, no vulnerabilities, MSIX signed and verified.',
+          state: 'Release v2.1.9: all tests pass, 0 errors, CycloneDX SBOM clean, no vulnerabilities, MSIX signed and verified.',
           questions: {
             release_gate: {
               type: 'choice',

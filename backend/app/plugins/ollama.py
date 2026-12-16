@@ -93,7 +93,7 @@ class OllamaPlugin:
         )
         try:
             save_models_location_settings(models_root, ollama_models_dir=discovered_ollama_dir)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Could not persist discovered models location: %s", exc)
         try:
             import winreg
@@ -116,7 +116,7 @@ class OllamaPlugin:
                     check=False,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("Could not stop empty Ollama process %s: %s", proc_name, exc)
         time.sleep(0.5)
 

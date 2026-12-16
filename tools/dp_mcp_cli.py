@@ -23,11 +23,11 @@ for candidate in (str(BACKEND_DIR), str(ROOT_DIR)):
     if candidate not in sys.path:
         sys.path.insert(0, candidate)
 
-from app.plugins import mcp_bridge  # noqa: E402
-from app.plugins.integration_errors import IntegrationUnavailableError  # noqa: E402
+from app.plugins import mcp_bridge
+from app.plugins.integration_errors import IntegrationUnavailableError
 
-from desktop.config import Settings  # noqa: E402
-from desktop.page_mcp import prepare_server  # noqa: E402
+from desktop.config import Settings
+from desktop.page_mcp import prepare_server
 
 
 def _utf8_stdio() -> None:

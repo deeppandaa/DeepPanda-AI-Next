@@ -708,14 +708,14 @@ class AgenticCorePlugin:
                         "job_id": job_id,
                         "result_preview": str(result)[:400],
                     })
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     if job_id:
                         try:
                             await self.gateway.invoke("jobs", "claim", {"job_id": job_id, "worker_id": "agentic_core"})
                             await self.gateway.invoke(
                                 "jobs", "fail", {"job_id": job_id, "worker_id": "agentic_core", "error": str(exc)[:300]}
                             )
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             logger.debug("Could not mark agentic event job failed: %s", job_id)
                     dispatched.append({
                         "trigger_id": trig["trigger_id"],
@@ -1269,7 +1269,7 @@ class AgenticCorePlugin:
                     else:
                         await self.gateway.invoke(tp, ta, act_payload)
                     status_label = "executed_auto"
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     logger.warning("Scheduled autonomous action %s.%s failed: %s", tp, ta, exc)
                     status_label = "failed"
 
@@ -1298,7 +1298,7 @@ class AgenticCorePlugin:
                 await self._run_due_schedules({})
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("Agentic scheduler daemon tick error: %s", exc)
 
     async def _configure_scheduler_daemon(self, payload: dict[str, Any]) -> dict[str, Any]:

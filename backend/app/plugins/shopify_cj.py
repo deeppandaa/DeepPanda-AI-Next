@@ -559,7 +559,7 @@ class ShopifyCjPlugin:
                             "message": f"Webhook {webhook_id} ({topic}) HMAC doğrulamasından geçemedi.",
                         },
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.debug("Could not record webhook security alert.")
             raise ShopifyCjWebhookError("Webhook HMAC-SHA256 imzası geçersiz.")
 
@@ -600,7 +600,7 @@ class ShopifyCjPlugin:
                     "emit_event",
                     {"event_type": mapped_event, "source": "shopify_cj.webhook", "data": parsed_data},
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.debug("Could not emit agentic_core event for verified CJ webhook.")
 
         return {"verified": True, "duplicate": False, "webhook_id": webhook_id, "topic": topic}
@@ -662,7 +662,7 @@ class ShopifyCjPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, worker, logger)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("Shopify-CJ background worker failed for %s: %s", job_id, exc)
             try:
                 await self.gateway.invoke(
@@ -670,7 +670,7 @@ class ShopifyCjPlugin:
                     "fail",
                     {**worker, "error": str(exc)[:400]},
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.debug("Could not persist CJ sync worker failure for %s.", job_id)
 
     async def _prepare_listing_draft(self, payload: dict[str, Any]) -> dict[str, Any]:

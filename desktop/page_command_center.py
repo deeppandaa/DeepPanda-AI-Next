@@ -235,7 +235,7 @@ class CommandCenterPage(QWidget):
             try:
                 harness = self.ctx.api.action("agent_harness", "status", {})
                 hitl = self.ctx.api.action("agent_harness", "list_hitl_checkpoints", {"status": "pending", "limit": 20})
-            except Exception:  # noqa: BLE001
+            except Exception:
                 harness = {}
                 hitl = {"checkpoints": []}
             return {

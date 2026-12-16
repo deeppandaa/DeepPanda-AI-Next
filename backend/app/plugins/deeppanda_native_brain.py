@@ -322,13 +322,13 @@ class DeepPandaNativeBrainPlugin:
                 proc.stdin.write(json.dumps({"action": "shutdown", "payload": {}}) + "\n")
                 proc.stdin.flush()
                 proc.wait(timeout=2.0)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("GPU daemon graceful shutdown skipped: %s", exc)
         if proc.poll() is None:
             try:
                 proc.terminate()
                 proc.wait(timeout=2.0)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 proc.kill()
 
     async def stop_daemon(self) -> None:
@@ -462,7 +462,7 @@ class DeepPandaNativeBrainPlugin:
             res = self._infer_sync({"task": task, "input": inp, "max_new_tokens": max_tok})
             out = res.get("output")
             return str(out) if out else None
-        except Exception:  # noqa: BLE001
+        except Exception:
             return None
 
     def _status_sync(self) -> dict[str, Any]:

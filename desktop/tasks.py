@@ -43,7 +43,7 @@ class _Job(QRunnable):
     def run(self) -> None:
         try:
             result = self.fn()
-        except Exception as exc:  # noqa: BLE001 - every failure is shown to the user
+        except Exception as exc:
             exc.__dict__.setdefault("trace", traceback.format_exc())
             with contextlib.suppress(RuntimeError):
                 self.relay.failed.emit(exc)

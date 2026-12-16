@@ -1635,7 +1635,7 @@ class AgentHarnessPlugin:
                         "result": redact_payload(res),
                     }
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 completed_results.append(
                     {
                         "step_index": idx,

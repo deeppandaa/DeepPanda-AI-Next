@@ -17,13 +17,12 @@ import base64
 import hashlib
 import io
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageOps
-
 from app.data_paths import resolve_ai_data_dir
+from PIL import Image, ImageOps
 
 VALID_UI_TARGETS = frozenset({"pyside6_qt", "responsive_html", "tkinter_gui"})
 _MAX_IMAGE_BYTES = 15 * 1024 * 1024
@@ -87,9 +86,9 @@ def extract_visual_layout_blueprint(image_bytes: bytes) -> dict[str, Any]:
     muted_hex = "#94a3b8" if is_dark else "#475569"
 
     # Spatial zone detection: compare left 22% column vs center 78%, and top 15% header band
-    left_band = [pixels[y * 64 + x] for y in range(8, 56) for x in range(0, 14)]
+    left_band = [pixels[y * 64 + x] for y in range(8, 56) for x in range(14)]
     center_band = [pixels[y * 64 + x] for y in range(8, 56) for x in range(18, 58)]
-    top_band = [pixels[y * 64 + x] for y in range(0, 9) for x in range(0, 64)]
+    top_band = [pixels[y * 64 + x] for y in range(9) for x in range(64)]
 
     left_lum = sum(_luminance(p) for p in left_band) / len(left_band)
     center_lum = sum(_luminance(p) for p in center_band) / len(center_band)

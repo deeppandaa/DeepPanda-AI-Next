@@ -100,7 +100,7 @@ class SelfEvolutionPlugin:
                 if file_path.is_file():
                     try:
                         self._mount_plugin_file(plugin_id, file_path)
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.warning("Dinamik eklenti yüklenemedi %s: %s", plugin_id, exc)
 
     def _mount_plugin_file(self, plugin_id: str, file_path: Path) -> Plugin:

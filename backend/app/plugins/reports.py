@@ -239,7 +239,8 @@ class ReportsPlugin:
     @staticmethod
     def _reportlab_available() -> bool:
         try:
-            import reportlab  # noqa: F401
+            import reportlab
+            _ = reportlab
         except ImportError:
             return False
         return True
@@ -247,7 +248,8 @@ class ReportsPlugin:
     @staticmethod
     def _pypdf_available() -> bool:
         try:
-            import pypdf  # noqa: F401
+            import pypdf
+            _ = pypdf
         except ImportError:
             return False
         return True

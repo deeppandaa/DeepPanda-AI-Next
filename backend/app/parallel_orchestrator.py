@@ -170,7 +170,7 @@ def _pick_model(routing: Any, area: str, catalog: dict[str, Any] | None, request
         chosen = routing.choose(area, None, catalog)
         if chosen:
             return str(chosen)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("Area routing fallback for %s: %s", area, exc)
     if isinstance(catalog, dict) and catalog.get("default_model"):
         return str(catalog["default_model"])
@@ -226,7 +226,7 @@ async def route_subtasks_with_retry(
             return decision, retries_used
         except (ValueError, ValidationError, TypeError) as exc:
             last_err = str(exc)[:240]
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             last_err = str(exc)[:240]
             break
 
@@ -376,7 +376,7 @@ async def execute_isolated_subtask(
             verification="timeout",
             error="TimeoutError",
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return WorkerResult(
             task_id=task.task_id,
             task_type=task.task_type,
@@ -436,7 +436,7 @@ async def curate_isolated_memory_proposal(
             },
         )
         return {"proposed": True, "proposal": prop}
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("Memory curation skipped cleanly: %s", exc)
         return {"proposed": False, "reason": "curator_skipped"}
 

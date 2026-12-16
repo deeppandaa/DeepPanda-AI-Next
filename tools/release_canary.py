@@ -59,7 +59,7 @@ def _run_canary() -> tuple[int, list[dict[str, Any]]]:
         try:
             fn()
             results.append({"id": idx, "name": name, "passed": True})
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             results.append({"id": idx, "name": name, "passed": False, "error": f"{type(exc).__name__}: {exc}"})
 
     with tempfile.TemporaryDirectory() as tmpdir_raw:

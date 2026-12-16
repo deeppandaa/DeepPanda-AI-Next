@@ -1,4 +1,4 @@
-# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v2.1.5)
+# DeepPanda AI Next — Kurulum ve Doğrulama Kılavuzu (v2.1.9)
 
 Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, yapılandırmayı, şifreli yedeklemeyi, güvenlik doğrulamalarını ve sorun giderme adımlarını özetler. Mimari ayrıntılar için [README.md](README.md), sürüm geçmişi için [CHANGELOG.md](CHANGELOG.md), lisans yönetimi ve Microsoft Store (`.msix` / WinGet) yayınlama adımları için [docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md](docs/MICROSOFT_STORE_VE_LISANS_REHBERI.md), güvenlik denetimi için [SECURITY_SCAN_REPORT.md](SECURITY_SCAN_REPORT.md), tüm değişiklik günlüğü için [PROJECT_AUDIT_LOG.md](PROJECT_AUDIT_LOG.md) ve mühendislik notları için [docs/DEVELOPER_NOTES.md](docs/DEVELOPER_NOTES.md) dosyalarına bakın.
 
@@ -7,18 +7,18 @@ Bu belge Windows 11 + Docker Desktop (veya Docker'sız Standalone) kurulumunu, y
 - **İşletim Sistemi:** Windows 11 (x64), PowerShell 5.1+
 - **Konteyner Çalışma Zamanı (önerilen):** Docker Desktop (Linux containers + Compose v2). Yerel GPU hızlandırması için güncel NVIDIA sürücüsü ve WSL2 desteği gerekir.
 - **Dizin Bütünlüğü:** Tüm kaynak klasörleri (`backend`, `desktop`, `frontend`, `tools`, `cli`, `deploy`, `graphify`, `packaging`, `runtimes`) aynı proje kök dizininde bulunmalıdır.
-- **İsteğe bağlı donanım:** NVIDIA RTX (CUDA, `506.01M` `DeepPandaBrainCore`) + Intel iGPU (OpenVINO `GPU.0` FP16 IR, `22.72M` `DreamSubcortex`, `768-D` embedding). Yalnız CPU ile de çalışır.
+- **İsteğe bağlı donanım:** NVIDIA RTX (CUDA, `511.25M` DP-CMG `DeepPandaBrainCore`) + Intel iGPU (OpenVINO `GPU.0` FP16 IR, `24.55M` `DreamSubcortex`, `768-D` embedding). Yalnız CPU ile de çalışır.
 
 ---
 
 ## 1. Hızlı Kurulum (`DeepPanda-Setup.exe`, `DeepPanda-Trial-Setup.exe`, Microsoft Store, WinGet)
 
-Dağıtım kanalları (`v2.1.5`):
+Dağıtım kanalları (`v2.1.9`):
 
 | Kanal | Ayrıntı |
 |---|---|
-| Microsoft Store | Store ID `9ND83RZ2W84R` (MSIX `2.1.5.0`): https://apps.microsoft.com/detail/9ND83RZ2W84R |
-| WinGet | `winget install DeepPanda.DeepPandaAI` (paket sürümü `2.1.5`) |
+| Microsoft Store | Store ID `9ND83RZ2W84R` (MSIX `2.1.9.0`): https://apps.microsoft.com/detail/9ND83RZ2W84R |
+| WinGet | `winget install DeepPanda.DeepPandaAI` (paket sürümü `2.1.9`) |
 | `DeepPanda-Setup.exe` | Kullanıcı kapsamlı tam kurucu (`dist\DeepPanda-Setup.exe` + `.sha256`) |
 | `DeepPanda-Trial-Setup.exe` | Kaynaksız (`.pyc`) 30 günlük deneme kurucusu (`dist\DeepPanda-Trial-Setup.exe` + `.sha256`) |
 | `DeepPanda-Sovereign-500M-BrainPack.zip` | SHA-256 doğrulamalı `506M` + `22.72M` Sovereign beyin paketi; ilk kurulum sihirbazı otomatik indirip çıkarır |
@@ -178,7 +178,7 @@ bandit.exe -r backend/app desktop tools graphify -x "backend/tests,desktop/tests
 pip-audit.exe --path .\.venv\Lib\site-packages -f json -o security_reports/pip_audit_venv.json
 pip-audit.exe -r backend\requirements.txt --format json -o security_reports/pip_audit_requirements.json
 
-# Beklenen v2.1.5 sonucu: 942 passed, 2 skipped (1.631 alt test)
+# Beklenen v2.1.9 sonucu: 1000 passed, 3 skipped (1.652 alt test)
 
 # Canlı Playwright tarayıcı E2E regresyon paketi (Web Studio + Engineering Hub + PE Lab + SaaS Portal):
 $env:DEEPPANDA_REQUIRE_LIVE_E2E = "1"
@@ -237,7 +237,7 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 # Ed25519 imzalı update-manifest.json üretme ve doğrulama (Vendor):
 .\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py init-keys
-.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py sign-manifest --version 2.1.5 --download-url https://updates.deeppanda.com.tr/DeepPanda-Setup.exe
+.\.venv\Scripts\python.exe .\tools\deeppanda_update_publisher.py sign-manifest --version 2.1.9 --download-url https://updates.deeppanda.com.tr/DeepPanda-Setup.exe
 
 # Kontrollü lisans cihaz transferi (orijinal bitiş süresini korur, license_transfers.csv denetim izi tutar):
 .\.venv\Scripts\python.exe .\tools\deeppanda_keygen.py transfer --old-key ".\eski_lisans.txt" --new-machine-id "<YENI_64_HEX_KIMLIK>" --reason "Onaylanan cihaz değişikliği"
@@ -245,7 +245,7 @@ Kaynak kod değişikliklerinden sonra başlatıcıları ve `DeepPanda-Setup.exe`
 
 ### 6.1 Microsoft Store (`.msix`) ve WinGet Paketi Üretimi
 
-Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sızıntı denetimli mağaza paketi (`dist\DeepPanda-Store-PartnerCenter.msix`) ile WinGet manifestlerini (paket `2.1.5`, şema `1.6.0`) üretmek için. Betik `Invoke-Expression` kullanmaz:
+Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sızıntı denetimli mağaza paketi (`dist\DeepPanda-Store-PartnerCenter.msix`) ile WinGet manifestlerini (paket `2.1.9`, şema `1.6.0`) üretmek için. Betik `Invoke-Expression` kullanmaz:
 
 ```powershell
 .\packaging\microsoft-store\Build-MicrosoftStorePackage.ps1 `
@@ -253,7 +253,7 @@ Windows 10/11 SDK (`MakeAppx.exe`) ile şema doğrulamalı ve özel anahtar sız
   -Publisher "CN=A61A0E3A-3B0F-4875-87D5-B946F640BAAD" `
   -PublisherDisplayName "DeepPanda" `
   -DisplayName "DeepPanda AI" `
-  -Version "2.1.5.0" `
+  -Version "2.1.9.0" `
   -OutputName "DeepPanda-Store-PartnerCenter.msix"
 ```
 

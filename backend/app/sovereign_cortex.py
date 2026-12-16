@@ -1229,7 +1229,7 @@ class WorkflowActivitySensor:
                         buf = ctypes.create_unicode_buffer(length + 1)
                         user32.GetWindowTextW(hwnd, buf, length + 1)
                         fg_title = buf.value.strip()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 fg_title = ""
 
             try:
@@ -1250,7 +1250,7 @@ class WorkflowActivitySensor:
                         if pname in DEV_PROCESS_CATEGORIES and pname not in seen:
                             seen.add(pname)
                             active_dev_procs.append(DEV_PROCESS_CATEGORIES[pname])
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 _ = exc
 
         # Privacy redaction on window title
@@ -1353,7 +1353,7 @@ class WorkflowActivitySensor:
                     "PREDICT",
                     f"gecmis={chain_str} | aktif_araclar={stack_str} | zaman={snap['time_phase']}",
                 )
-            except Exception:  # noqa: BLE001
+            except Exception:
                 neural_pred = None
 
         if candidates:
@@ -1391,7 +1391,7 @@ class WorkflowActivitySensor:
             while not self._stop_event.is_set():
                 try:
                     self.record_observation()
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     _ = exc
                 self._stop_event.wait(clean_interval)
 

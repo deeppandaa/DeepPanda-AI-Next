@@ -87,7 +87,7 @@ def _scan_serial_ports_windows() -> list[dict[str, Any]]:
                     "source": "pyserial",
                 }
             )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("pyserial port scan skipped: %s", exc)
 
     if os.name == "nt":
@@ -126,7 +126,7 @@ def _scan_serial_ports_windows() -> list[dict[str, Any]]:
                             "source": "Win32_SerialPort",
                         }
                     )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Win32_SerialPort scan skipped: %s", exc)
     return ports
 
@@ -1245,7 +1245,7 @@ def _update_stage_state(completed: int, current_step: str, last_error: str | Non
             current_step=current_step,
             last_error=last_error,
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("runtime_state update skipped: %s", exc)
 
 

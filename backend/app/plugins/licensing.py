@@ -219,7 +219,7 @@ class LicensingPlugin:
         return "-".join(self.machine_id[index:index + 4] for index in range(0, len(self.machine_id), 4))
 
     def _state_hmac_key(self) -> bytes:
-        material = f"{self._public_key_b64}|{self.machine_id}|dp-offline-seal-v2".encode("utf-8")
+        material = f"{self._public_key_b64}|{self.machine_id}|dp-offline-seal-v2".encode()
         return hashlib.sha256(material).digest()
 
     def _compute_state_mac(self, record: dict[str, Any]) -> str:
@@ -245,7 +245,7 @@ class LicensingPlugin:
         return hmac.compare_digest(raw_mac.lower(), expected.lower()), True
 
     def _registry_anchor_subkey(self) -> str:
-        digest = hashlib.sha256(f"{self.machine_id}|{self.state_dir}".encode("utf-8")).hexdigest()[:16]
+        digest = hashlib.sha256(f"{self.machine_id}|{self.state_dir}".encode()).hexdigest()[:16]
         return rf"Software\DeepPanda\LicenseAnchor\{digest}"
 
     def _read_registry_anchor(self) -> dict[str, Any] | None:
@@ -484,7 +484,7 @@ class LicensingPlugin:
     # Encrypted .dplic (DPENC1 AES-256-GCM + Ed25519) File Container
     # ------------------------------------------------------------------
     def _dplic_aead_key(self) -> bytes:
-        material = f"{self._public_key_b64}|dp-dplic-aes256-v1".encode("utf-8")
+        material = f"{self._public_key_b64}|dp-dplic-aes256-v1".encode()
         return hashlib.sha256(material).digest()
 
     def encrypt_dplic_container(self, container: dict[str, Any]) -> str:

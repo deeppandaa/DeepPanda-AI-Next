@@ -39,7 +39,7 @@ def get_user_idle_seconds() -> float:
             tick_now = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
             elapsed_ms = (tick_now - lii.dwTime) & 0xFFFFFFFF
             return round(elapsed_ms / 1000.0, 2)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return 0.0
     return 0.0
 
@@ -74,7 +74,7 @@ def query_gpu_idle_metrics() -> dict[str, Any]:
                     "total_vram_mb": total_mb,
                     "gpu_is_idle": util <= 25.0 and free_mb >= 2048.0,
                 }
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
     return {
         "gpu_detected": False,
@@ -311,7 +311,7 @@ class IdleDreamEvolver:
             while not self._stop_event.is_set():
                 try:
                     self.check_and_consolidate_once(ignore_user_idle=False)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
                 self._stop_event.wait(interval)
 

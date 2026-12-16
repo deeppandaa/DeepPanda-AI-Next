@@ -142,7 +142,7 @@ async def evaluate(
                 "learning_proposal_present": routed["learning_proposal"] is not None,
                 "error": None,
             })
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             results.append({
                 "id": case["id"],
                 "expected": case["expected"],

@@ -49,11 +49,11 @@ for _cand in (str(BACKEND_DIR), str(ROOT_DIR)):
     if _cand not in sys.path:
         sys.path.insert(0, _cand)
 
-from app.plugins.licensing import LicensingPlugin  # noqa: E402
+from app.plugins.licensing import LicensingPlugin
 
-from desktop.app import STYLE  # noqa: E402
-from desktop.config import Settings  # noqa: E402
-from tools.deeppanda_keygen import (  # noqa: E402
+from desktop.app import STYLE
+from desktop.config import Settings
+from tools.deeppanda_keygen import (
     DEFAULT_KEYS_DIR,
     PLAN_DURATIONS,
     UNIVERSAL_MACHINE_ID,
@@ -66,7 +66,7 @@ from tools.deeppanda_keygen import (  # noqa: E402
     verify_license_string,
     wrap_dplic_container,
 )
-from tools.deeppanda_keygen import (  # noqa: E402
+from tools.deeppanda_keygen import (
     main as cli_main,
 )
 
@@ -136,7 +136,7 @@ def _active_public_key_b64() -> str:
         priv = load_private_key()
         raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         return base64.b64encode(raw).decode("ascii")
-    except Exception:  # noqa: BLE001
+    except Exception:
         return LicensingPlugin.PUBLIC_KEY_B64
 
 
@@ -755,7 +755,7 @@ class KeygenWindow(QMainWindow):
             lp = LicensingPlugin(state_dir=ROOT_DIR / "data" / "license")
             self.machine_id_edit.setText(lp.installation_id())
             self.footer_status.setText("Yerel kurulum kimliği yüklendi (API çevrimdışı).")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if not silent:
                 QMessageBox.warning(self, "Kurulum Kimliği", f"Yerel kurulum kimliği alınamadı: {exc}")
 
@@ -784,7 +784,7 @@ class KeygenWindow(QMainWindow):
                 max_devices=int(self.devices_spin.value()),
             )
             ver = verify_license_string(token, _active_public_key_b64())
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             QMessageBox.critical(self, "Lisans Üretim Hatası", str(exc))
             return
 
@@ -855,7 +855,7 @@ class KeygenWindow(QMainWindow):
             dplic_tok = wrap_dplic_container(tok, public_key_b64=_active_public_key_b64())
             Path(path).write_text(dplic_tok, encoding="utf-8")
             self.footer_status.setText(f"✓ Şifreli .dplic lisans dosyası kaydedildi: {path}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             QMessageBox.critical(self, ".dplic Kaydetme Hatası", str(exc))
 
     def activate_on_local_api(self) -> None:
@@ -882,7 +882,7 @@ class KeygenWindow(QMainWindow):
                 srv_id = str(data.get("installation_id") or "")
                 hint = f"\nSunucu Kurulum Kimliği: {srv_id}" if srv_id else ""
                 QMessageBox.warning(self, "Etkinleştirilemedi", f"{data.get('message') or data}{hint}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             QMessageBox.critical(self, "API Bağlantı Hatası", f"Yerel API ({api_base}) yanıt vermedi: {exc}")
 
     # ---------- Batch ----------
@@ -938,7 +938,7 @@ class KeygenWindow(QMainWindow):
                 }
                 _append_ledger_entry(rec)
                 ok_count += 1
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 rec = {
                     "customer": cust,
                     "plan": plan,
@@ -1002,7 +1002,7 @@ class KeygenWindow(QMainWindow):
             try:
                 dplic_meta = unwrap_dplic_container(tok, pub_b64)
                 tok = str(dplic_meta.get("vana1_key") or "").strip()
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 self.inspect_output.setPlainText(f"✗ ŞİFRELİ .dplic ÇÖZÜMLENEMEDİ\nNeden: {exc}")
                 return
         res = verify_license_string(tok, pub_b64)
@@ -1216,7 +1216,7 @@ class KeygenWindow(QMainWindow):
                     indent=2,
                 )
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.server_details.setPlainText(f"Yerel API ({api_base}) sorgulanamadı: {exc}")
 
     def deactivate_local_server_license(self) -> None:
@@ -1233,7 +1233,7 @@ class KeygenWindow(QMainWindow):
                 timeout=4.0,
             )
             self.server_details.setPlainText(json.dumps(_unwrap_api_json(res), ensure_ascii=False, indent=2))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.server_details.setPlainText(f"Hata: {exc}")
 
     def _build_transfer_tab(self) -> QWidget:
@@ -1345,7 +1345,7 @@ class KeygenWindow(QMainWindow):
                 f"DENETİM KAYDI:\n{json.dumps(audit_summary, ensure_ascii=False, indent=2)}"
             )
             self.footer_status.setText(f"Cihaz transferi tamamlandı: {new_payload.get('license_id')}")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             QMessageBox.critical(self, "Transfer Hatası", str(exc))
 
 

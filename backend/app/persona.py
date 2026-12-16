@@ -303,7 +303,8 @@ def build_live_facts(
         if installed:
             lines.append(f"- Installed local models ({len(installed)}): {', '.join(installed[:12])}.")
         lines.append(
-            "- Native neural core: 506M Sovereign Master Core + 22.72M DreamSubcortex (Intel iGPU OpenVINO); "
+            "- Native neural core: 511.25M (506M+ DP-CMG 12288-vocab) Sovereign Master Core + "
+            "24.55M (8192-vocab) DreamSubcortex (Intel iGPU OpenVINO); "
             "embedded 768-D Qdrant engineering memory; 14-studio Engineering Hub."
         )
         if cloud_configured:
@@ -322,7 +323,8 @@ def build_live_facts(
     if installed:
         lines.append(f"- Kurulu yerel modeller ({len(installed)}): {', '.join(installed[:12])}.")
     lines.append(
-        "- Kendi sinir ağı: 506M Sovereign ana çekirdek + 22.72M Rüya Alt-Beyni (Intel iGPU OpenVINO); "
+        "- Kendi sinir ağı: 511.25M (506M+ DP-CMG 12288-sözlük) Sovereign ana çekirdek + "
+        "24.55M (8192-sözlük) Rüya Alt-Beyni (Intel iGPU OpenVINO); "
         "gömülü 768-D Qdrant mühendislik hafızası; 14 stüdyolu Mühendislik Hub."
     )
     if cloud_configured:

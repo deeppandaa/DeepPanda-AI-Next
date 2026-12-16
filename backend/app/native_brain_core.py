@@ -128,7 +128,7 @@ def canonicalize_inference_input(task_tag: str, input_text: str) -> str:
         return raw
 
     if tag == "CHAT":
-        body = raw[6:] if raw.startswith("mesaj=") else raw
+        body = raw.removeprefix("mesaj=")
         body = normalize_common_typos(body, preserve_after_colon=True)
         norm = normalize_chat_prompt_key(body)
         return f"mesaj={norm}" if norm else raw
@@ -136,13 +136,13 @@ def canonicalize_inference_input(task_tag: str, input_text: str) -> str:
     if tag == "TOOL_CALL":
         if " | " in raw:
             return raw
-        body = raw[6:] if raw.startswith("istek=") else raw
+        body = raw.removeprefix("istek=")
         body = normalize_common_typos(body, preserve_after_colon=False)
         norm = normalize_tool_prompt(body).lower()
         return f"istek={norm}" if norm else raw
 
     if tag == "EXECUTIVE":
-        body = raw[6:] if raw.startswith("istek=") else raw
+        body = raw.removeprefix("istek=")
         body = normalize_common_typos(body, preserve_after_colon=True)
         norm = normalize_tool_prompt(body).lower()
         return f"istek={norm}" if norm else raw
@@ -150,7 +150,7 @@ def canonicalize_inference_input(task_tag: str, input_text: str) -> str:
     if tag in {"PLAN", "PURECODE"}:
         if " | " in raw:
             return raw
-        body = raw[6:] if raw.startswith("gorev=") else raw
+        body = raw.removeprefix("gorev=")
         body = normalize_common_typos(body, preserve_after_colon=False)
         norm = normalize_tool_prompt(body).lower()
         return f"gorev={norm}" if norm else raw
@@ -716,8 +716,9 @@ def resolve_gpu_worker_python(active_brain_dir: Path | None = None) -> Path | No
 
 def torch_and_tokenizers_available() -> bool:
     try:
-        import tokenizers  # noqa: F401
-        import torch  # noqa: F401
+        import tokenizers
+        import torch
+        _ = (tokenizers, torch)
 
         return True
     except ImportError:
@@ -1385,7 +1386,7 @@ def configure_gpu_accelerators() -> dict[str, Any]:
                 "cudnn_benchmark": True,
                 "cudnn_version": torch.backends.cudnn.version(),
             }
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         info["probe_note"] = str(exc)[:120]
     return info
 
@@ -2019,7 +2020,7 @@ def train_from_scratch_inprocess(
                     tok = Tokenizer.from_file(str(tok_path))
                     tok.save(str(tok_tmp_path))
                     can_resume = True
-            except Exception:  # noqa: BLE001
+            except Exception:
                 can_resume = False
 
         if not can_resume:
@@ -2186,7 +2187,7 @@ def train_from_scratch_inprocess(
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
                 resumed_from_checkpoint = True
-            except Exception:  # noqa: BLE001
+            except Exception:
                 resumed_from_checkpoint = False
         param_count = sum(p.numel() for p in model.parameters())
         if param_count > 600_000_000:
@@ -2531,7 +2532,7 @@ def _query_ollama_teacher_code(task_prompt: str, broken_code: str, stderr_log: s
             resp.raise_for_status()
             txt = str(resp.json().get("response", "")).strip()
             return _extract_fenced_python(txt) if txt else None
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
 
 
@@ -2949,7 +2950,7 @@ def _worker_daemon_loop() -> int:
                 sys.stdout.flush()
                 break
             out = _handle_worker_request(action, payload, bdir)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             out = {"_worker_error": str(exc)}
         sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
         sys.stdout.flush()

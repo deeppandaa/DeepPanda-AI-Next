@@ -141,7 +141,7 @@ def _check_dynamic_skill_mount(res: dict[str, Any]) -> tuple[bool, str]:
         if not inv.get("ok") or inv.get("error_count") != 1:
             return False, f"invoke_unexpected:{inv}"
         return True, "mounted_and_invoked_ok"
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return False, f"mount_exc:{exc}"
 
 
@@ -153,12 +153,12 @@ def _check_code_fix(res: dict[str, Any]) -> tuple[bool, str]:
         return False, f"code_syntax:{exc.msg}"
     ns: dict[str, Any] = {}
     try:
-        exec(compile(txt, "<raw_fix>", "exec"), ns)  # noqa: S102
+        exec(compile(txt, "<raw_fix>", "exec"), ns)
         fn = ns.get("avg")
         if not callable(fn) or fn([]) != 0.0:
             return False, "avg([])!=0.0"
         return True, "ok"
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return False, f"exec_fail:{exc}"
 
 

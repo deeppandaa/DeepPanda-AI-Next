@@ -22,7 +22,7 @@ from desktop.widgets import StatusLabel
 
 
 class OnboardingAndUpdateDialog(QDialog):
-    """Qt First-Run Onboarding Checklist, Public Release & Ed25519 Signed Update Checker (`v2.1.7`)."""
+    """Qt First-Run Onboarding Checklist, Public Release & Ed25519 Signed Update Checker (`v2.1.9`)."""
 
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -30,7 +30,7 @@ class OnboardingAndUpdateDialog(QDialog):
         self._latest_release_url = "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/latest"
         self._staged_installer_path = ""
         self._staged_installer_sha = ""
-        self.setWindowTitle("DeepPanda v2.1.7 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
+        self.setWindowTitle("DeepPanda v2.1.9 — İlk Kurulum & İmzalı Güncelleme Sihirbazı")
         self.resize(740, 520)
 
         root = QVBoxLayout(self)
@@ -125,7 +125,7 @@ class OnboardingAndUpdateDialog(QDialog):
             onb = data.get("onboarding", {})
             lic = data.get("license", {})
             lines = [
-                f"Sürüm: v{onb.get('current_version', '2.1.7')}  |  Önerilen Profil: {onb.get('recommended_profile', '-')}",
+                f"Sürüm: v{onb.get('current_version', '2.1.9')}  |  Önerilen Profil: {onb.get('recommended_profile', '-')}",
                 f"Lisans / Deneme: {lic.get('status', '-')} (Aktif: {lic.get('active')}, Kalan Gün: {lic.get('remaining_days', '-')})",
                 "",
                 "=== BILEŞEN HAZIRLIK KONTROL LİSTESİ ===",

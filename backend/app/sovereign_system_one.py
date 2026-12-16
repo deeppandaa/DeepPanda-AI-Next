@@ -479,7 +479,7 @@ def evaluate_system_one_decisions(
 
     for q_key, q_spec in raw_questions.items():
         if not isinstance(q_spec, dict):
-            raise ValueError(f"'{q_key}' sorusu bir sözlük (dict) olmalıdır.")  # noqa: TRY004
+            raise ValueError(f"'{q_key}' sorusu bir sözlük (dict) olmalıdır.")
         q_type = str(q_spec.get("type") or "choice").strip().lower()
         instr = str(q_spec.get("instructions") or q_spec.get("question") or q_key).strip()
 

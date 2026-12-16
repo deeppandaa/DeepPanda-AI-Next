@@ -1,18 +1,18 @@
 # DeepPanda AI Next — mimari ve tamamlanma ağacı
 
-Son gözden geçirme: 11 Aralık 2026 (`v2.1.5`, MSIX `2.1.5.0`). Bu belge mevcut kaynak ağacını, doğrulanmış
+Son gözden geçirme: 16 Aralık 2026 (`v2.1.9`, MSIX `2.1.9.0`). Bu belge mevcut kaynak ağacını, doğrulanmış
 çalıştırma sınırlarını ve tek kuruculu temiz başlangıç hedefini birlikte tanımlar.
 Plan; GitHub'a yayın, commit veya mevcut kullanıcı verilerini temizleme izni vermez.
 
 ## Mevcut mimari ağacı
 
 ```text
-DeepPanda AI Next (v2.1.5)
+DeepPanda AI Next (v2.1.9)
 ├─ Windows kurulum, mağaza ve başlatma
-│  ├─ packaging/windows/Build-DeepPandaSetup.ps1 → DeepPanda-Setup.exe (kullanıcı kapsamlı Win32 kurucu)
+│  ├─ packaging/windows/Build-DeepPandaSetup.ps1 → DeepPanda-Setup.exe (kullanıcı kapsamlı Win32 kurucu + 20/20 Release Canary Gate)
 │  │  └─ -CompileSourceless → kaynaksız (.pyc) DeepPanda-Trial-Setup.exe (30 günlük deneme)
-│  ├─ packaging/microsoft-store/Build-MicrosoftStorePackage.ps1 (.msix 2.1.5.0, Invoke-Expression'sız; Store ID 9ND83RZ2W84R)
-│  ├─ WinGet manifesti (paket 2.1.5, şema 1.6.0)
+│  ├─ packaging/microsoft-store/Build-MicrosoftStorePackage.ps1 (.msix 2.1.9.0, Invoke-Expression'sız; Store ID 9ND83RZ2W84R)
+│  ├─ WinGet manifesti (paket 2.1.9, şema 1.6.0)
 │  ├─ packaging/ollama/Ensure-LocalModels.ps1  Sıfır-UAC kullanıcı modu Ollama + başlangıç modeli kurulumu
 │  ├─ desktop/model_installer_dialog.py  İlk kurulum 506M → 500B+ model seçimi/otomatik kurulum sihirbazı
 │  │  └─ SHA-256 doğrulamalı DeepPanda-Sovereign-500M-BrainPack.zip; 480B/671B = Ollama Cloud Bridge (~0 MB disk)
@@ -21,16 +21,17 @@ DeepPanda AI Next (v2.1.5)
 │  ├─ Qt launcher → run-desktop.ps1 (hızlı soğuk açılış) → desktop.app (veya Standalone FastAPI :8787)
 │  ├─ run-web.ps1 --profile web  Yalnız Web Studio profili
 │  ├─ cli/*.cmd (14 sarmalayıcı) → python -m tools.dp_mcp_cli (kaynaksız .pyc kurulumlarda da çalışır)
-│  ├─ tools/deeppanda_doctor.py  Salt-okunur kurulum/servis denetimi (gömülü Qdrant, native beyin, 70 eklenti/v2.1.5 yetenekleri)
+│  ├─ tools/deeppanda_doctor.py  Salt-okunur kurulum/servis denetimi (gömülü Qdrant, native beyin, 70 eklenti/v2.1.9 yetenekleri)
+│  ├─ tools/release_canary.py    Derleme öncesi 20 maddelik deterministik Release Canary doğrulama kapısı
 │  ├─ switch-compose-profile.ps1  Onaylı, volume-silmeden profil geçişi
 │  ├─ tools/run-isolated-python.ps1  Salt-okunur kaynaklı, ağsız CLI konteyneri
 │  ├─ tools/build_local_graph.py  Kaynak göndermeyen AST grafiği üretimi
 │  └─ Windows kaldırma kaydı ve Başlat menüsü kısayolu
 ├─ İstemciler
 │  ├─ desktop/       PySide6 kontrol merkezi; API, 256-grup sayfalı ChatAgent ve Windows host araçları
-│  │  ├─ forms.py + tool_forms.json  443 Qt formu (405 web formu + masaüstüne özel + 33 Windows host; (plugin, action) birleştirme)
+│  │  ├─ forms.py + tool_forms.json  447 Qt formu (409 web formu / 55 grup + masaüstüne özel + 33 Windows host; (plugin, action) birleştirme)
 │  │  ├─ tool_catalog.py / page_catalog.py  32 kartlık araç kataloğu
-│  │  ├─ page_command_center.py  Otonom Komuta Merkezi (v2.1.5 hızlı eylemleri)
+│  │  ├─ page_command_center.py  Otonom Komuta Merkezi (v2.1.9 hızlı eylemleri)
 │  │  ├─ i18n.py        Canlı EN / TR arayüz (ağaç öğeleri, placeholder'lar, tembel formlar dahil)
 │  │  └─ wizard_onboarding.py + model_installer_dialog.py  İlk kurulum ve model sihirbazları
 │  ├─ frontend/      Nginx veya Standalone API ile sunulan Web Studio
@@ -42,9 +43,10 @@ DeepPanda AI Next (v2.1.5)
 │  │     Çapraz Disiplin Sistem Sentezleyici, SystemCore v2 Seri Port & Çevrimdışı EXE
 │  └─ Sunucusuz kıyaslama portalı (GitHub Pages + Yandex Disk eşitlemesi; dist/yandex_disk_serverless_portal/)
 ├─ Sıfırdan Sovereign Cortex & Native Beyin Katmanı
-│  ├─ backend/app/native_brain_core.py  506.01M (sovereign_500m) ByteLevel BPE + 28L GQA/RoPE/SwiGLU
-│  ├─ backend/app/dream_subcortex.py    İzole 22.72M sovereign_pro Rüya Alt-Beyni (8L, max_seq_len 3072, val_loss 0.000902)
+│  ├─ backend/app/native_brain_core.py  511.25M (506M+ DP-CMG 12.288 sözlük) ByteLevel BPE + 28L GQA/RoPE/SwiGLU + <THINK>/<TOOL_EXEC>/<ANSWER>
+│  ├─ backend/app/dream_subcortex.py    İzole 24.55M (22.72M+ DP-CMG 8.192 sözlük) sovereign_pro Rüya Alt-Beyni (8L, max_seq_len 3072)
 │  │                                     + 2-deneme hata eskalasyonu + Ana Çekirdek sorgu/eğitim kilidi
+│  ├─ backend/app/device_pipeline.py    5 Aşamalı Cihaz Keşfi -> Protokol -> Guard -> Arayüz -> Kendi Kendini Onaran .EXE Hattı (3D Yazıcı + 3-DOF Robot Kol TCP)
 │  ├─ backend/app/intel_igpu_coprocessor.py  Intel iGPU OpenVINO GPU.0 FP16 IR alt-beyin, 768-D embedding, QuickSync, XTU danışmanı
 │  ├─ backend/app/sovereign_system_one.py    System-One 0-token karar kapısı + 64 hücreli uzman ateşleme atlası (/v1/systemone)
 │  ├─ backend/app/autonomous_engineer.py     Unittest Traceback tabanlı öz-iyileşen çok dosyalı mühendis

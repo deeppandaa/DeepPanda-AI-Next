@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import base64
 import csv
-from datetime import datetime, timezone
 import hashlib
 import json
 import math
@@ -17,6 +16,7 @@ import os
 import sys
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -227,7 +227,7 @@ def issue_license(
 
 
 def _dplic_aead_key(public_key_b64: str) -> bytes:
-    material = f"{public_key_b64}|dp-dplic-aes256-v1".encode("utf-8")
+    material = f"{public_key_b64}|dp-dplic-aes256-v1".encode()
     return hashlib.sha256(material).digest()
 
 
@@ -346,7 +346,7 @@ def verify_license_string(license_key: str, public_key_b64: str, now: float | No
     try:
         raw_pub = base64.b64decode(public_key_b64, validate=True)
         public_key = Ed25519PublicKey.from_public_bytes(raw_pub)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return {"valid": False, "signature_valid": False, "message": f"Geçersiz genel anahtar: {exc}"}
 
     parts = license_key.strip().split(".", 2)
@@ -358,7 +358,7 @@ def verify_license_string(license_key: str, public_key_b64: str, now: float | No
         sig_bytes = b64url_decode(parts[2])
         public_key.verify(sig_bytes, payload_bytes)
         payload = json.loads(payload_bytes.decode("utf-8"))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         return {"valid": False, "signature_valid": False, "message": f"İmza doğrulanamadı: {exc}"}
 
     raw_ver = payload.get("version") if isinstance(payload, dict) else None
@@ -486,7 +486,7 @@ def transfer_license(
             )
         writer.writerow(
             [
-                datetime.now(timezone.utc).isoformat(),
+                datetime.now(UTC).isoformat(),
                 str(original.get("customer") or ""),
                 plan,
                 str(original.get("license_id") or ""),
@@ -614,7 +614,7 @@ def main() -> None:
             container = unwrap_dplic_container(raw_tok, pub)
             ver = verify_license_string(str(container.get("vana1_key") or ""), pub)
             print(json.dumps({"container": {k: v for k, v in container.items() if k != "vana1_key"}, "verification": ver}, indent=2, ensure_ascii=False))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             print(f"HATA: .dplic çözümlenemedi: {exc}", file=sys.stderr)
             sys.exit(1)
 

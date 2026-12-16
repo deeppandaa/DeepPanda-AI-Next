@@ -337,7 +337,7 @@ class LocalAIRadar:
                                 }
                             )
                     return results
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
             # Fallback to fast `tasklist`
@@ -356,7 +356,7 @@ class LocalAIRadar:
                         results.append(
                             {"pid": int(row[1]) if row[1].isdigit() else 0, "name": row[0], "exe_path": "", "ram_mb": 0.0}
                         )
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         return results
 
@@ -702,7 +702,7 @@ class SovereignCuriosityAndRadarEngine:
                     self.run_autonomous_scan_and_curiosity_pass(max_curiosity_inspections=5)
                     if disk_exp.status().get("auto_explore_enabled", True):
                         disk_exp.explore_batch(max_items_to_learn=6, max_walk_files=1500)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
                 self._stop_event.wait(clean_int)
 

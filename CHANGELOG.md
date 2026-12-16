@@ -5,6 +5,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ---
 
+## [2.1.9] — 2026-12-16 · `DP-CMG` Native Tokenizer/Brain Upgrade, 5-Stage Device `.EXE` Pipeline & 20/20 Canary Gate
+
+### Added
+- **DP-CMG Morpho-AST Tokenizer & Embedding Graft (`tools/graft_morpho_ast_tokenizer.py`, `backend/app/native_brain_core.py`)**: expanded `DeepPandaBrainCore` (`506.01M → 511.25M` params, `12,288` vocab) and `DreamSubcortex` (`22.72M → 24.55M` params, `8,192` vocab, Intel iGPU OpenVINO FP16 IR) with zero-corruption `256` UTF-8 ByteLevel coverage, atomic `<THINK>`, `</THINK>`, `</TOOL_EXEC>`, `<ANSWER>`, `</ANSWER>` control tokens, 10-axis logical reasoning, `confidence` / `avg_entropy_bits` telemetry, and `reasoning_effort="low"|"medium"|"high"` support (`42/42` 100.0% master core eval, `41/42` 97.62% subcortex eval).
+- **5-Stage Hardware Discovery → Protocol Analysis → Guarded UI → Bundle → Self-Correcting `.EXE` Pipeline (`backend/app/device_pipeline.py`)**: end-to-end support for 3D printers / Moonraker and **3-DOF Robot Arm / Mini Crane TCP (G-Code + Servo JSON)** with hardware safety interlocks, automatic broken-import self-repair, and isolated `.exe` smoke checks.
+- **20-Item Pre-Build Release Canary Gate (`tools/release_canary.py`)**: integrated directly into `Build-DeepPandaSetup.ps1` to validate routing, translation isolation, RAG sanitation, safety interlocks, 4-scenario SFT generation, advisor fallback, and `.exe` packaging (`20/20` green).
+- **Adaptive Execution Context Bar & Priority Advisor Cascade (`backend/app/main.py`, `frontend/index.html`, `frontend/app.js`)**: `local` / `sandbox` / `chat-only` execution host selector, `#` attachment & `/` slash-command menus, `gemini-3.5-flash` / `gemini-3.5-flash-lite` priority advisor timeout cascade with local Qwen fallback, follow-up advisor note continuity, and persistent `config.json` / `runtime_state.json`.
+
+### Fixed
+- Eliminated `DreamSubcortex` canned-template loops on normal & follow-up chat, enforced isolated translation mode (`disable_rag_on_translation`), cleaned noisy Qdrant chunks, defaulted Windows Ollama URL to `127.0.0.1:11434`, stabilized OpenVINO stale-`.blob` fallback on upgraded vocabulary weights, and fixed `PXE Station` (`9NHP5B91XSTR` v1.0.1.0) Microsoft Store quiet-install exit code 1 (`In Microsoft Store`).
+
+---
+
+## [2.1.8] — 2026-12-15 · Enterprise Port Conflict Hardening & Microsoft Store Add-on Licensing
+
+### Added
+- Microsoft Store In-App Purchase (`Windows.Services.Store.StoreContext`) integration alongside 4 Store Add-ons (`dp_monthly`, `dp_1year`, `dp_2year`, `dp_3year_pro`) and dynamic enterprise port conflict avoidance for dual-app / locked corporate endpoints.
+- Published `DeepPanda PXE Station v1.0.0-beta` (`pxe-beta-v1.0` · `9NHP5B91XSTR`) with ProxyDHCP `67/4011`, TFTP `69`, HTTP Boot `8095`, WMI/PnP HWID driver matching, and VirtualBox 7.2.14 verification.
+
+---
+
+## [2.1.7] — 2026-12-12 · Masterclass Portal, Localization Polish & MCP Upgrades
+
+### Added
+- Zero-server Yandex Disk & GitHub Pages interactive comparison portal, 18-minute EN/TR Live Masterclass release assets, `chrome-devtools-mcp` / `rea-agents` / `duckdb` dependency updates, and readable portal/theme contrast improvements.
+
+---
+
 ## [2.1.6] — 2026-12-12 · Mutant Hybrid, DeepPandaWorker.exe & API Hardening
 
 ### Added

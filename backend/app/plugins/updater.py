@@ -752,7 +752,7 @@ class UpdaterPlugin:
         quiet = bool(payload.get("quiet", True))
         if os.name == "nt" and bool(payload.get("launch", True)):
             args = [str(exe_path), "/quiet"] if quiet else [str(exe_path)]
-            proc = subprocess.Popen(args, close_fds=True)  # noqa: S603
+            proc = subprocess.Popen(args, close_fds=True)
             pid = proc.pid
         else:
             pid = 0

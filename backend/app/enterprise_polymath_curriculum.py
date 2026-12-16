@@ -23,10 +23,10 @@ Sovereign Brain (`506.01M` Core + `22.72M` `DreamSubcortex`) across 11 industry 
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import UTC, datetime
 import hashlib
 import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -1371,7 +1371,7 @@ class EnterprisePolymathCurriculumEngine:
         def _add(task: str, prompt_body: str, completion: str, domain_id: str, unit_id: str) -> None:
             full_prompt = f"<TASK={task}> <INPUT> {prompt_body} <OUTPUT>"
             clean_comp = completion.strip()
-            h = hashlib.sha256(f"{full_prompt}\n{clean_comp}".encode("utf-8")).hexdigest()[:20]
+            h = hashlib.sha256(f"{full_prompt}\n{clean_comp}".encode()).hexdigest()[:20]
             if h in seen_hashes:
                 return
             seen_hashes.add(h)
@@ -1550,7 +1550,7 @@ class EnterprisePolymathCurriculumEngine:
         evolve_epochs: int = 6,
     ) -> dict[str, Any]:
         """Administer the 22-Probe (11 Architectural CHAT + 11 Live Sandbox PURECODE) Enterprise & Field Mastery Exam."""
-        from app.dream_subcortex import DreamSubcortexManager, UPGRADED_DREAM_PROFILE
+        from app.dream_subcortex import UPGRADED_DREAM_PROFILE, DreamSubcortexManager
 
         mgr = DreamSubcortexManager(self.base_dir)
         eval_dir = mgr.sub_dir if target == "dream_subcortex" else self.base_dir

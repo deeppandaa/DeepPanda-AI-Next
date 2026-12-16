@@ -291,7 +291,7 @@ def convert_html_to_clean_markdown(html_text: str, source_url: str, fallback_tit
             if sum(len(b) for b in md_blocks) >= 14_000:
                 break
         return "\n".join(md_blocks).strip() + "\n"
-    except Exception:  # noqa: BLE001
+    except Exception:
         plain = re.sub(r"<[^>]+>", " ", html_text)
         plain = re.sub(r"\s+", " ", plain).strip()[:8000]
         return f"# {fallback_title}\nSource: {source_url}\n\n{plain}\n"
@@ -307,7 +307,7 @@ def deterministic_768_embed(texts: list[str], subcortex_dir: Path | None = None)
                 vecs = res.get("embeddings")
                 if isinstance(vecs, list) and len(vecs) == len(texts) and vecs and len(vecs[0]) == QDRANT_VECTOR_DIM:
                     return vecs, f"intel_igpu:{res.get('device', 'openvino:GPU.0')}"
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _ = exc
 
     # Deterministic 768-dim signed char/word n-gram L2-normalized hashing vector (works 100% offline/headless)
@@ -861,7 +861,7 @@ class AutonomousErpAndDocHarvester:
                 qdrant_native_indexed = True
             finally:
                 client.close()
-        except Exception:  # noqa: BLE001
+        except Exception:
             qdrant_native_indexed = False
 
         return {
@@ -936,7 +936,7 @@ class AutonomousErpAndDocHarvester:
                     used_engine = "qdrant_embedded_hnsw_hybrid_rrf"
                 finally:
                     client.close()
-        except Exception:  # noqa: BLE001
+        except Exception:
             hits = []
 
         if not hits:

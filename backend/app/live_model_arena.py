@@ -214,7 +214,7 @@ def choose_model_for_question(
     area = DOMAIN_TO_AREA.get(domain, "answer")
     try:
         prior = routing._area_priorities(area, routing.report())
-    except Exception:  # noqa: BLE001
+    except Exception:
         prior = []
     fits = {m: routing._fits_vram_budget(m, catalog) for m in text_models}
     ranking = get_live_arena().rank(domain, text_models, list(prior), fits)
@@ -311,7 +311,7 @@ async def evaluate_models(
                 "ollama", "chat",
                 {"model": model, "message": "ok", "messages": [], "system_prompt": "Reply with one word.", "max_output_tokens": 4},
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Model warm-up skipped for %s: %s", model, exc)
         for domain in probe_domains:
             prompt, checker = PROBES[domain]
@@ -331,7 +331,7 @@ async def evaluate_models(
                 )
                 answer = str(((res or {}).get("message") or {}).get("content") or "")
                 error = None
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 answer, error = "", type(exc).__name__
             latency = time.monotonic() - started
             heuristic, flags = grade_answer(prompt, answer, domain)

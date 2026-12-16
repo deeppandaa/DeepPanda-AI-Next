@@ -239,7 +239,7 @@ def _validate_hypothesis_strategy_expr(strategy_expr: str) -> str:
             if isinstance(node, ast.Attribute) and node.attr.startswith("_"):
                 raise ValueError("strategy içinde gizli öznitelik kullanılamaz.")
         else:
-            raise ValueError(f"strategy içinde desteklenmeyen AST düğümü: {type(node).__name__}")  # noqa: TRY004 - çağıranlar kullanıcı girdisi hatasını ValueError olarak eşler
+            raise ValueError(f"strategy içinde desteklenmeyen AST düğümü: {type(node).__name__}")
     return clean
 
 

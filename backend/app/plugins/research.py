@@ -631,7 +631,7 @@ class ResearchPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, {"job_id": job_id, "worker_id": worker_id}, LOGGER)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             try:
                 await self.gateway.invoke(
                     "jobs",
@@ -719,7 +719,7 @@ class ResearchPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, {"job_id": job_id, "worker_id": worker_id}, LOGGER)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             try:
                 await self.gateway.invoke(
                     "jobs",

@@ -43,7 +43,7 @@ from desktop.context import CREATE_NO_WINDOW, AppContext
 from desktop.i18n import normalize_lang
 
 BRAINPACK_RELEASE_BASE = (
-    "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/download/v2.1.2"
+    "https://github.com/deeppandaa/deeppandaa-DeepPanda-AI-Next-i-zel-yap-readme-/releases/download/v2.1.9"
 )
 BRAINPACK_ZIP_URL = f"{BRAINPACK_RELEASE_BASE}/DeepPanda-Sovereign-500M-BrainPack.zip"
 BRAINPACK_SHA_URL = f"{BRAINPACK_RELEASE_BASE}/DeepPanda-Sovereign-500M-BrainPack.sha256"
@@ -55,10 +55,10 @@ MODEL_CATALOG: tuple[dict[str, Any], ...] = (
         "kind": "brainpack",
         "size_gb": 1.0,
         "min_ram_gb": 4.0,
-        "title_tr": "🐼 DeepPanda Sovereign Cortex 506M + 22.72M Alt-Beyin (Özel Sinir Ağı Paketi)",
-        "title_en": "🐼 DeepPanda Sovereign Cortex 506M + 22.72M Subcortex (Official Brain Pack)",
-        "desc_tr": "~1.0 GB · 80/80 Doktora + 11-Alan + Otonom ERP + Sentez + SystemCore v2 eğitilmiş 506M + 22.72M FP16 IR (SHA-256 doğrulamalı)",
-        "desc_en": "~1.0 GB · 80/80 PhD + 11-Domain + Auto-ERP + Synthesis + SystemCore v2 trained 506M + 22.72M FP16 IR (SHA-256 verified)",
+        "title_tr": "🐼 DeepPanda Sovereign Cortex 511.25M (506M+ DP-CMG) + 24.55M Alt-Beyin",
+        "title_en": "🐼 DeepPanda Sovereign Cortex 511.25M (506M+ DP-CMG) + 24.55M Subcortex",
+        "desc_tr": "~1.0 GB · 42/42 Yetenek + 80/80 Doktora/ERP/Sentez/Robot Kol + DP-CMG 12K/8K FP16 IR (SHA-256 doğrulamalı)",
+        "desc_en": "~1.0 GB · 42/42 Capability + 80/80 PhD/ERP/Synthesis/Robot Arm + DP-CMG 12K/8K FP16 IR (SHA-256 verified)",
     },
     {
         "id": "qwen2.5-coder:1.5b",
@@ -233,7 +233,7 @@ def _resolve_brain_dir() -> Path:
         from app.data_paths import resolve_native_brain_dir
 
         return resolve_native_brain_dir()
-    except Exception:  # noqa: BLE001
+    except Exception:
         base = Path(os.getenv("LOCALAPPDATA") or Path.home())
         return base / "DeepPanda" / "ai_data" / "native_brain"
 
@@ -244,7 +244,7 @@ def _resolve_ollama_models_dir() -> Path | None:
         from app.data_paths import resolve_ollama_models_dir
 
         return resolve_ollama_models_dir()
-    except Exception:  # noqa: BLE001
+    except Exception:
         env_val = os.getenv("OLLAMA_MODELS", "").strip()
         return Path(env_val).expanduser().resolve() if env_val else None
 
@@ -826,7 +826,7 @@ class ModelInstallerDialog(QDialog):
                 else "✓ Seçilen tüm dil modelleri kuruldu ve Sohbet için hazır!",
             )
             self.finished_signal.emit(True, "")
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             self.finished_signal.emit(False, str(exc))
 
     def _on_finished(self, ok: bool, err: str) -> None:
@@ -850,7 +850,7 @@ class ModelInstallerDialog(QDialog):
         if self.on_models_installed is not None:
             try:
                 self.on_models_installed()
-            except Exception as cb_err:  # noqa: BLE001
+            except Exception as cb_err:
                 self._append_log(f"ℹ️ Model listesi yenileme uyarısı: {cb_err}")
         if ok:
             self._append_log("🎉 Done! You can close this window and start chatting." if en else "🎉 Tamamlandı! Pencereyi kapatıp hemen sohbet edebilirsiniz.")

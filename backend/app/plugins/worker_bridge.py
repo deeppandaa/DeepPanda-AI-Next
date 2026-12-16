@@ -76,6 +76,7 @@ class WorkerBridgePlugin:
             capture_output=True,
             timeout=60,
             env=env,
+            check=False,
         )
         stdout = proc.stdout.decode("utf-8", errors="replace").strip()
         stderr = proc.stderr.decode("utf-8", errors="replace").strip()

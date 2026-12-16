@@ -20,7 +20,6 @@ from typing import Any, ClassVar
 from app.data_paths import resolve_ai_data_dir
 from app.dynamic_shapes import snap_image_resolution_bucket
 from app.intel_igpu_coprocessor import probe_quicksync_encoders
-from app.vision_ui_studio import run_vision_to_ui_pipeline
 from app.plugins.contracts import PluginManifest
 from app.plugins.gateway import PluginGateway
 from app.plugins.local_models import (
@@ -35,6 +34,7 @@ from app.plugins.worker_lifecycle import (
     run_thread,
     start_worker,
 )
+from app.vision_ui_studio import run_vision_to_ui_pipeline
 
 logger = logging.getLogger(__name__)
 
@@ -250,7 +250,7 @@ class MediaPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, worker, logger)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             try:
                 await self.gateway.invoke("jobs", "fail", {**worker, "error": str(exc)[:2_000] or exc.__class__.__name__})
             except Exception:
@@ -423,7 +423,7 @@ class MediaPlugin:
                 )
                 result["transcript"] = transcript["transcript"]
                 result["transcript_status"] = "completed"
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 result["transcript_status"] = f"unavailable: {str(exc)[:300]}"
         if vision and frames:
             model = payload.get("model") or os.getenv("OLLAMA_VISION_MODEL", "") or None
@@ -443,7 +443,7 @@ class MediaPlugin:
                     if not isinstance(content, str) or not content.strip():
                         raise ValueError("Vision provider returned no text content.")
                     result["vision_observations"].append({"timestamp_seconds": index * 10, "content": content[:4_000]})
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     result["vision_observations"].append({"timestamp_seconds": index * 10, "error": str(exc)[:300]})
         return result
 
@@ -631,7 +631,7 @@ class MediaPlugin:
         except asyncio.CancelledError:
             await persist_cancellation(self.gateway, worker, logger)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             try:
                 await self.gateway.invoke("jobs", "fail", {**worker, "error": str(exc)[:1_000]})
             except Exception:

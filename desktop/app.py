@@ -298,7 +298,7 @@ class MainWindow(QMainWindow):
         self.alerts_label.setToolTip("Okunmamış uyarılar ve onay bekleyen otonom eylemler için tıklayın.")
         self.alerts_label.clicked.connect(self.show_alerts_summary)
         self.statusBar().addPermanentWidget(self.alerts_label)
-        self.update_label = QPushButton("v2.1.7")
+        self.update_label = QPushButton("v2.1.9")
         self.update_label.setObjectName("ghost")
         self.update_label.setFlat(True)
         self.update_label.setToolTip("GitHub ve Yandex Disk üzerinden sürüm güncellemelerini denetleyin.")

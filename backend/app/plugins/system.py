@@ -534,14 +534,14 @@ class SystemPlugin:
                 for item in (cat.get("models", []) if isinstance(cat, dict) else [])
                 if isinstance(item, dict)
             }
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Ollama catalog unavailable during runtime profile probe: %s", exc)
 
         kt_reachable = False
         try:
             kt = await self.gateway.invoke("ktransformers", "status", {})
             kt_reachable = bool(isinstance(kt, dict) and kt.get("server_reachable"))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("KTransformers status unavailable during runtime profile probe: %s", exc)
 
         cloud_configured: list[str] = []
@@ -551,7 +551,7 @@ class SystemPlugin:
             cloud_configured = [
                 str(p["id"]) for p in providers_list if isinstance(p, dict) and p.get("configured")
             ]
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Cloud catalog unavailable during runtime profile probe: %s", exc)
 
         evaluations: list[dict[str, Any]] = []

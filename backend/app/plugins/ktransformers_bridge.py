@@ -113,7 +113,7 @@ def detect_host_hardware() -> dict[str, Any]:
                 stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
                 if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):  # type: ignore[attr-defined]
                     ram_gb = round(stat.ullTotalPhys / (1024**3), 1)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("Windows GlobalMemoryStatusEx probe skipped: %s", exc)
         else:
             meminfo = Path("/proc/meminfo")

@@ -550,7 +550,7 @@ class DreamSubcortexManager:
         if igpu_eng.meta_path.is_file():
             try:
                 igpu_eng.export_to_onnx(force=True)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logging.getLogger(__name__).debug("Intel iGPU export skipped: %s", exc)
         return trained_out
 

@@ -16,7 +16,6 @@ alongside primary NVIDIA discrete GPUs (e.g. RTX 4060 8 GB GDDR6) for:
 from __future__ import annotations
 
 import ctypes
-from datetime import UTC, datetime
 import html
 import io
 import json
@@ -24,13 +23,14 @@ import logging
 import math
 import os
 import platform
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from app.data_paths import resolve_native_brain_dir, resolve_native_brain_python
@@ -67,7 +67,7 @@ def _query_system_ram_bytes() -> tuple[int, int]:
             ms.dwLength = ctypes.sizeof(_MemStat)
             if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):  # type: ignore[attr-defined]
                 return int(ms.ullTotalPhys), int(ms.ullAvailPhys)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("GlobalMemoryStatusEx failed: %s", exc)
         return 0, 0
 
@@ -134,7 +134,7 @@ def _probe_windows_video_controllers() -> list[dict[str, Any]]:
                 }
             )
         return out
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("Win32_VideoController probe skipped: %s", exc)
         return []
 
@@ -160,7 +160,7 @@ def _probe_openvino_devices() -> dict[str, Any]:
             try:
                 sup_raw = core.get_property(dev, "SUPPORTED_PROPERTIES")
                 supported = set(sup_raw.keys() if isinstance(sup_raw, dict) else sup_raw)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
             full_name = str(core.get_property(dev, "FULL_DEVICE_NAME")) if "FULL_DEVICE_NAME" in supported else dev
@@ -205,7 +205,7 @@ def _probe_openvino_devices() -> dict[str, Any]:
             "intel_igpu_execution_units": intel_igpu_eus,
             "intel_igpu_capabilities": intel_igpu_caps,
         }
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.debug("OpenVINO device probe failed: %s", exc)
         return {"installed": True, "devices": [], "intel_igpu_device": None, "error": str(exc)[:240]}
 
@@ -238,7 +238,7 @@ def _probe_vulkan_devices() -> list[dict[str, str]]:
         if current.get("deviceName"):
             devices.append(current)
         return devices
-    except Exception:  # noqa: BLE001
+    except Exception:
         return []
 
 
@@ -266,7 +266,7 @@ def probe_quicksync_encoders() -> dict[str, Any]:
             "preferred_hevc": "hevc_qsv" if "hevc_qsv" in found else "libx265",
             "preferred_av1": "av1_qsv" if "av1_qsv" in found else "libaom-av1",
         }
-    except Exception:  # noqa: BLE001
+    except Exception:
         return {"available": False, "encoders": [], "preferred_h264": "libx264"}
 
 
@@ -316,7 +316,7 @@ def probe_heterogeneous_gpus(force_refresh: bool = False) -> dict[str, Any]:
                         "dedicated_vram_gb": round(float(cols[1]) / 1024.0, 2),
                         "free_vram_gb": round(float(cols[2]) / 1024.0, 2) if len(cols) >= 3 else 0.0,
                     }
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
 
     controllers = _probe_windows_video_controllers()
@@ -554,7 +554,7 @@ def probe_intel_xtu_and_silicon(payload: dict[str, Any] | None = None) -> dict[s
                     xtu_service_running = str(info.get("svc", "")).lower() == "running"
                     vbs_status = int(info.get("vbs") or 0)
                     hvci_enabled = bool(info.get("hvci"))
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
     vbs_running = vbs_status == 2
@@ -987,11 +987,11 @@ class IntelIGPUDreamEngine:
                         self.prefill_blob.write_bytes(b1.getvalue())
                         self.kv_step_blob.write_bytes(b2.getvalue())
                     blobs_exported = self.prefill_blob.stat().st_size > 1024 and self.kv_step_blob.stat().st_size > 1024
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:
                     logger.debug("Pre-compiled blob export skipped (CACHE_DIR still active): %s", exc)
                     self.prefill_blob.unlink(missing_ok=True)
                     self.kv_step_blob.unlink(missing_ok=True)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("OpenVINO FP16 IR conversion skipped: %s", exc)
 
         pt_mtime = self.ckpt_path.stat().st_mtime
@@ -1077,7 +1077,7 @@ class IntelIGPUDreamEngine:
                             self._prefill_compiled = core.import_model(self.prefill_blob.read_bytes(), chosen_dev)
                             self._kv_step_compiled = core.import_model(self.kv_step_blob.read_bytes(), chosen_dev)
                             imported_from_blob = True
-                    except Exception as exc:  # noqa: BLE001
+                    except Exception as exc:
                         logger.debug("Blob fast-import fallback to FP16 IR compile: %s", exc)
 
                 if not imported_from_blob:
@@ -1095,12 +1095,12 @@ class IntelIGPUDreamEngine:
                 self._backend_name = f"openvino:{chosen_dev} ({mode_tag})"
                 try:
                     self._device_label = str(core.get_property(chosen_dev, "FULL_DEVICE_NAME"))
-                except Exception:  # noqa: BLE001
+                except Exception:
                     self._device_label = chosen_dev
                 self._loaded_stamp = stamp
                 self._last_load_ms = round((time.perf_counter() - t_load) * 1000.0, 1)
                 return True
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.debug("OpenVINO load fallback to ONNX Runtime: %s", exc)
 
             try:
@@ -1117,7 +1117,7 @@ class IntelIGPUDreamEngine:
                 self._loaded_stamp = stamp
                 self._last_load_ms = round((time.perf_counter() - t_load) * 1000.0, 1)
                 return True
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning("Failed to load DreamSubcortex KV-Cache runtime: %s", exc)
                 return False
 
@@ -1156,8 +1156,10 @@ class IntelIGPUDreamEngine:
         if not self.ensure_loaded(auto_export=auto_export):
             return None
         import numpy as np
-
-        from app.native_brain_core import canonicalize_inference_input, parse_structured_brain_output
+        from app.native_brain_core import (
+            canonicalize_inference_input,
+            parse_structured_brain_output,
+        )
 
         raw_str = str(input_text or "").strip()
         if raw_str.startswith("<CONTEXT>") and "<INPUT>" in raw_str:
@@ -1309,8 +1311,7 @@ class IntelIGPUDreamEngine:
         for txt in texts:
             ids = [bos_id, *list(self._tokenizer.encode(str(txt)[:2000]).ids)[: KV_CACHE_CAPACITY - 1]]
             encoded_rows.append(ids)
-            if len(ids) > max_len:
-                max_len = len(ids)
+            max_len = max(max_len, len(ids))
 
         bucket = next((b for b in _PREFILL_BUCKETS if b >= max_len), KV_CACHE_CAPACITY)
         batch_n = len(encoded_rows)
@@ -1366,8 +1367,7 @@ class IntelIGPUDreamEngine:
             oids = list(self._tokenizer.encode(" " + str(cand).strip()).ids) or [eos_id]
             oids = oids[:32]
             opt_token_lists.append(oids)
-            if len(oids) > max_opt_len:
-                max_opt_len = len(oids)
+            max_opt_len = max(max_opt_len, len(oids))
 
         max_prefix = max(16, KV_CACHE_CAPACITY - max_opt_len - 2)
         if len(prefix_raw) > max_prefix:
@@ -1478,7 +1478,7 @@ def start_background_igpu_warmup(sub_dir: Path | None = None) -> None:
                     eng.status()["active_backend"],
                     eng.status()["last_load_ms"],
                 )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.debug("Background Intel iGPU warmup skipped: %s", exc)
 
     threading.Thread(target=_warm, name="intel-igpu-warmup", daemon=True).start()

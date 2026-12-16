@@ -210,7 +210,7 @@ def build_openai_compat_router() -> APIRouter:
                         synth_prop["preview_args"],
                     )
                     preview_json = f"\n\n```json\n{json.dumps(prev, ensure_ascii=False, indent=2)[:1200]}\n```"
-                except Exception:  # noqa: BLE001
+                except Exception:
                     preview_json = ""
                 reply_text = (
                     f"### 🧬 {synth_prop['title_tr']}\n\n"
@@ -225,7 +225,7 @@ def build_openai_compat_router() -> APIRouter:
                         f"### ⚡ `{ro_tool[0]}.{ro_tool[1]}` Canlı Çıktısı\n\n"
                         f"```json\n{json.dumps(t_res, ensure_ascii=False, indent=2)[:1600]}\n```"
                     )
-                except Exception:  # noqa: BLE001
+                except Exception:
                     reply_text = ""
             if not reply_text and sov_intent == "chat":
                 norm_q = normalize_chat_prompt_key(last_user)
@@ -308,7 +308,7 @@ def build_openai_compat_router() -> APIRouter:
                     assistant_reply=reply_text,
                 )
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             _ = exc
         completion_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
         created_ts = int(time.time())
